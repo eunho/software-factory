@@ -1,0 +1,62 @@
+{
+  "agents": {
+    "claude": {
+      "family": "anthropic",
+      "cmd": ["claude", "-p", "--model", "{model}", "--effort", "{effort}",
+              "--dangerously-skip-permissions", "--output-format", "json"],
+      "skill_prefix": "/",
+      "output": "claude-json"
+    },
+    "codex": {
+      "family": "openai",
+      "cmd": ["codex", "exec", "-m", "{model}", "-c", "model_reasoning_effort={effort}",
+              "--dangerously-bypass-approvals-and-sandbox", "--json"],
+      "skill_prefix": "$",
+      "output": "codex-jsonl"
+    }
+  },
+  "steps": {
+    "triage": { "agent": "claude", "model": "claude-opus-5-5",  "effort": "low" },
+    "define": { "agent": "claude", "model": "claude-fable-5-2", "effort": "medium" },
+    "plan":   { "agent": "claude", "model": "claude-fable-5-2", "effort": "medium" },
+    "build":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" },
+    "verify": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "medium" },
+    "review": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "high" },
+    "ship":   { "agent": "claude", "model": "claude-sonnet-5-5", "effort": "medium" },
+    "retro":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" }
+  },
+  "risk_overrides": {
+    "low":  { "define": { "model": "claude-opus-5-5" },
+              "plan":   { "model": "claude-opus-5-5" },
+              "build":  { "model": "claude-sonnet-5-5" } },
+    "high": { "define": { "effort": "high" }, "plan": { "effort": "high" },
+              "build":  { "effort": "high" }, "verify": { "effort": "high" },
+              "review": { "effort": "xhigh" } }
+  },
+  "escalation": {
+    "effort_ladder": ["low", "medium", "high", "xhigh"],
+    "model_ladder": {
+      "claude": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"],
+      "codex": ["gpt-6.1-sol"]
+    }
+  },
+  "family_split": "error",
+  "limits": {
+    "max_tickets_total": 3, "max_tickets_per_project": 2,
+    "ticket_budget_usd": 25, "day_budget_usd": 100,
+    "breaker_env_failures": 2, "provider_wait_seconds": 900
+  },
+  "labels": { "queue": "factory", "needs_you": "factory:needs-you",
+              "running": "factory:running", "done": "factory:done",
+              "proposed": "factory:proposed" },
+  "followups": "propose",
+  "retro": "auto",
+  "protected_paths": ["docs/sdlc/config.json", ".github/workflows/*"],
+  "poll_seconds": 60,
+  "hub": { "host": "127.0.0.1", "port": 4790, "token": null },
+  "machines": {},
+  "projects": {},
+  "prices_usd_per_mtok": {
+    "gpt-6.1-sol": { "input": 2.0, "cached_input": 0.2, "output": 10.0 }
+  }
+}

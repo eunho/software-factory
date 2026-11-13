@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Launcher: runs `python3 -m factory` with this repo on sys.path, from any cwd."""
+import os
+import runpy
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+runpy.run_module("factory", run_name="__main__", alter_sys=True)

@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"duration_ms":81234,"num_turns":14,"result":"build pass - docs/sdlc/gh-12/build.md","session_id":"5f1c","total_cost_usd":1.2345,"usage":{"input_tokens":120,"output_tokens":4500}}
