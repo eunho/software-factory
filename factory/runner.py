@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from factory import agents, gitops, ledger
+from factory import agents, answers, events, gitops, launch, ledger
 from factory import config as cfg
 from factory import gate as gate_mod
 from factory import status as st
@@ -25,9 +25,11 @@ from factory.tracker import Tracker, TrackerError
 log = logging.getLogger(__name__)
 
 MAX_LOOPS = 60
+FOLLOWUP_MARK = "<!-- factory:followup "
 OWN_RUN_SLACK_S = 2
 FACTORY_MARK = "<!-- factory:"
-BLOCK_MARK_RE = re.compile(r"<!-- factory:block (\S+) (\d+) -->")
+BLOCK_MARK_RE = re.compile(r"<!-- factory:(?:block|answered) (\S+) (\d+) -->")
+STATE_LABELS = ("needs_info", "needs_you", "running")
 PARK_REASONS = ("spec-approval", "question", "attempt-cap", "budget", "merge", "error")
 OUTCOMES = ("done", "parked", "provider-wait", "env-failure", "held", "stepped")
 
@@ -161,12 +163,63 @@ def comment_marker(comment_id: str) -> str:
     return f"<!-- factory:comment {comment_id} -->"
 
 
+def set_state_label(tracker: Tracker, issue: int, labels: dict[str, str], state: str | None) -> None:
+    """Give the issue exactly one state label: `needs_info`, `needs_you` or `running` (None or `done` clears them).
+
+    It reads the issue's labels once and changes only what differs.
+    """
+    keep = labels.get(state or "") if state in STATE_LABELS else None
+    have = set(tracker.get_issue(issue).labels)
+    if keep and keep not in have:
+        tracker.add_labels(issue, [keep])
+    drop = [labels[k] for k in STATE_LABELS if labels.get(k) and labels[k] != keep and labels[k] in have]
+    if drop:
+        tracker.remove_labels(issue, drop)
+
+
 def next_log_path(project: str, ticket_id: str, step: str) -> Path:
     """`$FACTORY_HOME/logs/<project>/<ticket-id>/<seq>-<step>.log` with the next free sequence number."""
     directory = cfg.ticket_log_dir(project, ticket_id)
     directory.mkdir(parents=True, exist_ok=True)
     seqs = [int(m.group(1)) for p in directory.iterdir() if (m := re.match(r"(\d+)-", p.name))]
     return directory / f"{max(seqs, default=0) + 1}-{step}.log"
+
+
+def adopt(config: dict[str, Any], ticket: Ticket, tracker: Tracker, host: str) -> str:
+    """Take over a ticket a person started by hand (a branch with status.json but no factory.json).
+
+    Adding the queue label to such an issue hands it to the factory. This commits
+    `factory.json` with `owner_host` set to this host and pushes; like the triage
+    claim, the first machine to push wins. Returns `adopted`, `taken` (another
+    machine's push won, or the file is already there) or `skipped` (nothing to adopt).
+    """
+    gitops.ensure_worktree(ticket.checkout, ticket.ticket_id, ticket.base)
+    gitops.sync(ticket.worktree, ticket.ticket_id)
+    path = ticket.worktree / ticket.dir_rel / "factory.json"
+    if path.exists():
+        return "taken"
+    if st.read_status(ticket.worktree, ticket.ticket_id) is None:
+        return "skipped"
+    meta = {"ticket": ticket.ticket_id, "issue": ticket.issue, "project": ticket.project, "repo": ticket.repo,
+            "owner_host": host, "risk": cfg.DEFAULT_RISK, "surfaces": [], "sensitive": [], "scope": "",
+            "blocked_by": [], "adopted": True, "created_at": iso(utc_now())}
+    path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    before = gitops.head(ticket.worktree)
+    gitops.commit_files(ticket.worktree, [f"{ticket.dir_rel}/factory.json"], f"chore(sdlc): adopt {ticket.ticket_id}")
+    pushed = gitops.push(ticket.worktree, ticket.ticket_id)
+    if not pushed.ok:
+        gitops.reset_keep(ticket.worktree, before)
+        path.unlink(missing_ok=True)
+        if pushed.rejected:
+            return "taken"
+        raise gitops.GitError(["git", "push"], 1, pushed.message)
+    _comment_once(tracker, ticket.issue, f"<!-- factory:adopt {ticket.ticket_id} -->",
+                  f"The factory took over {ticket.ticket_ref} where it stands (on `{host}`), at risk "
+                  f"**{cfg.DEFAULT_RISK}** since it was not triaged. Remove the `{config['labels']['queue']}` "
+                  "label to take it back.")
+    events.emit("info", ticket.project, ticket.ticket_id, config=config, ref=ticket.ticket_ref, issue=ticket.issue,
+                detail="adopted a ticket started by hand")
+    return "adopted"
 
 
 # ---------------------------------------------------------------- advance
@@ -182,8 +235,9 @@ def advance(ctx: RunContext) -> Outcome:
     def out(kind: str, **kw: Any) -> Outcome:
         return Outcome(kind, steps=steps, **kw)
 
-    def parked(status: dict[str, Any] | None, reason: str, detail: str = "", phase: str | None = None) -> Outcome:
-        outcome = park(t, ctx.tracker, config, status, reason, detail, phase)
+    def parked(status: dict[str, Any] | None, reason: str, detail: str = "", phase: str | None = None,
+               verdict: answers.Verdict | None = None) -> Outcome:
+        outcome = park(t, ctx.tracker, config, status, reason, detail, phase, verdict=verdict)
         outcome.steps = steps
         return outcome
 
@@ -265,7 +319,30 @@ def advance(ctx: RunContext) -> Outcome:
             return outcome
         if choice.action == "human":
             assert status is not None
-            return parked(status, _block_reason(status, max_attempts), str(status.get("summary") or ""))
+            reason = _block_reason(status, max_attempts)
+            verdict = None
+            if reason in ("spec-approval", "question"):
+                # The factory answers for the operator when its policy allows; otherwise the person is asked.
+                verdict = answers.decide(
+                    config, t, ctx.tracker, status, reason, risk, host=host, block=_block_number(t),
+                    next_log=lambda: next_log_path(t.project, t.ticket_id, "answer"), env=ctx.env,
+                    on_start=ctx.on_start)
+                if verdict.ran:
+                    report(StepReport(step="answer", result=verdict.kind, cost_usd=verdict.cost_usd,
+                                      agent=verdict.choice.agent if verdict.choice else None,
+                                      model=verdict.choice.model if verdict.choice else None,
+                                      effort=verdict.choice.effort if verdict.choice else None,
+                                      duration_s=verdict.duration_s, note=verdict.detail))
+                if verdict.kind == "answered":
+                    continue
+                if verdict.kind == "env-failure":
+                    return out("env-failure", phase=choice.phase, detail=verdict.detail)
+                if verdict.kind == "provider-wait":
+                    return out("provider-wait", phase=choice.phase, detail=verdict.detail,
+                               retry_after_s=verdict.retry_after_s)
+                if verdict.kind == "held":
+                    return out("held", phase=choice.phase, detail=verdict.detail)
+            return parked(status, reason, str(status.get("summary") or ""), verdict=verdict)
         if choice.action == "invalid" or choice.phase is None:
             return parked(status, "error", choice.reason)
         phase = choice.phase
@@ -307,9 +384,16 @@ def advance(ctx: RunContext) -> Outcome:
         before = gitops.last_commit(t.worktree, t.status_rel)
         if ctx.on_start:
             ctx.on_start(phase, spec)
+        try:
+            set_state_label(ctx.tracker, t.issue, config["labels"], "running")
+        except TrackerError as exc:
+            log.warning("labelling %s: %s", t.ticket_id, exc)
+        events.emit("step-started", t.project, t.ticket_id, config=config, step=phase, ref=t.ticket_ref,
+                    detail=f"{spec.agent} {spec.model} {spec.effort}, attempt {attempt}")
         started = utc_now()
         result = agents.run_agent(agent_spec, spec.model, spec.effort, prompt, cwd=t.worktree, log_path=log_path,
-                                  timeout_s=timeout_s, prices=config.get("prices_usd_per_mtok"), env=ctx.env)
+                                  timeout_s=timeout_s, prices=config.get("prices_usd_per_mtok"), env=ctx.env,
+                                  launch=launch.for_step(config, t.project, t.ticket_id, phase, log_path))
         runs += 1
 
         sync_error: gitops.GitError | None = None
@@ -333,6 +417,8 @@ def advance(ctx: RunContext) -> Outcome:
                           cost_usd=result.cost_usd, agent=spec.agent, model=spec.model, effort=spec.effort,
                           attempt=attempt, takeover=choice.takeover, duration_s=result.duration_s,
                           note=result.error))
+        events.emit("step-finished", t.project, t.ticket_id, config=config, step=phase, ref=t.ticket_ref,
+                    detail=f"{label}, ${result.cost_usd:.2f}")
 
         if result.env_failure:
             return out("env-failure", phase=phase, detail=result.error)
@@ -434,6 +520,7 @@ def _run_gate(ctx: RunContext, t: Ticket, host: str, risk: str | None, config: d
     })
     report(StepReport(step="gate", result=label, artifact=result.evidence, duration_s=result.duration_s,
                       note=result.message))
+    events.emit("step-finished", t.project, t.ticket_id, config=config, step="gate", ref=t.ticket_ref, detail=label)
     return result
 
 
@@ -496,8 +583,12 @@ def _block_number(t: Ticket) -> int:
         return 0
 
 
-def _park_body(t: Ticket, status: dict[str, Any] | None, reason: str, detail: str, phase: str) -> str:
+def _park_body(t: Ticket, status: dict[str, Any] | None, reason: str, detail: str, phase: str,
+               verdict: answers.Verdict | None = None) -> str:
     lines = [f"**The factory needs you** on {t.ticket_ref}: `{phase}` is parked ({reason})."]
+    views = verdict.views if verdict else {}
+    if verdict and verdict.detail:
+        lines += ["", verdict.detail]
     summary = str((status or {}).get("summary") or "")
     if detail:
         lines += ["", detail]
@@ -510,6 +601,10 @@ def _park_body(t: Ticket, status: dict[str, Any] | None, reason: str, detail: st
             lines.append(f"- **{q.get('id', '?')}**: {q.get('question', '')}")
             if q.get("recommendation"):
                 lines.append(f"  Recommended: {q['recommendation']}")
+            if q.get("why_human"):
+                lines.append(f"  Why a person: {q['why_human']}")
+            if views.get(str(q.get("id"))):
+                lines.append(f"  The factory's view: {views[str(q.get('id'))]}")
         lines += ["", "Reply `approved` to accept every recommendation, or answer by question id "
                       "(for example `q1: ...`)."]
     elif reason in ("spec-approval", "question"):
@@ -537,15 +632,21 @@ def _park_body(t: Ticket, status: dict[str, Any] | None, reason: str, detail: st
 
 
 def park(ticket: Ticket, tracker: Tracker, config: dict[str, Any], status: dict[str, Any] | None, reason: str,
-         detail: str = "", phase: str | None = None) -> Outcome:
-    """Park a ticket: comment once per block (hidden marker), add the needs-you label. Returns outcome `parked`."""
+         detail: str = "", phase: str | None = None, verdict: answers.Verdict | None = None) -> Outcome:
+    """Park a ticket: comment once per block (hidden marker), set the needs-you label, and announce it once."""
     phase = phase or str((status or {}).get("phase") or "define")
     marker = block_marker(phase, _block_number(ticket))
     note = ""
     try:
         if not any(marker in c.body for c in tracker.comments(ticket.issue)):
-            tracker.comment(ticket.issue, f"{marker}\n{_park_body(ticket, status, reason, detail, phase)}")
-        tracker.add_labels(ticket.issue, [config["labels"]["needs_you"]])
+            tracker.comment(ticket.issue,
+                            f"{marker}\n{_park_body(ticket, status, reason, detail, phase, verdict)}")
+            count = len(st.questions(status)) if reason in ("spec-approval", "question") else 0
+            what = f"{reason}, {count} question{'s' if count != 1 else ''}" if count else reason
+            events.emit("needs-you", ticket.project, ticket.ticket_id, config=config, step=phase,
+                        ref=ticket.ticket_ref, issue=ticket.issue, url=tracker.issue_url(ticket.issue),
+                        detail=what)
+        set_state_label(tracker, ticket.issue, config["labels"], "needs_you")
     except TrackerError as exc:
         log.warning("parking %s: %s", ticket.ticket_id, exc)
         note = f" (tracker: {exc})"
@@ -592,7 +693,7 @@ def relay_answers(ticket: Ticket, tracker: Tracker, config: dict[str, Any]) -> R
             gitops.reset_keep(ticket.worktree, before)
         log.warning("answers for %s not pushed: %s", ticket.ticket_id, pushed.message)
         return RelayResult(push=pushed)
-    tracker.remove_labels(ticket.issue, [config["labels"]["needs_you"]])
+    set_state_label(tracker, ticket.issue, config["labels"], "running")
     return RelayResult(relayed=[c.id for c in new], committed=committed, push=pushed)
 
 
@@ -631,12 +732,19 @@ def _followup_title(item: str) -> str:
     return text if len(text) <= 80 else text[:77].rstrip() + "..."
 
 
-def file_followups(ticket: Ticket, tracker: Tracker, config: dict[str, Any], items: list[str]) -> list[int]:
-    """File follow-ups as issues (`factory:proposed`, or the queue label with `followups: "execute"`); idempotent."""
+def file_followups(ticket: Ticket, tracker: Tracker, config: dict[str, Any], items: list[str],
+                   parent_body: str = "") -> list[int]:
+    """File follow-ups as issues; idempotent.
+
+    With `followups: "execute"` they get the queue label and run on their own.
+    A follow-up of a follow-up is only proposed (`factory:proposed`), so a chain
+    of them cannot keep the factory running without anyone having asked.
+    """
     if not items:
         return []
     labels = config["labels"]
-    target = labels["queue"] if config.get("followups") == "execute" else labels["proposed"]
+    chained = FOLLOWUP_MARK in (parent_body or "")
+    target = labels["queue"] if config.get("followups") == "execute" and not chained else labels["proposed"]
     existing = []
     for label in dict.fromkeys((labels["queue"], labels["proposed"])):
         existing.extend(tracker.list_issues(label, state="all"))
@@ -689,22 +797,30 @@ def finish(ticket: Ticket, tracker: Tracker, config: dict[str, Any], status: dic
         if phase == "define":
             _comment_once(tracker, ticket.issue, done_marker,
                           f"{ticket.ticket_ref} was split into child tickets; see the spec on branch "
-                          f"`{ticket.ticket_id}`.")
+                          f"`{ticket.ticket_id}`. This issue stays open as their map, and the factory "
+                          "drives each child on its own.")
             tracker.add_labels(ticket.issue, [labels["done"]])
-            tracker.remove_labels(ticket.issue, [labels["needs_you"], labels["running"]])
+            set_state_label(tracker, ticket.issue, labels, None)
+            events.emit("done", ticket.project, ticket.ticket_id, config=config, ref=ticket.ticket_ref,
+                        issue=ticket.issue, url=tracker.issue_url(ticket.issue), detail="split into child tickets")
             return Outcome("done", phase=phase, detail="split into child tickets")
         pr = tracker.find_pr(ticket.ticket_id)
         if pr is None or not pr.merged:
             what = f"pull request {pr.url or '#' + str(pr.number)}" if pr else f"no pull request for `{ticket.ticket_id}`"
             detail = f"{what} is not merged" if pr else what
             return park(ticket, tracker, config, status, "merge", detail, phase=phase)
-        followups = file_followups(ticket, tracker, config, parse_followups(_read_artifact(ticket, "ship.md")))
+        followups = file_followups(ticket, tracker, config, parse_followups(_read_artifact(ticket, "ship.md")),
+                                   parent_body=issue.body)
         body = f"{ticket.ticket_ref} is merged ({pr.url or '#' + str(pr.number)})."
         if followups:
             body += " Follow-ups: " + ", ".join(f"#{n}" for n in followups) + "."
         _comment_once(tracker, ticket.issue, done_marker, body)
         tracker.add_labels(ticket.issue, [labels["done"]])
-        tracker.remove_labels(ticket.issue, [labels["needs_you"], labels["running"]])
+        set_state_label(tracker, ticket.issue, labels, None)
+        events.emit("done", ticket.project, ticket.ticket_id, config=config, ref=ticket.ticket_ref,
+                    issue=ticket.issue, url=tracker.issue_url(ticket.issue),
+                    detail="merged" + (f", {len(followups)} follow-up{'s' if len(followups) != 1 else ''}"
+                                       if followups else ""))
     except TrackerError as exc:
         if exc.env:
             return Outcome("env-failure", phase=phase, detail=str(exc))

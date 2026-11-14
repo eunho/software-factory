@@ -12,7 +12,7 @@ import json
 import logging
 from typing import Any, Callable
 
-from factory import agents, gitops, ledger
+from factory import agents, gitops, launch, ledger
 from factory import config as cfg
 from factory import gate as gate_mod
 from factory import status as st
@@ -132,7 +132,8 @@ def _run(eff: dict[str, Any], ticket: Ticket, tracker: Tracker, why: str, *, hos
         on_start("retro", choice)
     started = utc_now()
     result = agents.run_agent(agent, choice.model, choice.effort, prompt, cwd=ticket.checkout, log_path=log_path,
-                              timeout_s=timeout_s, prices=eff.get("prices_usd_per_mtok"), env=env)
+                              timeout_s=timeout_s, prices=eff.get("prices_usd_per_mtok"), env=env,
+                              launch=launch.for_step(eff, ticket.project, ticket.ticket_id, "retro", log_path))
     if result.env_failure:
         label = "env-failure"
     elif result.provider_wait:

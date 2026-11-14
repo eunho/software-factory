@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +35,8 @@ Registrar = Callable[[Subparsers], None]
 COMMANDS: list[Registrar] = []
 PROJECT_COMMANDS: list[Registrar] = []
 
-PHASE_SKILLS = ("sdlc-guide", "sdlc-define", "sdlc-plan", "sdlc-build", "sdlc-verify", "sdlc-review", "sdlc-ship")
+PHASE_SKILLS = ("sdlc-guide", "sdlc-triage", "sdlc-define", "sdlc-plan", "sdlc-build", "sdlc-verify", "sdlc-review",
+                "sdlc-ship", "sdlc-git", "sdlc-decide")
 SKILL_DIRS = ("~/.claude/skills", "~/.agents/skills")
 EXIT_CODES = {"done": 0, "stepped": 0, "parked": 2, "held": 3, "provider-wait": 4, "env-failure": 5}
 
@@ -139,7 +141,29 @@ def doctor_checks(
         if missing:
             checks.append(Check("fail", f"skills {directory}", "missing " + ", ".join(missing)))
         else:
-            checks.append(Check("ok", f"skills {directory}", f"{len(PHASE_SKILLS)} phase skills present"))
+            checks.append(Check("ok", f"skills {directory}", f"{len(PHASE_SKILLS)} skills present"))
+
+    wanted = str(os.environ.get("FACTORY_LAUNCHER") or config.get("launcher") or "auto")
+    if wanted == "direct":
+        checks.append(Check("ok", "launcher", "direct: agents run without a terminal (see them with factory logs)"))
+    elif which("hc"):
+        checks.append(Check("ok", "launcher", "hc: each step runs in a Herdr terminal you can attach to"))
+    else:
+        checks.append(Check("warn" if wanted == "hc" else "ok", "launcher",
+                            "hc is not on PATH: agents run directly (see them with factory logs)"))
+
+    guard = gitops.push_guard_source()
+    checks.append(Check("ok" if guard else "warn", "push guard",
+                        str(guard) if guard else "the sdlc-git pre-push hook was not found: nothing stops an agent "
+                                                 "pushing to a base branch except branch protection"))
+
+    notify = config.get("notify") or {}
+    if notify.get("command"):
+        binary = notify["command"] if isinstance(notify["command"], str) else str(notify["command"][0])
+        found = which(binary)
+        checks.append(Check("ok" if found else "fail", "notify", found or f"{binary} not on PATH"))
+    else:
+        checks.append(Check("ok", "notify", "no command set: you are told on the issue only"))
 
     for name in sorted(config.get("projects") or {}):
         try:
@@ -327,7 +351,7 @@ def _register_serve(sub: Subparsers) -> None:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     """Run the daemon in the foreground; SIGTERM or SIGINT stops it gracefully (a second one kills the agents)."""
-    from factory import proc
+    from factory import launch
     from factory.board import Board
     from factory.daemon import SHUTDOWN_GRACE_S, Daemon
     from factory.hub import Hub, HubError, PeerPoller
@@ -360,7 +384,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 SHUTDOWN_GRACE_S)
             daemon.request_stop()
         else:
-            proc.terminate_all(grace_s=1.0)
+            launch.terminate_all(grace_s=1.0)
 
     previous = {}
     if threading.current_thread() is threading.main_thread():
@@ -502,6 +526,113 @@ def cmd_approve(args: argparse.Namespace) -> int:
     tracker.comment(args.issue, text)
     print(f"answered {tracker.ticket_ref(args.issue)} as {tracker.operator() or 'the operator'}: {text}")
     return 0
+
+
+# ---------------------------------------------------------------- logs, events
+
+
+def _ticket_logs(project: str, ticket_id: str, step: str | None = None) -> list[Path]:
+    """A ticket's run logs, oldest first (optionally of one step)."""
+    directory = cfg.ticket_log_dir(project, ticket_id)
+    found = []
+    for path in directory.glob("*.log") if directory.exists() else []:
+        match = re.match(r"(\d+)-(.+)\.log$", path.name)
+        if match and (step is None or match.group(2) == step):
+            found.append((int(match.group(1)), path))
+    return [path for _, path in sorted(found)]
+
+
+@command
+def _register_logs(sub: Subparsers) -> None:
+    p = sub.add_parser("logs", help="show what an agent did in a step, live with --follow")
+    p.add_argument("project")
+    p.add_argument("issue", type=int)
+    p.add_argument("--step", help="a step name (default: the latest run of any step)")
+    p.add_argument("--follow", "-f", action="store_true", help="keep printing as the run goes on")
+    p.add_argument("--raw", action="store_true", help="print the log as the agent wrote it")
+    p.add_argument("--list", action="store_true", help="list the ticket's logs instead")
+    p.set_defaults(func=cmd_logs)
+
+
+def cmd_logs(args: argparse.Namespace) -> int:
+    """Print the latest run log of a ticket, rendered for reading."""
+    from factory.render import LineRenderer
+    from factory.tracker import make_tracker
+
+    config = cfg.load_config()
+    ticket_id = make_tracker(config, args.project).ticket_id(args.issue)
+    logs = _ticket_logs(args.project, ticket_id, args.step)
+    if not logs:
+        print(f"factory: no logs for {args.project} {ticket_id} on this machine", file=sys.stderr)
+        return 1
+    if args.list:
+        for path in logs:
+            print(path)
+        return 0
+    path = logs[-1]
+    print(f"# {path}", flush=True)
+
+    def out(text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    renderer = LineRenderer(lambda line: out(line + "\n"))
+    fh = path.open("rb")
+    try:
+        while True:
+            chunk = fh.read(65536)
+            if chunk:
+                out(chunk.decode("utf-8", errors="replace")) if args.raw else renderer.feed(chunk)
+                continue
+            if not args.follow:
+                break
+            newer = _ticket_logs(args.project, ticket_id, args.step)
+            if newer and newer[-1] != path:  # the ticket's next run started: move on to it
+                renderer.close()
+                fh.close()
+                path = newer[-1]
+                fh = path.open("rb")
+                print(f"# {path}", flush=True)
+                continue
+            time.sleep(0.5)
+    finally:
+        fh.close()
+    renderer.close()
+    return 0
+
+
+@command
+def _register_events(sub: Subparsers) -> None:
+    p = sub.add_parser("events", help="what happened, one line per event (--follow to keep watching)")
+    p.add_argument("-n", type=int, default=20, help="how many past events to print first (default 20)")
+    p.add_argument("--follow", "-f", action="store_true", help="keep printing new events")
+    p.add_argument("--json", action="store_true", help="print each event as JSON")
+    p.set_defaults(func=cmd_events)
+
+
+def cmd_events(args: argparse.Namespace) -> int:
+    """Print recent events, then follow the stream when asked. An agent session can watch this to keep you posted."""
+    from factory import events
+
+    def show(record: dict[str, Any]) -> None:
+        if args.json:
+            print(json.dumps(record, sort_keys=True), flush=True)
+        else:
+            print(f"{record.get('at', '')}  {record.get('message') or events.message(record)}", flush=True)
+
+    for record in events.read(args.n) if args.n > 0 else []:
+        show(record)
+    if args.follow:
+        for record in events.follow():
+            show(record)
+    return 0
+
+
+@command
+def _register_exec(sub: Subparsers) -> None:
+    p = sub.add_parser("_exec")  # internal: what a Herdr terminal runs for one step
+    p.add_argument("spec")
+    p.set_defaults(func=lambda args: __import__("factory.launch", fromlist=["exec_main"]).exec_main(args.spec))
 
 
 # ---------------------------------------------------------------- pause, resume
@@ -676,7 +807,9 @@ def cmd_project_init(args: argparse.Namespace) -> int:
         print(f"  git add {REPO_CONFIG}")
         print("  git commit -m 'chore(sdlc): add the factory config'")
         if gitops.has_remote(checkout):
-            print(f"  git push origin {base}")
+            print(f"  SDLC_ALLOW_PUSH=1 git push origin {base}")
+            print("\n(SDLC_ALLOW_PUSH=1 lets this one push past the push guard, which otherwise refuses a push\n"
+                  "to the base branch from this clone.)")
         return 0
     try:
         current = json.loads(text)

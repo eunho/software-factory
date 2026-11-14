@@ -78,7 +78,8 @@ class CliTest(FactoryTestCase):
         checkout, _ = make_repo(self.tmp)
         steps = {step: {"agent": "stub-a", "model": "m-1", "effort": "medium"} for step in cfg.STEPS}
         steps["verify"] = steps["review"] = {"agent": "stub-b", "model": "m-2", "effort": "medium"}
-        cfg.save_user_config({"agents": stub_agents(), "steps": steps,
+        cfg.save_user_config({"agents": stub_agents(), "steps": steps, "autonomy": {"answers": "human"},
+            "followups": "propose",
                               "projects": {"app": {"repo": "owner/app", "path": str(checkout), "tracker": "local"}}})
         tracker = LocalTracker(cfg.issues_dir("app"), name="app")
         tracker.create_issue("Export", "body", ["factory"], author="alice")

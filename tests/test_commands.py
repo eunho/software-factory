@@ -24,7 +24,8 @@ def run_cli(*argv):
 def save(checkout, **project):
     steps = {step: {"agent": "stub-a", "model": "m-1", "effort": "medium"} for step in cfg.STEPS}
     steps["verify"] = steps["review"] = {"agent": "stub-b", "model": "m-2", "effort": "medium"}
-    cfg.save_user_config({"agents": stub_agents(), "steps": steps, "projects": {
+    cfg.save_user_config({"agents": stub_agents(), "steps": steps, "autonomy": {"answers": "human"},
+            "followups": "propose", "projects": {
         "app": {"repo": "owner/app", "path": str(checkout), "tracker": "local", "operator": "eunho", **project}}})
 
 

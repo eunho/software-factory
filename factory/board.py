@@ -24,6 +24,7 @@ from factory import config as cfg
 from factory import daemon as daemon_mod
 from factory import gate as gate_mod
 from factory import status as st
+from factory.render import render_text
 from factory.timeutil import iso, parse_time, utc_now
 from factory.tracker import Issue, PullRequest, Tracker, TrackerError, make_tracker
 from factory.triage import title_from_ticket_md
@@ -43,7 +44,10 @@ ARTIFACT_ORDER = ("ticket.md", "spec.md", "answers.md", "plan.md", "build.md", "
                   "decisions.tsv")
 HIDDEN_FILES = ("status.json", "factory.json")
 ARTIFACT_NAME_RE = re.compile(r"^(?:evidence/)?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-RUN_KINDS = ("run", "triage")
+RUN_KINDS = ("run", "triage", "answer")
+# A pseudo-artifact: what the agent of the ticket's latest run on this machine is doing (see `Board.live_log`).
+LIVE_LOG = "live.log"
+LIVE_LOG_BYTES = 200_000
 STEP_FIELDS = ledger.STEP_FIELDS
 TRIAGE_WAITING = ("needs-info", "invalid", "error", "timeout")
 
@@ -65,6 +69,11 @@ def order_artifacts(names: list[str]) -> list[str]:
 # ---------------------------------------------------------------- per-ticket rules (pure)
 
 
+def waiting_labels(labels: dict[str, str]) -> set[str]:
+    """The labels that mean an issue waits for a person: the operator's, or the reporter's."""
+    return {labels[key] for key in ("needs_you", "needs_info") if labels.get(key)}
+
+
 def human_reason(status: dict[str, Any], max_attempts: int) -> str:
     """Why a `next: human` status waits: `spec-approval`, `question` or `attempt-cap`."""
     phase = status.get("phase")
@@ -80,7 +89,7 @@ def derived_park_reason(status: dict[str, Any] | None, issue_labels: list[str] |
     """Without the daemon's memory: why a ticket most likely waits (status `next: human`, or a needs-you label)."""
     if status and status.get("next") == "human":
         return human_reason(status, max_attempts)
-    if not issue_labels or labels["needs_you"] not in issue_labels:
+    if not issue_labels or not waiting_labels(labels) & set(issue_labels):
         return None
     status = status or {}
     if status.get("next") == "done":
@@ -225,7 +234,7 @@ def queue_ticket(
         state = "triage"
         run = {"agent": running.get("agent"), "model": running.get("model"), "host": host,
                "started_at": running.get("started_at"), "heartbeat_at": iso(now)}
-    elif labels["needs_you"] in issue.labels and last and last.get("result") in TRIAGE_WAITING:
+    elif waiting_labels(labels) & set(issue.labels) and last and last.get("result") in TRIAGE_WAITING:
         state = "needs-info"
         summary = last.get("note") or None
         questions = triage_questions(last.get("questions") or [])
@@ -560,7 +569,8 @@ class Board:
                 project=project, ticket_id=tid, issue=number,
                 issue_url=(issue.url if issue and issue.url else tracker.issue_url(number)),
                 title=issue.title if issue else data.title, status=status, meta=data.meta,
-                artifacts=data.artifacts, updated_at=data.committed_at,
+                artifacts=data.artifacts + ([LIVE_LOG] if self.latest_log(project, tid) else []),
+                updated_at=data.committed_at,
                 view=views.get((project, tid), LedgerView(steps=[])), running=running.get((project, tid)),
                 parked_reason=parked.get((project, tid)), pr=pr,
                 issue_labels=issue.labels if issue else None, labels=labels, max_attempts=git.max_attempts,
@@ -609,5 +619,34 @@ class Board:
         """`origin/<id>:docs/sdlc/<id>/<name>`, or None. Callers validate `name` and the ticket first."""
         if not valid_artifact_name(name) or not self.known_ticket(project, ticket_id):
             return None
+        if name == LIVE_LOG:
+            return self.live_log(project, ticket_id)
         checkout = cfg.project_path(self.config, project)
         return gitops.read_branch_file(checkout, ticket_id, f"{st.ticket_dir(ticket_id)}/{name}")
+
+    @staticmethod
+    def latest_log(project: str, ticket_id: str) -> Path | None:
+        """The log of the ticket's latest run on this machine, or None."""
+        directory = cfg.ticket_log_dir(project, ticket_id)
+        found = []
+        for path in directory.glob("*.log") if directory.exists() else []:
+            head = path.name.split("-", 1)[0]
+            if head.isdigit():
+                found.append((int(head), path))
+        return max(found)[1] if found else None
+
+    def live_log(self, project: str, ticket_id: str) -> str | None:
+        """The end of the latest run's log, rendered for reading (this machine's runs only)."""
+        path = self.latest_log(project, ticket_id)
+        if path is None:
+            return None
+        try:
+            with path.open("rb") as fh:
+                size = fh.seek(0, 2)
+                fh.seek(max(0, size - LIVE_LOG_BYTES))
+                raw = fh.read().decode("utf-8", errors="replace")
+        except OSError:
+            return None
+        if size > LIVE_LOG_BYTES:
+            raw = raw.split("\n", 1)[-1]  # drop the line the cut landed in
+        return f"# {path.name} on {self.host}\n" + render_text(raw)

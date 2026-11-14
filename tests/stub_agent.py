@@ -8,8 +8,7 @@ optional ` takeover`). The stub claims (status `running`, attempts + 1, commit,
 push), writes the phase artifact, writes the final status.json, commits and
 pushes, like a real phase run.
 
-Two steps are not phases: a prompt starting `Triage LOCAL-1 for the software
-factory.` plays triage (reads the issue file named in the prompt, answers with
+Three steps are not phases: `/sdlc-triage LOCAL-1` plays triage (reads the issue file named in the prompt, answers with
 a decision object), and `/sdlc-retro LOCAL-1` plays a retro (changes nothing,
 prints a report). Both log the full prompt and argv.
 
@@ -18,6 +17,10 @@ Environment:
                  takes the n-th action; past the end, the default applies. Run
                  counts go to `<scenario>.state`, one JSON line per run to `<scenario>.log`.
   STUB_OUTPUT    `text` (default) or `claude-json`.
+
+An answer action (prompt `Answer for the operator on LOCAL-1.`) may set `rating`
+(fields merged into every answer), `verdict` (the whole object), `raw`, `status`
+crash | rate-limit, or `cost`.
 
 A triage action may set `decision` (the object to answer with; default: accept,
 risk low), `raw` (the exact final message), `status` crash | rate-limit, or
@@ -133,14 +136,37 @@ def triage(prompt: str, ref: str, options: list[str]) -> int:
     return 0
 
 
+def answer(prompt: str, ref: str, options: list[str]) -> int:
+    """Play the answer step: rate every question in status.json (default: accept, not important, high confidence)."""
+    status_path = Path.cwd() / "docs" / "sdlc" / ref.lower() / "status.json"
+    questions = json.loads(status_path.read_text()).get("questions") or [] if status_path.exists() else []
+    action, _ = next_action("answer", {"ref": ref, "options": options, "first_line": prompt.splitlines()[0],
+                                       "prompt": prompt, "cwd": os.getcwd()})
+    if action.get("status") == "crash":
+        print("stub answer crashed", file=sys.stderr)
+        return 1
+    if action.get("status") == "rate-limit":
+        print("API Error: rate limit exceeded, please retry later", file=sys.stderr)
+        return 1
+    rating = {"important": False, "confidence": "high", "person_only": False, "why": "Easy to change later.",
+              **(action.get("rating") or {})}
+    verdict = {"answers": [{"id": q.get("id"), **rating} for q in questions], "summary": "stub"}
+    emit(action["raw"] if "raw" in action else json.dumps(action.get("verdict") or verdict),
+         float(action.get("cost", 0.02)))
+    return 0
+
+
 def main() -> int:
     prompt = sys.argv[-1]
     options = sys.argv[1:-1]
     model = options[options.index("--model") + 1] if "--model" in options else "stub-model"
     first = prompt.splitlines()[0]
-    triage_match = re.match(r"^Triage (\S+) for the software factory\.$", first)
+    triage_match = re.match(r"^[/$]sdlc-triage (\S+)$", first)
     if triage_match:
         return triage(prompt, triage_match.group(1), options)
+    answer_match = re.match(r"^Answer for the operator on (\S+)\.$", first)
+    if answer_match:
+        return answer(prompt, answer_match.group(1), options)
     match = re.match(r"^[/$]sdlc-(\w+) (\S+)( takeover)?$", first)
     if not match:
         print(f"stub: cannot read invocation {first!r}", file=sys.stderr)
@@ -232,7 +258,7 @@ def main() -> int:
     elif kind == "pass" and phase == "build":
         for finding in findings:
             finding["open"] = False
-    questions = action.get("questions") or [
+    questions = action["questions"] if "questions" in action else [
         {"id": "q1", "question": "Export CSV or JSON?", "recommendation": "CSV", "why_human": "product choice"}]
     status.update({
         "status": kind, "next": nxt, "summary": f"{phase} {kind} (stub run {count + 1})",

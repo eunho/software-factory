@@ -90,6 +90,9 @@ def stub_config(checkout: Path, *, output: str = "text", judge: str = "stub-b", 
         "projects": {"app": {"repo": "owner/app", "path": str(checkout), "tracker": "local"}},
     }
     config = cfg.deep_merge(cfg.load_defaults(), override)
+    # Tests written before the answer step keep the person in the loop; tests of it turn it on.
+    config["autonomy"]["answers"] = "human"
+    config["followups"] = "propose"
     if extra:
         config = cfg.deep_merge(config, extra)
     return config
@@ -111,6 +114,8 @@ class FactoryTestCase(unittest.TestCase):
             "GIT_CONFIG_GLOBAL": str(gitconfig),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
+            "FACTORY_LAUNCHER": "direct",  # never open Herdr terminals from tests
+            "FACTORY_PUSH_GUARD": "off",  # tests that want the guard name a file
         }
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()

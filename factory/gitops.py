@@ -252,6 +252,59 @@ def ensure_local_excludes(checkout: str | Path, patterns: tuple[str, ...] = TOOL
         f.write("\n".join(missing) + "\n")
 
 
+PUSH_GUARD_MARK = "sdlc-push-guard"
+PUSH_GUARD_HOMES = (".agents", ".claude", ".codex")
+
+
+def push_guard_source() -> Path | None:
+    """The `pre-push` guard shipped with the sdlc-git skill, or None.
+
+    `FACTORY_PUSH_GUARD` names another file, or `off` to install nothing.
+    """
+    override = os.environ.get("FACTORY_PUSH_GUARD")
+    if override == "off":
+        return None
+    candidates = [Path(override).expanduser()] if override else [
+        Path.home() / home / "skills" / "sdlc-git" / "hooks" / "pre-push" for home in PUSH_GUARD_HOMES]
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def install_push_guard(checkout: str | Path) -> str:
+    """Put the push guard in the repository's own hooks folder (shared by its worktrees).
+
+    The guard refuses a push to the base branch, deleting a remote branch, and a
+    forced update of a branch that is not checked out. An agent told not to do
+    those can ignore the instruction; it cannot ignore the hook. Returns
+    `installed`, `current`, `foreign` (the repo has its own pre-push hook, left
+    alone), `inactive` (installed, but `core.hooksPath` routes hooks elsewhere)
+    or `absent` (no guard to install).
+    """
+    source = push_guard_source()
+    if source is None:
+        return "absent"
+    common = Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+    target = common / "hooks" / "pre-push"
+    wanted = source.read_bytes()
+    state = "current"
+    if target.exists():
+        have = target.read_bytes()
+        if PUSH_GUARD_MARK.encode() not in have:
+            return "foreign"
+        if have != wanted:
+            state = "installed"
+    else:
+        state = "installed"
+    if state == "installed":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(".pre-push.tmp")
+        tmp.write_bytes(wanted)
+        tmp.chmod(0o755)
+        os.replace(tmp, target)
+    if git(checkout, "config", "--get", "core.hooksPath", check=False).stdout.strip():
+        return "inactive"
+    return state
+
+
 def ensure_worktree(checkout: str | Path, ticket_id: str, base: str) -> Path:
     """Create (or reuse) the ticket's worktree on branch `<ticket-id>`.
 
@@ -260,6 +313,10 @@ def ensure_worktree(checkout: str | Path, ticket_id: str, base: str) -> Path:
     """
     path = worktree_path(checkout, ticket_id)
     ensure_local_excludes(checkout)
+    try:
+        install_push_guard(checkout)
+    except (OSError, GitError) as exc:
+        log.warning("push guard not installed in %s: %s", checkout, exc)
     if _is_worktree(path):
         return path
     with repo_lock(checkout):

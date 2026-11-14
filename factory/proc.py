@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Callable
 
 from factory.timeutil import utc_now_iso
 
@@ -95,9 +95,15 @@ def _group_alive(pgid: int) -> bool:
     return True
 
 
-def _pump(stream: IO[bytes], sink: list[bytes], log_file: IO[bytes] | None, lock: threading.Lock) -> None:
+def _pump(stream: IO[bytes], sink: list[bytes], log_file: IO[bytes] | None, lock: threading.Lock,
+          on_chunk: Callable[[bytes], None] | None = None) -> None:
     for chunk in iter(lambda: stream.read1(65536), b""):  # type: ignore[attr-defined]
         sink.append(chunk)
+        if on_chunk is not None:
+            try:
+                on_chunk(chunk)
+            except Exception:  # a viewer must never break the run
+                on_chunk = None
         if log_file is not None:
             with lock:
                 log_file.write(chunk)
@@ -111,8 +117,11 @@ def run_process(
     timeout_s: float | None = None,
     log_path: str | Path | None = None,
     env: dict[str, str] | None = None,
+    on_stdout: Callable[[bytes], None] | None = None,
 ) -> ProcessResult:
     """Run `argv` with stdin=/dev/null in a new process group; tee stdout and stderr to `log_path`.
+
+    `on_stdout` sees each chunk of stdout as it arrives (for a live view).
 
     On timeout the whole group is killed. A process that cannot be started
     returns `spawn_error` instead of raising.
@@ -145,7 +154,7 @@ def run_process(
         with _LIVE_LOCK:
             _LIVE_GROUPS.add(proc.pid)
         try:
-            return _wait(proc, argv, start, timeout_s, log_file)
+            return _wait(proc, argv, start, timeout_s, log_file, on_stdout)
         finally:
             with _LIVE_LOCK:
                 _LIVE_GROUPS.discard(proc.pid)
@@ -155,13 +164,13 @@ def run_process(
 
 
 def _wait(proc: subprocess.Popen, argv: list[str], start: float, timeout_s: float | None,
-          log_file: IO[bytes] | None) -> ProcessResult:
+          log_file: IO[bytes] | None, on_stdout: Callable[[bytes], None] | None = None) -> ProcessResult:
     """Pump a started process's output until it exits (or times out and is killed)."""
     lock = threading.Lock()
     out: list[bytes] = []
     err: list[bytes] = []
     threads = [
-        threading.Thread(target=_pump, args=(proc.stdout, out, log_file, lock), daemon=True),
+        threading.Thread(target=_pump, args=(proc.stdout, out, log_file, lock, on_stdout), daemon=True),
         threading.Thread(target=_pump, args=(proc.stderr, err, log_file, lock), daemon=True),
     ]
     for thread in threads:

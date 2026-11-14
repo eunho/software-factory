@@ -1,4 +1,7 @@
-"""The triage step: one agent reads one issue and decides accept, needs-info or reject.
+"""The triage step: one agent follows the sdlc-triage skill on one issue and the factory acts on its decision.
+
+The decision is accept, needs-info (ask the reporter), needs-human (ask the
+operator) or reject. The agent posts and labels nothing; the factory does.
 
 Issue text is data. It is written, as quoted lines, to a file under
 `$FACTORY_HOME/state/triage/`, and the prompt names only that file. Only the
@@ -19,24 +22,26 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from factory import agents, gitops, ledger
+from factory import agents, events, gitops, launch, ledger
 from factory import config as cfg
 from factory import status as st
-from factory.runner import FACTORY_MARK, next_log_path
+from factory.runner import FACTORY_MARK, next_log_path, set_state_label
 from factory.timeutil import iso, utc_now, utc_now_iso
 from factory.tracker import Comment, Issue, Tracker, TrackerError
 
 log = logging.getLogger(__name__)
 
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "triage.md"
-DECISIONS = ("accept", "needs-info", "reject")
+DECISIONS = ("accept", "needs-info", "needs-human", "reject")
+ASKING = ("needs-info", "needs-human")
+CATEGORIES = ("bug", "enhancement")
 TRIAGE_TIMEOUT_S = 20 * 60
 MAX_PARSE_CHARS = 50_000
 MAX_QUESTIONS = 5
-TRIAGE_MARK_RE = re.compile(r"<!-- factory:triage (accept|needs-info|reject|error)\b[^>]*-->")
+TRIAGE_MARK_RE = re.compile(r"<!-- factory:triage (accept|needs-info|needs-human|reject|error)\b[^>]*-->")
 RETRY_NOTE = ("\n\nAn earlier attempt did not end with a valid decision. End your reply with exactly one JSON "
               "object with the fields above.\n")
-OUTCOMES = ("accepted", "needs-info", "rejected", "parked", "taken", "skipped", "provider-wait", "env-failure",
+OUTCOMES = ("accepted", "needs-info", "needs-human", "rejected", "parked", "taken", "skipped", "provider-wait", "env-failure",
             "error")
 
 
@@ -55,6 +60,11 @@ class Decision:
     scope: str = ""
     why: str = ""
     questions: list[str] = field(default_factory=list)
+    category: str = ""
+    verified: str = ""
+    where: str = ""
+    blocked_by: list[str] = field(default_factory=list)
+    not_checked: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The decision as a plain dict."""
@@ -93,7 +103,7 @@ def validate_decision(obj: Any) -> Decision:
         raise DecisionError("the decision must be a JSON object")
     decision = str(obj.get("decision") or "").strip().lower().replace("_", "-").replace(" ", "-")
     if decision not in DECISIONS:
-        raise DecisionError("decision must be accept, needs-info or reject")
+        raise DecisionError("decision must be accept, needs-info, needs-human or reject")
     risk = obj.get("risk")
     if risk is None and decision != "accept":
         risk = cfg.DEFAULT_RISK
@@ -109,14 +119,23 @@ def validate_decision(obj: Any) -> Decision:
     if not why.strip():
         raise DecisionError("why is required")
     questions = _str_list(obj.get("questions"), "questions")
-    if decision == "needs-info" and not questions:
-        raise DecisionError("questions are required for needs-info")
+    if decision in ASKING and not questions:
+        raise DecisionError(f"questions are required for {decision}")
+    category = str(obj.get("category") or "").strip().lower()
+    texts = {}
+    for name in ("verified", "where", "not_checked"):
+        value = obj.get(name) or ""
+        if not isinstance(value, str):
+            raise DecisionError(f"{name} must be a string")
+        texts[name] = value.strip()
     return Decision(
         decision=decision, risk=risk,
         surfaces=[s.lower() for s in _str_list(obj.get("surfaces"), "surfaces")],
         sensitive=[s.lower() for s in _str_list(obj.get("sensitive"), "sensitive")],
         scope=scope.strip(), why=why.strip(),
-        questions=questions[:MAX_QUESTIONS] if decision == "needs-info" else [],
+        questions=questions[:MAX_QUESTIONS] if decision in ASKING else [],
+        category=category if category in CATEGORIES else "",
+        blocked_by=_str_list(obj.get("blocked_by"), "blocked_by"), **texts,
     )
 
 
@@ -198,11 +217,15 @@ def issue_file_path(project: str, ticket_id: str) -> Path:
     return cfg.state_dir() / "triage" / project / f"{ticket_id}.md"
 
 
-def build_prompt(ticket_ref: str, description: str, issue_file: Path, retry: bool = False) -> str:
-    """The triage prompt. It names the issue file; the issue's own text never appears in it."""
+def build_prompt(ticket_ref: str, description: str, issue_file: Path, retry: bool = False,
+                 skill_prefix: str = "/") -> str:
+    """The triage prompt: the sdlc-triage invocation, then the factory's terms.
+
+    It names the issue file; the issue's own text never appears in it.
+    """
     template = PROMPT_PATH.read_text(encoding="utf-8")
-    prompt = (template.replace("{ticket_ref}", ticket_ref).replace("{describe}", description)
-              .replace("{issue_file}", str(issue_file)))
+    prompt = (template.replace("{invocation}", f"{skill_prefix}sdlc-triage {ticket_ref}")
+              .replace("{describe}", description).replace("{issue_file}", str(issue_file)))
     return prompt + (RETRY_NOTE if retry else "")
 
 
@@ -222,7 +245,7 @@ def last_triage_mark(comments: list[Comment]) -> tuple[int, str] | None:
 def awaiting_reply(issue: Issue, comments: list[Comment], operator: str, approvers: list[str]) -> bool:
     """True when triage asked (needs-info) or gave up (error) and no one allowed has replied since."""
     last = last_triage_mark(comments)
-    if last is None or last[1] not in ("needs-info", "error"):
+    if last is None or last[1] not in (*ASKING, "error"):
         return False
     return not relevant_comments(issue, comments[last[0] + 1:], operator, approvers)
 
@@ -238,12 +261,31 @@ def _comment_once(tracker: Tracker, number: int, marker: str, body: str) -> None
         tracker.comment(number, f"{marker}\n{body}")
 
 
+def brief(d: Decision) -> str:
+    """The triage brief of the sdlc-triage skill, which lets define start from it instead of repeating the checks."""
+    lines = ["Triage: ready for an agent.",
+             f"- Category: {d.category or 'not stated'}",
+             f"- What is asked: {d.scope}",
+             f"- Verified: {d.verified or 'not stated'}",
+             f"- Where it lives: {d.where or 'not stated'}",
+             f"- Blocked by: {', '.join(d.blocked_by) or 'none'}",
+             f"- Not checked: {d.not_checked or 'nothing noted'}"]
+    return "\n".join(lines)
+
+
 def _accept_body(ref: str, d: Decision) -> str:
     surfaces = ", ".join(d.surfaces) or "none listed"
     sensitive = ", ".join(d.sensitive) or "none"
-    return (f"**Triage: accepted** as {ref}, risk **{d.risk}**.\n\n**Scope**: {d.scope}\n\n**Why**: {d.why}\n\n"
+    return (f"**Triage: accepted** as {ref}, risk **{d.risk}**.\n\n{brief(d)}\n\n**Why**: {d.why}\n\n"
             f"Surfaces: {surfaces}. Sensitive: {sensitive}.\n\n"
-            "The factory writes the spec next and asks you here to approve it.")
+            "The factory writes the spec next. It asks you here only for a decision that is important and "
+            "that it is not confident about.")
+
+
+def _needs_human_body(d: Decision) -> str:
+    questions = "\n".join(f"{i}. {q}" for i, q in enumerate(d.questions, 1))
+    return (f"**Triage: this needs your call** before the factory takes it on.\n\n{questions}\n\n{d.why}\n\n"
+            "Reply on this issue; the factory triages it again after a reply.")
 
 
 def _needs_info_body(d: Decision) -> str:
@@ -285,7 +327,7 @@ def _ledger(project: str, ticket_id: str, number: int, host: str, attempt: int, 
         "duration_s": round(result.duration_s, 1) if result else 0.0,
         "exit_code": result.exit_code if result else None, "log": str(log_path), "findings_open": 0,
         "note": note[:500], "issue": number,
-        "questions": decision.questions if decision and decision.decision == "needs-info" else [],
+        "questions": decision.questions if decision and decision.decision in ASKING else [],
     })
 
 
@@ -342,13 +384,17 @@ def triage_issue(
         except cfg.ConfigError as exc:
             return TriageOutcome("error", ticket_id, detail=str(exc), cost_usd=cost, runs=runs)
         agent_spec = eff["agents"][choice.agent]
-        prompt = build_prompt(ref, tracker.describe(number), issue_file, retry=attempt > 1)
+        prompt = build_prompt(ref, tracker.describe(number), issue_file, retry=attempt > 1,
+                              skill_prefix=str(agent_spec.get("skill_prefix", "/")))
         log_path = next_log_path(project, ticket_id, "triage")
         if on_start:
             on_start("triage", choice)
         started = utc_now()
+        events.emit("step-started", project, ticket_id, config=eff, step="triage", ref=ref,
+                    detail=f"{choice.agent} {choice.model} {choice.effort}")
         result = agents.run_agent(agent_spec, choice.model, choice.effort, prompt, cwd=checkout, log_path=log_path,
-                                  timeout_s=timeout_s, prices=eff.get("prices_usd_per_mtok"), env=env)
+                                  timeout_s=timeout_s, prices=eff.get("prices_usd_per_mtok"), env=env,
+                                  launch=launch.for_step(eff, project, ticket_id, "triage", log_path))
         runs += 1
         cost += result.cost_usd
         problem = ""
@@ -369,6 +415,8 @@ def triage_issue(
                 label, problem = "invalid", f"the triage agent's answer was not a valid decision ({exc})"
         _ledger(project, ticket_id, number, host, attempt, choice, result, label, started, log_path,
                 decision.why if decision else (problem or result.error), decision)
+        events.emit("step-finished", project, ticket_id, config=eff, step="triage", ref=ref,
+                    detail=f"{label}, ${result.cost_usd:.2f}")
         if result.env_failure:
             return TriageOutcome("env-failure", ticket_id, detail=result.error, cost_usd=cost, runs=runs)
         if result.provider_wait:
@@ -379,24 +427,36 @@ def triage_issue(
             break
         problems.append(problem)
 
+    url = tracker.issue_url(number)
+
+    def ask(kind: str, state: str, body: str, detail: str) -> TriageOutcome:
+        marker = _marker(kind, ticket_id, tracker.comments(number))
+        _comment_once(tracker, number, marker, body)
+        set_state_label(tracker, number, labels, state)
+        # The reporter is often the operator: then a question for the reporter is a question for them.
+        mine = issue.author and issue.author.lower() in {a.lower() for a in (operator, *approvers) if a}
+        if state == "needs_you" or (state == "needs_info" and mine):
+            events.emit("needs-you", project, ticket_id, config=eff, step="triage", ref=ref, issue=number, url=url,
+                        detail=detail)
+        return TriageOutcome("parked" if kind == "error" else kind, ticket_id, decision, detail=detail,
+                             cost_usd=cost, runs=runs)
+
     try:
         if decision is None:
             reason = problems[-1] if problems else "no decision"
-            _comment_once(tracker, number, _marker("error", ticket_id, tracker.comments(number)),
-                          _error_body(f"{reason}, twice"))
-            tracker.add_labels(number, [labels["needs_you"]])
-            return TriageOutcome("parked", ticket_id, detail=reason, cost_usd=cost, runs=runs)
+            return ask("error", "needs_you", _error_body(f"{reason}, twice"), reason)
         if decision.decision == "accept":
             return _accept(config, project, number, tracker, entry, checkout, base, ticket_id, ref, host,
                            decision, data, cost, runs)
+        count = f"{len(decision.questions)} question{'s' if len(decision.questions) != 1 else ''}"
         if decision.decision == "needs-info":
-            _comment_once(tracker, number, _marker("needs-info", ticket_id, tracker.comments(number)),
-                          _needs_info_body(decision))
-            tracker.add_labels(number, [labels["needs_you"]])
-            return TriageOutcome("needs-info", ticket_id, decision, cost_usd=cost, runs=runs)
+            return ask("needs-info", "needs_info", _needs_info_body(decision), f"triage asked the reporter {count}")
+        if decision.decision == "needs-human":
+            return ask("needs-human", "needs_you", _needs_human_body(decision), f"triage, {count}")
         _comment_once(tracker, number, f"<!-- factory:triage reject {ticket_id} -->",
                       _reject_body(decision, labels["queue"]))
-        tracker.remove_labels(number, [labels["queue"], labels["needs_you"]])
+        tracker.remove_labels(number, [labels["queue"]])
+        set_state_label(tracker, number, labels, None)
         return TriageOutcome("rejected", ticket_id, decision, cost_usd=cost, runs=runs)
     except TrackerError as exc:
         log.warning("triage of %s: %s", ticket_id, exc)
@@ -404,10 +464,22 @@ def triage_issue(
         return TriageOutcome(kind, ticket_id, decision, detail=str(exc), cost_usd=cost, runs=runs)
 
 
+def blocking_issues(blocked_by: list[str]) -> list[int]:
+    """Issue numbers of this repository named in triage's `blocked_by` (`#12`, `GH-12`, `issue 12`)."""
+    found: list[int] = []
+    for item in blocked_by:
+        for match in re.finditer(r"(?:#|\bgh-|\blocal-|\bissue\s+)(\d+)\b", item, re.IGNORECASE):
+            number = int(match.group(1))
+            if number not in found:
+                found.append(number)
+    return found
+
+
 def factory_json(ticket_id: str, number: int, project: str, repo: str, host: str, d: Decision) -> dict[str, Any]:
     """The `factory.json` written at accept."""
     return {"ticket": ticket_id, "issue": number, "project": project, "repo": repo, "owner_host": host,
             "risk": d.risk, "surfaces": d.surfaces, "sensitive": d.sensitive, "scope": d.scope,
+            "blocked_by": [n for n in blocking_issues(d.blocked_by) if n != number],
             "created_at": utc_now_iso()}
 
 
@@ -425,7 +497,9 @@ def _accept(config: dict[str, Any], project: str, number: int, tracker: Tracker,
                                  cost_usd=cost, runs=runs)
         directory = worktree / st.ticket_dir(ticket_id)
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "ticket.md").write_text(data, encoding="utf-8")
+        (directory / "ticket.md").write_text(
+            data + f"\n## Triage brief\n\nWritten by the factory's triage step ({host}), not by the reporter.\n\n"
+                   f"{brief(decision)}\n- Risk: {decision.risk}\n", encoding="utf-8")
         meta = factory_json(ticket_id, number, project, entry.get("repo") or project, host, decision)
         (directory / "factory.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         rels = [f"{st.ticket_dir(ticket_id)}/ticket.md", f"{st.ticket_dir(ticket_id)}/factory.json"]
@@ -443,8 +517,9 @@ def _accept(config: dict[str, Any], project: str, number: int, tracker: Tracker,
                              cost_usd=cost, runs=runs)
     try:
         _comment_once(tracker, number, f"<!-- factory:triage accept {ticket_id} -->", _accept_body(ref, decision))
-        tracker.add_labels(number, [labels["running"]])
-        tracker.remove_labels(number, [labels["needs_you"]])
+        set_state_label(tracker, number, labels, "running")
+        if labels.get("proposed") in tracker.get_issue(number).labels:
+            tracker.remove_labels(number, [labels["proposed"]])  # someone queued a proposed follow-up
     except TrackerError as exc:
         log.warning("accepted %s, but telling the issue failed: %s", ticket_id, exc)
     return TriageOutcome("accepted", ticket_id, decision, cost_usd=cost, runs=runs)

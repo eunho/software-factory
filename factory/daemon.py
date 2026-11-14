@@ -25,10 +25,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from factory import __version__, gitops, ledger, proc, retro, runner, triage
+from factory import __version__, events, gitops, launch, ledger, retro, runner, triage
 from factory import config as cfg
 from factory import status as st
-from factory.timeutil import utc_now_iso
+from factory.timeutil import parse_time, utc_now, utc_now_iso
 from factory.tracker import Issue, Tracker, TrackerError, make_tracker
 
 log = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ class Job:
     """One piece of due work: triage an issue, or advance a ticket."""
 
     project: str
-    kind: str  # "triage" | "advance"
+    kind: str  # "triage" | "advance" | "adopt" (take over a ticket started by hand, then advance it)
     issue: int
     ticket_id: str
     step: str | None = None  # the step expected to run first, until the real one starts
@@ -179,6 +179,8 @@ class ParkedEntry:
     detail: str
     at: str
     head: str | None = None
+    issue: int | None = None
+    reminded: bool = False
 
 
 @dataclass
@@ -377,6 +379,14 @@ class Daemon:
             if key in self.running:
                 return None
         meta = _json_or_none(gitops.read_branch_file(checkout, tid, f"{st.ticket_dir(tid)}/factory.json"))
+        if meta is None and number in open_queue and labels["done"] not in tracker.get_issue(number).labels:
+            # Started by hand, then given the queue label: hand it to the factory.
+            try:
+                status = st.read_status_from_origin(checkout, tid)
+            except st.StatusError:
+                status = None
+            if status is not None:
+                return Job(project, "adopt", number, tid, step=expected_step(status))
         if (meta or {}).get("owner_host") != self.host:
             with self._lock:
                 self.parked.pop(key, None)
@@ -400,7 +410,23 @@ class Daemon:
             return None  # closed, or the queue label was removed: leave it alone
         if parked is not None and not self._unparked(project, eff, tracker, checkout, key, number, parked):
             return None
+        if status is None and self._blocked(tracker, meta):
+            return None  # define waits until the tickets it builds on are closed
         return Job(project, "advance", number, tid, step=expected_step(status))
+
+    @staticmethod
+    def _blocked(tracker: Tracker, meta: dict[str, Any] | None) -> bool:
+        """True while an issue in factory.json's `blocked_by` is still open."""
+        for number in (meta or {}).get("blocked_by") or []:
+            try:
+                if tracker.get_issue(int(number)).state == "open":
+                    return True
+            except TrackerError as exc:
+                if exc.env:
+                    raise
+            except (TypeError, ValueError):
+                continue
+        return False
 
     def _unparked(self, project: str, eff: dict[str, Any], tracker: Tracker, checkout: Path, key: Key,
                   number: int, parked: ParkedEntry) -> bool:
@@ -439,7 +465,7 @@ class Daemon:
             with self._lock:
                 if key in self.running or self.wait_until.get(key, 0) > now:
                     continue
-            if labels["needs_you"] in issue.labels:
+            if {labels.get("needs_you"), labels.get("needs_info")} & set(issue.labels):
                 comments = tracker.comments(issue.number)
                 if triage.awaiting_reply(issue, comments, tracker.operator(), approvers):
                     continue
@@ -550,7 +576,7 @@ class Daemon:
         try:
             result = self.execute(job)
             self.record(job, result)
-            if job.kind == "advance":
+            if job.kind in ("advance", "adopt"):
                 self.after_advance(job, result)
         except Exception:
             log.exception("%s %s: %s failed", job.project, job.ticket_id, job.kind)
@@ -581,6 +607,10 @@ class Daemon:
             return triage.triage_issue(self.config, job.project, job.issue, tracker, host=self.host, env=self.env,
                                        timeout_s=self.triage_timeout_s, on_start=self._starter(job.key))
         ticket = runner.make_ticket(self.config, job.project, job.issue, tracker)
+        if job.kind == "adopt":
+            taken = runner.adopt(cfg.effective_config(self.config, job.project), ticket, tracker, self.host)
+            if taken != "adopted":
+                return runner.Outcome("held", detail=f"not adopted: {taken}")
         ctx = runner.RunContext(config=self.config, ticket=ticket, tracker=tracker, host=self.host,
                                 should_stop=self.stopping.is_set, run_timeout_s=self.run_timeout_s, env=self.env,
                                 on_start=self._starter(job.key))
@@ -593,7 +623,7 @@ class Daemon:
         line = result.line() if isinstance(result, runner.Outcome) else f"{kind}: {result.detail}".rstrip(": ")
         log.info("%s %s %s: %s", job.project, job.ticket_id, job.kind, line)
         head = None
-        if job.kind == "advance" and kind == "parked":
+        if job.kind in ("advance", "adopt") and kind == "parked":
             try:
                 head = _branch_head(cfg.project_path(self.config, job.project), job.ticket_id)
             except cfg.ConfigError:
@@ -609,14 +639,21 @@ class Daemon:
                 self.wait_until[key] = self.clock() + wait
             else:
                 self.wait_until.pop(key, None)
-            if job.kind == "advance":
+            if job.kind in ("advance", "adopt"):
                 if kind == "parked":
+                    known = self.parked.get(key)
                     self.parked[key] = ParkedEntry(str(result.reason or "error"), result.phase, result.detail,
-                                                   utc_now_iso(), head)
+                                                   known.at if known and known.head == head else utc_now_iso(),
+                                                   head, job.issue, bool(known and known.reminded))
                 else:
                     self.parked.pop(key, None)
                 if kind == "done":
                     self.finished.add(key)
+        if kind in ("env-failure", "error") or (kind == "parked" and getattr(result, "reason", None) == "error"
+                                                 and job.kind in ("advance", "adopt")):
+            # A park for `error` already told the issue; this tells whoever follows the events.
+            events.emit("failed", job.project, job.ticket_id, config=self.config, step=job.step,
+                        issue=job.issue, detail=f"{kind}: {result.detail}"[:300])
         if kind == "env-failure":
             self._check_breaker(f"{job.project} {job.ticket_id}: {result.detail}")
 
@@ -643,6 +680,8 @@ class Daemon:
             trip_breaker(reason, count, self.host)
             self._breaker_seen = True
             log.error("breaker tripped: %s (factory resume clears it)", reason)
+            events.emit("failed", None, None, config=self.config,
+                        detail=f"the breaker tripped ({reason}); run `factory resume` once the cause is fixed")
 
     # ------------------------------------------------------------ watchdog
 
@@ -664,6 +703,7 @@ class Daemon:
                 self.ci_red.discard(project)
                 self._event(project, "ci-green", f"base branch {base} CI is green again: dispatch resumed")
 
+        self._remind()
         waiting = [p for p in self.projects() if self.due_jobs(p)]
         with self._lock:
             busy = bool(self.running)
@@ -684,8 +724,30 @@ class Daemon:
             self._idle_reported = False
         self.save_state()
 
+    def _remind(self) -> None:
+        """Ping once more about a ticket that has waited for a person longer than `notify.remind_hours`."""
+        hours = float((self.config.get("notify") or {}).get("remind_hours") or 0)
+        if hours <= 0:
+            return
+        now = utc_now()
+        with self._lock:
+            due = [(key, entry) for key, entry in self.parked.items()
+                   if not entry.reminded and (at := parse_time(entry.at)) is not None
+                   and (now - at).total_seconds() >= hours * 3600]
+            for _key, entry in due:
+                entry.reminded = True
+        for (project, tid), entry in due:
+            url = None
+            try:
+                url = self.tracker(project).issue_url(entry.issue) if entry.issue else None
+            except (cfg.ConfigError, TrackerError):
+                pass
+            events.emit("reminder", project, tid, config=self.config, step=entry.phase, issue=entry.issue, url=url,
+                        detail=f"{entry.reason}, waiting since {entry.at}")
+
     def _event(self, project: str, result: str, note: str) -> None:
         log.warning("%s: %s", project, note)
+        events.emit("failed" if result == "ci-red" else "info", project, None, config=self.config, detail=note)
         ledger.append({"host": self.host, "project": project, "ticket": None, "kind": "event", "step": None,
                        "result": result, "cost_usd": 0.0, "duration_s": 0.0, "note": note})
 
@@ -748,7 +810,7 @@ class Daemon:
         self.stopping.set()
         self.wake.set()
         if not self.wait_idle(timeout=grace_s):
-            count = proc.terminate_all()
+            count = launch.terminate_all()
             log.warning("terminated %d agent process group(s) after %.0fs", count, grace_s)
             self.wait_idle(timeout=30)
         self.close()

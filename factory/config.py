@@ -2,7 +2,7 @@
 
 Merge order, later wins: `config/defaults.json` < `$FACTORY_HOME/config.json` <
 the project's entry in `projects` (its `steps`, `risk_overrides`, `limits`,
-`approvers`) < per-run overrides. Objects merge key by key; lists and scalars
+`approvers`, `autonomy`) < per-run overrides. Objects merge key by key; lists and scalars
 replace.
 """
 from __future__ import annotations
@@ -22,12 +22,12 @@ log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS_PATH = REPO_ROOT / "config" / "defaults.json"
 
-STEPS = ("triage", "define", "plan", "build", "verify", "review", "ship", "retro")
+STEPS = ("triage", "define", "plan", "build", "verify", "review", "ship", "retro", "answer")
 RISKS = ("low", "medium", "high")
 DEFAULT_RISK = "medium"
 JUDGE_STEPS = ("verify", "review")
 # Keys of a project entry that merge over the global config.
-PROJECT_MERGE_KEYS = ("steps", "risk_overrides", "limits", "approvers")
+PROJECT_MERGE_KEYS = ("steps", "risk_overrides", "limits", "approvers", "autonomy")
 
 
 class ConfigError(Exception):
@@ -82,6 +82,11 @@ def logs_dir() -> Path:
 def ledger_dir() -> Path:
     """`$FACTORY_HOME/ledger`: one JSONL file per project."""
     return factory_home() / "ledger"
+
+
+def events_path() -> Path:
+    """`$FACTORY_HOME/events.jsonl`: one line per thing that happened, for `factory events` and the notify hook."""
+    return factory_home() / "events.jsonl"
 
 
 def ticket_log_dir(project: str, ticket_id: str) -> Path:

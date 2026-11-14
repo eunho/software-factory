@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory.proc import run_process
+from factory import launch as launch_mod
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,9 @@ You run unattended: never wait at a prompt. Anything only a human can decide
 goes into status.json as a question with your recommendation, and the run ends
 blocked. Never start other agents or terminals and never invoke
 sdlc-orchestrate. Set run.agent and run.model from what you actually are.
-The label for agent-ready tickets in this tracker is `{label}`.
+The label for agent-ready tickets in this tracker is `{label}`: put it on every
+ticket you create, together with any label the skill names. The factory keeps
+this ticket's own state label in step with status.json, so setting it is optional.
 """
 
 
@@ -116,17 +118,26 @@ def _json_values(text: str) -> list[Any]:
 
 
 def parse_claude_json(stdout: str) -> ParsedOutput:
-    """`claude -p --output-format json`: one object with `total_cost_usd`, `is_error`, `result`."""
+    """`claude -p` with `--output-format json` (one object) or `stream-json` (one event per line, the last a result).
+
+    Either way the result object carries `total_cost_usd`, `is_error` and `result`.
+    """
     obj: Any = None
     try:
         obj = json.loads(stdout)
     except (json.JSONDecodeError, ValueError):
-        values = _json_values(stdout)
-        obj = values[-1] if values else None
+        obj = _json_values(stdout)
     if isinstance(obj, list):  # a stream of events: take the result event
         results = [v for v in obj if isinstance(v, dict) and v.get("type") == "result"]
-        obj = results[-1] if results else None
+        dicts = [v for v in obj if isinstance(v, dict)]
+        obj = results[-1] if results else (dicts[-1] if dicts and "result" in dicts[-1] else None)
     if not isinstance(obj, dict):
+        events = [v for v in _json_values(stdout) if isinstance(v, dict)]
+        if events:
+            # A stream cut off before its result: keep only error events, never the transcript, whose tool
+            # output can contain "429" or "quota" and would be read as a provider wait.
+            errors = [str(v.get("error") or v.get("message") or "") for v in events if v.get("type") == "error"]
+            return ParsedOutput(error_text="\n".join(e for e in errors if e))
         return ParsedOutput(error_text=stdout[-TAIL_CHARS:])
     cost = obj.get("total_cost_usd", obj.get("cost_usd", 0)) or 0
     result = obj.get("result")
@@ -215,10 +226,14 @@ def run_agent(
     timeout_s: float,
     prices: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
+    launch: launch_mod.Launch | None = None,
 ) -> RunResult:
-    """Run one agent process to completion (or timeout) and read its result."""
+    """Run one agent process to completion (or timeout) and read its result.
+
+    `launch` says whether it runs directly or in an hc terminal (default: directly).
+    """
     argv = build_command(agent, model, effort, prompt)
-    proc = run_process(argv, cwd=cwd, timeout_s=timeout_s, log_path=log_path, env=env)
+    proc = launch_mod.run(argv, cwd=cwd, timeout_s=timeout_s, log_path=log_path, env=env, launch=launch)
     if proc.spawn_error:
         return RunResult(
             exit_code=None, timed_out=False, cost_usd=0.0, final_message="", duration_s=proc.duration_s,
