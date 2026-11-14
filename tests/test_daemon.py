@@ -5,7 +5,7 @@ import threading
 import time
 from contextlib import redirect_stderr, redirect_stdout
 
-from helpers import FactoryTestCase, make_repo, run_git, stub_agents
+from helpers import FactoryTestCase, make_repo, run_git, stub_agents, write
 
 from factory import cli, gitops, ledger, proc, runner
 from factory import config as cfg
@@ -26,7 +26,8 @@ def save_config(checkout, extra=None, project_extra=None):
     steps = {step: {"agent": "stub-a", "model": "m-1", "effort": "medium"} for step in cfg.STEPS}
     steps["verify"] = {"agent": "stub-b", "model": "m-2", "effort": "medium"}
     steps["review"] = {"agent": "stub-b", "model": "m-2", "effort": "high"}
-    data = {"agents": stub_agents(), "steps": steps,
+    data = {"agents": stub_agents(), "steps": steps, "autonomy": {"answers": "human"},
+            "followups": "propose",
             "projects": {"app": {"repo": "owner/app", "path": str(checkout), "tracker": "local", "operator": "eunho",
                                  **(project_extra or {})}}}
     if extra:
@@ -71,12 +72,12 @@ class EndToEndTest(DaemonGitTestCase):
         started = d.tick(wait=True)
         self.assertEqual([(j.kind, j.ticket_id) for j in started], [("triage", "local-1")])
         self.assertTrue(gitops.remote_branch_exists(self.checkout, "local-1"))
-        self.assertIn("factory:running", self.tracker.get_issue(1).labels)
+        self.assertIn("in-progress", self.tracker.get_issue(1).labels)
 
         started = d.tick(wait=True)
         self.assertEqual([(j.kind, j.ticket_id) for j in started], [("advance", "local-1")])
         self.assertEqual(d.parked[("app", "local-1")].reason, "spec-approval")
-        self.assertIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertIn("ready-for-human", self.tracker.get_issue(1).labels)
         self.assertRegex(self.tracker.comments(1)[-1].body, r"^<!-- factory:block define \d+ -->")
 
         # Parked: nothing runs, nothing is commented again.
@@ -483,3 +484,47 @@ class ServeTest(FactoryTestCase):
         state = daemon_mod.read_state()
         self.assertEqual(state["running"], [])
         self.assertTrue(state["updated_at"] <= utc_now_iso())
+
+
+class HandoverTest(DaemonGitTestCase):
+    def start_by_hand(self, number):
+        """A person ran a phase by hand: the ticket branch has status.json and no factory.json."""
+        other = self.tmp / "by-hand"
+        run_git(self.tmp, "clone", "-q", str(self.bare), str(other))
+        run_git(other, "checkout", "-q", "-b", f"local-{number}")
+        status = {"ticket": f"local-{number}", "phase": "define", "status": "pass", "next": "plan",
+                  "attempts": {"define": 1}, "findings": [], "questions": [], "summary": "spec written by hand"}
+        write(other / f"docs/sdlc/local-{number}/status.json", json.dumps(status) + "\n")
+        write(other / f"docs/sdlc/local-{number}/spec.md", "# spec\n")
+        run_git(other, "add", "-A")
+        run_git(other, "commit", "-q", "-m", "define by hand")
+        run_git(other, "push", "-q", "origin", f"local-{number}")
+
+    def test_a_ticket_started_by_hand_is_adopted_when_it_gets_the_queue_label(self):
+        self.tracker.create_issue("Export", "body", [], author="eunho")
+        self.start_by_hand(1)
+        d = self.daemon()
+        self.assertEqual(d.tick(wait=True), [])  # no queue label: left to the person
+        self.tracker.add_labels(1, ["factory"])
+        started = d.tick(wait=True)
+        self.assertEqual([(j.kind, j.ticket_id) for j in started], [("adopt", "local-1")])
+        gitops.fetch(self.checkout)
+        meta = json.loads(gitops.read_branch_file(self.checkout, "local-1", "docs/sdlc/local-1/factory.json"))
+        self.assertEqual((meta["owner_host"], meta["adopted"], meta["risk"]), ("testhost", True, "medium"))
+        self.assertIn("plan", [c["phase"] for c in self.calls()])  # it went on from where the person left it
+        self.assertNotIn("define", [c["phase"] for c in self.calls()])
+        self.assertTrue(any("factory:adopt local-1" in c.body for c in self.tracker.comments(1)))
+
+    def test_define_waits_for_open_blockers(self):
+        self.tracker.create_issue("Base", "body", [], author="alice")
+        self.tracker.create_issue("On top", "body", ["factory"], author="alice")
+        self.set_scenario({"triage": [{"decision": {"decision": "accept", "risk": "low", "scope": "s", "why": "w",
+                                                    "blocked_by": ["#1 must merge first"]}}]})
+        d = self.daemon()
+        d.tick(wait=True)  # triage
+        gitops.fetch(self.checkout)
+        meta = json.loads(gitops.read_branch_file(self.checkout, "local-2", "docs/sdlc/local-2/factory.json"))
+        self.assertEqual(meta["blocked_by"], [1])
+        self.assertEqual(d.tick(wait=True), [])
+        self.tracker.set_state(1, "closed")
+        self.assertEqual([j.kind for j in d.tick(wait=True)], ["advance"])

@@ -60,7 +60,7 @@ class ColumnRulesTest(FactoryTestCase):
             ("parked by the daemon", entry(status("verify", "fail", "build"), parked="attempt-cap"),
              ("needs_you", "fail", False, "attempt-cap")),
             ("parked: budget, from the label", entry(status("review", "fail", "build"), cost=30,
-                                                     labels=["factory", "factory:needs-you"]),
+                                                     labels=["factory", "ready-for-human"]),
              ("needs_you", "fail", False, "budget")),
             ("waiting for the merge", entry(status("ship", "pass", "done"), pr=unmerged),
              ("needs_you", "pass", False, "merge")),
@@ -108,7 +108,7 @@ class ColumnRulesTest(FactoryTestCase):
                          host="mbp", labels=LABELS, max_attempts=3, now=NOW)
         self.assertEqual(cell(e), ("queue", "triage", True, None))
         self.assertEqual(e["run"]["host"], "mbp")
-        waiting = Issue(4, "Slow page", "b", "alice", ["factory", "factory:needs-you"], "open", None, "t", "u")
+        waiting = Issue(4, "Slow page", "b", "alice", ["factory", "ready-for-human"], "open", None, "t", "u")
         view = LedgerView(steps=[], last_triage={"result": "needs-info", "note": "Which page?",
                                                  "questions": ["Which page?", "How slow?"]})
         e = queue_ticket(project="app", ticket_id="gh-4", issue=waiting, issue_url="u", view=view, running=None,
@@ -137,7 +137,8 @@ class BoardBuildTest(FactoryTestCase):
         self.checkout, _ = make_repo(self.tmp)
         steps = {step: {"agent": "stub-a", "model": "m-1", "effort": "medium"} for step in cfg.STEPS}
         steps["verify"] = steps["review"] = {"agent": "stub-b", "model": "m-2", "effort": "medium"}
-        cfg.save_user_config({"agents": stub_agents(), "steps": steps, "projects": {
+        cfg.save_user_config({"agents": stub_agents(), "steps": steps, "autonomy": {"answers": "human"},
+            "followups": "propose", "projects": {
             "app": {"repo": "owner/app", "path": str(self.checkout), "tracker": "local", "operator": "eunho"}}})
         self.config = cfg.load_config()
         self.tracker = make_tracker(self.config, "app")
@@ -176,7 +177,7 @@ class BoardBuildTest(FactoryTestCase):
         one = tickets["local-1"]
         self.assertEqual(one["title"], "Export orders as CSV")
         self.assertEqual(one["owner_host"], "testhost")
-        self.assertEqual(one["artifacts"], ["ticket.md", "define.md"])
+        self.assertEqual(one["artifacts"], ["ticket.md", "define.md", "live.log"])
         self.assertEqual([(s["step"], s["result"]) for s in one["steps"]], [("triage", "accept"),
                                                                             ("define", "blocked")])
         self.assertEqual(one["questions"][0]["id"], "q1")

@@ -68,7 +68,7 @@ class HappyPathTest(RunnerTestCase):
         self.assertIn("**q1**: Export CSV or JSON?", comments[0].body)
         self.assertIn("Recommended: CSV", comments[0].body)
         self.assertIn("Reply `approved`", comments[0].body)
-        self.assertIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertIn("ready-for-human", self.tracker.get_issue(1).labels)
 
         # Advancing again without an answer runs nothing and does not comment twice.
         again = self.advance()
@@ -100,7 +100,7 @@ class HappyPathTest(RunnerTestCase):
         self.assertEqual(done.steps, [])
         labels = self.tracker.get_issue(1).labels
         self.assertIn("factory:done", labels)
-        self.assertNotIn("factory:needs-you", labels)
+        self.assertNotIn("ready-for-human", labels)
         self.assertFalse(self.ticket.worktree.exists())
         self.assertFalse(gitops.local_branch_exists(self.checkout, tid))
         self.assertTrue(gitops.remote_branch_exists(self.checkout, tid))
@@ -169,7 +169,7 @@ class LoopTest(RunnerTestCase):
         body = self.tracker.comments(1)[-1].body
         self.assertIn("<!-- factory:block build", body)
         self.assertIn("**v1** (blocker): verify found a problem", body)
-        self.assertIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertIn("ready-for-human", self.tracker.get_issue(1).labels)
         # parked again without running anything
         self.assertEqual(self.advance().steps, [])
         # a human reply resets the cap
@@ -332,7 +332,7 @@ class HelpersTest(RunnerTestCase):
         gitops.ensure_worktree(self.checkout, self.ticket.ticket_id, "main")
         first = relay_answers(self.ticket, self.tracker, self.config)
         self.assertEqual(len(first.relayed), 1)
-        self.assertNotIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertNotIn("ready-for-human", self.tracker.get_issue(1).labels)
         second = relay_answers(self.ticket, self.tracker, self.config)
         self.assertEqual(second.relayed, [])
         answers = self.origin_file("answers.md")

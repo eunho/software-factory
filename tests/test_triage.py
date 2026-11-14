@@ -94,7 +94,7 @@ class TriageStepTest(FactoryTestCase):
         for secret in ("Export orders as CSV", "SECRET-BODY", "AUTHOR-NOTE", "OPERATOR-NOTE", "MALLORY-NOTE"):
             self.assertNotIn(secret, call["prompt"])
             self.assertFalse(any(secret in arg for arg in call["argv"]))
-        self.assertEqual(call["first_line"], "Triage LOCAL-1 for the software factory.")
+        self.assertEqual(call["first_line"], "/sdlc-triage LOCAL-1")
         self.assertEqual(os.path.realpath(call["cwd"]), os.path.realpath(self.checkout))
         self.assertEqual(call["issue_file"], str(self.home / "state" / "triage" / "app" / "local-1.md"))
         data = call["issue_text"]
@@ -113,7 +113,10 @@ class TriageStepTest(FactoryTestCase):
                           "scope": ACCEPT["scope"]})
         self.assertTrue(meta["created_at"].endswith("Z"))
         ticket_md = gitops.read_branch_file(self.checkout, "local-1", "docs/sdlc/local-1/ticket.md")
-        self.assertEqual(ticket_md, data)
+        self.assertTrue(ticket_md.startswith(data))
+        self.assertIn("## Triage brief", ticket_md)
+        self.assertIn("Triage: ready for an agent.", ticket_md[len(data):])
+        self.assertEqual(triage.title_from_ticket_md(ticket_md), "Export orders as CSV")
         subject = run_git(self.checkout, "log", "-1", "--format=%s", "origin/local-1").strip()
         self.assertEqual(subject, "chore(sdlc): triage local-1")
         base = gitops.head(self.checkout, "origin/main")
@@ -122,7 +125,7 @@ class TriageStepTest(FactoryTestCase):
         comment = self.tracker.comments(1)[-1]
         self.assertTrue(comment.body.startswith("<!-- factory:triage accept local-1 -->"))
         self.assertIn("risk **high**", comment.body)
-        self.assertIn("factory:running", self.tracker.get_issue(1).labels)
+        self.assertIn("in-progress", self.tracker.get_issue(1).labels)
 
         record = ledger.read_records("app")[-1]
         self.assertEqual((record["kind"], record["step"], record["result"], record["ticket"], record["issue"]),
@@ -144,7 +147,7 @@ class TriageStepTest(FactoryTestCase):
                            {"raw": "```json\n{\"decision\": \"maybe\", \"why\": \"x\"}\n```"}])
         outcome = self.run_triage()
         self.assertEqual(outcome.kind, "parked")
-        self.assertIn("decision must be accept, needs-info or reject", outcome.detail)
+        self.assertIn("decision must be accept, needs-info, needs-human or reject", outcome.detail)
         calls = self.calls()
         self.assertEqual(len(calls), 2)
         self.assertNotIn("earlier attempt", calls[0]["prompt"])
@@ -154,7 +157,7 @@ class TriageStepTest(FactoryTestCase):
         self.assertEqual(records[1]["effort"], "high")  # the retry escalates like any second attempt
         comment = self.tracker.comments(1)[-1]
         self.assertTrue(comment.body.startswith("<!-- factory:triage error local-1 1 -->"))
-        self.assertIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertIn("ready-for-human", self.tracker.get_issue(1).labels)
         self.assertFalse(gitops.remote_branch_exists(self.checkout, "local-1"))
 
         issue, comments = self.tracker.get_issue(1), self.tracker.comments(1)
@@ -171,7 +174,8 @@ class TriageStepTest(FactoryTestCase):
         body = self.tracker.comments(1)[-1].body
         self.assertTrue(body.startswith("<!-- factory:triage needs-info local-1 1 -->"))
         self.assertIn("1. Which page?\n2. How fast is fast enough?", body)
-        self.assertIn("factory:needs-you", self.tracker.get_issue(1).labels)
+        self.assertIn("needs-info", self.tracker.get_issue(1).labels)
+        self.assertNotIn("ready-for-human", self.tracker.get_issue(1).labels)
         record = ledger.read_records("app")[-1]
         self.assertEqual((record["result"], record["questions"]), ("needs-info", ["Which page?",
                                                                                "How fast is fast enough?"]))
@@ -190,8 +194,8 @@ class TriageStepTest(FactoryTestCase):
         self.assertIn("> REPLY: the orders page, under one second", self.calls()[1]["issue_text"])
         self.assertNotIn("REPLY", self.calls()[1]["prompt"])
         labels = self.tracker.get_issue(1).labels
-        self.assertNotIn("factory:needs-you", labels)
-        self.assertIn("factory:running", labels)
+        self.assertNotIn("ready-for-human", labels)
+        self.assertIn("in-progress", labels)
 
     def test_reject_removes_the_queue_label(self):
         self.set_scenario([{"decision": {"decision": "reject", "why": "Too broad; split it per page."}}])

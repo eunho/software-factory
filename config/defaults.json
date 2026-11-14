@@ -3,7 +3,7 @@
     "claude": {
       "family": "anthropic",
       "cmd": ["claude", "-p", "--model", "{model}", "--effort", "{effort}",
-              "--dangerously-skip-permissions", "--output-format", "json"],
+              "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"],
       "skill_prefix": "/",
       "output": "claude-json"
     },
@@ -23,7 +23,8 @@
     "verify": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "medium" },
     "review": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "high" },
     "ship":   { "agent": "claude", "model": "claude-sonnet-5-5", "effort": "medium" },
-    "retro":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" }
+    "retro":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" },
+    "answer": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "medium" }
   },
   "risk_overrides": {
     "low":  { "define": { "model": "claude-opus-5-5" },
@@ -46,10 +47,13 @@
     "ticket_budget_usd": 25, "day_budget_usd": 100,
     "breaker_env_failures": 2, "provider_wait_seconds": 900
   },
-  "labels": { "queue": "factory", "needs_you": "factory:needs-you",
-              "running": "factory:running", "done": "factory:done",
-              "proposed": "factory:proposed" },
-  "followups": "propose",
+  "labels": { "queue": "factory", "needs_info": "needs-info",
+              "needs_you": "ready-for-human", "running": "in-progress",
+              "done": "factory:done", "proposed": "factory:proposed" },
+  "autonomy": { "answers": "auto", "human_risks": ["high"], "max_answers_per_phase": 3 },
+  "launcher": "auto",
+  "notify": { "command": null, "events": ["needs-you", "done", "failed"], "remind_hours": 24 },
+  "followups": "execute",
   "retro": "auto",
   "protected_paths": ["docs/sdlc/config.json", ".github/workflows/*"],
   "poll_seconds": 60,

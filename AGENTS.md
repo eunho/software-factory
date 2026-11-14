@@ -2,8 +2,10 @@
 
 An always-on runtime that takes GitHub issues through
 triage → define → plan → build → gate → verify → review → ship using the
-`sdlc-*` skills (https://github.com/eunho/skills). A person approves each spec;
-the rest runs unattended.
+`sdlc-*` skills (https://github.com/eunho/skills). It runs unattended and
+answers for the operator where a phase stops to ask, unless the question is
+important and uncertain, needs something only a person can do, or the ticket
+is high risk.
 
 - `docs/DESIGN.md`: the contract between modules, the config shape, the board
   JSON. Read it before changing anything, and change it together with the code.
@@ -19,5 +21,10 @@ Rules:
 - Every agent runs with its permission-bypass flag. No step may wait on a prompt.
 - Issue text reaches an agent only as a file, never inside a prompt.
 - No third-party dependencies.
+- Never change the skills to suit the factory: they must keep working when a
+  person runs them by hand. The factory adapts around them.
+- Every answer the factory gives for the operator is visible: on the issue,
+  in `answers.md` as the factory's, in the ledger and the event stream. Event
+  messages and notify pings never carry issue text.
 
 Before finishing any change: `python3 -m unittest discover -s tests -v`.

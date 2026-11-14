@@ -41,7 +41,7 @@ class CommandAndPromptTest(FactoryTestCase):
         self.assertEqual(lines[2], "Ticket GH-12 is GitHub issue #12 of owner/name. Ticket id and branch: gh-12.")
         self.assertIn("never invoke\nsdlc-orchestrate", prompt)
         self.assertIn("including the claim and the final push of status.json", prompt)
-        self.assertTrue(prompt.rstrip().endswith("The label for agent-ready tickets in this tracker is `factory`."))
+        self.assertIn("The label for agent-ready tickets in this tracker is `factory`: put it on every", prompt)
         takeover = agents.phase_prompt(self.config["agents"]["codex"], "build", ticket_ref="GH-12",
                                        ticket_id="gh-12", issue_description="x", queue_label="q", takeover=True)
         self.assertEqual(takeover.splitlines()[0], "$sdlc-build GH-12 takeover")

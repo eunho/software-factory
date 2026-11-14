@@ -1,17 +1,23 @@
 # Software Factory
 
 The software factory turns GitHub issues into merged pull requests. You label
-an issue (or describe an idea to it); it triages the issue, has an agent write
-a spec, and asks you on the issue to approve it. Everything after your
-approval runs unattended: plan, build, a deterministic gate, verification and
-review by a different model family, then a pull request that is merged when
-it is green.
+an issue (or describe an idea to it) and it runs the whole cycle unattended:
+triage, spec, plan, build, a deterministic gate, verification and review by a
+different model family, then a pull request that is merged when it is green.
+
+Where a phase stops to ask a person, the factory answers for you, and says so
+on the issue. It asks you only for a decision that is important and that it is
+not confident about, for something only a person can do (a credential, an
+account), and for the spec of every high-risk ticket. The same `sdlc-*` skills
+run by hand in a coding agent still ask you everything; the factory is the
+layer that stands in for you.
 
 It is a small Python program (`bin/factory`, standard library only) that
 dispatches one fresh coding agent (Claude Code or Codex) per step. The method
 of each step lives in the `sdlc-*` skills (https://github.com/eunho/skills);
 the factory only owns the queue, triage, which agent and model runs each step,
-the gate, budgets and limits, relaying your answers, and a read-only board.
+the gate, budgets and limits, answering for you or relaying your answers, the
+trail (ledger, events, notifications), and a read-only board.
 The truth about a ticket is `docs/sdlc/<ticket-id>/status.json` on its pushed
 branch. `docs/DESIGN.md` is the full contract.
 
@@ -19,12 +25,14 @@ branch. `docs/DESIGN.md` is the full contract.
 idea: a labeled issue, or a prompt that files one
         │
         ▼
-triage ── NEEDS-INFO → asks on the issue, waits for a reply
-        │  REJECT     → says why, removes the label
-        ▼ ACCEPT; rates risk, which picks models and effort
+triage ── NEEDS-INFO  → asks the reporter on the issue, waits for a reply
+        │  NEEDS-HUMAN → asks you (a product call, or access)
+        │  REJECT      → says why, removes the label
+        ▼ ACCEPT; writes the brief, rates risk, which picks models and effort
 define → spec.md
         ▼
-   THE HUMAN APPROVES THE SPEC      (the only gate)
+answer step: the factory approves for you, or passes on what is
+        │    important and uncertain (high risk: always asks you)
         ▼
 plan → plan.md
         ▼
@@ -38,8 +46,10 @@ review ──────FAIL────┘  after a fix, verify runs again bef
         ▼ PASS
 ship → pull request, sync with base, gate again, merge
         ▼
-done ── follow-ups become new issues, which wait for spec approval
+done ── follow-ups become new queued issues
 ```
+
+Any phase that stops with a question goes through the answer step.
 
 ## Prerequisites
 
@@ -50,6 +60,8 @@ done ── follow-ups become new issues, which wait for spec approval
   different model family than build.
 - The `sdlc-*` skills installed for every agent on the machine.
 - A local clone of each project repository, with `origin` pointing at GitHub.
+- Optional: herdr-core (`hc`). When it is on PATH, every step runs in its own
+  Herdr terminal you can watch.
 
 ## Quick start
 
@@ -59,6 +71,11 @@ bin/factory doctor                                # python, git, gh, agents, ski
 bin/factory project add app --repo you/app --path ~/code/app
 bin/factory project init app                      # labels, and docs/sdlc/config.json if missing
 ```
+
+The factory installs the push guard of the `sdlc-git` skill in each project
+clone: a push to the base branch from that clone fails. When you mean one, run
+it as `SDLC_ALLOW_PUSH=1 git push ...` (`project init` prints the command for
+its config file).
 
 `project init` writes `docs/sdlc/config.json` into the checkout (with the
 typecheck, lint and test commands it can detect) but never commits it. The gate
@@ -76,12 +93,51 @@ bin/factory serve                                 # prints the board URL
 Open the board at http://127.0.0.1:4790/ (`/?demo=1` shows demo data).
 `bin/factory status` prints the same in the terminal.
 
-When a spec is ready, or an agent has a question only you can answer, the
-factory comments on the issue and labels it `factory:needs-you`. Reply on the
-issue: `approved` accepts every recommendation, or answer by question id
-(`q1: JSON, keep the totals row`). Only comments by the gh user the factory
-runs as (the operator) or by logins in `approvers` count. From the terminal:
-`bin/factory approve app 12` or `bin/factory approve app 12 "q1: JSON"`.
+## When it needs you
+
+GitHub is where you are asked and where you answer. The factory comments on
+the issue and labels it `ready-for-human`. The comment lists each question with
+the agent's recommendation, why it wanted a person, and the factory's own view.
+Reply on the issue: `approved` accepts every recommendation, or answer by
+question id (`q1: JSON, keep the totals row`). Only comments by the gh user
+the factory runs as (the operator) or by logins in `approvers` count. From the
+terminal: `bin/factory approve app 12` or `bin/factory approve app 12 "q1: JSON"`.
+
+When the factory answers for you, it comments "The factory answered for you"
+with what it chose. Reply on the issue to overrule it: the next run reads your
+reply, and a person's answer wins.
+
+Labels follow the `sdlc-triage` skill: `needs-info` (waiting on the reporter),
+`in-progress`, `ready-for-human`. `factory` opts an issue in; `factory:done`
+and `factory:proposed` are the factory's own.
+
+To be pinged as well, set a notify command. It runs for `needs-you` (and one
+reminder after `remind_hours`), `done` and `failed`:
+
+```json
+{ "notify": { "command": ["hc", "send", "<your orchestrator terminal>", "{message}"] } }
+```
+
+Any command works (`{message}`, `{event}`, `{project}`, `{ticket}`, `{ref}`,
+`{url}` are filled in), for example `["osascript", "-e", "display notification \"{message}\""]`.
+A message names the ticket, the reason and the link, never issue text.
+
+To have it always ask you: `"autonomy": {"answers": "human"}`. To have it ask
+for medium-risk specs too: `"autonomy": {"human_risks": ["medium", "high"]}`.
+Both work per project.
+
+## Watching it work
+
+- **Board**: http://127.0.0.1:4790/ while `factory serve` runs. A ticket's
+  `live.log` shows what its latest step is doing.
+- **Terminal**: `bin/factory status`; `bin/factory logs app 12 --follow` for
+  one step as it runs; `bin/factory events --follow` for one line per thing
+  that happens (an agent session can follow this to keep you posted).
+- **Herdr**: with `hc` on PATH, each step is a terminal named
+  `f<tag>-<ticket>-<step>-<n>` with `project`, `ticket` and `step` labels.
+  `hc ls` lists them; `hc attach <name>` watches one. They run headless, so
+  watch rather than type; steer on the issue. Set `"launcher": "direct"` to
+  run agents without terminals.
 
 To run it at login: `bin/factory service --install`, then run the command it
 prints (`launchctl bootstrap ...` on macOS, `systemctl --user ...` on Linux).
@@ -144,6 +200,8 @@ is logged and the last good one kept.
 | `factory status [--json]` | What runs, what waits, what needs you. |
 | `factory add "IDEA" --project P [--title T]` | Files the idea verbatim as a queued issue. |
 | `factory approve PROJECT ISSUE [TEXT]` | Answers a waiting ticket on its issue (default `approved`). |
+| `factory logs PROJECT ISSUE [--step S] [--follow] [--raw]` | What the agent of a ticket's latest run did, readable. |
+| `factory events [--follow] [--json] [-n N]` | One line per thing that happened. |
 | `factory pause` / `factory resume` | Starts nothing new / lifts the pause and clears the breaker. |
 | `factory run PROJECT ISSUE [--steps N]` | Drives one ticket in the foreground. |
 | `factory ledger [--project P] [--ticket T] [--json]` | Recorded runs and costs. |
@@ -192,7 +250,10 @@ the agents:
 - Only issues with the queue label run. Issue text reaches an agent only as
   quoted data in a file, never in a prompt, and only the issue author's,
   the operator's and the approvers' comments are included.
-- You approve every spec before any code is written.
+- The factory answers for you only below high risk, never for a step only a
+  person can take, at most three times per phase, and says so on the issue
+  each time. You approve every high-risk spec before any code is written.
+- The push guard refuses a push to the base branch from every clone it works in.
 - The gate takes its checks from the base branch, so a branch cannot change
   what it is judged by, and it fails a branch that changes a protected path
   (`docs/sdlc/config.json`, `.github/workflows/*` by default).
@@ -216,6 +277,7 @@ loses nothing that matters; the next poll rebuilds it from git and GitHub.
 | Path | Holds |
 |---|---|
 | `config.json` | Your config: projects, machines, overrides of `config/defaults.json`. |
+| `events.jsonl` | One line per event, for `factory events` and the notify hook. |
 | `ledger/<project>.jsonl` | One line per agent run, gate, triage and watchdog event: cost, duration, result. |
 | `logs/<project>/<ticket-id>/<n>-<step>.log` | Full output of each run. |
 | `logs/serve.out.log`, `logs/serve.err.log` | The service's output, when run by `factory service`. |

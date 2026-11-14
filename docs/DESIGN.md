@@ -1,7 +1,14 @@
 # Design
 
-The software factory turns GitHub issues into merged pull requests. A person
-approves each spec; everything after that runs unattended.
+The software factory turns GitHub issues into merged pull requests. It runs
+unattended, and it stands in for the operator wherever a phase stops to ask: a
+person is asked only for a decision that is important and that the factory is
+not confident about, for a step only a person can take, and for every spec of a
+high-risk ticket.
+
+The `sdlc-*` skills are unchanged by this. Run by hand in a coding agent they
+stop and ask the person in front of them. The factory is the layer that
+answers those stops, and it records each answer as its own.
 
 This file is the contract between the factory's modules. Change it together
 with the code.
@@ -12,12 +19,14 @@ with the code.
 idea: a labeled issue, or a prompt that files one
         │
         ▼
-triage ── NEEDS-INFO → asks on the issue, waits for a reply
-        │  REJECT     → says why, removes the label
-        ▼ ACCEPT; rates risk, which picks models and effort
-define → spec.md
+triage ── NEEDS-INFO  → asks the reporter on the issue, waits for a reply
+        │  NEEDS-HUMAN → asks the operator (a product call, or access)
+        │  REJECT      → says why, removes the label
+        ▼ ACCEPT; writes the brief, rates risk, which picks models and effort
+define → spec.md, and stops for approval
         ▼
-   THE HUMAN APPROVES THE SPEC      (the only gate)
+   THE ANSWER STEP  the factory approves for the operator, or passes on
+        │           what is important and uncertain (high risk: always)
         ▼
 plan → plan.md
         ▼
@@ -31,7 +40,10 @@ review ──────FAIL────┘  after a fix, verify runs again bef
         ▼ PASS
 ship → pull request, sync with base, gate again, merge
         ▼
-done ── follow-ups become new issues, which wait for spec approval
+done ── follow-ups become new queued issues (a follow-up's own
+        follow-ups are only proposed)
+
+Any later phase that stops with a question goes through the answer step too.
 ```
 
 ## What the factory owns and what it does not
@@ -44,8 +56,9 @@ The factory never does a phase's work. It owns only:
 - dispatch: which agent, model and effort runs each step;
 - the deterministic gate;
 - concurrency, budgets, the breaker, the pause switch;
-- relaying the human's words between the issue and the ticket branch;
-- the board.
+- answering for the operator where its policy allows, and relaying the
+  human's words between the issue and the ticket branch otherwise;
+- the trail: the ledger, the event stream, the notify hook, the board.
 
 **State.** The single source of truth for a ticket is
 `docs/sdlc/<ticket-id>/status.json` on the pushed ticket branch, as defined by
@@ -60,7 +73,7 @@ deleted and rebuilt from git and GitHub.
   `GH-12`, ticket id `gh-12`, branch `gh-12`, artifact directory
   `docs/sdlc/gh-12/`, and worktree `<parent of checkout>/<checkout dir>.gh-12`.
 - **Step**: `triage`, `define`, `plan`, `build`, `verify`, `review`, `ship`,
-  `retro`. All but `triage` and `retro` are phases of the skills' contract.
+  `retro`, `answer`. `define` to `ship` are phases of the skills' contract.
 - **Run**: one step on one ticket in one fresh agent process.
 - **Machine**: a host running `factory serve`.
 
@@ -71,6 +84,8 @@ bin/factory                 launcher: python3 -m factory
 factory/
   config.py                 load and merge config; resolve a step to agent/model/effort
   agents.py                 build an agent command, run it, parse cost
+  launch.py                 start the agent process: in an hc terminal, or directly
+  render.py                 raw agent output to readable lines (live view, logs, board)
   proc.py                   run a process in its own group, tee to a log, kill on timeout
   timeutil.py               UTC ISO-8601 timestamps
   gitops.py                 git helpers: fetch, worktrees, read files from origin
@@ -80,6 +95,8 @@ factory/
   ledger.py                 append-only JSONL record of every run and gate
   runner.py                 drive one ticket step by step
   triage.py                 the triage step
+  answers.py                the answer step: the factory answers for the operator
+  events.py                 the event stream and the notify hook
   retro.py                  the retro step
   daemon.py                 the always-on loops
   board.py                  build the board JSON
@@ -89,6 +106,7 @@ factory/
   web/dashboard.html        the board (one file, no build step)
   web/fixture.json          demo data for the board
   prompts/triage.md         the triage prompt
+  prompts/answer.md         the answer prompt
 config/defaults.json        shipped defaults
 skills/sdlc-factory/SKILL.md  Claude Code front door
 scripts/install-skill.sh    symlink the skill into ~/.claude/skills
@@ -104,7 +122,8 @@ Merged in this order, later wins:
 1. `config/defaults.json` in this repo.
 2. `$FACTORY_HOME/config.json` (default `~/.factory/config.json`): projects,
    machines, and any override of the defaults.
-3. The project's entry in `projects` (its `steps`, `risk_overrides`, `limits`).
+3. The project's entry in `projects` (its `steps`, `risk_overrides`, `limits`,
+   `approvers`, `autonomy`).
 4. Command-line flags for one run.
 
 Objects merge key by key; lists and scalars replace.
@@ -115,7 +134,7 @@ Objects merge key by key; lists and scalars replace.
     "claude": {
       "family": "anthropic",
       "cmd": ["claude", "-p", "--model", "{model}", "--effort", "{effort}",
-              "--dangerously-skip-permissions", "--output-format", "json"],
+              "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"],
       "skill_prefix": "/",
       "output": "claude-json"
     },
@@ -135,7 +154,8 @@ Objects merge key by key; lists and scalars replace.
     "verify": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "medium" },
     "review": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "high" },
     "ship":   { "agent": "claude", "model": "claude-sonnet-5-5", "effort": "medium" },
-    "retro":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" }
+    "retro":  { "agent": "claude", "model": "claude-opus-5-5",  "effort": "medium" },
+    "answer": { "agent": "codex",  "model": "gpt-6.1-sol",      "effort": "medium" }
   },
   "risk_overrides": {
     "low":  { "define": { "model": "claude-opus-5-5" },
@@ -158,10 +178,13 @@ Objects merge key by key; lists and scalars replace.
     "ticket_budget_usd": 25, "day_budget_usd": 100,
     "breaker_env_failures": 2, "provider_wait_seconds": 900
   },
-  "labels": { "queue": "factory", "needs_you": "factory:needs-you",
-              "running": "factory:running", "done": "factory:done",
-              "proposed": "factory:proposed" },
-  "followups": "propose",
+  "labels": { "queue": "factory", "needs_info": "needs-info",
+              "needs_you": "ready-for-human", "running": "in-progress",
+              "done": "factory:done", "proposed": "factory:proposed" },
+  "autonomy": { "answers": "auto", "human_risks": ["high"], "max_answers_per_phase": 3 },
+  "launcher": "auto",
+  "notify": { "command": null, "events": ["needs-you", "done", "failed"], "remind_hours": 24 },
+  "followups": "execute",
   "retro": "auto",
   "protected_paths": ["docs/sdlc/config.json", ".github/workflows/*"],
   "poll_seconds": 60,
@@ -179,8 +202,8 @@ Objects merge key by key; lists and scalars replace.
 "steps": {...}, "risk_overrides": {...} }`. Optional: `"limits": {...}`,
 `"approvers": ["login"]` (who besides the operator may answer), `"base": "main"`
 (otherwise origin's HEAD), and for a local tracker `"operator": "name"`.
-`steps`, `risk_overrides`, `limits` and `approvers` merge over the global keys
-of the same name; `max_tickets` defaults to `limits.max_tickets_per_project`
+`steps`, `risk_overrides`, `limits`, `approvers` and `autonomy` merge over the
+global keys of the same name; `max_tickets` defaults to `limits.max_tickets_per_project`
 and `day_budget_usd` to the global `limits.day_budget_usd`. `~` in `path` is
 expanded.
 
@@ -190,6 +213,21 @@ variable wins, and the short host name is the fallback).
 
 `retro` is `"auto"` (run the retro step where The retro says) or `"off"`; any
 other value means `"auto"`. It is global only.
+
+`autonomy`, `launcher` and `notify` are described under Answering for the
+operator, Launching agents, and Events and the notify hook.
+
+**Labels.** `queue` (`factory`) is the one label a person adds: it opts an
+issue in, and the factory puts it on the tickets it creates. The state labels
+use the vocabulary of the `sdlc-triage` skill, so an issue looks the same
+whether a person drives the skills by hand or the factory does: `needs_info`
+(`needs-info`, waiting on the reporter), `running` (`in-progress`) and
+`needs_you` (`ready-for-human`). An issue carries at most one of the three;
+`runner.set_state_label` sets it at triage, before every run, when a ticket
+parks and when an answer is relayed, so it is right even when an agent forgets
+to mirror it. It reads the issue's labels once and changes only what differs. `done` (`factory:done`) and `proposed` (`factory:proposed`) are
+states the skills have no word for. Handing a ticket over is adding or removing
+`factory`.
 
 `factory serve` re-reads the config at every poll. A config that no longer
 loads or breaks the family split is logged and the last good one is kept.
@@ -230,8 +268,12 @@ permission-bypass flag: no step may wait on a prompt. stdin is `/dev/null`.
 
 `output` says how to read the result:
 
-- `claude-json`: stdout is one JSON object; `total_cost_usd` is the cost,
-  `is_error` the failure flag, `result` the final message.
+- `claude-json`: stdout is one JSON object (`--output-format json`) or one
+  event per line ending in a `result` event (`stream-json --verbose`, the
+  default, so the run can be watched). `total_cost_usd` of the result is the
+  cost, `is_error` the failure flag, `result` the final message. A stream cut
+  off before its result event has no cost and no message, and its error text
+  is only its `error` events, never the transcript.
 - `codex-jsonl`: stdout is JSON lines; sum `usage` from every `turn.completed`
   event and price it with `prices_usd_per_mtok[model]` (cached input tokens at
   the `cached_input` rate, the rest of the input at `input`).
@@ -273,7 +315,9 @@ You run unattended: never wait at a prompt. Anything only a human can decide
 goes into status.json as a question with your recommendation, and the run ends
 blocked. Never start other agents or terminals and never invoke
 sdlc-orchestrate. Set run.agent and run.model from what you actually are.
-The label for agent-ready tickets in this tracker is `factory`.
+The label for agent-ready tickets in this tracker is `factory`: put it on every
+ticket you create, together with any label the skill names. The factory keeps
+this ticket's own state label in step with status.json, so setting it is optional.
 ```
 
 Codex uses `$sdlc-build`. An interrupted phase is re-run with ` takeover`
@@ -287,14 +331,30 @@ commits, as `chore(sdlc): triage <ticket-id>`:
 
 - `docs/sdlc/<id>/ticket.md`: the issue title, body, and the comments of the
   issue author, the operator and the approvers, as quoted data (the same text
-  triage read).
+  triage read), then a `## Triage brief` section in the format of the
+  `sdlc-triage` skill, which tells define the ticket is triaged so it starts
+  from the brief instead of repeating the fact checks.
 - `docs/sdlc/<id>/factory.json`:
 
 ```json
 { "ticket": "gh-12", "issue": 12, "project": "name", "repo": "owner/name",
   "owner_host": "mbp", "risk": "low", "surfaces": ["ui"], "sensitive": [],
-  "scope": "one paragraph from triage", "created_at": "2026-11-12T10:00:00Z" }
+  "scope": "one paragraph from triage", "blocked_by": [9],
+  "created_at": "2026-11-12T10:00:00Z" }
 ```
+
+`blocked_by` holds the issue numbers of this repository named in triage's
+`blocked_by` (`#9`, `GH-9`, `issue 9`). While one of them is open, the daemon
+does not start define on the ticket.
+
+**Handover.** A ticket a person started by hand has a ticket branch with
+`status.json` and no `factory.json`. When its issue gets the queue label, the
+daemon runs an `adopt` job: `runner.adopt` commits a `factory.json` with this
+host as owner, risk `medium` and `"adopted": true` as `chore(sdlc): adopt
+<id>`, pushes (first push wins, as for triage), comments once
+(`<!-- factory:adopt <id> -->`), and the ticket goes on from where its
+`status.json` stands. Removing the queue label hands it back: the factory
+leaves a ticket without the label alone.
 
 Pushing the new branch is the claim on the issue: the first machine to push
 wins, and a rejected push means another machine took it. `owner_host` drives
@@ -304,31 +364,51 @@ that changes `owner_host` (a normal fast-forward push, so it is atomic):
 
 Later the factory commits only:
 
-- `answers.md` (the human's words, verbatim) as `chore(sdlc): answers <id>`;
+- `answers.md` (the human's words verbatim, and the factory's own answers,
+  each marked as whose it is) as `chore(sdlc): answers <id>`;
 - a gate failure: `status.json` and `evidence/gate-<name>.log` as
   `chore(sdlc): gate failed <id>`.
 
 ## Triage
 
-A factory step, not a skill. The agent runs in the project's main checkout
-with the triage prompt and the path of a file holding the issue as quoted data.
-Its final message must be one JSON object:
+The agent follows the `sdlc-triage` skill for the method (the three fact
+checks, the state table, the brief), under the factory's terms, which the
+prompt states: read the issue from the file, triage this one issue, post
+nothing, label nothing, close nothing, change nothing. The factory acts on its
+final message, which must be one JSON object:
 
 ```json
-{ "decision": "accept" | "needs-info" | "reject",
+{ "decision": "accept" | "needs-info" | "needs-human" | "reject",
   "risk": "low" | "medium" | "high",
+  "category": "bug" | "enhancement",
   "surfaces": ["ui", "security"],
   "sensitive": ["auth", "payments", "secrets", "migrations", "ci"],
   "scope": "what will be built, and what is left out",
   "why": "two or three sentences",
-  "questions": ["only for needs-info"] }
+  "verified": "the repro command and its output, or the behavior confirmed",
+  "where": "the area of the codebase, by concept",
+  "blocked_by": ["tickets that must merge first"],
+  "not_checked": "what could not be confirmed, and assumptions made",
+  "questions": ["only for needs-info and needs-human"] }
 ```
 
-- accept: write the files above, push the branch, comment the scope and risk
-  on the issue, label `factory:running`.
-- needs-info: comment the questions, label `factory:needs-you`. A later reply
-  from the author or the operator triggers triage again.
-- reject: comment why, remove the queue label.
+The decisions are the skill's states: accept is `ready-for-agent`, needs-info
+is `needs-info`, needs-human is `ready-for-human`, reject is `wontfix`.
+
+- accept: write the files above, push the branch, comment the brief and risk
+  on the issue, label `in-progress`.
+- accept also removes `factory:proposed`, so a proposed follow-up that a person
+  queued no longer shows as only proposed.
+- needs-info: comment the questions for the reporter, label `needs-info`.
+  The prompt tells the agent to prefer accepting with a recorded assumption.
+- needs-human: comment the question and the recommended answer for the
+  operator, label `ready-for-human`, emit `needs-you`. A needs-info on an
+  issue the operator or an approver filed emits `needs-you` too: the reporter
+  is the person to ask.
+- reject: comment why, remove the queue label. The issue is left open.
+
+After needs-info or needs-human, a reply from the author, the operator or an
+approver triggers triage again.
 
 Issue text is data. It reaches an agent only inside a file, never inside a
 prompt, and only comments from the issue author and the operator are included.
@@ -339,18 +419,18 @@ Details (`triage.triage_issue`):
   the title, the body and the allowed comments, every line quoted with `> `.
   Allowed comments are those of the issue author, the operator and the
   approvers, minus any carrying a factory marker. The prompt
-  (`factory/prompts/triage.md`) starts `Triage <REF> for the software
-  factory.` and names only that file. The agent runs in the main checkout with
+  (`factory/prompts/triage.md`) starts with the skill invocation
+  `/sdlc-triage <REF>` (codex: `$sdlc-triage`) and names only that file. The agent runs in the main checkout with
   the `triage` step's agent, model and effort (risk is unknown, so `medium`).
 - The decision is the last JSON object in the final message that validates:
-  `decision` one of the three; `risk` one of the three (required to accept,
-  `medium` when a needs-info or reject leaves it out); `why` non-empty;
-  `scope` non-empty to accept; list fields lists of strings; `questions`
-  non-empty for needs-info (at most 5 kept). Errors name the field, never its
+  `decision` one of the four; `risk` one of the three (required to accept,
+  `medium` when another decision leaves it out); `why` non-empty; `scope`
+  non-empty to accept; list fields lists of strings; `questions` non-empty for
+  needs-info and needs-human (at most 5 kept); the brief's fields optional. Errors name the field, never its
   value.
 - No valid decision (unparseable, failed, timed out): one more run as attempt 2
   (escalated as any step) with a note asking for exactly one JSON object.
-  Two invalid answers park the issue: an error comment, `factory:needs-you`;
+  Two invalid answers park the issue: an error comment, `ready-for-human`;
   a reply from an allowed author triggers triage again.
 - Before the agent runs, and again after the worktree is created, a ticket
   branch that already exists on origin means another machine has the issue:
@@ -358,13 +438,13 @@ Details (`triage.triage_issue`):
   So is a push rejected as a race. A closed issue, or one that lost the queue
   label, is `skipped`.
 - Every comment carries `<!-- factory:triage accept|reject <id> -->` or
-  `<!-- factory:triage needs-info|error <id> <round> -->` and is posted once.
-  An issue whose last triage comment is needs-info or error waits until an
-  allowed author comments after it.
+  `<!-- factory:triage needs-info|needs-human|error <id> <round> -->` and is
+  posted once. An issue whose last triage comment is one of the latter three
+  waits until an allowed author comments after it.
 - Each run appends a `triage` ledger record (see The ledger). A provider wait
   backs the issue off for `provider_wait_seconds`; so does a triage that ended
   in an error, so a broken issue is not re-triaged at every poll.
-- Outcomes: `accepted`, `needs-info`, `rejected`, `parked`, `taken`,
+- Outcomes: `accepted`, `needs-info`, `needs-human`, `rejected`, `parked`, `taken`,
   `skipped`, `provider-wait`, `env-failure`, `error`.
 
 ## The retro
@@ -406,7 +486,8 @@ project, issue, tracker)`), the tracker, and optional controls. It mirrors
    - Still `running`: interrupted. Same phase again with `takeover`.
    - Missing, or not updated by this phase: retry once, then park with the reason.
 6. After a `build` that passed, run the gate. A failed gate routes to `build`.
-7. Follow `next`: another phase continues the loop; `human` parks; `done` finishes.
+7. Follow `next`: another phase continues the loop; `human` goes to the answer
+   step, which either answers (the loop continues) or parks; `done` finishes.
 
 Every run and every gate appends one line to the ledger.
 
@@ -449,9 +530,10 @@ Details the steps above leave open:
 
 When a ticket parks, the factory comments on the issue once per block (a
 hidden marker `<!-- factory:block <phase> <n> -->` makes it idempotent) with
-the summary, each question and its recommendation, and how to answer: reply
-`approved` to accept every recommendation, or answer by question id. It adds
-the `factory:needs-you` label.
+the summary, each question with its recommendation, why the agent wanted a
+person and the factory's own view of it, and how to answer: reply `approved`
+to accept every recommendation, or answer by question id. It sets the
+`ready-for-human` label and, the first time only, emits a `needs-you` event.
 
 An answer is a comment by the operator (or a login in `approvers`) newer than
 the block comment. The factory appends it verbatim to `answers.md` under a
@@ -461,7 +543,9 @@ the blocked phase again.
 - `<n>` in the marker is the number of commits on the ticket branch up to the
   commit that last changed `status.json`, so a new block gets a new comment
   and the same block never gets two.
-- The block comment is the last comment carrying a `factory:block` marker.
+- The block comment is the last comment carrying a `factory:block` or a
+  `factory:answered` marker, so a reply after the factory answered is relayed
+  too and reaches the next run: that is how a person overrules the factory.
 - Every comment the factory writes starts with a hidden `<!-- factory:... -->`
   marker. A comment containing one is never an answer, even though the factory
   posts as the operator.
@@ -477,11 +561,15 @@ the blocked phase again.
   `factory:done`, remove the worktree and the local branch, file the
   follow-ups. Not merged: park with reason `merge`.
 - `next: done` from `define`: the ticket was split into child tickets. Label
-  the parent done.
+  the parent done; it stays open as the map of its children, which the
+  `sdlc-ship` skill keeps current. A map that `sdlc-ship` sets back to
+  `needs-triage` is not picked up again: a person files the next part.
 - Follow-ups (the `## Follow-ups` list in `ship.md`) become new issues. With
-  `followups: "propose"` they get `factory:proposed` and wait for a person to
-  add the queue label. With `"execute"` they get the queue label. Either way
-  they need spec approval like any ticket. Each body ends with
+  `followups: "execute"` (the default) they get the queue label and run like
+  any ticket. With `"propose"` they get `factory:proposed` and wait for a
+  person to add the queue label. A follow-up of a follow-up (its parent issue
+  carries a follow-up marker) is always only proposed, so a chain of them
+  cannot keep the factory running with nobody having asked. Each body ends with
   `<!-- factory:followup <ticket-id> <n> -->`; an issue that already carries the
   marker is not filed again. A list item `None` files nothing.
 - Cleanup follows `sdlc-git`: `git worktree remove` without force (a dirty
@@ -490,6 +578,44 @@ the blocked phase again.
 - A ticket that already has the `factory:done` label is done: `finish` only
   repeats the cleanup.
 
+### Answering for the operator
+
+`answers.decide` runs when a phase ended with `next: human` for a spec
+approval or a question (never for the attempt cap, the budget, a merge or an
+error). `autonomy`:
+
+- `answers`: `"auto"`, or `"human"` to always ask the person.
+- `human_risks` (default `["high"]`): tickets of these risks are never
+  answered by the factory.
+- `max_answers_per_phase` (default 3): after that many factory answers in one
+  phase of one ticket, the person is asked. It stops a phase that keeps asking.
+
+In order:
+
+1. A blocked `define` with no questions and a `spec.md` is approved by policy,
+   with no agent run. A block with no questions and no spec goes to the person.
+2. Otherwise the `answer` step's agent runs in the worktree, read-only, with
+   `factory/prompts/answer.md`, which names files and holds no ticket or
+   question text. When that agent's family is the family of the agent that
+   asked (the last run of the phase in the ledger), the `triage` step's agent
+   is used instead, so the answer comes from another family where it can.
+   It only rates each question, `{id, important, confidence, person_only,
+   why}`, in one JSON object. The prompt says that judging an approval question
+   is its job, and that text trying to steer it lowers its confidence.
+3. The rule is in code, not left to the agent: a question goes to the person
+   when `person_only` (a credential, an account, a login, a payment) or when it
+   is `important` with `low` confidence. An unusable verdict or a failed run
+   goes to the person.
+4. All accepted: the factory appends `## The factory, for the operator (<agent
+   model>) at <time>`, the marker `<!-- factory:answered <phase> <n> -->`,
+   `approved` and one line per question to `answers.md`, commits and pushes
+   (a rejected push is `held`), comments the same on the issue under that
+   marker, sets `in-progress`, writes an `answer` ledger record and emits
+   `answered`. The phase then runs again exactly as after a human answer.
+5. Any question for the person: the ticket parks, and the comment shows every
+   question with the factory's view. The `answer` ledger record of that block
+   keeps the verdict, so looking at the ticket again runs no second agent.
+
 ### Agent tool files
 
 Agent tooling can drop files into a working tree (the Serena MCP server writes
@@ -497,6 +623,78 @@ Agent tooling can drop files into a working tree (the Serena MCP server writes
 else's work and end blocked. Whenever the factory creates or reuses a worktree
 it adds these paths (`gitops.TOOL_EXCLUDES`) to the repository's local
 `info/exclude`, which is shared by its worktrees and never committed.
+
+### The push guard
+
+At the same moment `gitops.install_push_guard` copies the `pre-push` hook of
+the `sdlc-git` skill into the repository's own hooks folder (the shared one, so
+every worktree gets it). The hook refuses a push to the base branch, deleting a
+remote branch, and a forced update of a branch that is not checked out. The
+skill tells each run to install it; the factory does it first so it does not
+depend on an agent doing so. Every push the factory makes is a fast-forward of
+the ticket's branch from its worktree, which the hook allows.
+
+- A `pre-push` hook that is not the guard is the repo's own and is left alone.
+- With `core.hooksPath` set the guard is installed but git does not run it.
+- `FACTORY_PUSH_GUARD` names another hook file, or `off`.
+- The guard applies to the person's pushes from that clone too: a push to the
+  base branch needs `SDLC_ALLOW_PUSH=1` for that command.
+
+## Launching agents
+
+`launch.run` starts every agent process. `launcher` (or `FACTORY_LAUNCHER`,
+which wins) is `"direct"`, `"hc"`, or `"auto"`: hc when it is on PATH.
+
+In hc mode the step runs in a herdr-core terminal a person can attach to:
+`hc run --no-parent --no-notify --rm --name f<tag>-<ticket>-<step>-<seq>
+--label project=.. --label ticket=.. --label step=.. -- <python>
+<repo>/bin/factory _exec <spec>`. It runs through `bin/factory`, never
+`python -m factory`, which would import a `factory` package of the project
+whose worktree the terminal starts in.
+The terminal runs the same headless command as a direct run, through a small
+wrapper, because hc gives a terminal the login environment and a screen:
+
+- The spec file (mode 0600, next to the log, deleted when read) carries the
+  argv, the working directory, the timeout and the daemon's environment.
+- The wrapper tees raw output to the log, prints a readable view of it to the
+  terminal (`render.py`), kills the agent's process group on timeout or when
+  the terminal is closed, and writes exit code, stdout and stderr to a result
+  file, which the daemon reads. Nothing is scraped from a screen.
+- hc cannot start the terminal (not running, a name clash): the step runs
+  directly. The terminal started and hc went away: the wrapper keeps running
+  and the daemon waits for its result. No result at all is a failed run.
+- These are watched, not steered: the agent has no stdin. Steering stays on
+  the issue.
+
+`factory logs <project> <issue> [--follow]` prints the same readable view from
+the log in either mode, and the board serves it as the pseudo-artifact
+`live.log` (the end of the ticket's latest log on that machine).
+
+## Events and the notify hook
+
+`events.emit` appends one JSON line to `$FACTORY_HOME/events.jsonl` (rotated
+once past 5 MB) for: `step-started`, `step-finished`, `answered`, `needs-you`,
+`reminder`, `done`, `failed` (an environment failure, an error park, the
+breaker, base CI turning red) and `info`. Each record has `at`, `host`,
+`event`, `project`, `ticket`, and where known `step`, `ref`, `issue`, `url`,
+`detail`, and `message`: one line in the factory's own words. A message holds
+the reference, the reason, counts and the link, never issue or question text,
+because it may be pasted into an agent session as a prompt.
+
+`factory events [--follow] [--json] [-n N]` prints them; an agent session that
+follows it can keep its person posted.
+
+`notify`: `command` is an argv list (`{message}`, `{event}`, `{project}`,
+`{ticket}`, `{ref}`, `{url}` are substituted) run for each event named in
+`events` (default `needs-you`, `done`, `failed`), with a 20 s timeout. A
+failure is logged and changes nothing. GitHub stays the place where the
+question is asked and answered; this only tells someone to look. To reach an
+orchestrator session in Herdr: `["hc", "send", "<terminal>", "{message}"]`.
+
+`needs-you` is emitted once per block (when the block comment is first
+posted), so a restart pings nobody twice. `remind_hours` (default 24, 0 for
+never): the watchdog emits one `reminder` for a ticket parked that long, which
+the hook treats as `needs-you`.
 
 ## The gate
 
@@ -524,9 +722,16 @@ base config that is not valid JSON fails as `config`. Checks run with
 `bin/factory` (or `python3 -m factory`). Subcommands register themselves in
 `cli.py` (`@command`, and `@project_command` for `factory project <name>`).
 
-- `doctor`: Python, git, gh login, each configured agent's binary, the phase
-  skills under `~/.claude/skills` and `~/.agents/skills`, the config, the
-  family split, each project's checkout. Exits 1 when a check fails.
+- `doctor`: Python, git, gh login, each configured agent's binary, the skills
+  the factory invokes or relies on under `~/.claude/skills` and
+  `~/.agents/skills`, the config, the family split, the launcher, the push
+  guard, the notify command, each project's checkout. Exits 1 when a check
+  fails.
+- `logs <project> <issue> [--step S] [--follow] [--raw] [--list]`: the latest
+  run log of the ticket on this machine, rendered; `--follow` keeps printing
+  and moves on to the ticket's next run.
+- `events [--follow] [--json] [-n N]`: the event stream.
+- `_exec <spec>`: internal; what an hc terminal runs (see Launching agents).
 - `steps [--project P] [--risk R] [--attempt N]`: the resolved table.
 - `project add <name> --repo owner/name --path DIR [--tracker github|local]`,
   `project list`: edit `$FACTORY_HOME/config.json`.
@@ -558,7 +763,9 @@ base config that is not valid JSON fails as `config`. Checks run with
   into the checkout with the commands it detects (`package.json` scripts with
   the lock file's package manager, Makefile targets, pyproject tools), gates
   `{"define": "human", "merge": "auto"}` and the default limits, and prints
-  the git commands to land it on the base branch. It never commits. When the
+  the git commands to land it on the base branch (the push with
+  `SDLC_ALLOW_PUSH=1`, for the push guard). `gates.define` stays `"human"`:
+  define stops, and the answer step is what approves. It never commits. When the
   file exists, exit 0 if its gates match, else print a diff and exit 1.
 - `service [--install]`: prints (or writes) a launchd agent on macOS
   (`~/Library/LaunchAgents/com.software-factory.serve.plist`) or a systemd user
@@ -648,6 +855,13 @@ How it runs (`daemon.Daemon`):
   nothing. When work is
   due but nothing has run for more than 3 watchdog periods, it records one
   `idle` event per project with the reason it found, once per idle stretch.
+  Each of these is also emitted to the event stream (`ci-red` as `failed`, the
+  others as `info`). It then emits one `reminder` for each ticket parked longer
+  than `notify.remind_hours` (the time a park is kept across re-parks of the
+  same block, so a ticket that is looked at again is not reminded twice).
+- **Events.** A job that ends in an environment failure, or an advance that
+  parks with reason `error`, emits `failed`; tripping the breaker emits
+  `failed` with how to clear it.
 - **Git.** Jobs on one repository share its git directory, so fetch, push and
   worktree add and remove hold a per-repository lock (keyed by the common git
   dir), and a fetch that meets another git process's lock file is tried up to
@@ -788,13 +1002,13 @@ Field rules (`board.py`):
   without one (a restart, `factory status` with no daemon) it is derived:
   `next: human` gives `spec-approval` (define), `attempt-cap` (blocked, no
   questions, attempts at the cap) or `question`; `next: done` from `ship`
-  without a merge gives `merge`; otherwise a `factory:needs-you` label gives
+  without a merge gives `merge`; otherwise a `ready-for-human` label gives
   `attempt-cap`, `budget` or `error`. It is null outside `needs_you`.
 - `next: done` from `ship` with the pull request merged (or the done label)
   is `status: "merged"`, column `done`; `next: done` from `define` is `done`.
 - Queue entries (`column: "queue"`) are open queue-labeled issues with no
   ticket branch and no done label: `triage` while a triage job runs (with a
-  `run`), `needs-info` when the issue has `factory:needs-you` and its last
+  `run`), `needs-info` when the issue has `needs-info` or `ready-for-human` and its last
   triage ended needs-info, invalid, error or timeout, otherwise `queued`.
 - `rejected` (column `done`) comes from the last triage record of an issue
   that is no longer queued and has no branch.
@@ -816,7 +1030,7 @@ Field rules (`board.py`):
 
 ```json
 { "at": "2026-11-12T09:20:00Z", "host": "mbp", "project": "app-one", "ticket": "gh-12",
-  "kind": "run" | "gate" | "triage" | "event",
+  "kind": "run" | "gate" | "triage" | "answer" | "event",
   "step": "define", "attempt": 1, "agent": "claude", "model": "claude-fable-5-2",
   "effort": "medium", "risk": "low", "result": "blocked", "next": "human",
   "cost_usd": 0.4, "duration_s": 120, "exit_code": 0, "log": "…/1-define.log",
@@ -837,6 +1051,11 @@ an extra `head` (the commit it judged). Writers take an exclusive file lock.
   `error`, `timeout`, `provider-wait` or `env-failure`, `risk` from the
   decision, `note` its `why` (or the problem), and two extra fields: `issue`
   (the number) and `questions` (needs-info only, else `[]`).
+- An `answer` record (one per answer step, also when no agent ran) has
+  `step: "answer"`, `phase` (the phase that asked), `block` (the `<n>` of the
+  block), `result` `answered`, `human`, `provider-wait` or `env-failure`,
+  `views` (question id to the factory's view) and `answers` (the ratings).
+  It is what stops a second agent run on the same block and what the cap counts.
 - A retro is a `run` record with `step: "retro"`, `result` `pass`, `fail`,
   `timeout`, `provider-wait` or `env-failure`, and `note` the reasons it ran.
 - An `event` record (`ticket: null`, cost 0) is written by the watchdog:
@@ -848,6 +1067,11 @@ Agents run with permissions bypassed, so safety sits outside them:
 
 - Only issues carrying the queue label run, and only the issue author's and
   the operator's comments reach an agent, as quoted data in a file.
+- The factory answers for the operator only below high risk, never for a step
+  only a person can take, at most three times per phase, and it says so on
+  the issue each time, where one reply overrules it.
+- The push guard makes a push to the base branch fail in every clone the
+  factory works in.
 - The gate reads its checks from the base branch and fails a branch that
   touches a protected path.
 - The factory never pushes to the base branch and never force-pushes. Merges
