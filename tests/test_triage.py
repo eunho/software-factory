@@ -133,6 +133,12 @@ class TriageStepTest(FactoryTestCase):
         self.assertAlmostEqual(record["cost_usd"], 0.07)
         self.assertEqual(record["host"], "testhost")
 
+    def test_accepting_a_queued_proposal_drops_the_proposed_label(self):
+        self.tracker.add_labels(1, ["factory:proposed"])
+        self.set_scenario([{"decision": ACCEPT}])
+        self.assertEqual(self.run_triage().kind, "accepted")
+        self.assertEqual(sorted(self.tracker.get_issue(1).labels), ["factory", "in-progress"])
+
         # Triage again: the branch exists, nothing runs.
         again = self.run_triage()
         self.assertEqual(again.kind, "taken")

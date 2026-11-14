@@ -166,13 +166,16 @@ def comment_marker(comment_id: str) -> str:
 def set_state_label(tracker: Tracker, issue: int, labels: dict[str, str], state: str | None) -> None:
     """Give the issue exactly one state label: `needs_info`, `needs_you` or `running` (None or `done` clears them).
 
+    It also drops `proposed`: the factory only works an issue someone queued, so
+    a proposal it is working on is no longer only proposed, however it got here
+    (triage, a hand-started ticket it adopted, or an older triage that kept it).
     It reads the issue's labels once and changes only what differs.
     """
     keep = labels.get(state or "") if state in STATE_LABELS else None
     have = set(tracker.get_issue(issue).labels)
     if keep and keep not in have:
         tracker.add_labels(issue, [keep])
-    drop = [labels[k] for k in STATE_LABELS if labels.get(k) and labels[k] != keep and labels[k] in have]
+    drop = [labels[k] for k in (*STATE_LABELS, "proposed") if labels.get(k) and labels[k] != keep and labels[k] in have]
     if drop:
         tracker.remove_labels(issue, drop)
 

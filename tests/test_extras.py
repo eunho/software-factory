@@ -290,6 +290,17 @@ class EdgeCaseTest(FactoryTestCase):
         set_state_label(tracker, 1, labels, None)
         self.assertEqual(tracker.get_issue(1).labels, ["factory"])
 
+    def test_a_queued_proposal_loses_the_proposed_label_on_any_state_change(self):
+        from factory.runner import set_state_label
+        tracker = LocalTracker(self.tmp / "issues", operator="eunho", name="app")
+        labels = cfg.load_defaults()["labels"]
+        for state in ("running", "needs_you", "needs_info", None):
+            number = tracker.create_issue("x", "b", ["factory", "factory:proposed"], author="a").number
+            set_state_label(tracker, number, labels, state)
+            have = tracker.get_issue(number).labels
+            self.assertNotIn("factory:proposed", have, state)
+            self.assertIn("factory", have)
+
     def test_a_cut_stream_is_never_a_provider_wait(self):
         stream = "\n".join([json.dumps({"type": "system", "subtype": "init"}),
                             json.dumps({"type": "user", "message": {"content": [

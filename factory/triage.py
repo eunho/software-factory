@@ -517,9 +517,7 @@ def _accept(config: dict[str, Any], project: str, number: int, tracker: Tracker,
                              cost_usd=cost, runs=runs)
     try:
         _comment_once(tracker, number, f"<!-- factory:triage accept {ticket_id} -->", _accept_body(ref, decision))
-        set_state_label(tracker, number, labels, "running")
-        if labels.get("proposed") in tracker.get_issue(number).labels:
-            tracker.remove_labels(number, [labels["proposed"]])  # someone queued a proposed follow-up
+        set_state_label(tracker, number, labels, "running")  # also drops `proposed`: someone queued it
     except TrackerError as exc:
         log.warning("accepted %s, but telling the issue failed: %s", ticket_id, exc)
     return TriageOutcome("accepted", ticket_id, decision, cost_usd=cost, runs=runs)
