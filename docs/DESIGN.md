@@ -226,7 +226,10 @@ whether a person drives the skills by hand or the factory does: `needs_info`
 `runner.set_state_label` sets it at triage, before every run, when a ticket
 parks and when an answer is relayed, so it is right even when an agent forgets
 to mirror it. It reads the issue's labels once and changes only what differs. `done` (`factory:done`) and `proposed` (`factory:proposed`) are
-states the skills have no word for. Handing a ticket over is adding or removing
+states the skills have no word for. `set_state_label` also drops `proposed`
+every time it runs: the factory works only issues someone queued, so a
+proposal it is working on is no longer only proposed, whether it arrived
+through triage or was adopted. Handing a ticket over is adding or removing
 `factory`.
 
 `factory serve` re-reads the config at every poll. A config that no longer
@@ -397,8 +400,8 @@ is `needs-info`, needs-human is `ready-for-human`, reject is `wontfix`.
 
 - accept: write the files above, push the branch, comment the brief and risk
   on the issue, label `in-progress`.
-- accept also removes `factory:proposed`, so a proposed follow-up that a person
-  queued no longer shows as only proposed.
+- accept also removes `factory:proposed` (through `set_state_label`), so a
+  proposed follow-up that a person queued no longer shows as only proposed.
 - needs-info: comment the questions for the reporter, label `needs-info`.
   The prompt tells the agent to prefer accepting with a recorded assumption.
 - needs-human: comment the question and the recommended answer for the
