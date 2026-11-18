@@ -24,6 +24,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | AC2 | VERIFIED | CLI | `evidence/r2/ac2-win32.jsonl`, `evidence/r2/ac2-linux.jsonl`: native reference errors, JSON prefix and one-line shape errors pass. |
 | AC3 | VERIFIED | CLI/library | `evidence/r2/ac3-win32.jsonl`, `evidence/r2/ac3-linux.jsonl`, console JSON: family errors and ordering match Python; warn mode logs all three problems; steps keeps exit 0. |
 | AC4 | VERIFIED | CLI/library | `evidence/r2/ac4-win32.jsonl`, `evidence/r2/ac4-linux.jsonl`: ledger forms match for malformed input, missing fields, ties, float text, escaped Unicode and two UTC days. |
+| AC5 | VERIFIED | Public library + Python | `evidence/r2/ac5-win32.jsonl`, `evidence/r2/ac5-linux.jsonl`: Node writes are read by Python, Linux Python writes are read by Node, host precedence and refusal without a project pass. |
 
 ## Blast radius
 
