@@ -92,6 +92,8 @@ describe('project add and list', () => {
     const saved = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
     for (const name of ['__proto__', 'constructor', 'toString']) assert.equal(Object.hasOwn(saved.projects, name), true, name);
     assert.equal(runCli(['project', 'add', 'constructor', '--repo', 'o/new', '--path', dir], { home }).code, 0);
+    assert.match(runCli(['project', 'list'], { home }).out, /__proto__ +github/);
+    assert.equal(runCli(['steps', '--project', '__proto__'], { home }).code, 0);
   });
 
   test('list prints the path in its platform form and the no-projects line', () => {

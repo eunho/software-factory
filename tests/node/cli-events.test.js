@@ -84,6 +84,17 @@ test('on Windows a pipe gets the ANSI code page, byte for byte as Python writes 
   assert.equal(result.stdout.toString('hex'), expected.toString('hex'));
 });
 
+test('on Windows a reduced PATH still gets the ANSI page, and text outside it fails as Python does', { skip: process.platform !== 'win32' }, () => {
+  const env = { ...process.env, FACTORY_HOME: home, FACTORY_HOST: 'testhost' };
+  for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key];
+  env.PATH = path.dirname(process.execPath);
+  writeFile(file, NODE_LINE);
+  assert.ok(spawnSync(process.execPath, [ENTRY, 'events'], { cwd: ROOT, env }).stdout.includes(0xe9));
+  writeFile(file, NODE_LINE.replace(/caf\\u00e9/g, '\\ud55c\\uae00'));
+  const result = spawnSync(process.execPath, [ENTRY, 'events'], { cwd: ROOT, env });
+  assert.deepEqual([result.status, result.stdout.length], [1, 0]);
+});
+
 test('--follow reads a replacement file that is already larger than the old read position', async () => {
   writeFile(file, PYTHON_LINE);
   const child = spawn(process.execPath, [ENTRY, 'events', '-n', '1', '--follow'], { cwd: ROOT, env: { ...process.env, FACTORY_HOME: home, FACTORY_HOST: 'testhost' } });

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 
 // Console output. Python writes `\r\n` on a Windows console, so the CLI does too (files keep `\n`).
 const EOL = process.platform === 'win32' ? '\r\n' : '\n';
@@ -19,7 +20,8 @@ function ansiEncoder() {
   ansi = null;
   try {
     const key = String.raw`HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Nls\CodePage`;
-    const reg = spawnSync('reg', ['query', key, '/v', 'ACP'], { encoding: 'utf8' });
+    // By absolute path: a reduced PATH (node, git and shell tools only) does not carry reg.
+    const reg = spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['query', key, '/v', 'ACP'], { encoding: 'utf8' });
     const page = /ACP\s+REG_SZ\s+(\d+)/.exec(reg.stdout)?.[1];
     const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
     const table = [...new TextDecoder(`windows-${page}`, { fatal: true }).decode(bytes)];
@@ -30,10 +32,21 @@ function ansiEncoder() {
   return ansi;
 }
 
+// Python's stdout raises UnicodeEncodeError on text the page cannot hold (exit 1, nothing of that line written);
+// its stderr writes a backslash escape instead.
+const escape = (code) => (code < 0x100 ? `\\x${code.toString(16).padStart(2, '0')}` : code < 0x10000 ? `\\u${code.toString(16).padStart(4, '0')}` : `\\U${code.toString(16).padStart(8, '0')}`);
+
 function emit(stream, text) {
   const table = process.platform === 'win32' && !stream.isTTY ? ansiEncoder() : null;
   if (!table) return stream.write(lines(text));
-  return stream.write(Buffer.from([...lines(text)].map((ch) => table.get(ch) ?? 0x3f)));
+  const bytes = [];
+  for (const ch of lines(text)) {
+    const byte = table.get(ch);
+    if (byte !== undefined) bytes.push(byte);
+    else if (stream === process.stdout) throw new Error(`'charmap' codec can't encode character '${escape(ch.codePointAt(0))}'`);
+    else bytes.push(...Buffer.from(escape(ch.codePointAt(0))));
+  }
+  return stream.write(Buffer.from(bytes));
 }
 
 export function writeOut(text = '') {

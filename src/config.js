@@ -75,7 +75,9 @@ export function deepMerge(base, override) {
   if (isDict(base) && isDict(override)) {
     const merged = clone(base);
     for (const [key, value] of Object.entries(override)) {
-      merged[key] = Object.hasOwn(merged, key) ? deepMerge(merged[key], value) : clone(value);
+      const next = Object.hasOwn(merged, key) ? deepMerge(merged[key], value) : clone(value);
+      // defineProperty, not assignment: a key like __proto__ must stay an ordinary key.
+      Object.defineProperty(merged, key, { value: next, enumerable: true, writable: true, configurable: true });
     }
     return merged;
   }
