@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "bash",
+    "/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r3/linux.sh",
+    "ac3"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac3\",\"platform\":\"linux\",\"checks\":6,\"failures\":[],\"evidence\":\"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r3/ac3-linux.jsonl\"}\n",
+  "stderr": "WARNING factory.config: family split: global, risk high: review (claude) and build (claude) are both family anthropic\nWARNING factory.config: family split: global, risk low: review (claude) and build (claude) are both family anthropic\nWARNING factory.config: family split: global, risk medium: review (claude) and build (claude) are both family anthropic\n"
+}
