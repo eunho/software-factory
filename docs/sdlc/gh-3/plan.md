@@ -122,6 +122,11 @@ platform, because that is the shared format where Python actually runs. Node tes
 - Python's text readers also split lines on `\r\n` and `\r`. The stubbed Python on Windows
   writes `\r\n` into the files it writes (config, pause, events), so Node readers accept that.
 - `table()` strips trailing spaces from each row. Column widths count code points.
+- This Windows checkout has `core.autocrlf=true` (system gitconfig) and no
+  `.gitattributes`, so repo text files such as `DESIGN.md` have `\r\n` in the working copy.
+  Python's `read_text()` hides that, but Node's `readFileSync` does not. So the Node twin of
+  `test_defaults_match_design` must match `` ```json\r?\n ``, and fixtures must not rely on
+  their bytes. Git Bash runs a CRLF `scripts/test.sh` correctly (probe in this run).
 
 ## Parity check setup
 
@@ -180,8 +185,9 @@ S3 check need no stub.
   exits 0 (verify reruns this on the finished suite). `nopy` prints nothing.
 
 ### S2: `node bin/factory.js` answers `--version` and `steps` as Python does
-- Covers: AC1, AC2, AC12 (all rows except `| head -1`, plus the `project` usage row in S8),
-  AC16 (`DESIGN.md` runtime, entry point and Layout; `README.md` prerequisite)
+- Covers: AC1, AC2, AC12 (every row except `| head -1`, which is S7, and `project` with no
+  subcommand, which is S8), AC16 (`DESIGN.md` runtime, entry point and Layout; `README.md`
+  prerequisite)
 - Blocked by: S1
 - Build: The entry point does the Node version guard, then runs the CLI. Then
   `src/pyjson.js` (loads, pyStr, pyRepr), `src/config.js` (paths, merge, load and
