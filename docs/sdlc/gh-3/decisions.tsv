@@ -37,3 +37,5 @@ ts	phase	decision	why	evidence	result
 2026-11-18T09:07:26Z	verify	close fail to build with v1 and v3 reopened and new v4; confirm v2 closed	13 criteria verified, AC7/AC11/AC15 fail; all repairs are in build scope; no product edits	docs/sdlc/gh-3/verify.md	fail; next build
 2026-11-18T09:12:29Z	build	fix v1/v3/v4 at their causes	smallest change; reg by absolute path, throw on unencodable stdout, defineProperty in deepMerge	src/out.js, src/config.js	done
 2026-11-18T09:14:07Z	start	codex gpt-6.1-sol starts verify attempt 3	fresh judge context; harness model reported by hc get t65	verify-gh3-a3-t65	running
+2026-11-18T09:19:49Z	verify	reuse the prior independent consumers and rerun every row at the new SHA	preserve earlier evidence; all actions call public CLI or exported library surfaces	docs/sdlc/gh-3/evidence/r3/criterion.py	AC1-AC14 and AC16 VERIFIED; gate controls in flight
+2026-11-18T09:19:49Z	verify	retain approved WSL and macOS assumption	operator approved spec assumption 8; native Windows and WSL available, macOS unavailable	docs/sdlc/gh-3/spec.md	macOS remains unexecuted
