@@ -24,11 +24,11 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC4 | VERIFIED | CLI/library | `evidence/ac4-win32.jsonl`, `evidence/ac4-linux.jsonl`: Ledger output, JSON floats, half-even costs, malformed-line warning and day summaries match. |
 | AC5 | VERIFIED | CLI/library | `evidence/ac5-win32.jsonl`, `evidence/ac5-linux.jsonl`: Cross-language reads and writes, host precedence and refusal without project pass. |
 | AC6 | VERIFIED | CLI/library | `evidence/ac6-win32.jsonl`, `evidence/ac6-linux.jsonl`: All concurrent writers leave 200 valid records over 2000 characters; Linux mixed writers pass. |
-| AC7 | NOT VERIFIED | CLI | `evidence/ac7-win32.jsonl`, `evidence/ac7-linux.jsonl`: v1: Native Windows events output differs for cafe with accented e (Python cp1252 e9, Node UTF-8 c3a9). Linux forms and live follow pass. |
+| AC7 | NOT VERIFIED | CLI | `evidence/ac7-win32.jsonl`, `evidence/ac7-linux.jsonl`: v1: native Windows encoding differs; v2: follow misses replacement file when it grows beyond old offset before next poll (boundaries-win32.json and boundaries-linux.json). |
 | AC8 | VERIFIED | CLI/library | `evidence/ac8-win32.jsonl`, `evidence/ac8-linux.jsonl`: All nine event kinds match Python records; literal messages, size boundary, rotation and write errors pass. |
 | AC9 | VERIFIED | CLI/library | `evidence/ac9-win32.jsonl`, `evidence/ac9-linux.jsonl`: Argv and string hooks, placeholders, reminder alias, stdin EOF, literal shell syntax and failure handling pass. |
 | AC10 | VERIFIED | CLI/library | `evidence/ac10-win32.jsonl`, `evidence/ac10-linux.jsonl`: Python observes Node pause; resume clears pause and valid or corrupt breakers with matching output. |
-| AC11 | VERIFIED | CLI/library | `evidence/ac11-win32.jsonl`, `evidence/ac11-linux.jsonl`: Project writes preserve keys; checkout, non-checkout, tilde, Linux symlink and invalid arguments pass. |
+| AC11 | NOT VERIFIED | CLI | `evidence/ac11-win32.jsonl`, `evidence/ac11-linux.jsonl`: Named spec cases pass; v3: project add silently drops __proto__ and rejects constructor or toString unlike Python (boundaries-win32.json and boundaries-linux.json). |
 | AC12 | VERIFIED | CLI/library | `evidence/ac12-win32.jsonl`, `evidence/ac12-linux.jsonl`: Version, working directories, Linux symlink, usage, invalid arguments, verbosity and EPIPE pass. |
 | AC13 | VERIFIED | CLI/library | `evidence/ac13-win32.jsonl`, `evidence/ac13-linux.jsonl`: UTC sums and timestamp formats match Python, including TZ=Asia/Seoul, offset and naive timestamps. |
 

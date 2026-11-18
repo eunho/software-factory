@@ -1,0 +1,165 @@
+[
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js",
+      "project",
+      "add",
+      "__proto__",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2aaba96"
+    ],
+    "exit": 0,
+    "stdout": "project __proto__: o/app at /home/eunho/sf-gh3-verify-2aaba96 (github) -> /tmp/gh3-boundary-oicOOF/config.json\n",
+    "stderr": "warning: /home/eunho/sf-gh3-verify-2aaba96 is not a git checkout\n",
+    "expectedProject": "__proto__",
+    "ownKey": false,
+    "config": {
+      "projects": {}
+    },
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2aaba96/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2aaba96",
+        "project",
+        "add",
+        "__proto__",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2aaba96"
+      ],
+      "exit": 0,
+      "stdout": "project __proto__: o/app at /home/eunho/sf-gh3-verify-2aaba96 (github) -> /tmp/gh3-boundary-oicOOF/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2aaba96 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "__proto__": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2aaba96",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js",
+      "project",
+      "add",
+      "constructor",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2aaba96"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "factory: project 'constructor' in the user config must be a JSON object\n",
+    "expectedProject": "constructor",
+    "ownKey": false,
+    "config": {},
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2aaba96/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2aaba96",
+        "project",
+        "add",
+        "constructor",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2aaba96"
+      ],
+      "exit": 0,
+      "stdout": "project constructor: o/app at /home/eunho/sf-gh3-verify-2aaba96 (github) -> /tmp/gh3-boundary-oicOOF/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2aaba96 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "constructor": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2aaba96",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js",
+      "project",
+      "add",
+      "toString",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2aaba96"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "factory: project 'toString' in the user config must be a JSON object\n",
+    "expectedProject": "toString",
+    "ownKey": false,
+    "config": {},
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2aaba96/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2aaba96",
+        "project",
+        "add",
+        "toString",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2aaba96"
+      ],
+      "exit": 0,
+      "stdout": "project toString: o/app at /home/eunho/sf-gh3-verify-2aaba96 (github) -> /tmp/gh3-boundary-oicOOF/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2aaba96 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "toString": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2aaba96",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "events --follow then rotate and immediately emit a larger record",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js",
+      "events",
+      "-n",
+      "1",
+      "--follow"
+    ],
+    "oldBytes": 182,
+    "newBytes": 1182,
+    "elapsedMs": 2102,
+    "sawNewEvent": false,
+    "stdout": "2026-11-18T05:21:23Z  factory: app info: before-rotation\n",
+    "stderr": ""
+  }
+]

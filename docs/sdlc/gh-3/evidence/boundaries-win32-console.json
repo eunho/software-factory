@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "docs/sdlc/gh-3/evidence/verify-boundaries.mjs",
+    ".",
+    "docs/sdlc/gh-3/evidence"
+  ],
+  "exit": 0,
+  "stdout": "[{\"action\":\"project add special name\",\"ownKey\":false},{\"action\":\"project add special name\",\"ownKey\":false},{\"action\":\"project add special name\",\"ownKey\":false},{\"action\":\"events --follow then rotate and immediately emit a larger record\",\"sawNewEvent\":false}]\n",
+  "stderr": ""
+}

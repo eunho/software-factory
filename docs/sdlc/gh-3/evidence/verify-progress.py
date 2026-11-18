@@ -49,6 +49,10 @@ Git Bash and the Linux check supplies its installed Node 24 path. These setup fa
 in `evidence/verify-gate-windows.txt`; the clean Linux gate is the decisive Linux run.
 '''
 row = f'| {ac.upper()} | {verdict} | {surface} | `evidence/{ac}-win32.jsonl`, `evidence/{ac}-linux.jsonl`: {note} |'
+if ac == 'ac14':
+    row = f'| AC14 | {verdict} | Python suite/source | `evidence/ac14-source-audit.json`, `evidence/verify-gate-linux.txt`: {note} |'
+if ac == 'ac15':
+    row = f'| AC15 | {verdict} | Gate command | `evidence/ac15-config.json`, `evidence/ac15-reduced-win32.json`, `evidence/ac15-reduced-linux.json`, `evidence/ac15-node-fail-linux.json`, `evidence/ac15-python-fail-linux.json`: {note} |'
 old = next((line for line in text.splitlines() if line.startswith(f'| {ac.upper()} |')), None)
 if old:
     text = text.replace(old, row)
