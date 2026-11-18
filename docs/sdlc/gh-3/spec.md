@@ -56,7 +56,7 @@ these commands takes a lock; `prototype/pyfactory.py`). "Node" is `node bin/fact
   such as `global, risk high: review (claude) and build (claude) are both family anthropic`.
   Under `"warn"` it returns the same problems and logs each as a warning. The shipped
   defaults have no problem. `steps` on a config that breaks the split prints its table and
-  exits 0 in both, because no M1 command runs this check (see Q1).
+  exits 0 in both, because no M1 command runs this check (see the family-split decision).
 
 **The ledger**
 
@@ -213,6 +213,14 @@ no sudo. No scripted driver beyond these commands is needed, so no `sdlc-verify-
 "Evidence section N" refers to `evidence/define-probes.txt`. Its section 8 shows Python's
 output for the AC4 and AC13 ledger cases and for the AC2 and AC3 config errors.
 
+- **The family-split done-when is met at the config module** (Q1, approved by the operator
+  on 2026-11-18). The ticket says "A family-split violation exits 1 with the same message",
+  but no M1 command runs that check: Python's `steps` prints its table and exits 0 on a
+  broken split, and only `run` (M2) and `serve` (M4) refuse to start. M1 meets it this way.
+  Node's family-split error equals Python's message word for word, tested at the config
+  module (AC3). The CLI path that turns any config error into `factory: <message>` and exit 1
+  is proven by AC2. Node's `steps` keeps Python's exit 0 on a broken split. M2 shows the
+  exit 1 end to end through `run`.
 - **Entry point.** `node bin/factory.js <command>` runs from any directory, with the package
   as ES modules. It refuses to start on Node older than 24, with one line naming the version
   it found. M5 makes `bin/factory` run it.
@@ -303,7 +311,8 @@ output for the AC4 and AC13 ledger cases and for the AC2 and AC3 config errors.
 
 ## Assumptions
 
-Each is logged in `decisions.tsv`.
+Each is logged in `decisions.tsv`. The operator approved the spec with them on 2026-11-18
+("approved" in `answers.md`).
 
 1. **The entry point is `node bin/factory.js`.** It is the shortest name that runs on all
    three platforms with no launcher script. `bin/factory` stays Python's until M5.
@@ -332,17 +341,5 @@ Each is logged in `decisions.tsv`.
 
 ## Open questions
 
-- **Q1. The family-split criterion.** The ticket says "A family-split violation exits 1 with
-  the same message." No M1 command runs that check: Python's `steps` prints the table and
-  exits 0 on a broken split. Only `run` (M2) and `serve` (M4) refuse to start. The ticket
-  also asks M1 for the same output and exit codes as Python.
-
-  Recommended: prove it in M1 at the config module. The error message must equal Python's
-  word for word (AC3), and the CLI path that turns any config error into `factory: <message>`
-  and exit 1 is proven by AC2. Node's `steps` keeps Python's behavior. M2 shows the exit 1
-  end to end through `run`.
-
-  The alternative is to make Node's `steps` refuse a broken split, which would break parity
-  for that command.
-
-  Why a human: it changes how a done-when the operator approved on #2 is met.
+None. Q1 (how M1 meets the family-split done-when) was answered "approved" on 2026-11-18,
+which accepted its recommendation, and is now a decision.
