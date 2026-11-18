@@ -24,6 +24,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC4 | VERIFIED | CLI/library | `evidence/ac4-win32.jsonl`, `evidence/ac4-linux.jsonl`: Ledger output, JSON floats, half-even costs, malformed-line warning and day summaries match. |
 | AC5 | VERIFIED | CLI/library | `evidence/ac5-win32.jsonl`, `evidence/ac5-linux.jsonl`: Cross-language reads and writes, host precedence and refusal without project pass. |
 | AC6 | VERIFIED | CLI/library | `evidence/ac6-win32.jsonl`, `evidence/ac6-linux.jsonl`: All concurrent writers leave 200 valid records over 2000 characters; Linux mixed writers pass. |
+| AC7 | NOT VERIFIED | CLI | `evidence/ac7-win32.jsonl`, `evidence/ac7-linux.jsonl`: v1: Native Windows events output differs for cafe with accented e (Python cp1252 e9, Node UTF-8 c3a9). Linux forms and live follow pass. |
 
 ## Blast radius
 

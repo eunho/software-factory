@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "docs/sdlc/gh-3/evidence/verify-driver.mjs",
+    ".",
+    "ac7",
+    "docs/sdlc/gh-3/evidence"
+  ],
+  "exit": 1,
+  "stdout": "{\"criterion\":\"ac7\",\"platform\":\"win32\",\"checks\":6,\"failures\":[{\"name\":\"non-ASCII native Windows reference\",\"message\":\"stdout byte parity\\n+ actual - expected\\n... Skipped lines\\n\\n+ Buffer(166) [Uint8Array] [\\n- Buffer(165) [Uint8Array] [\\n    50,\\n    48,\\n    50,\\n    54,\\n    45,\\n...\\n    102,\\n+   195,\\n+   169,\\n-   233,\\n    13,\\n    10\\n  ]\\n\"}],\"evidence\":\"D:\\\\code\\\\software-factory.gh-3\\\\docs\\\\sdlc\\\\gh-3\\\\evidence\\\\ac7-win32.jsonl\"}\n",
+  "stderr": ""
+}
