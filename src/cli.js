@@ -1,17 +1,19 @@
 // Port of factory/cli.py for the commands the Node factory has so far.
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cfg from './config.js';
 import * as events from './events.js';
 import * as ledger from './ledger.js';
 import { setVerbosity } from './log.js';
+import * as state from './state.js';
 import { writeErr, writeOut } from './out.js';
-import { dumps, format2f, pyRepr, pyStr, truthy } from './pyjson.js';
+import { dumps, format2f, isDict, pyRepr, pyStr, truthy } from './pyjson.js';
 
 const VERSION = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version;
 
 // Commands of later children of the Node rebuild: recognised, but not here yet.
-const LATER = ['doctor', 'run', 'serve', 'status', 'add', 'approve', 'logs', '_exec', 'service', 'takeover', 'project'];
+const LATER = ['doctor', 'run', 'serve', 'status', 'add', 'approve', 'logs', '_exec', 'service', 'takeover'];
 
 class UsageError extends Error {
   constructor(message, usage) {
@@ -194,6 +196,115 @@ COMMANDS.events = {
   },
 };
 
+COMMANDS.pause = {
+  help: 'start nothing new (running steps finish)',
+  usage: 'usage: factory pause [-h]',
+  spec: {},
+  run() {
+    state.pause();
+    writeOut(`paused: dispatch starts nothing new (${state.pausePath()})`);
+    return 0;
+  },
+};
+
+COMMANDS.resume = {
+  help: 'lift the pause and clear the breaker',
+  usage: 'usage: factory resume [-h]',
+  spec: {},
+  run() {
+    const cleared = state.resume();
+    const done = [];
+    if (cleared.paused) done.push('pause lifted');
+    if (cleared.breaker) done.push(`breaker cleared (${cleared.breaker.reason})`);
+    writeOut(done.length ? done.join('; ') : 'nothing to resume: not paused, breaker not tripped');
+    return 0;
+  },
+};
+
+const PROJECT_COMMANDS = {
+  add: {
+    help: 'add or update a project',
+    usage: 'usage: factory project add [-h] --repo REPO --path PATH [--tracker {github,local}] name',
+    spec: {
+      positionals: ['name'],
+      options: [
+        { flags: ['--repo'], dest: 'repo', kind: 'str', required: true },
+        { flags: ['--path'], dest: 'path', kind: 'str', required: true },
+        { flags: ['--tracker'], dest: 'tracker', kind: 'choice', choices: ['github', 'local'], default: 'github' },
+      ],
+    },
+    // Write the project entry into $FACTORY_HOME/config.json, keeping its other keys.
+    run(args) {
+      const data = cfg.loadUserConfig();
+      if (!Object.hasOwn(data, 'projects')) data.projects = {};
+      if (!isDict(data.projects)) throw new TypeError(`'projects' in the user config must be a JSON object, not ${pyRepr(data.projects)}`);
+      const projectPath = args.path.startsWith('~') ? args.path : cfg.pyResolve(args.path);
+      const existing = truthy(data.projects[args.name]) ? data.projects[args.name] : {};
+      if (!isDict(existing)) throw new TypeError(`project ${pyRepr(args.name)} in the user config must be a JSON object`);
+      data.projects[args.name] = { ...existing, repo: args.repo, path: projectPath, tracker: args.tracker };
+      const written = cfg.saveUserConfig(data);
+      writeOut(`project ${args.name}: ${args.repo} at ${projectPath} (${args.tracker}) -> ${written}`);
+      if (!fs.existsSync(path.join(cfg.pyPath(projectPath), '.git'))) writeErr(`warning: ${projectPath} is not a git checkout`);
+      return 0;
+    },
+  },
+  list: {
+    help: 'list projects',
+    usage: 'usage: factory project list [-h]',
+    spec: {},
+    run() {
+      const config = cfg.loadConfig();
+      const names = Object.keys(truthy(config.projects) ? config.projects : {}).sort();
+      if (!names.length) {
+        writeOut('no projects (add one with: factory project add <name> --repo owner/name --path DIR)');
+        return 0;
+      }
+      const rows = names.map((name) => {
+        const entry = cfg.projectEntry(config, name);
+        const field = (key, dflt) => (Object.hasOwn(entry, key) ? entry[key] : dflt);
+        return [name, field('tracker', 'github'), field('repo', ''), field('path', '')];
+      });
+      writeOut(table(['project', 'tracker', 'repo', 'path'], rows));
+      return 0;
+    },
+  },
+};
+
+const PROJECT_USAGE = 'usage: factory project [-h] <subcommand> ...';
+const projectHelp = () =>
+  `${PROJECT_USAGE}\n\nmanage projects in $FACTORY_HOME/config.json\n\nsubcommands:\n` +
+  Object.entries(PROJECT_COMMANDS).map(([name, c]) => `  ${name.padEnd(6)} ${c.help}`).join('\n');
+
+COMMANDS.project = {
+  help: 'manage projects in $FACTORY_HOME/config.json',
+  usage: PROJECT_USAGE,
+  raw: true,
+  run([name, ...rest]) {
+    if (name === undefined) {
+      writeOut(projectHelp());
+      return 2;
+    }
+    if (name === '-h' || name === '--help') {
+      writeOut(projectHelp());
+      return 0;
+    }
+    const sub = PROJECT_COMMANDS[name];
+    if (!sub) {
+      if (name === 'init') {
+        writeErr('factory: project init: not in the Node factory yet, use bin/factory');
+        return 2;
+      }
+      const choices = [...Object.keys(PROJECT_COMMANDS), 'init'].map((c) => `'${c}'`).join(', ');
+      throw new UsageError(`argument <subcommand>: invalid choice: '${name}' (choose from ${choices})`, PROJECT_USAGE);
+    }
+    if (rest.includes('-h') || rest.includes('--help')) {
+      writeOut(`${sub.usage}\n\n${sub.help}`);
+      return 0;
+    }
+    return sub.run(parseArgs(sub.spec, rest, sub.usage));
+  },
+};
+
 // ---------------------------------------------------------------- main
 
 const TOP_USAGE = 'usage: factory [-h] [--version] [-v] <command> ...';
@@ -237,11 +348,11 @@ export async function main(argv) {
       const choices = [...Object.keys(COMMANDS), ...LATER].sort().map((c) => `'${c}'`).join(', ');
       throw new UsageError(`argument <command>: invalid choice: '${name}' (choose from ${choices})`, TOP_USAGE);
     }
-    if (rest.includes('-h') || rest.includes('--help')) {
+    if ((rest.includes('-h') || rest.includes('--help')) && !command.raw) {
       writeOut(`${command.usage}\n\n${command.help}`);
       return 0;
     }
-    return Number(await command.run(parseArgs(command.spec, rest, command.usage))) || 0;
+    return Number(await (command.raw ? command.run(rest) : command.run(parseArgs(command.spec, rest, command.usage)))) || 0;
   } catch (err) {
     if (err instanceof UsageError) {
       writeErr(err.usage);

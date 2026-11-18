@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDict, loads, pyRepr, pyStr, truthy } from './pyjson.js';
+import { dumps, isDict, loads, pyRepr, pyStr, truthy } from './pyjson.js';
 import { getLogger } from './log.js';
 
 const log = getLogger('factory.config');
@@ -37,6 +37,22 @@ export function pyPath(p) {
   const parts = p.slice(root.length).split(sep === '\\' ? /[\\/]+/ : /\/+/).filter((s) => s && s !== '.');
   const joined = root.split(/[\\/]/).join(sep) + parts.join(sep);
   return joined || '.';
+}
+
+// Path(p).resolve(): absolute, symlinks (and Windows short names) resolved as far as the path exists, the rest kept.
+export function pyResolve(p) {
+  let current = path.resolve(p);
+  const rest = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(current), ...rest.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(p);
+      rest.push(path.basename(current));
+      current = parent;
+    }
+  }
 }
 
 export function factoryHome() {
@@ -83,6 +99,21 @@ export const loadDefaults = () => readJsonFile(DEFAULTS_PATH);
 export function loadUserConfig() {
   const file = userConfigPath();
   return fs.existsSync(file) ? readJsonFile(file) : {};
+}
+
+// Write JSON atomically (a temp file in the same directory, then a rename) in Python's `json.dump(indent=2)` form.
+export function writeJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Math.random().toString(36).slice(2, 10)}`);
+  fs.writeFileSync(tmp, dumps(data, { indent: 2 }) + '\n');
+  fs.renameSync(tmp, file);
+}
+
+// Write `$FACTORY_HOME/config.json` atomically and return its path.
+export function saveUserConfig(data) {
+  const file = userConfigPath();
+  writeJson(file, data);
+  return file;
 }
 
 export function loadConfig(overrides) {

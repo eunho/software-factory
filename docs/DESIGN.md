@@ -119,7 +119,8 @@ src/
   config.js                 port of factory/config.py
   timeutil.js               port of factory/timeutil.py
   ledger.js                 port of factory/ledger.py
-  events.js                 port of factory/events.py: emit, the messages, the notify hook, read
+  events.js                 port of factory/events.py: emit, the messages, the notify hook, read, follow
+  state.js                  the pause and breaker files (daemon.py's state files)
   log.js, out.js            the stderr logger; console output (CRLF on a Windows console, as Python)
   cli.js                    argument parsing and the commands the Node factory has so far
 tests/node/                 node:test, offline

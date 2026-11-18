@@ -58,7 +58,8 @@ Any phase that stops with a question goes through the answer step.
   factory is being rebuilt beside the Python one; `bin/factory` stays Python's until then.
   `node bin/factory.js ledger` prints the ledger on Windows too, where the Python
   ledger cannot be imported. `node bin/factory.js events --follow` keeps printing new
-  events.
+  events. `node bin/factory.js pause`, `resume`, `project add NAME --repo OWNER/NAME --path DIR`
+  and `project list` write and read the same files as the Python factory.
 - `gh`, logged in (`gh auth login`), for projects on GitHub.
 - The agent CLIs the config names: `claude` (Claude Code) and `codex`, each
   logged in. The defaults use both, because verify and review must run on a
