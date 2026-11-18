@@ -1,0 +1,57 @@
+{
+  "home": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-path-jWgA5H",
+  "emitted": {
+    "at": "2026-11-18T17:10:33Z",
+    "event": "info",
+    "project": "app",
+    "ticket": null,
+    "detail": "café",
+    "host": "verifyhost",
+    "message": "factory: app info: café"
+  },
+  "records": [
+    {
+      "reduced": false,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "path": "inherited PATH (registry command available)",
+      "exit": 0,
+      "stdoutHex": "323032362d31312d31385431373a31303a33335a2020666163746f72793a2061707020696e666f3a20636166e90d0a",
+      "stderr": "",
+      "regCommand": [
+        "reg",
+        "query",
+        "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage",
+        "/v",
+        "ACP"
+      ],
+      "regExit": 0,
+      "regStdout": "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage\r\n    ACP    REG_SZ    1252\r\n\r\n"
+    },
+    {
+      "reduced": true,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "path": "C:\\Program Files\\nodejs;C:\\Program Files\\Git\\mingw64\\bin;C:\\Program Files\\Git\\usr\\bin",
+      "exit": 0,
+      "stdoutHex": "323032362d31312d31385431373a31303a33335a2020666163746f72793a2061707020696e666f3a20636166e90d0a",
+      "stderr": "",
+      "regCommand": [
+        "reg",
+        "query",
+        "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage",
+        "/v",
+        "ACP"
+      ],
+      "regExit": null,
+      "regError": "spawnSync reg ENOENT"
+    }
+  ],
+  "sameBytes": true
+}

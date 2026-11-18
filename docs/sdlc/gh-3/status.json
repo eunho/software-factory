@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "AC16 independently verified on Windows and Linux; verification continues.",
+  "summary": "Fifteen criteria independently verified; final gate controls in progress.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T17:04:06Z",
-    "heartbeat_at": "2026-11-18T17:09:18Z"
+    "heartbeat_at": "2026-11-18T17:11:03Z"
   },
   "findings": [
     {
@@ -30,7 +30,7 @@
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
       "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0.",
-      "verification": "Confirmed fixed at e93a678: native Windows Python and Node stdout bytes and exit match for accented e, euro, Korean and Chinese. evidence/r3/extra-win32.json and ac7-win32.jsonl."
+      "verification": "Reconfirmed at 93ca941 with native Python: accented e, euro, Korean and Chinese byte/exit comparisons pass. evidence/r4/extra-win32.json."
     },
     {
       "id": "v2",
@@ -41,7 +41,7 @@
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Follower prints post-rotation event within 2 seconds.",
       "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
-      "verification": "Confirmed fixed at e93a678: larger rotated replacement observed in 748 ms on Windows and 752 ms on Linux, within 2 seconds. evidence/r3/follow-deadline-win32.json and follow-deadline-linux.json."
+      "verification": "Reconfirmed at 93ca941: larger rotated replacement appears in 760 ms on Windows and 749 ms on Linux. evidence/r4/follow-deadline-win32.json and follow-deadline-linux.json."
     },
     {
       "id": "v3",
@@ -52,7 +52,7 @@
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
       "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0.",
-      "verification": "Confirmed fixed at e93a678: project add persists __proto__, constructor and toString; project list and steps --project reload them with Python parity on Windows and Linux. evidence/r3/extra-win32.json and extra-linux.json."
+      "verification": "Reconfirmed at 93ca941: __proto__, constructor and toString project names reload through list and steps with Python parity. evidence/r4/extra-win32.json and extra-linux.json."
     },
     {
       "id": "v4",
@@ -63,7 +63,7 @@
       "repro": "& 'C:/Program Files/Git/bin/bash.exe' docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
       "expected": "Node suite passes with only node, git and shell tools on PATH.",
       "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs.",
-      "verification": "Confirmed fixed at e93a678: reduced-PATH gates exit 0 on Windows and Linux; ANSI event bytes stay identical even though bare reg is unavailable. evidence/r3/ac15-reduced-win32.json, ac15-reduced-linux.json, ac15-reduced-encoding-win32.json."
+      "verification": "Fresh reduced-PATH Windows gate passes; encoding bytes remain identical while bare reg is unavailable. evidence/r4/ac15-reduced-win32.json and ac15-reduced-encoding-win32.json."
     },
     {
       "id": "r1",
@@ -73,7 +73,8 @@
       "location": "src/pyjson.js:27",
       "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
       "open": false,
-      "fix": "Preserve exact integer values through config read/modify/write."
+      "fix": "Preserve exact integer values through config read/modify/write.",
+      "verification": "Confirmed fixed at 93ca941: project add preserves signed and nested integers beyond 2**53 and an 81-digit integer; Python reads back equal values. evidence/r4/regressions-win32.json and regressions-linux.json."
     },
     {
       "id": "r2",
@@ -93,7 +94,8 @@
       "location": "tests/node/cli-state.test.js:34",
       "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
       "open": false,
-      "fix": "Detect availability separately; require successful Python exit and True when available."
+      "fix": "Detect availability separately; require successful Python exit and True when available.",
+      "verification": "Confirmed fixed: isolated targeted test passes normally and fails for an available Python whose factory.daemon import raises. evidence/r4/pause-control-linux.json."
     },
     {
       "id": "r4",
@@ -143,7 +145,8 @@
       "location": "src/config.js:110",
       "evidence": "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
       "open": false,
-      "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures."
+      "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures.",
+      "verification": "Confirmed fixed on Linux: public project add preserves 0600, synthetic token values, and leaves no config temp file. evidence/r4/regressions-linux.json; full Linux gate executes the POSIX test."
     },
     {
       "id": "r9",
@@ -153,7 +156,8 @@
       "location": "src/config.js:92",
       "evidence": "docs/sdlc/gh-3/evidence/review/security-diagnostics-linux.json",
       "open": false,
-      "fix": "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors."
+      "fix": "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors.",
+      "verification": "Confirmed fixed through steps, verbose steps, project list, and the public config loader stack: malformed input text is withheld. evidence/r4/regressions-win32.json and regressions-linux.json."
     },
     {
       "id": "r10",
@@ -193,7 +197,8 @@
       "location": "src/config.js:110",
       "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
       "open": false,
-      "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up."
+      "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up.",
+      "verification": "Confirmed fixed: writeJson to a real directory fails, preserves the destination, and leaves zero temporary files on Windows and Linux. evidence/r4/regressions-win32.json and regressions-linux.json."
     }
   ],
   "questions": []

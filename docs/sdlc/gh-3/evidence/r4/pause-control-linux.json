@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "mode": "positive",
+      "command": [
+        "node",
+        "--test",
+        "--test-name-pattern",
+        "pause writes since",
+        "tests/node/cli-state.test.js"
+      ],
+      "cwd": "/tmp/gh3-r4-pause-control-l9utdk8c/repo",
+      "exit": 0,
+      "stdout": "\u25b6 pause and resume\n  \u2714 pause writes since and host, prints the path, and Python reads it as paused (107.153228ms)\n\u2714 pause and resume (107.907688ms)\n\u2139 tests 1\n\u2139 suites 1\n\u2139 pass 1\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0\n\u2139 todo 0\n\u2139 duration_ms 144.936694\n",
+      "stderr": ""
+    },
+    {
+      "mode": "python-import-failure",
+      "command": [
+        "node",
+        "--test",
+        "--test-name-pattern",
+        "pause writes since",
+        "tests/node/cli-state.test.js"
+      ],
+      "cwd": "/tmp/gh3-r4-pause-control-l9utdk8c/repo",
+      "exit": 1,
+      "stdout": "\u25b6 pause and resume\n  \u2716 pause writes since and host, prints the path, and Python reads it as paused (96.569839ms)\n\u2716 pause and resume (97.306413ms)\n\u2139 tests 1\n\u2139 suites 1\n\u2139 pass 0\n\u2139 fail 1\n\u2139 cancelled 0\n\u2139 skipped 0\n\u2139 todo 0\n\u2139 duration_ms 133.096847\n\n\u2716 failing tests:\n\ntest at tests/node/cli-state.test.js:50:3\n\u2716 pause writes since and host, prints the path, and Python reads it as paused (96.569839ms)\n  AssertionError [ERR_ASSERTION]: Traceback (most recent call last):\n    File \"<string>\", line 2, in <module>\n      from factory import daemon\n    File \"/tmp/gh3-r4-pause-control-l9utdk8c/repo/factory/daemon.py\", line 1, in <module>\n      raise RuntimeError('VERIFY_EXPECTED_PYTHON_IMPORT_FAILURE')\n  RuntimeError: VERIFY_EXPECTED_PYTHON_IMPORT_FAILURE\n  \n  \n  1 !== 0\n  \n      at TestContext.<anonymous> (file:///tmp/gh3-r4-pause-control-l9utdk8c/repo/tests/node/cli-state.test.js:64:12)\n      at Test.runInAsyncScope (node:async_hooks:227:14)\n      at Test.run (node:internal/test_runner/test:1402:25)\n      at async Promise.all (index 0)\n      at async Suite.run (node:internal/test_runner/test:1905:7)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: 1,\n    expected: 0,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }\n",
+      "stderr": ""
+    }
+  ],
+  "verdict": "PASS"
+}
