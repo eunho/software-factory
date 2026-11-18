@@ -29,3 +29,4 @@ Both gates ran independently from the clean claimed head before criterion probes
 | AC11 | VERIFIED | CLI | `evidence/r4/ac11-win32.jsonl`, `evidence/r4/ac11-linux.jsonl` |
 | AC12 | VERIFIED | CLI | `evidence/r4/ac12-win32.jsonl`, `evidence/r4/ac12-linux.jsonl` |
 | AC13 | VERIFIED | CLI + library | `evidence/r4/ac13-win32.jsonl`, `evidence/r4/ac13-linux.jsonl` |
+| AC16 | VERIFIED | docs + package | `evidence/r4/ac16-win32.jsonl`, `evidence/r4/ac16-linux.jsonl` |
