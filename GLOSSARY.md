@@ -69,3 +69,42 @@ _Avoid_: schedule, job (a job is one triage or advance in the daemon)
 The center of the factory app: one **Ticket**'s artifacts and the live log of its latest
 **Run**.
 _Avoid_: detail view
+
+## Python factory
+The factory as it runs today, the Python program behind `bin/factory`. Until the
+**Node factory** takes over, it runs the cycle and is the reference for **Parity**.
+
+## Node factory
+The factory being rebuilt on Node beside the **Python factory**. It is reached through its
+own entry point until it takes over `bin/factory`, and it works on the same factory home.
+_Avoid_: new version, port (a port is the work, not the program)
+
+## Parity
+The **Node factory** behaving as the **Python factory** does for the same factory home,
+config and arguments: the same standard output byte for byte, the same exit code, and files
+that each reads back as the same values.
+_Avoid_: compatibility, equivalence
+
+## Ledger
+The append-only record of every **Run**, gate, triage, answer and watchdog event, one line
+each, per project. Budgets and costs are computed from it.
+_Avoid_: log (a log is the output of one **Run**)
+
+## Event
+One line in the factory's own words about something that happened to a **Ticket** or to the
+factory. It names the reference, the reason, counts and the link, and never carries issue
+text.
+_Avoid_: notification (that is the ping the **Notify hook** sends)
+
+## Notify hook
+The command the **Operator** configures to be pinged for chosen kinds of **Event**. A ping
+only tells someone to look; questions are asked and answered on the issue.
+
+## Family split
+The rule that verify and review run on a different model family from build, at every risk
+level and in every project. The config is checked against it when loaded, and every dispatch
+of a judge is checked again.
+
+## Escalation
+Raising a **Step**'s effort, and from the third attempt its model, one place up its ladder
+when the step runs again on the same **Ticket**.

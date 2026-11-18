@@ -69,3 +69,46 @@ ModuleNotFoundError: No module named 'fcntl'
 
 ## 7. hc on this machine is an executable, so a notify command can start it without a shell
 hc.exe
+
+## 8. Python's ledger output for the AC4/AC13 cases, and its behavior on two config errors (Windows, fcntl stubbed)
+ledger file:
+{"at":"2026-11-12T10:00:00Z","host":"h","project":"app","ticket":"gh-1","kind":"run","step":"build","attempt":1,"cost_usd":0.125,"duration_s":120.0,"note":"café"}
+{broken
+{"at":"2026-11-12T01:30:00+02:00","project":"app","ticket":"gh-2","kind":"run","cost_usd":0.375,"duration_s":60}
+{"at":"2026-11-12 23:30:00","project":"app","ticket":"gh-2","kind":"gate","cost_usd":0.0,"duration_s":0.0}
+$ factory ledger
+WARNING factory.ledger: C:\Users\eunho\AppData\Local\Temp\tmp.moM1gXxcR5\ledger\app.jsonl:2: skipping malformed ledger line
+at                         project  ticket  kind  step   try  agent  model  effort  result  usd   secs
+2026-11-12T10:00:00Z       app      gh-1    run   build  1                                  0.12  120.0
+2026-11-12T01:30:00+02:00  app      gh-2    run                                             0.38  60
+2026-11-12 23:30:00        app      gh-2    gate                                            0.00  0.0
+
+project  ticket  usd
+app      gh-1    0.12
+app      gh-2    0.38
+
+project  day         usd
+app      2026-11-11  0.38
+app      2026-11-12  0.12
+exit=0
+$ factory ledger --json
+{"at": "2026-11-12T10:00:00Z", "host": "h", "project": "app", "ticket": "gh-1", "kind": "run", "step": "build", "attempt": 1, "cost_usd": 0.125, "duration_s": 120.0, "note": "caf\u00e9"}
+{"at": "2026-11-12T01:30:00+02:00", "project": "app", "ticket": "gh-2", "kind": "run", "cost_usd": 0.375, "duration_s": 60}
+{"at": "2026-11-12 23:30:00", "project": "app", "ticket": "gh-2", "kind": "gate", "cost_usd": 0.0, "duration_s": 0.0}
+exit=0
+$ factory project list   # config {"projects": {"x": 5}}
+AttributeError: 'int' object has no attribute 'get'
+exit=1 (a traceback)
+$ factory steps   # config {"steps": {"review": {"agent": "claude"}}}: the split is broken
+risk medium, attempt 1
+step    agent   model              effort  family
+triage  claude  claude-opus-5-5    low     anthropic
+define  claude  claude-fable-5-2   medium  anthropic
+plan    claude  claude-fable-5-2   medium  anthropic
+build   claude  claude-opus-5-5    medium  anthropic
+verify  codex   gpt-6.1-sol        medium  openai
+review  claude  gpt-6.1-sol        high    anthropic
+ship    claude  claude-sonnet-5-5  medium  anthropic
+retro   claude  claude-opus-5-5    medium  anthropic
+answer  codex   gpt-6.1-sol        medium  openai
+exit=0

@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "define running: grounded, probes saved, writing the spec",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Spec ready with 16 criteria, each checked by diffing the Node CLI against the Python CLI on one factory home. Python runs on Windows with fcntl stubbed, and in WSL for Linux. One question (Q1): the ticket's 'family-split violation exits 1' matches no M1 command. Approve to proceed; 'approved' accepts every recommendation.",
   "artifact": "docs/sdlc/gh-3/spec.md",
   "attempts": {
     "define": 1
@@ -14,8 +14,15 @@
     "model": "claude-opus-5-5",
     "host": "ai",
     "started_at": "2026-11-18T04:08:11Z",
-    "heartbeat_at": "2026-11-18T04:18:24Z"
+    "heartbeat_at": "2026-11-18T04:21:27Z"
   },
   "findings": [],
-  "questions": []
+  "questions": [
+    {
+      "id": "Q1",
+      "question": "The ticket says 'A family-split violation exits 1 with the same message', but no M1 command runs that check: Python's 'steps' prints its table and exits 0 on a broken split, and only 'run' (M2) and 'serve' (M4) refuse to start. M1 must also keep the same output and exit codes as Python. Should M1 meet this by proving the check at the config module, keeping Node's 'steps' identical to Python's?",
+      "recommendation": "Yes. In M1, Node's family-split error must match Python's message word for word, tested at the config module (AC3). The CLI path that turns any config error into 'factory: <message>' and exit 1 is proven by AC2, and Node's 'steps' keeps Python's exit 0. M2 shows exit 1 end to end through 'run'. The alternative, making Node's 'steps' refuse a broken split, breaks parity for 'steps'.",
+      "why_human": "It changes how a done-when you approved on #2 is met."
+    }
+  ]
 }
