@@ -29,6 +29,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC9 | VERIFIED | CLI/library | `evidence/ac9-win32.jsonl`, `evidence/ac9-linux.jsonl`: Argv and string hooks, placeholders, reminder alias, stdin EOF, literal shell syntax and failure handling pass. |
 | AC10 | VERIFIED | CLI/library | `evidence/ac10-win32.jsonl`, `evidence/ac10-linux.jsonl`: Python observes Node pause; resume clears pause and valid or corrupt breakers with matching output. |
 | AC11 | VERIFIED | CLI/library | `evidence/ac11-win32.jsonl`, `evidence/ac11-linux.jsonl`: Project writes preserve keys; checkout, non-checkout, tilde, Linux symlink and invalid arguments pass. |
+| AC12 | VERIFIED | CLI/library | `evidence/ac12-win32.jsonl`, `evidence/ac12-linux.jsonl`: Version, working directories, Linux symlink, usage, invalid arguments, verbosity and EPIPE pass. |
 
 ## Blast radius
 
