@@ -21,6 +21,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | AC8 | VERIFIED | library + Python | `evidence/r3/ac8-win32.jsonl`, `evidence/r3/ac8-linux.jsonl`: all event kinds match Python; literal messages, rotation boundary and failure containment. |
 | AC9 | VERIFIED | notify subprocesses | `evidence/r3/ac9-win32.jsonl`, `evidence/r3/ac9-linux.jsonl`: argv/string hooks, placeholders, stdin EOF, no shell, selection/reminder; missing/failed/timed-out child. |
 | AC10 | VERIFIED | CLI | `evidence/r3/ac10-win32.jsonl`, `evidence/r3/ac10-linux.jsonl`: pause read by Python; Python breaker cleared by Node; corrupt/no/both state resume parity. |
+| AC11 | VERIFIED | CLI | `evidence/r3/ac11-win32.jsonl`, `evidence/r3/ac11-linux.jsonl`: project add/list, config preservation and readback, tilde/noncheckout/symlink, invalid flags. Also `evidence/r3/extra-win32.json`. |
 
 ## Blast radius
 
