@@ -45,3 +45,5 @@ ts	phase	decision	why	evidence	result
 2026-11-18T09:34:50Z	review	treat integer config corruption as an AC11 preservation failure	persisted unrelated values change; this is data loss, not a deferred display-format case	docs/sdlc/gh-3/evidence/review/correctness-probe.json	blocker r1
 2026-11-18T09:34:50Z	review	report synthetic-token mode and diagnostic disclosures as failures without a human incident	both paths are reproducible; no actual credential was used or committed	docs/sdlc/gh-3/evidence/review/security.md	blockers r8 and r9
 2026-11-18T09:39:28Z	review	close fail to build with r1 r3 r8 r9; keep rare paths and test polish as minor follow-ups	four blockers have executable evidence or the explicit test-bar rule; all five fresh axes completed	docs/sdlc/gh-3/review.md	fail; next build
+2026-11-18T17:04:06Z	start	codex gpt-6.1-sol starts verify	fresh independent verification after review fixes	verify-gh3-08576ba9	running
+2026-11-18T17:04:06Z	verify	reset verify attempts for the newer human continue answer	phase contract resets phase counter after newer human answer	docs/sdlc/gh-3/answers.md	verify attempt 1

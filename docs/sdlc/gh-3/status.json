@@ -1,24 +1,24 @@
 {
   "ticket": "gh-3",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed r1, r3, r8, r9 (and r13 with r8); minors r2,r4-r7,r10-r12 left as follow-ups. Gate green on Windows; 0600 test needs Linux.",
-  "artifact": "docs/sdlc/gh-3/build.md",
+  "summary": "Independently verifying all criteria after review fixes.",
+  "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3,
+    "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "build-gh3-a4-sonnet",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-5",
+    "id": "verify-gh3-08576ba9",
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
     "host": "ai",
-    "started_at": "2026-11-18T17:00:43Z",
-    "heartbeat_at": "2026-11-18T17:02:24Z"
+    "started_at": "2026-11-18T17:04:06Z",
+    "heartbeat_at": "2026-11-18T17:04:06Z"
   },
   "findings": [
     {
