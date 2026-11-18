@@ -19,6 +19,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | AC6 | VERIFIED | multiprocess library | `evidence/r3/ac6-win32.jsonl`, `evidence/r3/ac6-linux.jsonl`: 4 Node x 50 whole records per platform; Linux 2 Node + 2 Python x 50 whole records. |
 | AC7 | VERIFIED | CLI | `evidence/r3/ac7-win32.jsonl`, `evidence/r3/ac7-linux.jsonl`: CLI byte parity; real Node/Python emitters and follower within 2 s; native Windows text encoding. Also `evidence/r3/extra-win32.json` and `evidence/r3/follow-deadline-win32.json`. |
 | AC8 | VERIFIED | library + Python | `evidence/r3/ac8-win32.jsonl`, `evidence/r3/ac8-linux.jsonl`: all event kinds match Python; literal messages, rotation boundary and failure containment. |
+| AC9 | VERIFIED | notify subprocesses | `evidence/r3/ac9-win32.jsonl`, `evidence/r3/ac9-linux.jsonl`: argv/string hooks, placeholders, stdin EOF, no shell, selection/reminder; missing/failed/timed-out child. |
 
 ## Blast radius
 
