@@ -1,0 +1,30 @@
+{
+  "verified_head": "2e649c57dbc86b34e24c46f98d12625598395c01",
+  "product_head": "e93a678dd32ab9a9ea162ec606f79f761b030bcd",
+  "criteria": 16,
+  "verified": 16,
+  "open_findings": [],
+  "closed_findings": [
+    "v1",
+    "v2",
+    "v3",
+    "v4"
+  ],
+  "status": "pass",
+  "next": "review",
+  "evidence_paths_exist": true,
+  "product_boundary_command": [
+    "git",
+    "diff",
+    "--name-only",
+    "e93a678",
+    "--",
+    ".",
+    ":!docs/sdlc/gh-3"
+  ],
+  "product_files_changed": [],
+  "rotation_arrival_ms": {
+    "win32": 748,
+    "linux": 752
+  }
+}

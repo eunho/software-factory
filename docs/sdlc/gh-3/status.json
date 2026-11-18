@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Attempt 3: AC15 VERIFIED; evidence in evidence/r3.",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 16 acceptance criteria verified on Windows and WSL Linux; gate and failure controls pass; fixes v1-v4 independently confirmed.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T09:14:07Z",
-    "heartbeat_at": "2026-11-18T09:21:49Z"
+    "heartbeat_at": "2026-11-18T09:22:16Z"
   },
   "findings": [
     {
@@ -28,7 +28,8 @@
       "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
-      "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0."
+      "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0.",
+      "verification": "Confirmed fixed at e93a678: native Windows Python and Node stdout bytes and exit match for accented e, euro, Korean and Chinese. evidence/r3/extra-win32.json and ac7-win32.jsonl."
     },
     {
       "id": "v2",
@@ -39,7 +40,7 @@
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Follower prints post-rotation event within 2 seconds.",
       "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
-      "verification": "Re-proved on Windows (730 ms) and Linux (745 ms), within 2 seconds; evidence/r2/follow-deadline-win32.json and follow-deadline-linux.json."
+      "verification": "Confirmed fixed at e93a678: larger rotated replacement observed in 748 ms on Windows and 752 ms on Linux, within 2 seconds. evidence/r3/follow-deadline-win32.json and follow-deadline-linux.json."
     },
     {
       "id": "v3",
@@ -49,7 +50,8 @@
       "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
-      "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0."
+      "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0.",
+      "verification": "Confirmed fixed at e93a678: project add persists __proto__, constructor and toString; project list and steps --project reload them with Python parity on Windows and Linux. evidence/r3/extra-win32.json and extra-linux.json."
     },
     {
       "id": "v4",
@@ -59,7 +61,8 @@
       "open": false,
       "repro": "& 'C:/Program Files/Git/bin/bash.exe' docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
       "expected": "Node suite passes with only node, git and shell tools on PATH.",
-      "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs."
+      "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs.",
+      "verification": "Confirmed fixed at e93a678: reduced-PATH gates exit 0 on Windows and Linux; ANSI event bytes stay identical even though bare reg is unavailable. evidence/r3/ac15-reduced-win32.json, ac15-reduced-linux.json, ac15-reduced-encoding-win32.json."
     }
   ],
   "questions": []
