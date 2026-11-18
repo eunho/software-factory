@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-11-18T04:08:11Z	start	define run by claude-code, model claude-opus-5-5, host ai	first run on gh-3	define-gh3-0a91	claimed
+2026-11-18T04:18:24Z	define	brought GLOSSARY.md, ADRs 0001-0003 and docs/sdlc/config.json over from origin/gh-2 unchanged	the ticket lands them; glossary and ADRs are define outputs; main has no config, so this run must write one on the branch	git diff origin/gh-2 -- docs/adr docs/sdlc/config.json	done

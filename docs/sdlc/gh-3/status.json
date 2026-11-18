@@ -3,7 +3,7 @@
   "phase": "define",
   "status": "running",
   "next": "define",
-  "summary": "define run claimed",
+  "summary": "define running: grounded, probes saved, writing the spec",
   "artifact": "docs/sdlc/gh-3/spec.md",
   "attempts": {
     "define": 1
@@ -14,7 +14,7 @@
     "model": "claude-opus-5-5",
     "host": "ai",
     "started_at": "2026-11-18T04:08:11Z",
-    "heartbeat_at": "2026-11-18T04:08:11Z"
+    "heartbeat_at": "2026-11-18T04:18:24Z"
   },
   "findings": [],
   "questions": []
