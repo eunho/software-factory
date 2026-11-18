@@ -1,0 +1,27 @@
+{
+  "scope": {
+    "base": "3cdc6b52ff9ee49b46b088f5c054d6b8618025a6",
+    "head": "84b46e37f15401dbf81111eaa760ec6ee22a8e7e",
+    "comparison": "three-dot pinned diff"
+  },
+  "secretScan": {
+    "files": 284,
+    "credentialCandidates": [],
+    "keywordReferences": 0,
+    "wholeEnvironmentOutputCandidates": [],
+    "method": "Reviewed changed blobs; private-key headers, provider/GitHub/AWS/Slack token signatures, credential-bearing URLs; secret/password/token/auth keywords and wholesale environment-output patterns. No secret values printed."
+  },
+  "dependencies": {
+    "packageName": "software-factory",
+    "declaredRuntimeDependencies": [],
+    "declaredDevDependencies": [],
+    "lockfileVersion": 3,
+    "lockPackageKeys": [
+      ""
+    ],
+    "scripts": {},
+    "audit": "No dependency entries, registry URLs, integrity entries or install scripts exist; new-dependency audit requirement is not applicable. No package installation or network audit performed."
+  },
+  "existingPythonAndDefaultsChanged": "none",
+  "verification": "Reused verify.md and r3 evidence for accepted behavior. Ran only two new focused security repros with exact pinned source snapshots in disposable homes. No acceptance rerun, terminal, agent, status mutation or product edit."
+}

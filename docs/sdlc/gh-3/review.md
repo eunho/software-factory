@@ -49,6 +49,11 @@ Independent axis complete: one blocker and one minor in `evidence/review/spec.md
   not run; current cp1252 proof remains accepted. Fix/check: compare native Python
   and Node under ACP 932/949 before adapting that encoder path. See the axis report
   for the spec quote and exact static trace.
+- **r10, minor follow-up, `docs/sdlc/gh-3/decisions.tsv:21`:** the glob decision
+  cites `probe in this run (scratchpad nt/)`, which does not resolve on the branch.
+  The working gate has independent evidence, so this is a provenance gap. Fix:
+  append a superseding decision row citing the existing runnable gate and its
+  recorded output. Review requires each decision's evidence pointer to resolve.
 
 ## Standards
 
@@ -83,11 +88,32 @@ records results in `evidence/review/correctness-probe.json`: a Windows junction 
 
 ## Security
 
-Independent subreview in progress, applying sdlc-security. A synthetic-token Linux
-probe has already reproduced a config confidentiality regression: private `0600`
-becomes `0644` under umask `022` after successful `project add`, while both tokens
-remain and parent directories allow traversal. Evidence:
-`evidence/review/security-permissions-linux.json`.
+Independent axis complete, applying sdlc-security: two blockers in
+`evidence/review/security.md` (axis-local security-1/2 map to canonical r8/r9).
+
+- **r8, blocker, `src/config.js:110`:** atomic config rewrites discard private
+  permissions. The pinned-source Linux public-CLI probe changes `0600` to `0644`
+  under umask `022` while retaining synthetic hub/peer tokens and traversable
+  parents. Other local users gain credential read access; Python saves as `0600`.
+  Fix: exclusively create the temporary file with mode `0600` before writing,
+  close and rename it, cleaning up on failure. Evidence:
+  `evidence/review/security-permissions-linux.json` and its reproducer.
+- **r9, blocker, `src/config.js:92`:** raw Node JSON parser diagnostics can include
+  a config source excerpt containing a complete token. A private malformed config
+  with an unquoted synthetic hub token exits 1 and copies the complete value into
+  stderr; Python reports location without the value. Captured/shared diagnostics
+  can disclose that credential to readers without config access. Fix: use a
+  source-free parse diagnostic; ensure verbose stacks also omit input snippets.
+  Evidence: `evidence/review/security-diagnostics-linux.json` and its reproducer.
+
+Threat review covered CLI/config/environment inputs, file reads/writes/removals,
+special keys, notify argv/stdio/timeout, logs, dependencies and evidence. Trusted
+operator-controlled paths/executables were assessed within the existing OS-user
+boundary. No new endpoint, remote caller, model execution, dependency or personal
+data store exists. All 284 changed blobs were scanned with no credential
+candidates; reproductions use synthetic tokens only, so no real credential
+incident or rotation question exists. Full threats, checks, exact commands and
+platform limits are in `evidence/review/security.md` and `security-checks.json`.
 
 ## Simplicity
 
