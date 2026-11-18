@@ -14,6 +14,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | AC1 | VERIFIED | CLI | `evidence/r3/ac1-win32.jsonl`, `evidence/r3/ac1-linux.jsonl`: 96 step combinations per platform, identical bytes and exits. |
 | AC2 | VERIFIED | CLI | `evidence/r3/ac2-win32.jsonl`, `evidence/r3/ac2-linux.jsonl`: all config errors; exact stderr except approved parser/shape details. |
 | AC3 | VERIFIED | library + CLI | `evidence/r3/ac3-win32.jsonl`, `evidence/r3/ac3-linux.jsonl`: family split messages, ordering, warn logs; broken-split steps preserves Python behavior. |
+| AC4 | VERIFIED | CLI | `evidence/r3/ac4-win32.jsonl`, `evidence/r3/ac4-linux.jsonl`: all ledger forms; malformed line, missing fields, half-even cost, float source and UTC sums. |
 
 ## Blast radius
 
