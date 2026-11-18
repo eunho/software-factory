@@ -89,7 +89,8 @@ export function readJsonFile(file) {
   try {
     data = loads(fs.readFileSync(file, 'utf8'));
   } catch (err) {
-    if (err instanceof SyntaxError) throw new ConfigError(`${file}: invalid JSON: ${err.message}`);
+    // V8's message quotes the input, which may hold a token; say only that it is invalid.
+    if (err instanceof SyntaxError) throw new ConfigError(`${file}: invalid JSON: syntax error (text withheld)`);
     throw err;
   }
   if (!isDict(data)) throw new ConfigError(`${file}: expected a JSON object`);
@@ -107,8 +108,19 @@ export function loadUserConfig() {
 export function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Math.random().toString(36).slice(2, 10)}`);
-  fs.writeFileSync(tmp, dumps(data, { indent: 2 }) + '\n');
-  fs.renameSync(tmp, file);
+  // Created 0600 before any byte is written: the file may hold tokens.
+  const fd = fs.openSync(tmp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, dumps(data, { indent: 2 }) + '\n');
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
 }
 
 // Write `$FACTORY_HOME/config.json` atomically and return its path.

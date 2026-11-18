@@ -16,7 +16,7 @@ export function isDict(v) {
 
 // Python truthiness of a JSON value.
 export function truthy(v) {
-  if (v === null || v === undefined || v === false || v === 0 || v === '') return false;
+  if (v === null || v === undefined || v === false || v === 0 || v === 0n || v === '') return false;
   if (v instanceof PyFloat) return v.value !== 0;
   if (Array.isArray(v)) return v.length > 0;
   if (isDict(v)) return Object.keys(v).length > 0;
@@ -25,8 +25,10 @@ export function truthy(v) {
 
 export function loads(text) {
   return JSON.parse(text, (_key, value, context) => {
-    if (typeof value === 'number' && context && /[.eE]/.test(context.source)) return new PyFloat(value);
-    return value;
+    if (typeof value !== 'number' || !context) return value;
+    if (/[.eE]/.test(context.source)) return new PyFloat(value);
+    // An integer past 2**53 keeps every digit, as a Python int does.
+    return Number.isSafeInteger(value) ? value : BigInt(context.source);
   });
 }
 
@@ -80,6 +82,7 @@ export function pyRepr(v) {
   if (v === false) return 'False';
   if (typeof v === 'string') return strRepr(v);
   if (typeof v === 'number') return numberStr(v);
+  if (typeof v === 'bigint') return String(v);
   if (v instanceof PyFloat) return floatRepr(v.value);
   if (Array.isArray(v)) return '[' + v.map(pyRepr).join(', ') + ']';
   return '{' + Object.entries(v).map(([k, x]) => `${strRepr(k)}: ${pyRepr(x)}`).join(', ') + '}';
@@ -108,6 +111,7 @@ export function dumps(value, { indent = null, sortKeys = false, ensureAscii = tr
     if (v === false) return 'false';
     if (typeof v === 'string') return dumpString(v, ensureAscii);
     if (typeof v === 'number') return numberStr(v);
+    if (typeof v === 'bigint') return String(v);
     if (v instanceof PyFloat) return floatRepr(v.value);
     const pad = indent === null ? '' : '\n' + ' '.repeat(indent * (level + 1));
     const close = indent === null ? '' : '\n' + ' '.repeat(indent * level);
@@ -126,6 +130,7 @@ export function dumps(value, { indent = null, sortKeys = false, ensureAscii = tr
 // float(v) for a JSON value: a number, a numeric string, or a boolean. Anything else is an Error, as in Python.
 export function toFloat(v) {
   if (typeof v === 'number') return v;
+  if (typeof v === 'bigint') return Number(v);
   if (v instanceof PyFloat) return v.value;
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (typeof v === 'string') {

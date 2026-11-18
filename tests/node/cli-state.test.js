@@ -18,6 +18,34 @@ const checkout = () => {
   return dir;
 };
 
+describe('project add keeps the config whole and private', () => {
+  test('integers past 2**53 survive a rewrite', () => {
+    const big = '9007199254740993';
+    writeFile(path.join(home, 'config.json'), `{"meta": {"id": ${big}}, "projects": {"app": {"keep": ${big}}}}`);
+    const { code } = runCli(['project', 'add', 'other', '--repo', 'o/other', '--path', checkout()], { home });
+    assert.equal(code, 0);
+    const text = fs.readFileSync(path.join(home, 'config.json'), 'utf8');
+    assert.equal(text.match(/"id": (\d+)/)[1], big);
+    assert.equal(text.match(/"keep": (\d+)/)[1], big);
+  });
+
+  test('the rewritten file keeps mode 0600', { skip: process.platform === 'win32' && 'no POSIX modes' }, () => {
+    writeFile(path.join(home, 'config.json'), '{"token": "x"}');
+    fs.chmodSync(path.join(home, 'config.json'), 0o600);
+    runCli(['project', 'add', 'other', '--repo', 'o/other', '--path', checkout()], { home });
+    assert.equal((fs.statSync(path.join(home, 'config.json')).mode & 0o777).toString(8), '600');
+    assert.deepEqual(fs.readdirSync(home).filter((f) => f.startsWith('.config.json')), []);
+  });
+
+  test('a config that is not JSON is reported without quoting its text', () => {
+    writeFile(path.join(home, 'config.json'), '{"token": SECRETVALUE}');
+    const { code, err } = runCli(['project', 'list'], { home });
+    assert.equal(code, 1);
+    assert.match(err, /invalid JSON/);
+    assert.doesNotMatch(err, /SECRETVALUE/);
+  });
+});
+
 describe('pause and resume', () => {
   test('pause writes since and host, prints the path, and Python reads it as paused', () => {
     const { code, out } = runCli(['pause'], { home });
@@ -28,10 +56,13 @@ describe('pause and resume', () => {
     assert.equal(written.host, 'testhost');
     assert.match(written.since, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     assert.equal(fs.readFileSync(file, 'utf8'), `{\n  "since": "${written.since}",\n  "host": "testhost"\n}\n`);
+    const hasPython = spawnSync('python3', ['-I', '-c', 'pass']).status === 0;
+    if (!hasPython) return;
     const py = spawnSync('python3', ['-I', '-c', `import sys, types; sys.modules['fcntl'] = types.ModuleType('fcntl'); sys.path.insert(0, ${JSON.stringify(ROOT)})
 from factory import daemon
 print(daemon.is_paused())`], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: home } });
-    if (py.status === 0) assert.equal(py.stdout.trim(), 'True');
+    assert.equal(py.status, 0, py.stderr);
+    assert.equal(py.stdout.trim(), 'True');
   });
 
   test('pause takes its host from FACTORY_HOST or the machine name, never from the config', () => {
