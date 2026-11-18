@@ -53,6 +53,13 @@ v3 (blocker, reopened): `project add __proto__` now writes the key, but config r
 it: `project list` prints no projects and `steps --project __proto__` exits 1. Python reads
 it and exits 0. Same repro as v1; `evidence/r2/extra-win32.json`, `evidence/r2/extra-linux.json`.
 
+v4 (blocker, AC15): the reduced-PATH Windows gate exits 1 with two Node test failures.
+Repro: `C:/Program Files/Git/bin/bash.exe docs/sdlc/gh-3/evidence/verify-reduced-path.sh`.
+The new encoding logic cannot resolve `reg` (`spawnSync reg ENOENT`) and falls back to
+UTF-8: the same public event changes from `e9` to `c3a9` for accented e.
+Minimal repro: `node docs/sdlc/gh-3/evidence/r2/reduced-encoding.mjs . docs/sdlc/gh-3/evidence/r2`.
+Evidence: `evidence/r2/ac15-reduced-win32.json`, `evidence/r2/ac15-reduced-encoding-win32.json`.
+
 ## Assumptions
 
 macOS is unexecuted, as accepted in the approved spec. Windows and WSL Linux are exercised.
