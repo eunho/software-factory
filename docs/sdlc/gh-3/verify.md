@@ -16,3 +16,4 @@ Both gates ran independently from the clean claimed head before criterion probes
 
 | Criterion | Verdict | Surface | Evidence |
 |---|---|---|---|
+| AC1 | VERIFIED | CLI | `evidence/r4/ac1-win32.jsonl`, `evidence/r4/ac1-linux.jsonl` |
