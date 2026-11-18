@@ -1,7 +1,7 @@
 // The `events` command, as a child process (port of test_extras.test_events_command, plus follow and EPIPE).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as events from '../../src/events.js';
@@ -10,6 +10,9 @@ import { ENTRY, ROOT, runCli, useHome, writeFile } from './helpers.js';
 // What each implementation writes: Python's on a Windows host ends its lines with CRLF; Node's with LF.
 const PYTHON_LINE = '{"at": "2026-11-12T10:00:00Z", "detail": "merged", "event": "done", "host": "h", "message": "factory: app GH-1 is done (merged).", "project": "app", "ref": "GH-1", "ticket": "gh-1"}\r\n';
 const NODE_LINE = '{"at": "2026-11-12T10:01:00Z", "detail": "caf\\u00e9", "event": "info", "host": "h", "message": "factory: app info: caf\\u00e9", "project": "app", "ticket": null}\n';
+
+// Python writes a pipe in the Windows ANSI code page (cp1252 here), so an accented e is one byte there, as read back as utf8.
+const ACCENT_E = process.platform === 'win32' ? String.fromCharCode(0xfffd) : 'é';
 
 let home;
 let file;
@@ -28,8 +31,8 @@ test('with no events file both print nothing and exit 0', () => {
 test('events prints the at and the message; both writers are read', () => {
   writeFile(file, PYTHON_LINE + NODE_LINE);
   assert.equal(runCli(['events'], { home }).out,
-    '2026-11-12T10:00:00Z  factory: app GH-1 is done (merged).\n2026-11-12T10:01:00Z  factory: app info: café\n');
-  assert.equal(runCli(['events', '-n', '1'], { home }).out, '2026-11-12T10:01:00Z  factory: app info: café\n');
+    '2026-11-12T10:00:00Z  factory: app GH-1 is done (merged).\n2026-11-12T10:01:00Z  factory: app info: caf' + ACCENT_E + '\n');
+  assert.equal(runCli(['events', '-n', '1'], { home }).out, '2026-11-12T10:01:00Z  factory: app info: caf' + ACCENT_E + '\n');
   assert.equal(runCli(['events', '-n', '0'], { home }).out, '');
   assert.equal(runCli(['events', '-n', '-3'], { home }).out, '');
   assert.equal(runCli(['events', '-n3'], { home }).out.split('\n').length, 3);
@@ -69,6 +72,36 @@ test('--follow prints events appended by either implementation, and keeps going 
     await new Promise((resolve) => setTimeout(resolve, 1200));
     await events.emit('info', 'app', 'gh-2', { detail: 'after rotation' });
     await until('app gh-2 info: after rotation');
+  } finally {
+    child.kill();
+  }
+});
+
+test('on Windows a pipe gets the ANSI code page, byte for byte as Python writes it', { skip: process.platform !== 'win32' }, () => {
+  writeFile(file, NODE_LINE);
+  const result = spawnSync(process.execPath, [ENTRY, 'events'], { cwd: ROOT, env: { ...process.env, FACTORY_HOME: home, FACTORY_HOST: 'testhost' } });
+  const expected = Buffer.concat([Buffer.from('2026-11-12T10:01:00Z  factory: app info: caf'), Buffer.from([0xe9, 0x0d, 0x0a])]);
+  assert.equal(result.stdout.toString('hex'), expected.toString('hex'));
+});
+
+test('--follow reads a replacement file that is already larger than the old read position', async () => {
+  writeFile(file, PYTHON_LINE);
+  const child = spawn(process.execPath, [ENTRY, 'events', '-n', '1', '--follow'], { cwd: ROOT, env: { ...process.env, FACTORY_HOME: home, FACTORY_HOST: 'testhost' } });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  const until = async (needle, ms = 2500) => {
+    const deadline = Date.now() + ms;
+    while (!output.includes(needle)) {
+      if (Date.now() > deadline) assert.fail(`did not see ${needle} within ${ms} ms; got ${JSON.stringify(output)}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  try {
+    await until('is done (merged)');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fs.renameSync(file, file + '.1');
+    await events.emit('info', 'app', 'gh-9', { detail: 'y'.repeat(2000) });
+    await until('app gh-9 info: yyyy');
   } finally {
     child.kill();
   }

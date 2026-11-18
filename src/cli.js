@@ -239,9 +239,10 @@ const PROJECT_COMMANDS = {
       if (!Object.hasOwn(data, 'projects')) data.projects = {};
       if (!isDict(data.projects)) throw new TypeError(`'projects' in the user config must be a JSON object, not ${pyRepr(data.projects)}`);
       const projectPath = args.path.startsWith('~') ? args.path : cfg.pyResolve(args.path);
-      const existing = truthy(data.projects[args.name]) ? data.projects[args.name] : {};
+      const existing = Object.hasOwn(data.projects, args.name) && truthy(data.projects[args.name]) ? data.projects[args.name] : {};
       if (!isDict(existing)) throw new TypeError(`project ${pyRepr(args.name)} in the user config must be a JSON object`);
-      data.projects[args.name] = { ...existing, repo: args.repo, path: projectPath, tracker: args.tracker };
+      // defineProperty, not assignment: a name like __proto__ must become an ordinary key.
+      Object.defineProperty(data.projects, args.name, { value: { ...existing, repo: args.repo, path: projectPath, tracker: args.tracker }, enumerable: true, writable: true, configurable: true });
       const written = cfg.saveUserConfig(data);
       writeOut(`project ${args.name}: ${args.repo} at ${projectPath} (${args.tracker}) -> ${written}`);
       if (!fs.existsSync(path.join(cfg.pyPath(projectPath), '.git'))) writeErr(`warning: ${projectPath} is not a git checkout`);

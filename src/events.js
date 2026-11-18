@@ -159,21 +159,25 @@ export function read(limit = null) {
   return records;
 }
 
-// Yield events as they are appended, until `signal` aborts (it starts at the end of the file). A file that shrinks
+// Yield events as they are appended, until `signal` aborts (it starts at the end of the file). A file that shrinks or is replaced
 // was rotated, so reading starts again from its beginning.
 export async function* follow({ pollMs = 1000, signal } = {}) {
   const file = eventsPath();
-  const sizeOf = () => {
+  const statOf = () => {
     try {
-      return fs.statSync(file).size;
+      const { size, ino } = fs.statSync(file);
+      return { size, ino };
     } catch {
-      return 0;
+      return { size: 0, ino: 0 };
     }
   };
-  let position = sizeOf();
+  let { size: position, ino } = statOf();
   while (!signal?.aborted) {
-    const size = sizeOf();
-    if (size < position) position = 0;
+    const now = statOf();
+    const size = now.size;
+    // A smaller file, or a different file at the same path, was rotated: read from its start.
+    if (size < position || (now.ino && ino && now.ino !== ino)) position = 0;
+    ino = now.ino || ino;
     if (size > position) {
       const buffer = Buffer.alloc(size - position);
       const fd = fs.openSync(file, 'r');

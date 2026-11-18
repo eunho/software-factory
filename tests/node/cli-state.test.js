@@ -83,6 +83,17 @@ describe('project add and list', () => {
     assert.ok(list.out.includes('owner/app') && list.out.includes('local'));
   });
 
+  test('names that Object.prototype also has are stored as ordinary keys', () => {
+    const dir = checkout();
+    for (const name of ['__proto__', 'constructor', 'toString']) {
+      const added = runCli(['project', 'add', name, '--repo', 'o/app', '--path', dir], { home });
+      assert.equal(added.code, 0, added.err);
+    }
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+    for (const name of ['__proto__', 'constructor', 'toString']) assert.equal(Object.hasOwn(saved.projects, name), true, name);
+    assert.equal(runCli(['project', 'add', 'constructor', '--repo', 'o/new', '--path', dir], { home }).code, 0);
+  });
+
   test('list prints the path in its platform form and the no-projects line', () => {
     assert.equal(runCli(['project', 'list'], { home }).out, 'no projects (add one with: factory project add <name> --repo owner/name --path DIR)\n');
     writeFile(path.join(home, 'config.json'), JSON.stringify({ projects: { b: { repo: 'o/b', path: '~/x//y/' } } }));
