@@ -8,3 +8,4 @@
 | S3 | 6bef380 | `node --test tests/node/config.test.js`; `same steps` on a broken split; Python/Node message diff | node 38 passed; diff empty; same: steps |
 | S4 | f5d8623 | `node --test tests/node/ledger.test.js tests/node/cli-ledger.test.js`; `same ledger` loops, TZ=Asia/Seoul | node 55 passed; every `same:` identical, stderr warning identical |
 | S5 | 94e5d3d | `node --test tests/node/ledger-append.test.js`; Node append then Python read prints True; refused case | node 63 passed (mixed Node+Python writers skipped on Windows: no fcntl; verify runs it in WSL) |
+| S6 | 6dc8c0e | `node --test tests/node/events.test.js`; 9 event kinds emitted by Python and Node, `at` stripped, diffed | node 80 passed; diff empty (EVENTS-SAME) |
