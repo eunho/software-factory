@@ -1,0 +1,403 @@
+$ python3 --version
+Python 3.14.6
+
+$ node --version
+v24.20.0
+
+$ uname -s
+MINGW64_NT-10.0-26300
+
+$ python3 -m unittest discover -s tests -v
+test_build_command_substitutes_and_appends_prompt (test_agents.CommandAndPromptTest.test_build_command_substitutes_and_appends_prompt) ... ok
+test_phase_prompt (test_agents.CommandAndPromptTest.test_phase_prompt) ... ok
+test_skill_invocation (test_agents.CommandAndPromptTest.test_skill_invocation) ... ok
+test_claude_json (test_agents.ParseTest.test_claude_json) ... ok
+test_claude_json_error (test_agents.ParseTest.test_claude_json_error) ... ok
+test_claude_json_with_noise_and_garbage (test_agents.ParseTest.test_claude_json_with_noise_and_garbage) ... ok
+test_codex_failure (test_agents.ParseTest.test_codex_failure) ... ok
+test_codex_jsonl_sums_and_prices_usage (test_agents.ParseTest.test_codex_jsonl_sums_and_prices_usage) ... ok
+test_codex_unknown_price_is_zero (test_agents.ParseTest.test_codex_unknown_price_is_zero) ... ok
+test_rate_limit_patterns (test_agents.ParseTest.test_rate_limit_patterns) ... ok
+test_cannot_exec_exit_code_is_env_failure (test_agents.RunAgentTest.test_cannot_exec_exit_code_is_env_failure) ... ok
+test_codex_cost_from_process (test_agents.RunAgentTest.test_codex_cost_from_process) ... ok
+test_codex_rate_limit_events (test_agents.RunAgentTest.test_codex_rate_limit_events) ... ok
+test_missing_binary_is_env_failure (test_agents.RunAgentTest.test_missing_binary_is_env_failure) ... ok
+test_no_provider_wait_on_success_or_in_tool_output (test_agents.RunAgentTest.test_no_provider_wait_on_success_or_in_tool_output) ... ok
+test_provider_wait_on_failed_run (test_agents.RunAgentTest.test_provider_wait_on_failed_run) ... ok
+test_stdin_is_dev_null (test_agents.RunAgentTest.test_stdin_is_dev_null) ... ok
+test_success_and_log_tee (test_agents.RunAgentTest.test_success_and_log_tee) ... ok
+test_timeout_kills_process_group (test_agents.RunAgentTest.test_timeout_kills_process_group) ... ERROR
+C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py:1139: ResourceWarning: subprocess 26832 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_answers (unittest.loader._FailedTest.test_answers) ... ERROR
+test_board (unittest.loader._FailedTest.test_board) ... ERROR
+test_cli (unittest.loader._FailedTest.test_cli) ... ERROR
+test_commands (unittest.loader._FailedTest.test_commands) ... ERROR
+test_defaults_match_design (test_config.DefaultsTest.test_defaults_match_design) ... ok
+test_paths_follow_factory_home (test_config.DefaultsTest.test_paths_follow_factory_home) ... ok
+test_defaults_pass (test_config.FamilySplitTest.test_defaults_pass) ... ok
+test_violation_in_one_risk_level_of_a_project (test_config.FamilySplitTest.test_violation_in_one_risk_level_of_a_project) ... ok
+test_violation_is_an_error (test_config.FamilySplitTest.test_violation_is_an_error) ... ok
+test_warn_mode_returns_problems (test_config.FamilySplitTest.test_warn_mode_returns_problems) ... ok
+test_bad_user_config (test_config.MergeTest.test_bad_user_config) ... ok
+test_deep_merge_objects_merge_lists_replace (test_config.MergeTest.test_deep_merge_objects_merge_lists_replace) ... ok
+test_save_user_config_round_trip (test_config.MergeTest.test_save_user_config_round_trip) ... ok
+test_unknown_project (test_config.MergeTest.test_unknown_project) ... ok
+test_user_config_and_overrides (test_config.MergeTest.test_user_config_and_overrides) ... FAIL
+test_escalation_by_attempt (test_config.ResolveStepTest.test_escalation_by_attempt) ... ok
+test_ladder_tops_and_off_ladder_values_stay (test_config.ResolveStepTest.test_ladder_tops_and_off_ladder_values_stay) ... ok
+test_medium_uses_steps (test_config.ResolveStepTest.test_medium_uses_steps) ... ok
+test_project_steps_and_risk_overrides (test_config.ResolveStepTest.test_project_steps_and_risk_overrides) ... ok
+test_risk_overrides (test_config.ResolveStepTest.test_risk_overrides) ... ok
+test_unknown_agent_or_step (test_config.ResolveStepTest.test_unknown_agent_or_step) ... ok
+test_unknown_or_missing_risk_is_medium (test_config.ResolveStepTest.test_unknown_or_missing_risk_is_medium) ... ok
+test_daemon (unittest.loader._FailedTest.test_daemon) ... ERROR
+test_extras (unittest.loader._FailedTest.test_extras) ... ERROR
+test_added_file_under_protected_glob_is_ok (test_gate.GateTest.test_added_file_under_protected_glob_is_ok) ... ok
+test_branch_config_used_only_when_base_has_none (test_gate.GateTest.test_branch_config_used_only_when_base_has_none) ... ok
+test_check_order_and_timeout (test_gate.GateTest.test_check_order_and_timeout) ... ERROR
+C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py:1139: ResourceWarning: subprocess 36120 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_commands_come_from_base_not_branch (test_gate.GateTest.test_commands_come_from_base_not_branch) ... ok
+test_failing_command_writes_finding_commits_and_pushes (test_gate.GateTest.test_failing_command_writes_finding_commits_and_pushes) ... ok
+test_pass (test_gate.GateTest.test_pass) ... ok
+test_protected_path_deleted_fails (test_gate.GateTest.test_protected_path_deleted_fails) ... C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\threading.py:1028: ResourceWarning: unclosed file <_io.BufferedReader name=4>
+  del self._target, self._args, self._kwargs
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\threading.py:1028: ResourceWarning: unclosed file <_io.BufferedReader name=7>
+  del self._target, self._args, self._kwargs
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_protected_path_modified_fails (test_gate.GateTest.test_protected_path_modified_fails) ... ok
+test_repo_limits (test_gate.GateTest.test_repo_limits) ... ok
+test_agent_tool_files_are_hidden_from_git_in_a_worktree (test_gitops.GitopsTest.test_agent_tool_files_are_hidden_from_git_in_a_worktree) ... ok
+test_base_branch_and_remote (test_gitops.GitopsTest.test_base_branch_and_remote) ... ok
+test_changed_files_letters (test_gitops.GitopsTest.test_changed_files_letters) ... ok
+test_commit_files_only_named_and_noop (test_gitops.GitopsTest.test_commit_files_only_named_and_noop) ... ok
+test_fresh_worktree_branches_from_origin_base (test_gitops.GitopsTest.test_fresh_worktree_branches_from_origin_base) ... ok
+test_remove_dirty_worktree_is_refused (test_gitops.GitopsTest.test_remove_dirty_worktree_is_refused) ... ok
+test_remove_worktree_and_merged_branch (test_gitops.GitopsTest.test_remove_worktree_and_merged_branch) ... ok
+test_sync_divergence_fails_clearly (test_gitops.GitopsTest.test_sync_divergence_fails_clearly) ... ok
+test_worktree_from_existing_remote_branch_and_sync (test_gitops.GitopsTest.test_worktree_from_existing_remote_branch_and_sync) ... ok
+test_works_without_a_remote (test_gitops.NoRemoteTest.test_works_without_a_remote) ... ok
+test_a_push_that_lost_a_race_at_the_remote_is_rejected (test_gitops.PushClassificationTest.test_a_push_that_lost_a_race_at_the_remote_is_rejected) ... ok
+test_batch_reads (test_gitops.PushClassificationTest.test_batch_reads) ... FAIL
+test_repo_lock_is_shared_by_a_checkout_and_its_worktrees (test_gitops.PushClassificationTest.test_repo_lock_is_shared_by_a_checkout_and_its_worktrees) ... ok
+test_hub (unittest.loader._FailedTest.test_hub) ... ERROR
+test_ledger (unittest.loader._FailedTest.test_ledger) ... ERROR
+test_runner (unittest.loader._FailedTest.test_runner) ... ERROR
+test_answered_since_block (test_status.FieldsTest.test_answered_since_block) ... ok
+test_attempts_and_findings (test_status.FieldsTest.test_attempts_and_findings) ... ok
+test_gate_finding_replaces_earlier (test_status.FieldsTest.test_gate_finding_replaces_earlier) ... ok
+test_heartbeat_age (test_status.FieldsTest.test_heartbeat_age) ... ok
+test_read_status_from_origin (test_status.FieldsTest.test_read_status_from_origin) ... ok
+test_read_write_and_malformed (test_status.FieldsTest.test_read_write_and_malformed) ... ok
+test_done_and_invalid (test_status.NextPhaseTest.test_done_and_invalid) ... ok
+test_follows_next (test_status.NextPhaseTest.test_follows_next) ... ok
+test_human_waits_until_answered (test_status.NextPhaseTest.test_human_waits_until_answered) ... ok
+test_no_status_is_define (test_status.NextPhaseTest.test_no_status_is_define) ... ok
+test_running_fresh_is_held (test_status.NextPhaseTest.test_running_fresh_is_held) ... ok
+test_running_stale_or_exited_is_takeover (test_status.NextPhaseTest.test_running_stale_or_exited_is_takeover) ... ok
+test_tracker (unittest.loader._FailedTest.test_tracker) ... ERROR
+test_triage (unittest.loader._FailedTest.test_triage) ... ERROR
+
+======================================================================
+ERROR: test_timeout_kills_process_group (test_agents.RunAgentTest.test_timeout_kills_process_group)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 181, in _wait
+    proc.wait(timeout=timeout_s)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 1279, in wait
+    return self._wait(timeout=timeout)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 1608, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['C:\\Users\\eunho\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe', '-c', "import subprocess, sys, time; subprocess.Popen([sys.executable, 'C:\\\\Users\\\\eunho\\\\AppData\\\\Local\\\\Temp\\\\factory-test-p3fxsizv\\\\grandchild.py']); time.sleep(60)", '/sdlc-build GH-1']' timed out after 1 seconds
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\tests\test_agents.py", line 154, in test_timeout_kills_process_group
+    result = self.run_agent(py_agent(code), timeout_s=1)
+  File "D:\code\software-factory.gh-2\tests\test_agents.py", line 98, in run_agent
+    return agents.run_agent(agent, model, "medium", "/sdlc-build GH-1", cwd=self.tmp,
+           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                            log_path=self.tmp / "logs" / "1-build.log", timeout_s=timeout_s, prices=PRICES)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\code\software-factory.gh-2\factory\agents.py", line 236, in run_agent
+    proc = launch_mod.run(argv, cwd=cwd, timeout_s=timeout_s, log_path=log_path, env=env, launch=launch)
+  File "D:\code\software-factory.gh-2\factory\launch.py", line 99, in run
+    return proc.run_process(argv, cwd=cwd, timeout_s=timeout_s, log_path=log_path, env=env)
+           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 157, in run_process
+    return _wait(proc, argv, start, timeout_s, log_file, on_stdout)
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 185, in _wait
+    kill_group(proc.pid)
+    ~~~~~~~~~~^^^^^^^^^^
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 48, in kill_group
+    os.killpg(pgid, signal.SIGTERM)
+    ^^^^^^^^^
+AttributeError: module 'os' has no attribute 'killpg'. Did you mean: 'kill'?
+
+======================================================================
+ERROR: test_answers (unittest.loader._FailedTest.test_answers)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_answers
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_answers.py", line 3, in <module>
+    from test_runner import RunnerTestCase
+  File "D:\code\software-factory.gh-2\tests\test_runner.py", line 7, in <module>
+    from factory import gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_board (unittest.loader._FailedTest.test_board)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_board
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_board.py", line 7, in <module>
+    from factory import board as board_mod
+  File "D:\code\software-factory.gh-2\factory\board.py", line 22, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_cli (unittest.loader._FailedTest.test_cli)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_cli
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_cli.py", line 10, in <module>
+    from factory import cli, ledger
+  File "D:\code\software-factory.gh-2\factory\cli.py", line 28, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_commands (unittest.loader._FailedTest.test_commands)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_commands
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_commands.py", line 10, in <module>
+    from factory import cli, service
+  File "D:\code\software-factory.gh-2\factory\cli.py", line 28, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_daemon (unittest.loader._FailedTest.test_daemon)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_daemon
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_daemon.py", line 10, in <module>
+    from factory import cli, gitops, ledger, proc, runner
+  File "D:\code\software-factory.gh-2\factory\cli.py", line 28, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_extras (unittest.loader._FailedTest.test_extras)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_extras
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_extras.py", line 12, in <module>
+    from factory import agents, cli, events, gitops, launch, render, triage
+  File "D:\code\software-factory.gh-2\factory\cli.py", line 28, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_check_order_and_timeout (test_gate.GateTest.test_check_order_and_timeout)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 181, in _wait
+    proc.wait(timeout=timeout_s)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 1279, in wait
+    return self._wait(timeout=timeout)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 1608, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['bash', '-c', 'sleep 5']' timed out after 0.5 seconds
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\tests\test_gate.py", line 108, in test_check_order_and_timeout
+    result = gate.run_gate(self.wt, TID, "main", PROTECTED, timeout_s=0.5)
+  File "D:\code\software-factory.gh-2\factory\gate.py", line 148, in run_gate
+    proc = run_process(["bash", "-c", command], cwd=worktree, timeout_s=timeout_s, log_path=log_path, env=env)
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 157, in run_process
+    return _wait(proc, argv, start, timeout_s, log_file, on_stdout)
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 185, in _wait
+    kill_group(proc.pid)
+    ~~~~~~~~~~^^^^^^^^^^
+  File "D:\code\software-factory.gh-2\factory\proc.py", line 48, in kill_group
+    os.killpg(pgid, signal.SIGTERM)
+    ^^^^^^^^^
+AttributeError: module 'os' has no attribute 'killpg'. Did you mean: 'kill'?
+
+======================================================================
+ERROR: test_hub (unittest.loader._FailedTest.test_hub)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_hub
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_hub.py", line 11, in <module>
+    from factory.board import Board
+  File "D:\code\software-factory.gh-2\factory\board.py", line 22, in <module>
+    from factory import __version__, gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_ledger (unittest.loader._FailedTest.test_ledger)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_ledger
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_ledger.py", line 8, in <module>
+    from factory import ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_runner (unittest.loader._FailedTest.test_runner)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_runner
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_runner.py", line 7, in <module>
+    from factory import gitops, ledger
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_tracker (unittest.loader._FailedTest.test_tracker)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_tracker
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_tracker.py", line 10, in <module>
+    from factory.tracker import GitHubTracker, LocalTracker, TrackerError, make_tracker
+  File "D:\code\software-factory.gh-2\factory\tracker.py", line 8, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+ERROR: test_triage (unittest.loader._FailedTest.test_triage)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_triage
+Traceback (most recent call last):
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Users\eunho\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "D:\code\software-factory.gh-2\tests\test_triage.py", line 8, in <module>
+    from factory import gitops, ledger, triage
+  File "D:\code\software-factory.gh-2\factory\ledger.py", line 9, in <module>
+    import fcntl
+ModuleNotFoundError: No module named 'fcntl'
+
+
+======================================================================
+FAIL: test_user_config_and_overrides (test_config.MergeTest.test_user_config_and_overrides)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\tests\test_config.py", line 49, in test_user_config_and_overrides
+    self.assertTrue(str(cfg.project_path(config, "app")).endswith("/code/app"))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_batch_reads (test_gitops.PushClassificationTest.test_batch_reads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\code\software-factory.gh-2\tests\test_gitops.py", line 177, in test_batch_reads
+    self.assertEqual(blobs, {"origin/main:README.md": "# app\n", "origin/main:missing.txt": None})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'origin/main:README.md': '# app\r\n', 'origin/main:missing.txt': None} != {'origin/main:README.md': '# app\n', 'origin/main:missing.txt': None}
+- {'origin/main:README.md': '# app\r\n', 'origin/main:missing.txt': None}
+?                                  --
+
++ {'origin/main:README.md': '# app\n', 'origin/main:missing.txt': None}
+
+----------------------------------------------------------------------
+Ran 82 tests in 25.172s
+
+FAILED (failures=2, errors=13)
+exit: 1

@@ -3,11 +3,11 @@
   "phase": "define",
   "status": "running",
   "next": "define",
-  "summary": "define run claimed",
+  "summary": "ticket snapshot and repo config written; mapping the split",
   "artifact": "docs/sdlc/gh-2/spec.md",
   "attempts": { "define": 1 },
   "run": { "id": "define-gh2-a1f4", "agent": "claude-code", "model": "claude-opus-5-5", "host": "ai",
-           "started_at": "2026-11-18T01:03:27Z", "heartbeat_at": "2026-11-18T01:03:27Z" },
+           "started_at": "2026-11-18T01:03:27Z", "heartbeat_at": "2026-11-18T01:10:18Z" },
   "findings": [],
   "questions": []
 }
