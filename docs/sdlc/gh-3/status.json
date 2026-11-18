@@ -1,37 +1,35 @@
 {
-    "ticket":  "gh-3",
-    "phase":  "verify",
-    "status":  "running",
-    "next":  "verify",
-    "summary":  "Independent verification in progress; AC7 NOT VERIFIED. v1: Native Windows events output differs for cafe with accented e (Python cp1252 e9, Node UTF-8 c3a9). Linux forms and live follow pass.",
-    "artifact":  "docs/sdlc/gh-3/verify.md",
-    "attempts":  {
-                     "define":  1,
-                     "plan":  1,
-                     "build":  1,
-                     "verify":  1
-                 },
-    "run":  {
-                "id":  "verify-gh3-87fc31dc",
-                "agent":  "codex",
-                "model":  "gpt-6.1-sol",
-                "host":  "ai",
-                "started_at":  "2026-11-18T05:11:18Z",
-                "heartbeat_at":  "2026-11-18T05:19:22Z"
-            },
-    "findings":  [
-                     {
-                         "id":  "v1",
-                         "severity":  "blocker",
-                         "title":  "Windows events stdout violates byte parity for non-ASCII text",
-                         "evidence":  "docs/sdlc/gh-3/evidence/ac7-win32.jsonl",
-                         "open":  true,
-                         "repro":  "node docs/sdlc/gh-3/evidence/verify-driver.mjs . ac7 docs/sdlc/gh-3/evidence",
-                         "expected":  "Native Python and Node stdout bytes match for the same events file.",
-                         "actual":  "For cafe with accented e, Python writes e9 and Node writes c3a9; both exit 0."
-                     }
-                 ],
-    "questions":  [
-
-                  ]
+  "ticket": "gh-3",
+  "phase": "verify",
+  "status": "running",
+  "next": "verify",
+  "summary": "Independent verification in progress; AC8 VERIFIED. All nine event kinds match Python records; literal messages, size boundary, rotation and write errors pass.",
+  "artifact": "docs/sdlc/gh-3/verify.md",
+  "attempts": {
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1
+  },
+  "run": {
+    "id": "verify-gh3-87fc31dc",
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
+    "host": "ai",
+    "started_at": "2026-11-18T05:11:18Z",
+    "heartbeat_at": "2026-11-18T05:20:26Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "blocker",
+      "title": "Windows events stdout violates byte parity for non-ASCII text",
+      "evidence": "docs/sdlc/gh-3/evidence/ac7-win32.jsonl",
+      "open": true,
+      "repro": "node docs/sdlc/gh-3/evidence/verify-driver.mjs . ac7 docs/sdlc/gh-3/evidence",
+      "expected": "Native Python and Node stdout bytes match for the same events file.",
+      "actual": "For cafe with accented e, Python writes e9 and Node writes c3a9; both exit 0."
+    }
+  ],
+  "questions": []
 }
