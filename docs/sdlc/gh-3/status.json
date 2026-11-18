@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Parent review and required gate complete; fresh scoped axis subreviews running before final closure.",
+  "summary": "Fresh Spec, Standards and Correctness agree with parent review; Security and Simplicity checks remain in progress.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "AI",
     "started_at": "2026-11-18T17:15:44Z",
-    "heartbeat_at": "2026-11-18T17:27:20Z"
+    "heartbeat_at": "2026-11-18T17:31:58Z"
   },
   "findings": [
     {
@@ -164,7 +164,7 @@
       "severity": "minor",
       "axis": "Spec",
       "title": "Decision evidence cites a missing scratchpad",
-      "location": "docs/sdlc/gh-3/decisions.tsv:21",
+      "location": "docs/sdlc/gh-3/decisions.tsv:22",
       "evidence": "docs/sdlc/gh-3/review.md",
       "open": true,
       "fix": "Append a superseding row pointing to the existing gate command and recorded output; follow-up."

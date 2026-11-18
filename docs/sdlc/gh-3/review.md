@@ -1,221 +1,196 @@
-# Review: gh-3 at 84b46e3 (attempt 1)
+# Review: gh-3 at 7c507188d5b97c0c99add93c5c2615dd881001aa (attempt 1 after human reset; second review run)
 
 ## Summary
 
-**Verdict: fail; next: build.** Required repairs: r1, r3, r8 and r9. Minors are
-follow-ups and do not fail the phase. No human decision is needed.
+**Verdict: pass; next: ship.** Earlier blockers r1/r3/r8/r9 and cleanup follow-up
+r13 are resolved in 93ca941. Eight existing minors remain; one new minor, r14,
+concerns observation in a new test. No blocker or major remains open.
 
 | Axis | Blockers | Majors | Minors | Worst finding in this axis |
 |---|---:|---:|---:|---|
-| Spec | 1 | 0 | 2 | r1: project updates corrupt unrelated config integers |
-| Standards | 1 | 0 | 3 | r3: Python interoperability failures are silently suppressed |
-| Correctness | 0 | 0 | 3 | Minor follow-ups: invalid-name exits, rotation interleaving, failed-write cleanup |
-| Security | 2 | 0 | 0 | r8/r9: config credentials become readable or reach stderr |
-| Simplicity | 0 | 0 | 1 | r11: redundant CLI invocation in one test |
+| Spec | 0 | 0 | 2 | Existing ACP coverage and evidence-pointer follow-ups r2/r10 |
+| Standards | 0 | 0 | 4 | Minor test-observation/oracle follow-ups r4/r5/r6/r14 |
+| Correctness | 0 | 0 | 2 | Existing usage-exit and narrow rotation follow-ups r7/r12 |
+| Security | 0 | 0 | 0 | None; r8/r9 resolved |
+| Simplicity | 0 | 0 | 1 | Existing redundant invocation r11 |
 
-All five axes ran in separate fresh subreview contexts, with only their own briefs.
-The parent read every report and reproduction receipt and assigned the canonical
-ids used below and in status.json. Axis-local ids are mapped in each section.
+The parent completed all five axes sequentially, then dispatched fresh scoped
+subreviews for each axis. Their reports are reconciled before closure; the
+subreviewers change only their assigned reports, with no product edits. Read spec, plan, build, verify, decisions, answers,
+DESIGN, AGENTS/CLAUDE, GLOSSARY and ADRs 0001-0003. No separate coding standards,
+contributing guide or linter config was found. Reviewed every new product hunk;
+unchanged code retains its earlier review, with no new minors raised on it.
 
-Pinned base: `3cdc6b52ff9ee49b46b088f5c054d6b8618025a6`
-(`origin/main`). Pinned head: `84b46e3`. Product head: `e93a678`.
+Pinned base: `3cdc6b52ff9ee49b46b088f5c054d6b8618025a6` (main and origin/main).
+Pinned incoming head: `7c507188d5b97c0c99add93c5c2615dd881001aa`.
+Product head: `93ca941ca71214825413d9171694ff30430d6aa3`.
+The full three-dot diff and commit list were captured once; the latter is in
+`evidence/review-r2/commits.txt`, and the full diff is reproducible from the refs.
+Cumulative non-SDLC diff: 33 files, +2932/-6. New product/test changes since the
+previous pinned review: 3 files, +55/-7, all in 93ca941.
 
-Captured `git diff <base>...84b46e3` once and `git log <base>..84b46e3 --oneline`;
-the latter is retained in `evidence/review/commits.txt`. The full diff is reproducible
-from those immutable commits. It is nonempty: 284 files, +15723/-6 including SDLC
-evidence; excluding `docs/sdlc`, 33 files, +2884/-6.
-
-Read spec, plan, build, verify, answers, decisions, AGENTS/CLAUDE, DESIGN and ADRs
-0001-0003. No separate coding-standard, contributing, or linter config was found.
-
-`git diff e93a678..84b46e3 -- . ':!docs/sdlc'` printed nothing. Verify's head is
-older because its later commits hold evidence and status; its product verdict
-still covers this diff. The existing acceptance matrix was not repeated. The
-new focused probes below cover gaps beyond those recorded fixtures.
-
-Mandatory final-change gate, using Windows Git Bash:
+Verify's headline SHA is older (81cb56b), but its product SHA is 93ca941.
+`git diff 93ca941..7c50718 -- . ':!docs/sdlc'` printed nothing. Its 16 VERIFIED
+criteria and fix controls still cover this product and were inspected rather
+than re-proved. The required final-change gate ran through native Git Bash:
 
 ```text
 "C:/Program Files/Git/bin/bash.exe" -c "bash scripts/test.sh"
-tests 108; suites 18; pass 106; fail 0; skipped 2; exit 0
+tests 111; suites 19; pass 108; fail 0; skipped 3; exit 0
 Python suite skipped: python3 is missing or cannot import fcntl (it runs on macOS and Linux)
 ```
 
-The prior Linux gate remains covered by `evidence/r3/gate-linux.txt`: Node passes,
-Python 213 tests, OK (skipped=1). No product file has changed in this review.
-
-The push guard was installed in the repository's own git directories. The native
-git simulated main-push probe was refused with exit 1. An initial bare `bash`
-attempt selected WSL and could not resolve the Windows worktree git pointer; the
-native git probe above is the successful check, and no push to main was attempted.
+Receipt: `evidence/review-r2/gate-win32.txt` and `gate-exit.txt`. Exclusions are
+POSIX modes, the symlink entry point and mixed Python writers. Verify's unchanged-
+product Linux gate passes Node and 213 Python tests (one Python skip) in
+`evidence/r4/gate-linux.txt`. No new Linux/macOS run or Windows ACL claim is made.
+The native git simulated main-push guard probe was refused with exit 1; no
+main push was attempted.
 
 ## Spec
 
-Independent report: one blocker and one minor in `evidence/review/spec.md`
-(spec-r1/2 map to r1/r2). The parent adds the minor evidence-pointer gap r10.
+Full axis: `evidence/review-r2/spec.md`. r1 is resolved: unsafe JSON integers
+retain every digit through merge/update/serialization. AC11 requires: "Every
+other key of the file and of an existing app entry is kept." Independent Python
+readback covers signed/nested/81-digit values in `evidence/r4/regressions-*.json`.
+Source-free JSON errors fit AC2's parser-detail exception. No new feature,
+dependency, Python product change or unapproved scope was found.
 
-- **r1, blocker, `src/pyjson.js:27`:** `project add` silently changes unrelated
-  integers above the safe-integer range. The public CLI probe shows both a global
-  `external_id` and an existing project's `keep_id` change from `9007199254740993`
-  to `9007199254740992`, while Python preserves them. AC11, spec lines 123-126,
-  requires unchanged other keys and the same saved values. Fix: keep exact integer
-  values through config read/modify/write and test the public update/readback seam.
-  Evidence: `evidence/review/correctness-probe.json`, final case.
-- **r2, minor follow-up, `src/out.js:27`:** non-UTF-8 multibyte Windows ACPs fall
-  back to UTF-8, beyond the approved parity exceptions. This alternate locale was
-  not run; current cp1252 proof remains accepted. Fix/check: compare native Python
-  and Node under ACP 932/949 before adapting that encoder path. See the axis report
-  for the spec quote and exact static trace.
-- **r10, minor follow-up, `docs/sdlc/gh-3/decisions.tsv:21`:** the glob decision
-  cites `probe in this run (scratchpad nt/)`, which does not resolve on the branch.
-  The working gate has independent evidence, so this is a provenance gap. Fix:
-  append a superseding decision row citing the existing runnable gate and its
-  recorded output. Review requires each decision's evidence pointer to resolve.
+- **r2, minor, `src/out.js:27`:** unexecuted multibyte Windows ACPs still fall
+  back to UTF-8, outside the approved parity exceptions. Current cp1252 proof
+  remains accepted. Fix/check: compare native Python/Node under ACP 932/949
+  before adapting it. Evidence: `evidence/review/spec.md`.
+- **r10, minor, `docs/sdlc/gh-3/decisions.tsv:22`:** the old glob decision still
+  cites a missing scratchpad. The gate has independent proof, but the decision's
+  evidence does not resolve. Fix: append a superseding row citing the runnable
+  gate and output. Standard: review requires resolvable decision evidence.
 
 ## Standards
 
-Independent axis complete: one blocker and three minors in
-`evidence/review/standards.md` (axis-local r1-r4 map to canonical r3-r6).
+Full axis: `evidence/review-r2/standards.md`. r3 is resolved: availability is
+checked separately, then the available Python's actual import/read must exit 0
+and print True. Independent positive/import-failure controls return 0/1 in
+`evidence/r4/pause-control-linux.json`. No existing test was weakened and no new
+failure suppression or unimplemented stub was introduced. Runtime stays standard-
+library ES modules, with offline node:test and no dependency.
 
-- **r3, blocker, `tests/node/cli-state.test.js:34`:** the pause interoperability
-  test silently accepts any failed Python subprocess. This is a new failure
-  suppression, forbidden by sdlc-review's test bar, rather than the permitted
-  explicit Python-availability skip. Fix: detect availability first, then require
-  a successful process and `True` whenever Python is available.
-- **r4, minor follow-up, `tests/node/events.test.js:78`:** returning false for all
-  string notify commands would still pass the string-command test. Fix: observe a
-  launch-specific effect or diagnostic instead of only the false return.
-- **r5, minor follow-up, `tests/node/events.test.js:105`:** the rotation test
-  derives both its fixture and expectation from the implementation's threshold;
-  changing the threshold wrongly would preserve the test. Fix: pin the independent
-  5,000,000/5,000,001-byte contract.
-- **r6, minor follow-up, `tests/node/events.test.js:139`:** the timeout test checks
-  prompt return and warning but does not observe that the child stopped. Fix:
-  observe liveness or a delayed effect with a positive control.
+- **r4, minor, `tests/node/events.test.js:78`:** returning false for every string
+  command still passes. Fix: observe a launch-specific effect/diagnostic.
+- **r5, minor, `tests/node/events.test.js:105`:** fixture and expectation derive
+  from the production threshold, so a wrong threshold still passes. Fix: assert
+  independent 5,000,000/5,000,001-byte boundaries.
+- **r6, minor, `tests/node/events.test.js:139`:** the timeout test observes return
+  and warning, but not stopped-child liveness. Fix: observe liveness/delayed effect
+  with a positive control.
 
-Each minor cites sdlc-tdd's independent-oracle/observable-behavior rule; these are
-coverage weaknesses, not claims that the current runtime effects fail. Full
-locations, rule citations and fix directions are in the axis report.
+These unchanged findings cite sdlc-tdd's observable-behavior/independent-oracle
+rules; full evidence is `evidence/review/standards.md`.
+
+- **r14, minor, `tests/node/cli-state.test.js:35`:** the new permission test ignores
+  project add's result and never checks that the update happened. Its fixture is
+  already 0600; a failed command that writes nothing leaves every assertion true.
+  This limits test coverage; the independent Linux verify probe proves the runtime
+  fix. Fix: assert exit 0 and read back the added project before mode/temp checks.
+  Evidence: static path analysis in `evidence/review-r2/standards.md`; sdlc-tdd
+  requires observing the result of a write. No runtime failure is alleged.
 
 ## Correctness
 
-Independent axis complete: no additional blocker or major. The full static
-checks and focused run are in `evidence/review/correctness.md` (c1/c2 map to
-r12/r13). The parent's existing usage-exit finding is r7; config data loss is
-owned once by Spec r1.
-
-- **r7, minor follow-up, `src/cli.js:343` and `src/cli.js:292`:** inherited names
-  are treated as command descriptors. `toString` and `project toString` return
-  exit 1 with an internal property-access error, while Python rejects them with
-  exit 2. AC12's bad-argument behavior is the expected public result. This exotic
-  invalid input is a minor alternate path under the review rule. Fix: check own
-  keys or use a prototype-free registry before descriptor lookup. Evidence:
-  `node docs/sdlc/gh-3/evidence/review/correctness-probe.mjs .`, cases 2-3 in
-  `correctness-probe.json`.
-- **r12, minor follow-up, `src/events.js:183`:** rotation between stat and open
-  can throw ENOENT and permanently end the follower. A controlled real rename at
-  that interleaving makes the iterator reject; after creating the replacement,
-  its next result is `{ done: true }`. The normal and larger-replacement rotation
-  paths remain verified. Fix: retry an absent pathname and reconcile identity
-  with the opened descriptor before reading. Evidence: the first follow-up below.
-- **r13, minor follow-up, `src/config.js:110`:** failed atomic writes leave their
-  temporary file. Saving to an existing directory reproduces a real EPERM rename
-  failure with one complete temporary file left and the destination untouched.
-  Fix: remove only this invocation's temporary file on failure while preserving
-  the original exception. This cleanup also appears in r8's fix direction;
-  its exceptional-path maintenance effect is reported here separately.
+Full axis: `evidence/review-r2/correctness.md`. Traced new integer handling through
+config/CLI/state and ledger/event consumers, plus writer ownership, descriptor
+close, atomic rename and failure cleanup. r13 is resolved: verify's actual rename
+failures preserve the destination and leave no temp file on Windows and Linux.
+Two additional failure paths passed, without repeating VERIFIED criteria:
 
 ```text
-node docs/sdlc/gh-3/evidence/review/correctness-followups.mjs .
-exit 0; stderr empty (the repro asserts the failures, not successful handling)
-rotation: ENOENT; afterReplacement = { done: true }
-failed rename: EPERM; destinationStillDirectory = true; leftovers.length = 1
+node docs/sdlc/gh-3/evidence/review-r2/write-failures.mjs
+exit 0; serialization failure cleans temp and preserves destination: PASS
+exclusive-create collision preserves sentinel and destination: PASS
+temporaryRootRemoved: true
 ```
 
-Receipts: `evidence/review/correctness-followups-output.json`. The script controls
-the race rather than measuring its natural frequency; both new paths are minor
-follow-ups. An initial hc-exec transport timeout is retained in that receipt and
-is not a product finding. The parent's junction-plus-parent hypothesis preserved
-Python parity on Windows, so no path-resolution finding was raised.
+Receipt: `evidence/review-r2/write-failures.json`.
 
-Checks covered CLI/config errors, numeric and stored-file compatibility, UTC
-handling, concurrent append ordering/descriptors, event rotation/follow, notify
-exit/timeout cleanup and atomic state/config failure. No broader matrix ran.
+- **r7, minor, `src/cli.js:343` and `:292`:** inherited invalid command names still
+  exit 1 rather than Python's usage exit 2, expected by AC12. Current verify
+  reconfirms it in `evidence/r4/regressions-*.json`. Fix: own-key registry lookups.
+- **r12, minor, `src/events.js:183`:** rotation between stat and open can still
+  terminate follow with ENOENT. The narrow interleaving is unchanged; the earlier
+  controlled repro applies: `evidence/review/correctness-followups-output.json`.
+  Fix: retry an absent path and reconcile opened descriptor identity/size.
 
 ## Security
 
-Independent axis complete, applying sdlc-security: two blockers in
-`evidence/review/security.md` (axis-local security-1/2 map to canonical r8/r9).
+Applied sdlc-security; threat/boundary table: `evidence/review-r2/security.md`.
+r8/r9 are resolved: exclusive 0600 creation precedes credential writes, and
+source-free errors retain neither parser excerpts nor a source-bearing cause.
+Linux update/mode/token checks and normal/verbose/loader-stack negative checks
+are in `evidence/r4/regressions-*.json`.
 
-- **r8, blocker, `src/config.js:110`:** atomic config rewrites discard private
-  permissions. The pinned-source Linux public-CLI probe changes `0600` to `0644`
-  under umask `022` while retaining synthetic hub/peer tokens and traversable
-  parents. Other local users gain credential read access; Python saves as `0600`.
-  Fix: exclusively create the temporary file with mode `0600` before writing,
-  close and rename it, cleaning up on failure. Evidence:
-  `evidence/review/security-permissions-linux.json` and its reproducer.
-- **r9, blocker, `src/config.js:92`:** raw Node JSON parser diagnostics can include
-  a config source excerpt containing a complete token. A private malformed config
-  with an unquoted synthetic hub token exits 1 and copies the complete value into
-  stderr; Python reports location without the value. Captured/shared diagnostics
-  can disclose that credential to readers without config access. Fix: use a
-  source-free parse diagnostic; ensure verbose stacks also omit input snippets.
-  Evidence: `evidence/review/security-diagnostics-linux.json` and its reproducer.
+Reviewed CLI/config/environment, local overwrite/removal, JSON consumers, notify
+argv/stdio/timeout, diagnostics and dependency/evidence boundaries. No new endpoint,
+auth flow, lower-trust caller, external recipient or personal-data store exists.
+Package/lock have no dependencies/install scripts, so dependency audit/install is
+inapplicable. The scan of all new/modified pinned blobs returned no candidates:
 
-Threat review covered CLI/config/environment inputs, file reads/writes/removals,
-special keys, notify argv/stdio/timeout, logs, dependencies and evidence. Trusted
-operator-controlled paths/executables were assessed within the existing OS-user
-boundary. No new endpoint, remote caller, model execution, dependency or personal
-data store exists. All 284 changed blobs were scanned with no credential
-candidates; reproductions use synthetic tokens only, so no real credential
-incident or rotation question exists. Full threats, checks, exact commands and
-platform limits are in `evidence/review/security.md` and `security-checks.json`.
+```text
+node docs/sdlc/gh-3/evidence/review-r2/security-scan.mjs
+exit 0; changedBlobsScanned: 112; candidates: []
+```
+
+Receipt and limits: `evidence/review-r2/security-scan.json`. Reviewed probes use
+synthetic markers. No real credential incident or new security finding was found.
 
 ## Simplicity
 
-Independent axis complete: one minor, no blocker or major. Full comparison is in
-`evidence/review/simplicity.md` (axis-local simp-1 maps to canonical r11).
+Full axis: `evidence/review-r2/simplicity.md`. Checked new layers, state, wrappers,
+configuration, unused/debug code and redundant tests. Build-size figures match
+git: non-docs growth from +2720/-2 to +2768/-2 is net 17 runtime and 31 test lines.
+All growth serves the required repairs and r13's shared cleanup; no excess product
+growth, abstraction, state or configuration was found.
 
-- **r11, minor follow-up, `tests/node/cli-ledger.test.js:24`:** the empty-ledger
-  assertion runs the identical CLI twice and uses the second result to build the
-  expected value. This adds an unnecessary subprocess and obscures the assertion.
-  Fix: run once and compare its code/stdout/stderr to the independent empty-ledger
-  literals, retaining the separate JSON case.
-
-Checked runtime layers, registries, shared helpers/state, formatting/path/encoding
-parity machinery, dead/debug code and test/guard scope. The two repair commits
-add net 46 runtime lines and 57 test lines. Most cumulative growth is verification
-evidence (8,278 lines from the round-2 baseline), not product growth. The stale
-before-size figure and absent after figure in build.md were checked against the
-actual commits; the exact counts are retained in the axis report. No unnecessary
-product abstraction or fix-growth finding was supported.
+- **r11, minor, `tests/node/cli-ledger.test.js:24`:** the unchanged empty-ledger
+  assertion runs the same CLI twice, using the second result in its expectation.
+  Fix: one call and independent code/stdout/stderr literals. Evidence:
+  `evidence/review/simplicity.md`; simplicity/independent-oracle rules.
 
 ## Previously raised
 
 | Id | Status |
 |---|---|
-| v1 | Confirmed resolved at e93a678 by verify attempt 3: native Windows encoding bytes and unencodable output exit match. |
-| v2 | Confirmed resolved at e93a678 by verify attempt 3: larger replacement events arrive within 2 seconds on both platforms. |
-| v3 | Confirmed resolved at e93a678 by verify attempt 3: prototype-named projects persist and reload. |
-| v4 | Confirmed resolved at e93a678 by verify attempt 3: reduced-PATH gate and ANSI output pass. |
+| v1 | Remains resolved; native cp1252 encode/exit checks in evidence/r4. |
+| v2 | Remains resolved; larger replacement arrives within 2 s on both platforms in evidence/r4. |
+| v3 | Remains resolved; prototype-named projects reload in evidence/r4. |
+| v4 | Remains resolved; current reduced-PATH gates and Windows bytes pass in evidence/r4. |
+| r1 | Resolved in 93ca941; exact integer preservation confirmed. |
+| r2 | Still open, minor; multibyte ACP follow-up unchanged. |
+| r3 | Resolved in 93ca941; available Python failures fail the test. |
+| r4 | Still open, minor; string notify observation unchanged. |
+| r5 | Still open, minor; implementation-derived threshold oracle unchanged. |
+| r6 | Still open, minor; timeout child-liveness observation unchanged. |
+| r7 | Still open, minor; inherited invalid-name exit reconfirmed. |
+| r8 | Resolved in 93ca941; private replacement confirmed on Linux. |
+| r9 | Resolved in 93ca941; source withheld from normal/verbose errors and stack. |
+| r10 | Still open, minor; old missing decision evidence pointer unchanged. |
+| r11 | Still open, minor; redundant CLI invocation unchanged. |
+| r12 | Still open, minor; stat/open rotation interleaving unchanged. |
+| r13 | Resolved in 93ca941; actual failed rename leaves no temp file. |
 
-No earlier review findings exist. Evidence for all four resolutions is linked in
-`verify.md` and `evidence/r3/final-audit.json` and resolves on this branch.
+r14 is new in this review and remains a minor follow-up.
 
 ## Assumptions and limits
 
-No new product assumption or scope exception is approved by this review. The
-operator-approved Windows/WSL proof and unexecuted macOS assumption remain as
-recorded in spec.md. POSIX permissions were exercised on Linux; no Windows ACL or
-macOS execution claim is made. The multibyte Windows ACP path remains an unrun
-minor follow-up. All probes used disposable factory homes and synthetic data.
+No new product assumption or scope exception is approved. Existing operator-
+approved Windows/WSL evidence and the unexecuted macOS assumption remain in effect.
+The newer human continue answer resets the phase counter: attempt 1 after reset,
+second review run overall. All runtime probes use disposable homes. No product
+file changed; this run writes only under docs/sdlc/gh-3.
 
 ## Closure checks
 
-- All five independent axes completed; no axis was skipped.
-- Every blocker cites a public repro or the documented no-suppression rule.
-- v1-v4 remain closed; canonical r1-r13 are recorded in status.json.
-- Product changes since the pinned head: none. This run changes only review
-  artifacts, decision rows and status under `docs/sdlc/gh-3/`.
-- Gate is green; its result does not resolve the four blocking review findings.
-- Final audit receipt: `evidence/review/final-audit.json`.
+- All five axes completed; none skipped. No blocker or major is open.
+- Every earlier finding is resolved or retained above and in status.json.
+- Nine minor follow-ups remain with stable ids and fix directions.
+- Required gate passes; prior Linux VERIFIED evidence covers unchanged product.
+- Push guard refused the probe; this run pushed only gh-3.
+- Final audit: `evidence/review-r2/final-audit.json`.

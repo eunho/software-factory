@@ -1,0 +1,120 @@
+{
+  "replacements": [
+    {
+      "id": "t78",
+      "name": "gh3-spec-check",
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "gpt-6.1-sol",
+        "You are a scoped axis subreviewer for parent t6s, invoked by sdlc-review, not a phase run. Read-only product. Do not fetch/claim/status/decisions/commit/push/label, invoke a phase, start agents or terminals. Only write your named report. Pinned diff: git diff 3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...7c507188d5b97c0c99add93c5c2615dd881001aa . Commit list docs/sdlc/gh-3/evidence/review-r2/commits.txt. Previous pinned review 84b46e3; new product diff git diff 84b46e3..7c50718 -- src tests/node. Product 93ca941; later commits artifacts only. Read your own axis only, not parent review.md/status or other axis reports. Findings require severity, axis, file:line, issue/impact, evidence/standard, one-line fix. No new minors on unchanged code. Another path/rare case/extra compatibility is minor per skill. Existing VERIFIED behavior at unchanged product needs no repeat. Spec: read docs/sdlc/gh-3/spec.md, plan.md, build.md, verify.md, decisions.tsv, answers.md, docs/DESIGN.md; own prior evidence/review/spec.md; changed runtime. Check earlier r1/r2/r10 first, all new hunks against spec, and resolvable decision evidence. Quote spec lines for findings. Write docs/sdlc/gh-3/evidence/review-r2/fresh-spec.md. Include what was checked even with no findings. Report completion to t6s via hc send naming the report path and then stop."
+      ],
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "taskArgumentCount": 1,
+      "created_ms": 1795022814075
+    },
+    {
+      "id": "t79",
+      "name": "gh3-standards-check",
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "gpt-6.1-sol",
+        "You are a scoped axis subreviewer for parent t6s, invoked by sdlc-review, not a phase run. Read-only product. Do not fetch/claim/status/decisions/commit/push/label, invoke a phase, start agents or terminals. Only write your named report. Pinned diff: git diff 3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...7c507188d5b97c0c99add93c5c2615dd881001aa . Commit list docs/sdlc/gh-3/evidence/review-r2/commits.txt. Previous pinned review 84b46e3; new product diff git diff 84b46e3..7c50718 -- src tests/node. Product 93ca941; later commits artifacts only. Read your own axis only, not parent review.md/status or other axis reports. Findings require severity, axis, file:line, issue/impact, evidence/standard, one-line fix. No new minors on unchanged code. Another path/rare case/extra compatibility is minor per skill. Existing VERIFIED behavior at unchanged product needs no repeat. Standards: read AGENTS.md, CLAUDE.md, GLOSSARY.md, docs/DESIGN.md, docs/adr, sdlc-tdd skill, tests/node/cli-state.test.js, helpers.js, scripts/test.sh, package files; docs/sdlc/gh-3/build.md, verify.md and own prior evidence/review/standards.md. Check r3/r4/r5/r6 first and all new hunks for rule violations, suppression, skips and observable/oracle test quality. Coverage polish is minor. Write docs/sdlc/gh-3/evidence/review-r2/fresh-standards.md. Include what was checked even with no findings. Report completion to t6s via hc send naming the report path and then stop."
+      ],
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "taskArgumentCount": 1,
+      "created_ms": 1795022814680
+    },
+    {
+      "id": "t7b",
+      "name": "gh3-correctness-check",
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "gpt-6.1-sol",
+        "You are a scoped axis subreviewer for parent t6s, invoked by sdlc-review, not a phase run. Read-only product. Do not fetch/claim/status/decisions/commit/push/label, invoke a phase, start agents or terminals. Only write your named report. Pinned diff: git diff 3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...7c507188d5b97c0c99add93c5c2615dd881001aa . Commit list docs/sdlc/gh-3/evidence/review-r2/commits.txt. Previous pinned review 84b46e3; new product diff git diff 84b46e3..7c50718 -- src tests/node. Product 93ca941; later commits artifacts only. Read your own axis only, not parent review.md/status or other axis reports. Findings require severity, axis, file:line, issue/impact, evidence/standard, one-line fix. No new minors on unchanged code. Another path/rare case/extra compatibility is minor per skill. Existing VERIFIED behavior at unchanged product needs no repeat. Correctness: read src/config.js, pyjson.js, cli.js, ledger.js, events.js, state.js and relevant Python references; docs/sdlc/gh-3/build.md, verify.md, own prior evidence/review/correctness.md and correctness-followups-output.json. Check r7/r12/r13 first. Try new hunks against errors, partial failures, resource cleanup, stored format compatibility and boundaries. A blocker needs executable repro. Narrow disposable-home probes allowed; do not repeat verify acceptance matrix. Write docs/sdlc/gh-3/evidence/review-r2/fresh-correctness.md. Include what was checked even with no findings. Report completion to t6s via hc send naming the report path and then stop."
+      ],
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "taskArgumentCount": 1,
+      "created_ms": 1795022815509
+    },
+    {
+      "id": "t7c",
+      "name": "gh3-security-check",
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "gpt-6.1-sol",
+        "You are a scoped axis subreviewer for parent t6s, invoked by sdlc-review, not a phase run. Read-only product. Do not fetch/claim/status/decisions/commit/push/label, invoke a phase, start agents or terminals. Only write your named report. Pinned diff: git diff 3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...7c507188d5b97c0c99add93c5c2615dd881001aa . Commit list docs/sdlc/gh-3/evidence/review-r2/commits.txt. Previous pinned review 84b46e3; new product diff git diff 84b46e3..7c50718 -- src tests/node. Product 93ca941; later commits artifacts only. Read your own axis only, not parent review.md/status or other axis reports. Findings require severity, axis, file:line, issue/impact, evidence/standard, one-line fix. No new minors on unchanged code. Another path/rare case/extra compatibility is minor per skill. Existing VERIFIED behavior at unchanged product needs no repeat. Security axis only: apply C:/Users/eunho/.agents/skills/sdlc-security/SKILL.md. Read AGENTS, docs/DESIGN.md, relevant ADRs, docs/sdlc/gh-3/spec.md, build.md, verify.md, own prior evidence/review/security.md and security-checks.json; changed src/config.js, src/pyjson.js and their callers. Check prior r8/r9 first and every new hunk. Model trust boundaries and abuse cases, credentials/filesystem/diagnostics/argv/dependencies. Reuse current VERIFIED boundary receipts rather than repeat accepted probes. Findings need exploit or rule evidence; no new minors on unchanged code. Write only docs/sdlc/gh-3/evidence/review-r2/fresh-security.md with checked scope and conclusion. Do not repeat the gate. Report completion to t6s using hc send naming that path, then stop."
+      ],
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "taskArgumentCount": 1,
+      "created_ms": 1795023061674
+    },
+    {
+      "id": "t7d",
+      "name": "gh3-simplicity-check",
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "gpt-6.1-sol",
+        "You are a scoped axis subreviewer for parent t6s, invoked by sdlc-review, not a phase run. Read-only product. Do not fetch/claim/status/decisions/commit/push/label, invoke a phase, start agents or terminals. Only write your named report. Pinned diff: git diff 3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...7c507188d5b97c0c99add93c5c2615dd881001aa . Commit list docs/sdlc/gh-3/evidence/review-r2/commits.txt. Previous pinned review 84b46e3; new product diff git diff 84b46e3..7c50718 -- src tests/node. Product 93ca941; later commits artifacts only. Read your own axis only, not parent review.md/status or other axis reports. Findings require severity, axis, file:line, issue/impact, evidence/standard, one-line fix. No new minors on unchanged code. Another path/rare case/extra compatibility is minor per skill. Existing VERIFIED behavior at unchanged product needs no repeat. Simplicity axis only. Read AGENTS, docs/DESIGN.md, docs/sdlc/gh-3/spec.md, plan.md, build.md and own prior evidence/review/simplicity.md; inspect complete new 3-file delta and needed callers. Check r11 status first. Compare the attempt-4 before/after product size recorded in build.md with git. Look for excess fix growth, wrappers, wider-lived state, speculative abstractions/config, dead/debug code, redundant tests or an easier deletion. No new minor on unchanged reviewed code; style preferences are not findings. Write only docs/sdlc/gh-3/evidence/review-r2/fresh-simplicity.md with checked scope and findings/conclusion. No behavioral rerun or gate needed. Report completion to t6s with hc send naming the path, then stop."
+      ],
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "taskArgumentCount": 1,
+      "created_ms": 1795023101788
+    }
+  ],
+  "discardedLaunches": [
+    {
+      "ids": [
+        "t71",
+        "t72",
+        "t73"
+      ],
+      "observed_exit": 2,
+      "reason": "Task text was split into multiple CLI arguments by nested shell quotes; no worker report used."
+    },
+    {
+      "ids": [
+        "t74",
+        "t75",
+        "t76"
+      ],
+      "reason": "Recovery selected argv[6] instead of argv[5], so briefs were truncated; killed and removed before accepting reports."
+    }
+  ],
+  "method": "Fresh scoped Codex subreviews; same actual model as parent; no phase claim/status mutation/product edits authorized.",
+  "collection": "First three complete reports read before parent cleanup; last two tasks launched with full briefs as one argument."
+}
