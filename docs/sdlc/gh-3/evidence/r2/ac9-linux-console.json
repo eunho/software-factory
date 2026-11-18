@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "bash",
+    "/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r2/linux.sh",
+    "ac9"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac9\",\"platform\":\"linux\",\"checks\":6,\"failures\":[],\"evidence\":\"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r2/ac9-linux.jsonl\"}\n",
+  "stderr": "WARNING factory.events: notify command failed: spawn /tmp/gh3-verify-ac9-dacZzx/absent ENOENT\nWARNING factory.events: notify command exited 3: \nWARNING factory.events: notify command failed: timed out after 1 seconds\n"
+}
