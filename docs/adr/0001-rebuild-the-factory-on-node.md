@@ -1,6 +1,6 @@
 # 0001: Rebuild the factory on Node
 
-Status: proposed
+Status: accepted (approved by the operator on GH-2, 2026-11-18)
 Date: 2026-11-18
 Ticket: GH-2
 
@@ -24,7 +24,14 @@ ADR. Tests use `node:test`, run offline, and spend nothing.
 The Node version grows beside the Python one under its own entry point, sharing the
 `$FACTORY_HOME` file formats, and takes over `bin/factory` in one change, after which the
 Python package and its tests are deleted. Until then the Python implementation and its
-tests are the behavior to match.
+tests are the behavior to match, and the gate runs the Node suite plus the Python suite
+wherever Python can run it (macOS and Linux). On Windows the Python tests are the reference
+the Node tests are ported from, not a check.
+
+The Node factory runs on Windows, macOS and Linux. Where the platforms differ (killing a
+timed-out agent's process tree, file locks, installing the service), each gets its own path;
+the service is a logon task on Windows. Gate checks still run through bash, which is Git
+Bash on Windows.
 
 ## Alternatives
 - **Stay on Python and add the Agent SDK for Python and a browser app.** Keeps the
@@ -38,5 +45,6 @@ tests are the behavior to match.
 
 ## Consequences
 Installing the factory now needs Node and `npm install`, and dependencies need updates and
-review. The server and the app share one language, and TSF's patterns apply directly. The
+review. Windows support adds a second path wherever processes, locks or services are
+platform-specific, and each needs a test. The server and the app share one language, and TSF's patterns apply directly. The
 transition keeps two implementations in the tree until the takeover.

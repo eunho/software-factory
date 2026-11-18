@@ -1,6 +1,6 @@
 # 0003: The operator's answers stay on the issue, and the lead agent only quotes them
 
-Status: proposed
+Status: accepted (approved by the operator on GH-2, 2026-11-18)
 Date: 2026-11-18
 Ticket: GH-2
 

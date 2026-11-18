@@ -1,9 +1,9 @@
 # GH-2: Rebuild the factory as a Node app modeled on the Tiny Software Factory
 
 This ticket is too big for one cycle, as it says itself. This spec is a **capability
-map**: eight child tickets, built in order, each leaving a working factory. Once the split
-is approved, GH-2 becomes the map ticket of the effort and stays open, and each child runs
-its own cycle with its own spec.
+map**: eight child tickets, built in order, each leaving a working factory. The operator
+approved the split on 2026-11-18. GH-2 is now the map ticket of the effort and stays open,
+and each child runs its own cycle with its own spec.
 
 ## Problem
 
@@ -68,20 +68,30 @@ can change any setting.
 - **AGENTS.md rules hold.** Every step agent runs with its permission-bypass flag. Issue
   text reaches an agent only as a file. Event messages and notify pings never carry issue
   text. The skills are never changed to suit the factory.
+- **Windows, macOS and Linux.** The Node factory runs on all three. Where they differ
+  (killing a process tree, file locks, the service), each gets its own path and a test.
+  Gate checks run through bash, which is Git Bash on Windows.
+- **The gate until M5.** The test command is the Node suite, plus the Python suite wherever
+  Python can run it (macOS and Linux). On Windows the Python tests are the reference the
+  Node tests are ported from, not a check.
 
 ## Child tickets
 
-On approval, the next define run creates these issues with the bodies below, a link back
-to #2, blocked-by links to the issues they depend on, and the `ready-for-agent` and
-`enhancement` labels.
+Created on approval with the bodies below, each a sub-issue of #2 with blocked-by links to
+the issues it depends on and the `ready-for-agent` and `enhancement` labels. Each body also
+carries the rules above.
 
 ### M1: Node foundation: config, step resolution, ledger and events
 
 Start the Node version beside the Python one.
 
 - Replace the "Python, standard library only, no third-party dependencies" rule in
-  `AGENTS.md` and `docs/DESIGN.md` with the Node rule (ADR 0001, Q4), and describe the Node
-  runtime and its entry point in `DESIGN.md`.
+  `AGENTS.md` and `docs/DESIGN.md` with the approved Node rule (ADR 0001): "Node 24+, ES
+  modules, plain JavaScript with no build step. Runtime dependencies are
+  `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and `marked`, each pinned to an exact
+  version with `package-lock.json` committed. Adding a dependency needs an ADR. Tests use
+  `node:test`, run offline, and spend nothing." Describe the Node runtime and its entry
+  point in `DESIGN.md`.
 - Port config loading, merging and validation (defaults, `$FACTORY_HOME/config.json`,
   projects, flags), step resolution by risk and attempt, and the family split check.
 - Port the ledger: the same JSONL records, safe with concurrent writers in other processes,
@@ -89,8 +99,10 @@ Start the Node version beside the Python one.
 - Port the event stream and the notify hook, and the timestamp format.
 - Port the CLI shell with `steps`, `ledger`, `events`, `pause`, `resume`, `project add` and
   `project list`: the same flags, output and exit codes.
-- Land what define wrote on the `gh-2` branch: `docs/sdlc/config.json` (with the gate
-  command Q3 settles), `GLOSSARY.md`, and ADRs 0001 to 0003 with status `accepted`.
+- Land what define wrote on the `gh-2` branch: `docs/sdlc/config.json`, `GLOSSARY.md`,
+  and the accepted ADRs 0001 to 0003. The config's test command becomes the Node suite,
+  plus the Python suite wherever Python can run it. `main` has no config yet, so the gate
+  judges M1 by its own copy; every later child is judged by the one M1 lands.
 
 Works after merge: the Python factory runs as before, and the Node entry point answers those
 commands on the same `$FACTORY_HOME` with the same output.
@@ -107,10 +119,11 @@ Port everything one ticket needs, except triage, the answer step and the retro (
   per-repository lock, tool excludes, and installing the push guard.
 - The trackers: GitHub through `gh`, and local files.
 - Launching agents, directly and in an hc terminal through `_exec`. A timeout kills the
-  agent's whole process tree. Provider waits and environment failures are classified as
-  today.
+  agent's whole process tree, on Windows as on POSIX. Provider waits and environment
+  failures are classified as today.
 - Reading agent output (`claude-json`, `codex-jsonl`, `text`) and its readable view.
-- The gate: checks read from the base branch, and protected paths.
+- The gate: checks read from the base branch and run through bash (Git Bash on Windows),
+  and protected paths.
 - `runner.advance`: choosing the phase, takeover, the attempt cap, the budget, the author
   and judge check at dispatch, parking with the block comment, relaying answers, finishing,
   follow-ups and cleanup.
@@ -152,7 +165,7 @@ run on a high-risk ticket parks with reason `spec-approval`.
   check on every request.
 - Serve the current dashboard unchanged.
 - The CLI commands `serve`, `status` and `service`. On Windows, `service` installs a logon
-  task if Q2 adds Windows.
+  task.
 
 Works after merge: the Node `serve` runs the factory unattended, with the same board at the
 same URL.
@@ -242,9 +255,23 @@ conversation.
 
 ## Decisions
 
-- **Node version and dependencies.** Node 24+ (v24.20.0 is installed here), ES modules,
-  plain JavaScript with no build step. Runtime dependencies are pinned and limited to the
-  Agent SDK, zod, croner and marked. ADR 0001, with the rule text in Q4.
+- **The split (Q1, approved).** GH-2 splits into M1 to M8, built in that order, each
+  leaving a working factory. GH-2 is their map and stays open. ADRs 0001 to 0003 are
+  accepted.
+- **Node version and dependencies (Q4, approved).** Node 24+ (v24.20.0 is installed here),
+  ES modules, plain JavaScript with no build step. The rule that replaces "Python, standard
+  library only" reads: "Node 24+, ES modules, plain JavaScript with no build step. Runtime
+  dependencies are `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and `marked`, each
+  pinned to an exact version with `package-lock.json` committed. Adding a dependency needs
+  an ADR. Tests use `node:test`, run offline, and spend nothing." ADR 0001.
+- **Platforms (Q2, approved).** The Node factory runs on Windows, macOS and Linux. Killing
+  a timed-out agent's process tree and installing the service get a Windows path (a logon
+  task), and gate checks run through bash (Git Bash on Windows). ADR 0001.
+- **The gate during the transition (Q3, approved).** From M1 the test command is the Node
+  suite, plus the Python suite wherever Python can run it (macOS and Linux), until M5
+  removes Python. On Windows the Python tests are the reference the Node tests are ported
+  from, not a check. M5 leaves one step to the operator: switching the command on `main` to
+  the Node suite alone, since the config is a protected path. ADR 0001.
 - **The transition.** The Node version grows beside Python under its own entry point and
   takes over `bin/factory` in M5. ADR 0001 records the rejected per-command routing.
 - **Steps stay agent CLI processes.** Every step keeps running as an agent CLI process; the
@@ -263,6 +290,10 @@ conversation.
 - **Answers stay on the issue.** The decisions queue is derived from ticket state and the
   tracker, and answering posts an operator comment on the issue. There is no store of asks
   (ADR 0003).
+- **What the lead agent may post (Q5, approved).** It files ideas and relays answers only
+  as verbatim quotes of messages the operator typed in the chat, checked in code by the
+  action, so it can never approve a spec in words the operator did not type, and it cannot
+  paraphrase an answer (ADR 0003).
 - **State stays rebuildable.** What the Node app adds is config or trail, never ticket
   state. Settings and cron prompts are config, in `$FACTORY_HOME/config.json`. The lead
   agent's transcript and session id are trail, like the ledger and logs. Deleting
@@ -337,45 +368,5 @@ Each was decided without a human and is logged in `decisions.tsv`.
 
 ## Open questions
 
-Reply on #2: "approved" accepts every recommendation, or answer by id.
-
-- **Q1: Approve the split.** GH-2 splits into the eight child tickets M1 to M8 above, built
-  in that order, each leaving a working factory. Approving also accepts the proposed ADRs
-  0001 to 0003.
-  Recommended: yes. On "yes", the next define run creates the eight issues, rewrites #2 as
-  their map, and ends `done`.
-  Why a human: the split fixes the scope and order of the whole effort, and the define skill
-  requires approval of it.
-
-- **Q2: Platforms.** The Python factory is POSIX-only (`fcntl`, process groups, launchd and
-  systemd), and this machine is Windows (evidence).
-  Recommended: the Node factory runs on Windows, macOS and Linux. Killing a timed-out agent
-  and installing the service get a Windows path, and gate checks still run through bash
-  (Git Bash on Windows).
-  Why a human: it decides who the factory is for, and it adds Windows work to M2 and M4. On
-  "no", it stays POSIX-only, and the children must be built and verified on a POSIX machine.
-
-- **Q3: The gate during the transition.** The repo's only check is the Python suite, and it
-  cannot pass on Windows. Every child built on this machine would fail that gate before it
-  changed a line.
-  Recommended: from M1 the check is the Node suite, plus the Python suite wherever Python
-  can run it (macOS and Linux), until M5 removes Python. On Windows the Python tests are the
-  reference the Node tests are ported from, not a check.
-  Why a human: it changes what the gate runs, and the bar is the operator's. On "no", the
-  children must be built on a machine where the Python suite passes.
-
-- **Q4: The rule that replaces "Python, standard library only".**
-  Recommended text for `AGENTS.md`: "Node 24+, ES modules, plain JavaScript with no build
-  step. Runtime dependencies are `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and
-  `marked`, each pinned to an exact version with `package-lock.json` committed. Adding a
-  dependency needs an ADR. Tests use `node:test`, run offline, and spend nothing."
-  Why a human: it replaces a project rule that governs every later change, and it opens a
-  supply-chain boundary.
-
-- **Q5: What the lead agent may post for you.** The lead agent files ideas and relays
-  answers only as verbatim quotes of a message you typed in the chat, and the action checks
-  this in code (ADR 0003). It can never approve a spec, a high-risk one included, in words
-  you did not type, and it cannot paraphrase your answer.
-  Recommended: yes.
-  Why a human: it is the boundary on what an agent may say as you on GitHub. The ticket asks
-  for relaying but does not set this limit.
+None. The operator answered `approved` on 2026-11-18 (`answers.md`), which accepts every
+recommendation. Q1 to Q5 are folded into Decisions above.

@@ -1,6 +1,6 @@
 # 0002: Steps run as agent CLI processes; the Agent SDK runs only the lead agent
 
-Status: proposed
+Status: accepted (approved by the operator on GH-2, 2026-11-18)
 Date: 2026-11-18
 Ticket: GH-2
 
