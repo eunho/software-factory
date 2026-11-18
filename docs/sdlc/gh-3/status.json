@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "Attempt 2: AC6 VERIFIED; evidence in evidence/r2.",
+  "summary": "Attempt 2: AC7 NOT VERIFIED; evidence in evidence/r2.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T08:56:16Z",
-    "heartbeat_at": "2026-11-18T09:00:56Z"
+    "heartbeat_at": "2026-11-18T09:01:22Z"
   },
   "findings": [
     {
