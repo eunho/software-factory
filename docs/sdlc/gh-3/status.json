@@ -1,20 +1,21 @@
 {
   "ticket": "gh-3",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
-  "summary": "Spec approved: 16 criteria, each checked by diffing the Node CLI against the Python CLI on one factory home. Q1 folded in: M1 proves the family-split message at the config module, and Node's steps keeps Python's exit 0.",
-  "artifact": "docs/sdlc/gh-3/spec.md",
+  "summary": "Plan run in progress.",
+  "artifact": "docs/sdlc/gh-3/plan.md",
   "attempts": {
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "define-gh3-24d2",
+    "id": "plan-gh3-5c1e",
     "agent": "claude-code",
     "model": "claude-opus-5-5",
     "host": "ai",
-    "started_at": "2026-11-18T04:38:23Z",
-    "heartbeat_at": "2026-11-18T04:38:53Z"
+    "started_at": "2026-11-18T04:39:49Z",
+    "heartbeat_at": "2026-11-18T04:39:49Z"
   },
   "findings": [],
   "questions": []
