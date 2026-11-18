@@ -1,207 +1,205 @@
 {
-    "ticket":  "gh-3",
-    "phase":  "review",
-    "status":  "running",
-    "next":  "review",
-    "summary":  "Review claimed; checking previous findings and the new fixes across all five axes.",
-    "artifact":  "docs/sdlc/gh-3/review.md",
-    "attempts":  {
-                     "define":  1,
-                     "plan":  1,
-                     "build":  1,
-                     "verify":  1,
-                     "review":  1
-                 },
-    "run":  {
-                "id":  "review-gh3-t6s-aef84f2f",
-                "agent":  "codex",
-                "model":  "gpt-6.1-sol",
-                "host":  "AI",
-                "started_at":  "2026-11-18T17:15:44Z",
-                "heartbeat_at":  "2026-11-18T17:15:44Z"
-            },
-    "findings":  [
-                     {
-                         "id":  "v1",
-                         "severity":  "blocker",
-                         "title":  "Windows events still violates parity for text outside the ANSI code page",
-                         "evidence":  "docs/sdlc/gh-3/evidence/r2/extra-win32.json",
-                         "open":  false,
-                         "repro":  "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
-                         "expected":  "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
-                         "actual":  "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0.",
-                         "verification":  "Reconfirmed at 93ca941 with native Python: accented e, euro, Korean and Chinese byte/exit comparisons pass. evidence/r4/extra-win32.json."
-                     },
-                     {
-                         "id":  "v2",
-                         "severity":  "blocker",
-                         "title":  "events --follow drops events when rotated file grows past old offset before the next poll",
-                         "evidence":  "docs/sdlc/gh-3/evidence/boundaries-win32.json",
-                         "open":  false,
-                         "repro":  "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
-                         "expected":  "Follower prints post-rotation event within 2 seconds.",
-                         "actual":  "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
-                         "verification":  "Reconfirmed at 93ca941: larger rotated replacement appears in 760 ms on Windows and 749 ms on Linux. evidence/r4/follow-deadline-win32.json and follow-deadline-linux.json."
-                     },
-                     {
-                         "id":  "v3",
-                         "severity":  "blocker",
-                         "title":  "Saved __proto__ project is dropped when Node reloads config",
-                         "evidence":  "docs/sdlc/gh-3/evidence/r2/extra-linux.json",
-                         "open":  false,
-                         "repro":  "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
-                         "expected":  "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
-                         "actual":  "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0.",
-                         "verification":  "Reconfirmed at 93ca941: __proto__, constructor and toString project names reload through list and steps with Python parity. evidence/r4/extra-win32.json and extra-linux.json."
-                     },
-                     {
-                         "id":  "v4",
-                         "severity":  "blocker",
-                         "title":  "Windows Node suite fails with the required reduced PATH after ANSI output fix",
-                         "evidence":  "docs/sdlc/gh-3/evidence/r2/ac15-reduced-win32.json",
-                         "open":  false,
-                         "repro":  "\u0026 \u0027C:/Program Files/Git/bin/bash.exe\u0027 docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
-                         "expected":  "Node suite passes with only node, git and shell tools on PATH.",
-                         "actual":  "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs.",
-                         "verification":  "Fresh reduced-PATH Windows gate passes; encoding bytes remain identical while bare reg is unavailable. evidence/r4/ac15-reduced-win32.json and ac15-reduced-encoding-win32.json."
-                     },
-                     {
-                         "id":  "r1",
-                         "severity":  "blocker",
-                         "axis":  "Spec",
-                         "title":  "Project add corrupts unrelated large integers",
-                         "location":  "src/pyjson.js:27",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
-                         "open":  false,
-                         "fix":  "Preserve exact integer values through config read/modify/write.",
-                         "verification":  "Confirmed fixed at 93ca941: project add preserves signed and nested integers beyond 2**53 and an 81-digit integer; Python reads back equal values. evidence/r4/regressions-win32.json and regressions-linux.json."
-                     },
-                     {
-                         "id":  "r2",
-                         "severity":  "minor",
-                         "axis":  "Spec",
-                         "title":  "Multibyte Windows ACP output falls back to UTF-8",
-                         "location":  "src/out.js:27",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/spec.md",
-                         "open":  true,
-                         "fix":  "Compare native output on ACP 932/949 before adapting that encoder path; follow-up."
-                     },
-                     {
-                         "id":  "r3",
-                         "severity":  "blocker",
-                         "axis":  "Standards",
-                         "title":  "Pause interoperability test suppresses Python subprocess failures",
-                         "location":  "tests/node/cli-state.test.js:34",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/standards.md",
-                         "open":  false,
-                         "fix":  "Detect availability separately; require successful Python exit and True when available.",
-                         "verification":  "Confirmed fixed: isolated targeted test passes normally and fails for an available Python whose factory.daemon import raises. evidence/r4/pause-control-linux.json."
-                     },
-                     {
-                         "id":  "r4",
-                         "severity":  "minor",
-                         "axis":  "Standards",
-                         "title":  "String notify command test does not observe launch",
-                         "location":  "tests/node/events.test.js:78",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/standards.md",
-                         "open":  true,
-                         "fix":  "Observe a launch-specific external result; follow-up."
-                     },
-                     {
-                         "id":  "r5",
-                         "severity":  "minor",
-                         "axis":  "Standards",
-                         "title":  "Rotation test derives its expected boundary from production constant",
-                         "location":  "tests/node/events.test.js:105",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/standards.md",
-                         "open":  true,
-                         "fix":  "Assert literal 5000000/5000001 byte boundaries; follow-up."
-                     },
-                     {
-                         "id":  "r6",
-                         "severity":  "minor",
-                         "axis":  "Standards",
-                         "title":  "Notify timeout test does not observe child termination",
-                         "location":  "tests/node/events.test.js:139",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/standards.md",
-                         "open":  true,
-                         "fix":  "Observe child liveness or delayed effect with a positive control; follow-up."
-                     },
-                     {
-                         "id":  "r7",
-                         "severity":  "minor",
-                         "axis":  "Correctness",
-                         "title":  "Inherited command names return internal error and wrong usage exit",
-                         "location":  "src/cli.js:343",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
-                         "open":  true,
-                         "fix":  "Require own-key command registry lookup, including project subcommands at line 292; follow-up."
-                     },
-                     {
-                         "id":  "r8",
-                         "severity":  "blocker",
-                         "axis":  "Security",
-                         "title":  "Project add broadens private token configuration from 0600 to 0644",
-                         "location":  "src/config.js:110",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
-                         "open":  false,
-                         "fix":  "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures.",
-                         "verification":  "Confirmed fixed on Linux: public project add preserves 0600, synthetic token values, and leaves no config temp file. evidence/r4/regressions-linux.json; full Linux gate executes the POSIX test."
-                     },
-                     {
-                         "id":  "r9",
-                         "severity":  "blocker",
-                         "axis":  "Security",
-                         "title":  "Raw JSON parser diagnostic can disclose config credentials",
-                         "location":  "src/config.js:92",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/security-diagnostics-linux.json",
-                         "open":  false,
-                         "fix":  "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors.",
-                         "verification":  "Confirmed fixed through steps, verbose steps, project list, and the public config loader stack: malformed input text is withheld. evidence/r4/regressions-win32.json and regressions-linux.json."
-                     },
-                     {
-                         "id":  "r10",
-                         "severity":  "minor",
-                         "axis":  "Spec",
-                         "title":  "Decision evidence cites a missing scratchpad",
-                         "location":  "docs/sdlc/gh-3/decisions.tsv:21",
-                         "evidence":  "docs/sdlc/gh-3/review.md",
-                         "open":  true,
-                         "fix":  "Append a superseding row pointing to the existing gate command and recorded output; follow-up."
-                     },
-                     {
-                         "id":  "r11",
-                         "severity":  "minor",
-                         "axis":  "Simplicity",
-                         "title":  "Empty-ledger test runs the same CLI twice",
-                         "location":  "tests/node/cli-ledger.test.js:24",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/simplicity.md",
-                         "open":  true,
-                         "fix":  "Run once and assert independent code/stdout/stderr literals; follow-up."
-                     },
-                     {
-                         "id":  "r12",
-                         "severity":  "minor",
-                         "axis":  "Correctness",
-                         "title":  "Rotation between follower stat and open permanently ends iterator",
-                         "location":  "src/events.js:183",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
-                         "open":  true,
-                         "fix":  "Retry absent pathname and reconcile opened descriptor identity/size; narrow interleaving follow-up."
-                     },
-                     {
-                         "id":  "r13",
-                         "severity":  "minor",
-                         "axis":  "Correctness",
-                         "title":  "Failed atomic rename leaves completed temporary file",
-                         "location":  "src/config.js:110",
-                         "evidence":  "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
-                         "open":  false,
-                         "fix":  "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up.",
-                         "verification":  "Confirmed fixed: writeJson to a real directory fails, preserves the destination, and leaves zero temporary files on Windows and Linux. evidence/r4/regressions-win32.json and regressions-linux.json."
-                     }
-                 ],
-    "questions":  [
-
-                  ]
+  "ticket": "gh-3",
+  "phase": "review",
+  "status": "running",
+  "next": "review",
+  "summary": "Spec axis complete: r1 confirmed resolved; unchanged minor follow-ups retained. Standards axis next.",
+  "artifact": "docs/sdlc/gh-3/review.md",
+  "attempts": {
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1
+  },
+  "run": {
+    "id": "review-gh3-t6s-aef84f2f",
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
+    "host": "AI",
+    "started_at": "2026-11-18T17:15:44Z",
+    "heartbeat_at": "2026-11-18T17:17:22Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "blocker",
+      "title": "Windows events still violates parity for text outside the ANSI code page",
+      "evidence": "docs/sdlc/gh-3/evidence/r2/extra-win32.json",
+      "open": false,
+      "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
+      "expected": "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
+      "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0.",
+      "verification": "Reconfirmed at 93ca941 with native Python: accented e, euro, Korean and Chinese byte/exit comparisons pass. evidence/r4/extra-win32.json."
+    },
+    {
+      "id": "v2",
+      "severity": "blocker",
+      "title": "events --follow drops events when rotated file grows past old offset before the next poll",
+      "evidence": "docs/sdlc/gh-3/evidence/boundaries-win32.json",
+      "open": false,
+      "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
+      "expected": "Follower prints post-rotation event within 2 seconds.",
+      "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
+      "verification": "Reconfirmed at 93ca941: larger rotated replacement appears in 760 ms on Windows and 749 ms on Linux. evidence/r4/follow-deadline-win32.json and follow-deadline-linux.json."
+    },
+    {
+      "id": "v3",
+      "severity": "blocker",
+      "title": "Saved __proto__ project is dropped when Node reloads config",
+      "evidence": "docs/sdlc/gh-3/evidence/r2/extra-linux.json",
+      "open": false,
+      "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
+      "expected": "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
+      "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0.",
+      "verification": "Reconfirmed at 93ca941: __proto__, constructor and toString project names reload through list and steps with Python parity. evidence/r4/extra-win32.json and extra-linux.json."
+    },
+    {
+      "id": "v4",
+      "severity": "blocker",
+      "title": "Windows Node suite fails with the required reduced PATH after ANSI output fix",
+      "evidence": "docs/sdlc/gh-3/evidence/r2/ac15-reduced-win32.json",
+      "open": false,
+      "repro": "& 'C:/Program Files/Git/bin/bash.exe' docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
+      "expected": "Node suite passes with only node, git and shell tools on PATH.",
+      "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs.",
+      "verification": "Fresh reduced-PATH Windows gate passes; encoding bytes remain identical while bare reg is unavailable. evidence/r4/ac15-reduced-win32.json and ac15-reduced-encoding-win32.json."
+    },
+    {
+      "id": "r1",
+      "severity": "blocker",
+      "axis": "Spec",
+      "title": "Project add corrupts unrelated large integers",
+      "location": "src/pyjson.js:27",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
+      "open": false,
+      "fix": "Preserve exact integer values through config read/modify/write.",
+      "verification": "Confirmed fixed at 93ca941: project add preserves signed and nested integers beyond 2**53 and an 81-digit integer; Python reads back equal values. evidence/r4/regressions-win32.json and regressions-linux.json."
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "axis": "Spec",
+      "title": "Multibyte Windows ACP output falls back to UTF-8",
+      "location": "src/out.js:27",
+      "evidence": "docs/sdlc/gh-3/evidence/review/spec.md",
+      "open": true,
+      "fix": "Compare native output on ACP 932/949 before adapting that encoder path; follow-up."
+    },
+    {
+      "id": "r3",
+      "severity": "blocker",
+      "axis": "Standards",
+      "title": "Pause interoperability test suppresses Python subprocess failures",
+      "location": "tests/node/cli-state.test.js:34",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": false,
+      "fix": "Detect availability separately; require successful Python exit and True when available.",
+      "verification": "Confirmed fixed: isolated targeted test passes normally and fails for an available Python whose factory.daemon import raises. evidence/r4/pause-control-linux.json."
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "String notify command test does not observe launch",
+      "location": "tests/node/events.test.js:78",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Observe a launch-specific external result; follow-up."
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "Rotation test derives its expected boundary from production constant",
+      "location": "tests/node/events.test.js:105",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Assert literal 5000000/5000001 byte boundaries; follow-up."
+    },
+    {
+      "id": "r6",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "Notify timeout test does not observe child termination",
+      "location": "tests/node/events.test.js:139",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Observe child liveness or delayed effect with a positive control; follow-up."
+    },
+    {
+      "id": "r7",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Inherited command names return internal error and wrong usage exit",
+      "location": "src/cli.js:343",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
+      "open": true,
+      "fix": "Require own-key command registry lookup, including project subcommands at line 292; follow-up."
+    },
+    {
+      "id": "r8",
+      "severity": "blocker",
+      "axis": "Security",
+      "title": "Project add broadens private token configuration from 0600 to 0644",
+      "location": "src/config.js:110",
+      "evidence": "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
+      "open": false,
+      "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures.",
+      "verification": "Confirmed fixed on Linux: public project add preserves 0600, synthetic token values, and leaves no config temp file. evidence/r4/regressions-linux.json; full Linux gate executes the POSIX test."
+    },
+    {
+      "id": "r9",
+      "severity": "blocker",
+      "axis": "Security",
+      "title": "Raw JSON parser diagnostic can disclose config credentials",
+      "location": "src/config.js:92",
+      "evidence": "docs/sdlc/gh-3/evidence/review/security-diagnostics-linux.json",
+      "open": false,
+      "fix": "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors.",
+      "verification": "Confirmed fixed through steps, verbose steps, project list, and the public config loader stack: malformed input text is withheld. evidence/r4/regressions-win32.json and regressions-linux.json."
+    },
+    {
+      "id": "r10",
+      "severity": "minor",
+      "axis": "Spec",
+      "title": "Decision evidence cites a missing scratchpad",
+      "location": "docs/sdlc/gh-3/decisions.tsv:21",
+      "evidence": "docs/sdlc/gh-3/review.md",
+      "open": true,
+      "fix": "Append a superseding row pointing to the existing gate command and recorded output; follow-up."
+    },
+    {
+      "id": "r11",
+      "severity": "minor",
+      "axis": "Simplicity",
+      "title": "Empty-ledger test runs the same CLI twice",
+      "location": "tests/node/cli-ledger.test.js:24",
+      "evidence": "docs/sdlc/gh-3/evidence/review/simplicity.md",
+      "open": true,
+      "fix": "Run once and assert independent code/stdout/stderr literals; follow-up."
+    },
+    {
+      "id": "r12",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Rotation between follower stat and open permanently ends iterator",
+      "location": "src/events.js:183",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
+      "open": true,
+      "fix": "Retry absent pathname and reconcile opened descriptor identity/size; narrow interleaving follow-up."
+    },
+    {
+      "id": "r13",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Failed atomic rename leaves completed temporary file",
+      "location": "src/config.js:110",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
+      "open": false,
+      "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up.",
+      "verification": "Confirmed fixed: writeJson to a real directory fails, preserves the destination, and leaves zero temporary files on Windows and Linux. evidence/r4/regressions-win32.json and regressions-linux.json."
+    }
+  ],
+  "questions": []
 }
