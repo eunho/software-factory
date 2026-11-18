@@ -7,3 +7,4 @@
 | S2 | 2206657 | `bash scripts/test.sh`; `same steps ...` loops | node 33 passed, fail 0; every `same:` line identical to the Python CLI |
 | S3 | 6bef380 | `node --test tests/node/config.test.js`; `same steps` on a broken split; Python/Node message diff | node 38 passed; diff empty; same: steps |
 | S4 | f5d8623 | `node --test tests/node/ledger.test.js tests/node/cli-ledger.test.js`; `same ledger` loops, TZ=Asia/Seoul | node 55 passed; every `same:` identical, stderr warning identical |
+| S5 | 94e5d3d | `node --test tests/node/ledger-append.test.js`; Node append then Python read prints True; refused case | node 63 passed (mixed Node+Python writers skipped on Windows: no fcntl; verify runs it in WSL) |
