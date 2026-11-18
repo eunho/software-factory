@@ -12,7 +12,7 @@ app with tickets in a list, a durable lead agent on the Claude Agent SDK, and on
 registry shared by the app and the agents. TSF is a Node app, and its registry, SDK
 adapter, settings and client can be adapted rather than rewritten. The Python factory is
 also POSIX-only (`fcntl`, process groups, launchd and systemd), and on the operator's
-Windows machine 13 of its 18 test modules fail to import
+Windows machine 11 of its 16 test modules fail to import
 (`docs/sdlc/gh-2/evidence/python-tests-windows.txt`).
 
 ## Decision
