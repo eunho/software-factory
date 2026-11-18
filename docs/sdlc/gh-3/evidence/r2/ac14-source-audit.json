@@ -1,0 +1,8 @@
+{
+  "verified_head": "6bd405020d269fc4edea35d3a910a549fc158ccf",
+  "command": "git diff --name-only origin/main -- '*.py' ':!docs/sdlc'",
+  "exit": 0,
+  "stdout": "",
+  "linux_suite": "evidence/r2/gate-linux.txt",
+  "result": "No Python product file changes; independent Linux suite ran 213 tests, OK (skipped=1)."
+}

@@ -33,6 +33,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | AC11 | NOT VERIFIED | CLI | `evidence/r2/ac11-win32.jsonl`, `evidence/r2/ac11-linux.jsonl`, `evidence/r2/extra-win32.json`, `evidence/r2/extra-linux.json`: named path and invalid-argument cases pass; v3 persists because __proto__ disappears after config reload. |
 | AC12 | VERIFIED | CLI | `evidence/r2/ac12-win32.jsonl`, `evidence/r2/ac12-linux.jsonl`: cwd independence, Linux symlink, version, usage exits, unsupported commands, verbosity and closed-pipe behavior pass. |
 | AC13 | VERIFIED | CLI/public library | `evidence/r2/ac13-win32.jsonl`, `evidence/r2/ac13-linux.jsonl`: timestamps written by ledger, events and pause use UTC seconds; offsets, naive dates and invalid dates match Python with TZ=Asia/Seoul. |
+| AC14 | VERIFIED | Python suite/source | `evidence/r2/ac14-source-audit.json`, `evidence/r2/gate-linux.txt`: no Python product file changes; clean Linux gate runs 213 tests, OK with one skip. |
 
 ## Blast radius
 
