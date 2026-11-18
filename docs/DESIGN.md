@@ -117,6 +117,8 @@ package.json                the Node package (no runtime dependency yet), packag
 src/
   pyjson.js                 Python's json and str() output for JSON values
   config.js                 port of factory/config.py
+  timeutil.js               port of factory/timeutil.py
+  ledger.js                 port of factory/ledger.py (reading and summaries)
   log.js, out.js            the stderr logger; console output (CRLF on a Windows console, as Python)
   cli.js                    argument parsing and the commands the Node factory has so far
 tests/node/                 node:test, offline

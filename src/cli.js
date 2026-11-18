@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as cfg from './config.js';
+import * as ledger from './ledger.js';
 import { setVerbosity } from './log.js';
 import { writeErr, writeOut } from './out.js';
-import { pyRepr, pyStr } from './pyjson.js';
+import { dumps, format2f, pyRepr, pyStr, truthy } from './pyjson.js';
 
 const VERSION = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version;
 
@@ -124,6 +125,42 @@ COMMANDS.steps = {
     });
     writeOut(`risk ${cfg.normalizeRisk(args.risk)}, attempt ${args.attempt}` + (args.project ? `, project ${args.project}` : ''));
     writeOut(table(['step', 'agent', 'model', 'effort', 'family'], rows));
+    return 0;
+  },
+};
+
+COMMANDS.ledger = {
+  help: 'show recorded runs and costs',
+  usage: 'usage: factory ledger [-h] [--project PROJECT] [--ticket TICKET] [--json]',
+  spec: {
+    options: [
+      { flags: ['--project'], dest: 'project', kind: 'str', default: null },
+      { flags: ['--ticket'], dest: 'ticket', kind: 'str', default: null },
+      { flags: ['--json'], dest: 'json', kind: 'flag', default: false },
+    ],
+  },
+  run(args) {
+    const records = ledger.filterRecords(ledger.readRecords(args.project), { ticket: args.ticket });
+    if (args.json) {
+      for (const record of records) writeOut(dumps(record));
+      return 0;
+    }
+    if (!records.length) {
+      writeOut('no ledger records');
+      return 0;
+    }
+    const rows = records.map((r) => [
+      r.at, r.project, r.ticket, r.kind, r.step, r.attempt, r.agent, r.model, r.effort, r.result,
+      format2f(truthy(r.cost_usd) ? r.cost_usd : 0), r.duration_s,
+    ]);
+    writeOut(table(['at', 'project', 'ticket', 'kind', 'step', 'try', 'agent', 'model', 'effort', 'result', 'usd', 'secs'], rows));
+    writeOut();
+    const byKey = ([a], [b]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+    const perTicket = ledger.costByTicket(records).sort(byKey);
+    writeOut(table(['project', 'ticket', 'usd'], perTicket.map(([[p, t], c]) => [p, t, format2f(c)])));
+    writeOut();
+    const perDay = ledger.costByProjectDay(records).sort(byKey);
+    writeOut(table(['project', 'day', 'usd'], perDay.map(([[p, d], c]) => [p, d, format2f(c)])));
     return 0;
   },
 };
