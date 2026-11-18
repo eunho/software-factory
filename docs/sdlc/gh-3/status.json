@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Spec axis complete: r1 confirmed resolved; unchanged minor follow-ups retained. Standards axis next.",
+  "summary": "Spec and Standards complete: r1/r3 resolved; one new minor test-observation gap (r14). Correctness next.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "AI",
     "started_at": "2026-11-18T17:15:44Z",
-    "heartbeat_at": "2026-11-18T17:17:22Z"
+    "heartbeat_at": "2026-11-18T17:18:23Z"
   },
   "findings": [
     {
@@ -199,6 +199,16 @@
       "open": false,
       "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up.",
       "verification": "Confirmed fixed: writeJson to a real directory fails, preserves the destination, and leaves zero temporary files on Windows and Linux. evidence/r4/regressions-win32.json and regressions-linux.json."
+    },
+    {
+      "id": "r14",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "Permission regression test accepts a failed project update",
+      "location": "tests/node/cli-state.test.js:35",
+      "evidence": "docs/sdlc/gh-3/evidence/review-r2/standards.md",
+      "open": true,
+      "fix": "Assert exit 0 and read back the added project before checking mode and temporary files; follow-up."
     }
   ],
   "questions": []
