@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "bash",
+    "/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r4/linux.sh",
+    "ac2"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac2\",\"platform\":\"linux\",\"checks\":7,\"failures\":[],\"evidence\":\"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r4/ac2-linux.jsonl\"}\n",
+  "stderr": ""
+}
