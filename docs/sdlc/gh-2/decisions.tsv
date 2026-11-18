@@ -20,3 +20,4 @@ ts	phase	decision	why	evidence	result
 2026-11-18T01:14:27Z	define	escalated the replacement dependency rule	it replaces a project rule and opens a supply-chain boundary	AGENTS.md:23	open: Q4
 2026-11-18T01:14:27Z	define	wrote GLOSSARY.md and ADRs 0001-0003 (proposed) on the gh-2 branch for M1 to land	a map ticket branch never merges	GLOSSARY.md	open: lands with M1
 2026-11-18T01:14:27Z	define	created no child issues and left the issue body as is	the define skill creates children only after the split is approved	docs/sdlc/gh-2/spec.md#child-tickets	pending: Q1
+2026-11-18T03:53:14Z	start	claude-code (claude-opus-5-5) runs define, attempt 1	the operator answered the define block (answers.md, 2026-11-18T03:52:42Z), so the define counter went back to zero before this claim	run define-gh2-61c7	claimed
