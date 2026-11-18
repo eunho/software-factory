@@ -1,10 +1,10 @@
 {
   "ticket": "gh-3",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "13/16 criteria verified. Reopened v1 (Windows unencodable stdout) and v3 (__proto__ lost on reload); new v4 (reduced Windows PATH gate fails). v2 rotation fix confirmed.",
-  "artifact": "docs/sdlc/gh-3/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Attempt 3 fixes v1 (unencodable stdout fails as Python), v3 (deepMerge keeps __proto__), v4 (reg by absolute path).",
+  "artifact": "docs/sdlc/gh-3/build.md",
   "attempts": {
     "define": 1,
     "plan": 1,
@@ -17,7 +17,7 @@
     "model": "claude-sonnet-5-5",
     "host": "ai",
     "started_at": "2026-11-18T09:10:36Z",
-    "heartbeat_at": "2026-11-18T09:10:36Z"
+    "heartbeat_at": "2026-11-18T09:12:29Z"
   },
   "findings": [
     {
@@ -25,7 +25,7 @@
       "severity": "blocker",
       "title": "Windows events still violates parity for text outside the ANSI code page",
       "evidence": "docs/sdlc/gh-3/evidence/r2/extra-win32.json",
-      "open": true,
+      "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
       "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0."
@@ -46,7 +46,7 @@
       "severity": "blocker",
       "title": "Saved __proto__ project is dropped when Node reloads config",
       "evidence": "docs/sdlc/gh-3/evidence/r2/extra-linux.json",
-      "open": true,
+      "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
       "expected": "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
       "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0."
@@ -56,7 +56,7 @@
       "severity": "blocker",
       "title": "Windows Node suite fails with the required reduced PATH after ANSI output fix",
       "evidence": "docs/sdlc/gh-3/evidence/r2/ac15-reduced-win32.json",
-      "open": true,
+      "open": false,
       "repro": "& 'C:/Program Files/Git/bin/bash.exe' docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
       "expected": "Node suite passes with only node, git and shell tools on PATH.",
       "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs."

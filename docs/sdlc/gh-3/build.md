@@ -87,3 +87,16 @@ Diff before this round: 128 files, +7299 -6. After: see below.
 | v3 | project add checks own-key existence and stores with defineProperty; test covers __proto__, constructor, toString | 9467c85 |
 
 Gate: `bash scripts/test.sh` -> tests 107, pass 105, fail 0, skipped 2; exit 0 (Windows Git Bash). Linux not rerun here; verify runs it.
+
+## Attempt 3: findings addressed (405f980)
+Diff before this round: 128 files, +7299 -6 (attempt 2 figure). After:  205 files changed, 11581 insertions(+), 6 deletions(-).
+
+| Id | What was done | Commit |
+|---|---|---|
+| v1 | on win32 non-TTY stdout, a character outside the ANSI page now throws (exit 1, that line unwritten), as Python's UnicodeEncodeError does; stderr writes a backslash escape as Python does | 405f980 |
+| v3 | the cause was `deepMerge` assigning `merged[key]`, which set the prototype for `__proto__`; it now uses defineProperty; test runs project list and steps --project __proto__ | 405f980 |
+| v4 | `reg` is run as `%SystemRoot%\System32\reg.exe`, so a reduced PATH keeps the ANSI page; test runs with only node's directory on PATH | 405f980 |
+
+Gate: `bash scripts/test.sh` -> tests 108, pass 106, fail 0, skipped 2; exit 0.
+Reduced PATH: `bash docs/sdlc/gh-3/evidence/verify-reduced-path.sh` -> pass 105, fail 0, exit_code=0 (Windows Git Bash).
+Linux not rerun here; verify runs it.
