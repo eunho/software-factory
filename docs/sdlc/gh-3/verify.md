@@ -15,6 +15,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | AC2 | VERIFIED | CLI | `evidence/r3/ac2-win32.jsonl`, `evidence/r3/ac2-linux.jsonl`: all config errors; exact stderr except approved parser/shape details. |
 | AC3 | VERIFIED | library + CLI | `evidence/r3/ac3-win32.jsonl`, `evidence/r3/ac3-linux.jsonl`: family split messages, ordering, warn logs; broken-split steps preserves Python behavior. |
 | AC4 | VERIFIED | CLI | `evidence/r3/ac4-win32.jsonl`, `evidence/r3/ac4-linux.jsonl`: all ledger forms; malformed line, missing fields, half-even cost, float source and UTC sums. |
+| AC5 | VERIFIED | library + Python | `evidence/r3/ac5-win32.jsonl`, `evidence/r3/ac5-linux.jsonl`: public append/read interoperability; host fallbacks, absent project refused without writing. |
 
 ## Blast radius
 
