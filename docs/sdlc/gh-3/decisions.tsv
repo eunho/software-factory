@@ -47,3 +47,5 @@ ts	phase	decision	why	evidence	result
 2026-11-18T09:39:28Z	review	close fail to build with r1 r3 r8 r9; keep rare paths and test polish as minor follow-ups	four blockers have executable evidence or the explicit test-bar rule; all five fresh axes completed	docs/sdlc/gh-3/review.md	fail; next build
 2026-11-18T17:04:06Z	start	codex gpt-6.1-sol starts verify	fresh independent verification after review fixes	verify-gh3-08576ba9	running
 2026-11-18T17:04:06Z	verify	reset verify attempts for the newer human continue answer	phase contract resets phase counter after newer human answer	docs/sdlc/gh-3/answers.md	verify attempt 1
+2026-11-18T17:06:29Z	verify	use WSL Linux and native Windows as the approved surfaces	approved spec leaves macOS for CI and allows a user-space Node binary	docs/sdlc/gh-3/spec.md	macOS remains unexecuted
+2026-11-18T17:06:29Z	verify	reuse the independent public consumer and rerun every criterion	existing driver captures commands bytes exits and state; all evidence is fresh for this SHA	docs/sdlc/gh-3/evidence/verify-driver.mjs	running
