@@ -41,3 +41,4 @@ ts	phase	decision	why	evidence	result
 2026-11-18T09:19:49Z	verify	retain approved WSL and macOS assumption	operator approved spec assumption 8; native Windows and WSL available, macOS unavailable	docs/sdlc/gh-3/spec.md	macOS remains unexecuted
 2026-11-18T09:22:16Z	verify	close pass to review with v1-v4 confirmed fixed	all 16 criteria have fresh evidence; both gates and negative controls behave as specified; no product edits	docs/sdlc/gh-3/evidence/r3/final-audit.json	pass; next review
 2026-11-18T09:28:20Z	start	review run by codex, model gpt-6.1-sol, host ai	identity confirmed by hc get t66	review-gh3-a1-t66	claimed
+2026-11-18T09:33:50Z	review	retain v1-v4 closure; report new config-preservation and failure-suppression findings	verified product content unchanged; new review boundaries reveal independent gaps	docs/sdlc/gh-3/evidence/review/correctness-probe.json; docs/sdlc/gh-3/evidence/review/standards.md	open findings; axes still in progress

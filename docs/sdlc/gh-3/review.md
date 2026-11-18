@@ -35,11 +35,45 @@ native git probe above is the successful check, and no push to main was attempte
 
 ## Spec
 
-Independent subreview in progress.
+Independent axis complete: one blocker and one minor in `evidence/review/spec.md`.
+
+- **r1, blocker, `src/pyjson.js:27`:** `project add` silently changes unrelated
+  integers above the safe-integer range. The public CLI probe shows both a global
+  `external_id` and an existing project's `keep_id` change from `9007199254740993`
+  to `9007199254740992`, while Python preserves them. AC11, spec lines 123-126,
+  requires unchanged other keys and the same saved values. Fix: keep exact integer
+  values through config read/modify/write and test the public update/readback seam.
+  Evidence: `evidence/review/correctness-probe.json`, final case.
+- **r2, minor follow-up, `src/out.js:27`:** non-UTF-8 multibyte Windows ACPs fall
+  back to UTF-8, beyond the approved parity exceptions. This alternate locale was
+  not run; current cp1252 proof remains accepted. Fix/check: compare native Python
+  and Node under ACP 932/949 before adapting that encoder path. See the axis report
+  for the spec quote and exact static trace.
 
 ## Standards
 
-Independent subreview in progress.
+Independent axis complete: one blocker and three minors in
+`evidence/review/standards.md` (axis-local r1-r4 map to canonical r3-r6).
+
+- **r3, blocker, `tests/node/cli-state.test.js:34`:** the pause interoperability
+  test silently accepts any failed Python subprocess. This is a new failure
+  suppression, forbidden by sdlc-review's test bar, rather than the permitted
+  explicit Python-availability skip. Fix: detect availability first, then require
+  a successful process and `True` whenever Python is available.
+- **r4, minor follow-up, `tests/node/events.test.js:78`:** returning false for all
+  string notify commands would still pass the string-command test. Fix: observe a
+  launch-specific effect or diagnostic instead of only the false return.
+- **r5, minor follow-up, `tests/node/events.test.js:105`:** the rotation test
+  derives both its fixture and expectation from the implementation's threshold;
+  changing the threshold wrongly would preserve the test. Fix: pin the independent
+  5,000,000/5,000,001-byte contract.
+- **r6, minor follow-up, `tests/node/events.test.js:139`:** the timeout test checks
+  prompt return and warning but does not observe that the child stopped. Fix:
+  observe liveness or a delayed effect with a positive control.
+
+Each minor cites sdlc-tdd's independent-oracle/observable-behavior rule; these are
+coverage weaknesses, not claims that the current runtime effects fail. Full
+locations, rule citations and fix directions are in the axis report.
 
 ## Correctness
 
@@ -49,11 +83,15 @@ records results in `evidence/review/correctness-probe.json`: a Windows junction 
 
 ## Security
 
-Independent subreview in progress, applying sdlc-security.
+Independent subreview in progress, applying sdlc-security. A synthetic-token Linux
+probe has already reproduced a config confidentiality regression: private `0600`
+becomes `0644` under umask `022` after successful `project add`, while both tokens
+remain and parent directories allow traversal. Evidence:
+`evidence/review/security-permissions-linux.json`.
 
 ## Simplicity
 
-Pending.
+Independent subreview in progress.
 
 ## Previously raised
 

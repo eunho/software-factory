@@ -4,19 +4,19 @@
   "cases": [
     {
       "name": "symlink followed by parent component",
-      "supplied": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\alias\\..\\project",
+      "supplied": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\alias\\..\\project",
       "python": {
         "exit": 0,
-        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\python\\config.json\r\n",
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\python\\config.json\r\n",
         "stderr": ""
       },
       "node": {
         "exit": 0,
-        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\node\\config.json\r\n",
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\node\\config.json\r\n",
         "stderr": ""
       },
-      "pythonSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project",
-      "nodeSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project"
+      "pythonSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project",
+      "nodeSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project"
     },
     {
       "name": "invalid command inherited from Object.prototype",
@@ -50,6 +50,24 @@
         "stdout": "",
         "stderr": "factory: Cannot read properties of undefined (reading 'options')\r\n"
       }
+    },
+    {
+      "name": "unrelated large integers survive project add",
+      "originalInteger": "9007199254740993",
+      "python": {
+        "exit": 0,
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\python\\config.json\r\n",
+        "stderr": ""
+      },
+      "node": {
+        "exit": 0,
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-nDSLma\\node\\config.json\r\n",
+        "stderr": ""
+      },
+      "pythonExternalId": "9007199254740993",
+      "nodeExternalId": "9007199254740992",
+      "pythonProjectExtra": "9007199254740993",
+      "nodeProjectExtra": "9007199254740992"
     }
   ]
 }

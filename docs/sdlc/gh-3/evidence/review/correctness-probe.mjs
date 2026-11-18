@@ -32,6 +32,14 @@ try {
   for (const args of [['toString'], ['project', 'toString']]) {
     result.cases.push({ name: 'invalid command inherited from Object.prototype', args, python: run('python', [...pyArgs, ...args], pythonHome), node: run(process.execPath, ['bin/factory.js', ...args], nodeHome) });
   }
+  const integer = '9007199254740993';
+  const original = '{"operator_metadata":{"external_id":' + integer + '},"projects":{"app":{"keep_id":' + integer + '}}}';
+  for (const home of [pythonHome, nodeHome]) fs.writeFileSync(path.join(home, 'config.json'), original);
+  const update = ['project', 'add', 'app', '--repo', 'o/app', '--path', path.join(root, 'project')];
+  const pyUpdate = run('python', [...pyArgs, ...update], pythonHome);
+  const nodeUpdate = run(process.execPath, ['bin/factory.js', ...update], nodeHome);
+  const keptInteger = (home, key) => new RegExp('"' + key + '":\\s*(\\d+)').exec(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))?.[1];
+  result.cases.push({ name: 'unrelated large integers survive project add', originalInteger: integer, python: pyUpdate, node: nodeUpdate, pythonExternalId: keptInteger(pythonHome, 'external_id'), nodeExternalId: keptInteger(nodeHome, 'external_id'), pythonProjectExtra: keptInteger(pythonHome, 'keep_id'), nodeProjectExtra: keptInteger(nodeHome, 'keep_id') });
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
