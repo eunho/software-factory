@@ -26,3 +26,4 @@ Both gates ran independently from the clean claimed head before criterion probes
 | AC8 | VERIFIED | library + Python | `evidence/r4/ac8-win32.jsonl`, `evidence/r4/ac8-linux.jsonl` |
 | AC9 | VERIFIED | notify subprocesses | `evidence/r4/ac9-win32.jsonl`, `evidence/r4/ac9-linux.jsonl` |
 | AC10 | VERIFIED | CLI | `evidence/r4/ac10-win32.jsonl`, `evidence/r4/ac10-linux.jsonl` |
+| AC11 | VERIFIED | CLI | `evidence/r4/ac11-win32.jsonl`, `evidence/r4/ac11-linux.jsonl` |
