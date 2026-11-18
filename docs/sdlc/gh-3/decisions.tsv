@@ -49,3 +49,4 @@ ts	phase	decision	why	evidence	result
 2026-11-18T17:04:06Z	verify	reset verify attempts for the newer human continue answer	phase contract resets phase counter after newer human answer	docs/sdlc/gh-3/answers.md	verify attempt 1
 2026-11-18T17:06:29Z	verify	use WSL Linux and native Windows as the approved surfaces	approved spec leaves macOS for CI and allows a user-space Node binary	docs/sdlc/gh-3/spec.md	macOS remains unexecuted
 2026-11-18T17:06:29Z	verify	reuse the independent public consumer and rerun every criterion	existing driver captures commands bytes exits and state; all evidence is fresh for this SHA	docs/sdlc/gh-3/evidence/verify-driver.mjs	running
+2026-11-18T17:12:58Z	verify	retain the eight existing minor follow-ups and pass to review	fresh criteria and blocker repros pass; unchanged minor test/locale/interleaving follow-ups are not claimed fixed	docs/sdlc/gh-3/verify.md	pass; next review

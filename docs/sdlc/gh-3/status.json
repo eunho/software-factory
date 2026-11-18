@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Fifteen criteria independently verified; final gate controls in progress.",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 16 criteria verified on Windows and WSL Linux; r1/r3/r8/r9 and r13 confirmed fixed. Existing eight minor follow-ups remain open.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T17:04:06Z",
-    "heartbeat_at": "2026-11-18T17:11:03Z"
+    "heartbeat_at": "2026-11-18T17:12:58Z"
   },
   "findings": [
     {
