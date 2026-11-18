@@ -187,6 +187,10 @@ if(ac==='ac10') {
     const n=nd(['pause']);assert.equal(n.status,0);const state=JSON.parse(fs.readFileSync(path.join(home,'state/paused'),'utf8'));assert.equal(state.host,'verifyhost');
     const p=python("import types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\nprint(daemon.is_paused())");assert.equal(p.stdout.toString().trim(),'True');log({action:'Node pause; Python daemon.is_paused',state});const nr=nd(['resume']);file('state/paused',JSON.stringify(state));const pr=run(py,[...pybase,'resume']);assert.deepEqual(nr.stdout,pr.stdout);assert.equal(nr.status,pr.status);
   });
+  await check('Python trip_breaker then Node resume',()=>{
+    const p=python("import types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\ndaemon.trip_breaker('python triggered reason',2,'pythonhost')\nprint(daemon.read_breaker())");assert.equal(p.status,0);
+    const stored=JSON.parse(fs.readFileSync(path.join(home,'state/breaker.json'),'utf8'));assert.equal(stored.reason,'python triggered reason');const n=nd(['resume']);assert.equal(n.status,0);assert.match(n.stdout.toString(),/breaker cleared \(python triggered reason\)/);assert.equal(fs.existsSync(path.join(home,'state/breaker.json')),false);log({action:'Python trip_breaker, disk read, Node resume',stored,remaining:false});
+  });
   for(const [name,data]of [['none',null],['breaker','{"reason":"environment failed","since":"2026-11-12T10:00:00Z"}'],['corrupt','{bad'],['both','{"reason":"both"}']]) await check(name,()=>{
     const restore=()=>{for(const f of ['state/paused','state/breaker.json'])fs.rmSync(path.join(home,f),{force:true});if(data)file('state/breaker.json',data);if(name==='both')file('state/paused','{}');};
     restore();const p=run(py,[...pybase,'resume']);restore();const n=nd(['resume']);assert.equal(n.status,p.status);assert.deepEqual(n.stdout,p.stdout);assert.equal(fs.existsSync(path.join(home,'state/paused')),false);assert.equal(fs.existsSync(path.join(home,'state/breaker.json')),false);log({action:'resume readback',paused:false,breaker:false});

@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification in progress; AC16 VERIFIED. Exact Node rule, README commands and Layout reviewed; defaults match in both suites; npm ls empty; lock tracked.",
+  "status": "fail",
+  "next": "build",
+  "summary": "14 of 16 criteria verified; AC7 and AC11 fail. v1 Windows non-ASCII stdout parity, v2 follow loses events after rotation, v3 inherited project names dropped or rejected. Windows and Linux gates pass; product code unchanged.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T05:11:18Z",
-    "heartbeat_at": "2026-11-18T05:24:10Z"
+    "heartbeat_at": "2026-11-18T05:25:46Z"
   },
   "findings": [
     {

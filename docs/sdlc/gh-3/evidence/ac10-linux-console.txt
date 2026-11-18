@@ -1,1 +1,1 @@
-{"criterion":"ac10","platform":"linux","checks":6,"failures":[],"evidence":"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/ac10-linux.jsonl"}
+{"criterion":"ac10","platform":"linux","checks":7,"failures":[],"evidence":"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/ac10-linux.jsonl"}

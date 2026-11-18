@@ -1,0 +1,5 @@
+{
+  "command": "git diff --name-only 0b627f59bf498a9eaf71ac66ab4e0cd274c66083 HEAD -- . :!docs/sdlc/gh-3",
+  "stdout": "",
+  "exit": 0
+}

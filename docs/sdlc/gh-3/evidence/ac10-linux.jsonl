@@ -1,12 +1,17 @@
-{"criterion":"ac10","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2aaba96","home":"/tmp/gh3-verify-ac10-nkT4wb","started":"2026-11-18T05:18:46.285Z"}
+{"criterion":"ac10","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2aaba96","home":"/tmp/gh3-verify-ac10-w3g4cC","started":"2026-11-18T05:23:45.339Z"}
 {"check":"Node pause consumed by Python, resume parity","action":"begin"}
-{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","pause"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"paused: dispatch starts nothing new (/tmp/gh3-verify-ac10-nkT4wb/state/paused)\n","stderr":"","stdoutHex":"7061757365643a20646973706174636820737461727473206e6f7468696e67206e657720282f746d702f6768332d7665726966792d616331302d6e6b543477622f73746174652f706175736564290a"}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","pause"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"paused: dispatch starts nothing new (/tmp/gh3-verify-ac10-w3g4cC/state/paused)\n","stderr":"","stdoutHex":"7061757365643a20646973706174636820737461727473206e6f7468696e67206e657720282f746d702f6768332d7665726966792d616331302d7733673463432f73746174652f706175736564290a"}
 {"command":["python3","-I","-c","import sys; sys.path.insert(0, \"/home/eunho/sf-gh3-verify-2aaba96\")\nimport types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\nprint(daemon.is_paused())"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"True\n","stderr":"","stdoutHex":"547275650a"}
-{"action":"Node pause; Python daemon.is_paused","state":{"since":"2026-11-18T05:18:46Z","host":"verifyhost"}}
+{"action":"Node pause; Python daemon.is_paused","state":{"since":"2026-11-18T05:23:45Z","host":"verifyhost"}}
 {"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"pause lifted\n","stderr":"","stdoutHex":"7061757365206c69667465640a"}
-{"seed":"state/paused","bytes":52,"sample":"{\"since\":\"2026-11-18T05:18:46Z\",\"host\":\"verifyhost\"}"}
+{"seed":"state/paused","bytes":52,"sample":"{\"since\":\"2026-11-18T05:23:45Z\",\"host\":\"verifyhost\"}"}
 {"command":["python3","-I","/home/eunho/sf-gh3-verify-2aaba96/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2aaba96","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"pause lifted\n","stderr":"","stdoutHex":"7061757365206c69667465640a"}
 {"check":"Node pause consumed by Python, resume parity","verdict":"PASS"}
+{"check":"Python trip_breaker then Node resume","action":"begin"}
+{"command":["python3","-I","-c","import sys; sys.path.insert(0, \"/home/eunho/sf-gh3-verify-2aaba96\")\nimport types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\ndaemon.trip_breaker('python triggered reason',2,'pythonhost')\nprint(daemon.read_breaker())"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"{'reason': 'python triggered reason', 'since': '2026-11-18T05:23:45Z'}\n","stderr":"","stdoutHex":"7b27726561736f6e273a2027707974686f6e2074726967676572656420726561736f6e272c202773696e6365273a2027323032362d31312d31385430353a32333a34355a277d0a"}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"breaker cleared (python triggered reason)\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028707974686f6e2074726967676572656420726561736f6e290a"}
+{"action":"Python trip_breaker, disk read, Node resume","stored":{"reason":"python triggered reason","since":"2026-11-18T05:23:45Z","failures":2,"host":"pythonhost"},"remaining":false}
+{"check":"Python trip_breaker then Node resume","verdict":"PASS"}
 {"check":"none","action":"begin"}
 {"command":["python3","-I","/home/eunho/sf-gh3-verify-2aaba96/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2aaba96","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"nothing to resume: not paused, breaker not tripped\n","stderr":"","stdoutHex":"6e6f7468696e6720746f20726573756d653a206e6f74207061757365642c20627265616b6572206e6f7420747269707065640a"}
 {"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"nothing to resume: not paused, breaker not tripped\n","stderr":"","stdoutHex":"6e6f7468696e6720746f20726573756d653a206e6f74207061757365642c20627265616b6572206e6f7420747269707065640a"}
@@ -35,4 +40,4 @@
 {"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2aaba96/bin/factory.js","resume"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"pause lifted; breaker cleared (both)\n","stderr":"","stdoutHex":"7061757365206c69667465643b20627265616b657220636c65617265642028626f7468290a"}
 {"action":"resume readback","paused":false,"breaker":false}
 {"check":"both","verdict":"PASS"}
-{"criterion":"ac10","verdict":"PASS","failures":[],"finished":"2026-11-18T05:18:46.718Z"}
+{"criterion":"ac10","verdict":"PASS","failures":[],"finished":"2026-11-18T05:23:45.840Z"}
