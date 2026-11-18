@@ -117,7 +117,22 @@ platform limits are in `evidence/review/security.md` and `security-checks.json`.
 
 ## Simplicity
 
-Independent subreview in progress.
+Independent axis complete: one minor, no blocker or major. Full comparison is in
+`evidence/review/simplicity.md` (axis-local simp-1 maps to canonical r11).
+
+- **r11, minor follow-up, `tests/node/cli-ledger.test.js:24`:** the empty-ledger
+  assertion runs the identical CLI twice and uses the second result to build the
+  expected value. This adds an unnecessary subprocess and obscures the assertion.
+  Fix: run once and compare its code/stdout/stderr to the independent empty-ledger
+  literals, retaining the separate JSON case.
+
+Checked runtime layers, registries, shared helpers/state, formatting/path/encoding
+parity machinery, dead/debug code and test/guard scope. The two repair commits
+add net 46 runtime lines and 57 test lines. Most cumulative growth is verification
+evidence (8,278 lines from the round-2 baseline), not product growth. The stale
+before-size figure and absent after figure in build.md were checked against the
+actual commits; the exact counts are retained in the axis report. No unnecessary
+product abstraction or fix-growth finding was supported.
 
 ## Previously raised
 

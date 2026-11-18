@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Spec, standards and security complete: four blocking findings; independent correctness and simplicity axes remain in progress.",
+  "summary": "Four axes complete; four blocking findings recorded in review; final fresh correctness axis in progress.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T09:23:46Z",
-    "heartbeat_at": "2026-11-18T09:34:50Z"
+    "heartbeat_at": "2026-11-18T09:36:15Z"
   },
   "findings": [
     {
