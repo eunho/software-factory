@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Spec and Standards complete: r1/r3 resolved; one new minor test-observation gap (r14). Correctness next.",
+  "summary": "Spec, Standards and Correctness complete; writer failure probes pass, r13 remains closed. Security next.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "AI",
     "started_at": "2026-11-18T17:15:44Z",
-    "heartbeat_at": "2026-11-18T17:18:23Z"
+    "heartbeat_at": "2026-11-18T17:19:32Z"
   },
   "findings": [
     {

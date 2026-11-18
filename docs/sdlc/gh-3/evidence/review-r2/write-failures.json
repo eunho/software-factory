@@ -1,0 +1,17 @@
+{
+  "platform": "win32",
+  "node": "v24.20.0",
+  "results": [
+    {
+      "case": "serialization failure closes/removes the temporary file and preserves destination",
+      "error": "RangeError",
+      "verdict": "PASS"
+    },
+    {
+      "case": "exclusive-create collision preserves both existing files",
+      "error": "EEXIST",
+      "verdict": "PASS"
+    }
+  ],
+  "temporaryRootRemoved": true
+}
