@@ -22,6 +22,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC2 | VERIFIED | CLI/library | `evidence/ac2-win32.jsonl`, `evidence/ac2-linux.jsonl`: Every config error matches required exit, stdout and stderr behavior. |
 | AC3 | VERIFIED | CLI/library | `evidence/ac3-win32.jsonl`, `evidence/ac3-linux.jsonl`: Public family-split check matches Python messages and ordering; steps remains exit 0. |
 | AC4 | VERIFIED | CLI/library | `evidence/ac4-win32.jsonl`, `evidence/ac4-linux.jsonl`: Ledger output, JSON floats, half-even costs, malformed-line warning and day summaries match. |
+| AC5 | VERIFIED | CLI/library | `evidence/ac5-win32.jsonl`, `evidence/ac5-linux.jsonl`: Cross-language reads and writes, host precedence and refusal without project pass. |
 
 ## Blast radius
 

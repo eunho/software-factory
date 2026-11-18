@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "Independent verification in progress; AC4 VERIFIED. Ledger output, JSON floats, half-even costs, malformed-line warning and day summaries match.",
+  "summary": "Independent verification in progress; AC5 VERIFIED. Cross-language reads and writes, host precedence and refusal without project pass.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T05:11:18Z",
-    "heartbeat_at": "2026-11-18T05:18:44Z"
+    "heartbeat_at": "2026-11-18T05:18:45Z"
   },
   "findings": [],
   "questions": []
