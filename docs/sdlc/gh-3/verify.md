@@ -31,6 +31,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC11 | NOT VERIFIED | CLI | `evidence/ac11-win32.jsonl`, `evidence/ac11-linux.jsonl`: Named spec cases pass; v3: project add silently drops __proto__ and rejects constructor or toString unlike Python (boundaries-win32.json and boundaries-linux.json). |
 | AC12 | VERIFIED | CLI/library | `evidence/ac12-win32.jsonl`, `evidence/ac12-linux.jsonl`: Version, working directories, Linux symlink, usage, invalid arguments, verbosity and EPIPE pass. |
 | AC13 | VERIFIED | CLI/library | `evidence/ac13-win32.jsonl`, `evidence/ac13-linux.jsonl`: UTC sums and timestamp formats match Python, including TZ=Asia/Seoul, offset and naive timestamps. |
+| AC14 | VERIFIED | Python suite/source | `evidence/ac14-source-audit.json`, `evidence/verify-gate-linux.txt`: No Python product changes; Linux runs 213 tests, OK with 1 skipped. |
 
 ## Blast radius
 

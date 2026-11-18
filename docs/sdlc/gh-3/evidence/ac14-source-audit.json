@@ -1,0 +1,14 @@
+{
+  "command": [
+    "git",
+    "diff",
+    "--name-only",
+    "origin/main...0b627f59bf498a9eaf71ac66ab4e0cd274c66083",
+    "--",
+    "*.py",
+    ":!docs/sdlc"
+  ],
+  "exit": 0,
+  "stdout": "",
+  "stderr": ""
+}
