@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "Independent verification in progress; AC2 VERIFIED. Every config error matches required exit, stdout and stderr behavior.",
+  "summary": "Independent verification in progress; AC3 VERIFIED. Public family-split check matches Python messages and ordering; steps remains exit 0.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T05:11:18Z",
-    "heartbeat_at": "2026-11-18T05:18:41Z"
+    "heartbeat_at": "2026-11-18T05:18:42Z"
   },
   "findings": [],
   "questions": []
