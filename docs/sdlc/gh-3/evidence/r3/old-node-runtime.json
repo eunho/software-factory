@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "/home/eunho/.local/node-v22/bin/node",
+    "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+    "--version"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "factory: Node 24 or newer is required (found v22.19.0)\n"
+}

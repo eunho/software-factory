@@ -24,6 +24,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | AC11 | VERIFIED | CLI | `evidence/r3/ac11-win32.jsonl`, `evidence/r3/ac11-linux.jsonl`: project add/list, config preservation and readback, tilde/noncheckout/symlink, invalid flags. Also `evidence/r3/extra-win32.json`. |
 | AC12 | VERIFIED | CLI | `evidence/r3/ac12-win32.jsonl`, `evidence/r3/ac12-linux.jsonl`: version from foreign cwd, Linux symlink, usage/errors, unported command, verbosity, EPIPE. |
 | AC13 | VERIFIED | CLI + library | `evidence/r3/ac13-win32.jsonl`, `evidence/r3/ac13-linux.jsonl`: UTC day parsing under Asia/Seoul; invalid time ignored; every write timestamp format. |
+| AC14 | VERIFIED | Python regression suite + source diff | `evidence/r3/ac14-source-audit.json`, `evidence/r3/gate-linux.txt`: no Python product changes; 213 tests, OK (skipped=1), exit 0. |
 
 ## Blast radius
 

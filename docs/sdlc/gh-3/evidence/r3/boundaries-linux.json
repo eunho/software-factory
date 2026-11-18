@@ -1,0 +1,187 @@
+[
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+      "project",
+      "add",
+      "__proto__",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+    ],
+    "exit": 0,
+    "stdout": "project __proto__: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+    "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+    "expectedProject": "__proto__",
+    "ownKey": true,
+    "config": {
+      "projects": {
+        "__proto__": {
+          "repo": "o/app",
+          "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+          "tracker": "github"
+        }
+      }
+    },
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "add",
+        "__proto__",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project __proto__: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "__proto__": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+      "project",
+      "add",
+      "constructor",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+    ],
+    "exit": 0,
+    "stdout": "project constructor: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+    "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+    "expectedProject": "constructor",
+    "ownKey": true,
+    "config": {
+      "projects": {
+        "constructor": {
+          "repo": "o/app",
+          "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+          "tracker": "github"
+        }
+      }
+    },
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "add",
+        "constructor",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project constructor: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "constructor": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+      "project",
+      "add",
+      "toString",
+      "--repo",
+      "o/app",
+      "--path",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+    ],
+    "exit": 0,
+    "stdout": "project toString: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+    "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+    "expectedProject": "toString",
+    "ownKey": true,
+    "config": {
+      "projects": {
+        "toString": {
+          "repo": "o/app",
+          "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+          "tracker": "github"
+        }
+      }
+    },
+    "python": {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "add",
+        "toString",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project toString: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-boundary-TaivfN/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "toString": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "events --follow then rotate and immediately emit a larger record",
+    "command": [
+      "/home/eunho/.local/node-v24/bin/node",
+      "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+      "events",
+      "-n",
+      "1",
+      "--follow"
+    ],
+    "oldBytes": 182,
+    "newBytes": 1182,
+    "elapsedMs": 2103,
+    "sawNewEvent": true,
+    "stdout": "2026-11-18T09:17:38Z  factory: app info: before-rotation\n2026-11-18T09:17:39Z  factory: app info: after-rotation-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+    "stderr": ""
+  }
+]
