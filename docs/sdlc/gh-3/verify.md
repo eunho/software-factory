@@ -26,6 +26,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC6 | VERIFIED | CLI/library | `evidence/ac6-win32.jsonl`, `evidence/ac6-linux.jsonl`: All concurrent writers leave 200 valid records over 2000 characters; Linux mixed writers pass. |
 | AC7 | NOT VERIFIED | CLI | `evidence/ac7-win32.jsonl`, `evidence/ac7-linux.jsonl`: v1: Native Windows events output differs for cafe with accented e (Python cp1252 e9, Node UTF-8 c3a9). Linux forms and live follow pass. |
 | AC8 | VERIFIED | CLI/library | `evidence/ac8-win32.jsonl`, `evidence/ac8-linux.jsonl`: All nine event kinds match Python records; literal messages, size boundary, rotation and write errors pass. |
+| AC9 | VERIFIED | CLI/library | `evidence/ac9-win32.jsonl`, `evidence/ac9-linux.jsonl`: Argv and string hooks, placeholders, reminder alias, stdin EOF, literal shell syntax and failure handling pass. |
 
 ## Blast radius
 
