@@ -1,23 +1,23 @@
 {
   "ticket": "gh-3",
-  "phase": "verify",
-  "status": "fail",
-  "next": "build",
-  "summary": "14 of 16 criteria verified; AC7 and AC11 fail. v1 Windows non-ASCII stdout parity, v2 follow loses events after rotation, v3 inherited project names dropped or rejected. Windows and Linux gates pass; product code unchanged.",
-  "artifact": "docs/sdlc/gh-3/verify.md",
+  "phase": "build",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed v1 (ANSI code page on Windows pipes), v2 (follow detects a replaced file), v3 (prototype-named projects). Gate green.",
+  "artifact": "docs/sdlc/gh-3/build.md",
   "attempts": {
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1
   },
   "run": {
-    "id": "verify-gh3-87fc31dc",
-    "agent": "codex",
-    "model": "gpt-6.1-sol",
+    "id": "build-gh3-r2",
+    "agent": "claude",
+    "model": "claude-sonnet-5-5",
     "host": "ai",
-    "started_at": "2026-11-18T05:11:18Z",
-    "heartbeat_at": "2026-11-18T05:25:46Z"
+    "started_at": "2026-11-18T08:54:23Z",
+    "heartbeat_at": "2026-11-18T08:54:23Z"
   },
   "findings": [
     {
@@ -25,7 +25,7 @@
       "severity": "blocker",
       "title": "Windows events stdout violates byte parity for non-ASCII text",
       "evidence": "docs/sdlc/gh-3/evidence/ac7-win32.jsonl",
-      "open": true,
+      "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/verify-driver.mjs . ac7 docs/sdlc/gh-3/evidence",
       "expected": "Native Python and Node stdout bytes match for the same events file.",
       "actual": "For cafe with accented e, Python writes e9 and Node writes c3a9; both exit 0."
@@ -35,7 +35,7 @@
       "severity": "blocker",
       "title": "events --follow drops events when rotated file grows past old offset before the next poll",
       "evidence": "docs/sdlc/gh-3/evidence/boundaries-win32.json",
-      "open": true,
+      "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Follower prints post-rotation event within 2 seconds.",
       "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux."
@@ -45,7 +45,7 @@
       "severity": "blocker",
       "title": "project add mishandles names inherited from Object.prototype",
       "evidence": "docs/sdlc/gh-3/evidence/boundaries-win32.json",
-      "open": true,
+      "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Project name is persisted as its own JSON key, as in Python.",
       "actual": "__proto__ exits 0 but writes an empty projects object; constructor and toString exit 1. Python saves all three."

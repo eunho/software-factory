@@ -76,3 +76,14 @@ script to drive, and each printed `same:` / empty diff here.
 ## Follow-ups
 - A CI workflow running the Node suite on Windows, macOS and Linux (already proposed on #2).
 - M2 decides the number format of ledger fields it writes (`duration_s` as a float).
+
+## Attempt 2: findings addressed (9467c85)
+Diff before this round: 128 files, +7299 -6. After: see below.
+
+| Id | What was done | Commit |
+|---|---|---|
+| v1 | on win32, non-TTY stdout/stderr are encoded in the ANSI code page read from the registry (single-byte pages; others stay UTF-8); test pins the bytes | 9467c85 |
+| v2 | follow also treats a changed inode as a rotation and rereads from 0; test replaces the file with a larger one | 9467c85 |
+| v3 | project add checks own-key existence and stores with defineProperty; test covers __proto__, constructor, toString | 9467c85 |
+
+Gate: `bash scripts/test.sh` -> tests 107, pass 105, fail 0, skipped 2; exit 0 (Windows Git Bash). Linux not rerun here; verify runs it.
