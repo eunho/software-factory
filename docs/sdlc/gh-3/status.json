@@ -1,23 +1,23 @@
 {
   "ticket": "gh-3",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed v1 (ANSI code page on Windows pipes), v2 (follow detects a replaced file), v3 (prototype-named projects). Gate green.",
-  "artifact": "docs/sdlc/gh-3/build.md",
+  "summary": "Verify attempt 2: independent gate and criterion evidence at 6bd405020d269fc4edea35d3a910a549fc158ccf",
+  "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "build-gh3-r2",
-    "agent": "claude",
-    "model": "claude-sonnet-5-5",
+    "id": "verify-gh3-d3c27b1d",
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
     "host": "ai",
-    "started_at": "2026-11-18T08:54:23Z",
-    "heartbeat_at": "2026-11-18T08:54:23Z"
+    "started_at": "2026-11-18T08:56:16Z",
+    "heartbeat_at": "2026-11-18T08:56:16Z"
   },
   "findings": [
     {
