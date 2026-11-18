@@ -12,7 +12,8 @@ New evidence is under `evidence/r2/`; prior evidence remains under `evidence/`.
 Configured: `bash scripts/test.sh`. No typecheck, lint or build command is configured.
 Windows Git Bash: 107 tests, 105 passed, 2 skipped, fail 0, exit 0;
 Python skipped because it cannot import fcntl (`evidence/r2/gate-win32.json`).
-Linux gate in progress (`evidence/r2/gate-linux.txt`).
+Linux: 107 Node tests, 106 passed, 1 Windows-only skip, fail 0; Python ran 213 tests,
+OK (skipped=1); exit 0 (`evidence/r2/gate-linux.txt`).
 Push guard: simulated main push rejected, exit 1, no push attempted.
 
 ## Criteria
@@ -20,6 +21,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | Criterion | Verdict | Surface | Evidence and observation |
 |---|---|---|---|
 | AC1 | VERIFIED | CLI | `evidence/r2/ac1-win32.jsonl`, `evidence/r2/ac1-linux.jsonl`: 96 flag/config combinations match native Python on each platform. |
+| AC2 | VERIFIED | CLI | `evidence/r2/ac2-win32.jsonl`, `evidence/r2/ac2-linux.jsonl`: native reference errors, JSON prefix and one-line shape errors pass. |
 
 ## Blast radius
 
@@ -27,7 +29,17 @@ In progress: cross-language files, rotation timing, and prototype-name project r
 
 ## Findings
 
-In progress: original v1-v3 are being re-proved rather than assumed fixed.
+v1 (blocker, reopened): Windows events substitutes `?` and exits 0 for Korean and Chinese
+text outside cp1252; native Python exits 1 with empty stdout. The accented-e case is fixed.
+Repro: `node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2`.
+Evidence: `evidence/r2/extra-win32.json`.
+
+v2 (closed): larger replacement files are read after rotation on both platforms.
+Evidence: `evidence/r2/boundaries-win32.json`, `evidence/r2/boundaries-linux.json`.
+
+v3 (blocker, reopened): `project add __proto__` now writes the key, but config reload drops
+it: `project list` prints no projects and `steps --project __proto__` exits 1. Python reads
+it and exits 0. Same repro as v1; `evidence/r2/extra-win32.json`, `evidence/r2/extra-linux.json`.
 
 ## Assumptions
 

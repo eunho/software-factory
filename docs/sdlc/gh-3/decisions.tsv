@@ -32,3 +32,4 @@ ts	phase	decision	why	evidence	result
 2026-11-18T05:24:57Z	verify	close fail to build with v1-v3; keep all product files untouched	14 criteria verified, AC7 and AC11 fail; both platform gates pass; scratch gate failures prove nonzero propagation	docs/sdlc/gh-3/verify.md	fail; next build
 2026-11-18T08:58:42Z	start	verify attempt 2 by codex, model gpt-6.1-sol, host ai	identity confirmed by hc get t62; status routes to verify	verify-gh3-d3c27b1d	claimed
 2026-11-18T08:58:42Z	verify	reuse the independent consumer and retain new evidence in evidence/r2	re-prove all criteria at the current head; preserve attempt 1 evidence	docs/sdlc/gh-3/evidence/r2/linux.sh	running
+2026-11-18T08:59:25Z	verify	reopen v1 and v3 after extending the fixes through readback and unencodable text	gate passes but public commands still violate byte and exit parity; v2 larger replacement now passes	docs/sdlc/gh-3/evidence/r2/extra-win32.json	failures reproduced; finish remaining criteria

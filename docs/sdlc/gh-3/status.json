@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "Attempt 2: AC1 VERIFIED; evidence in evidence/r2.",
+  "summary": "Attempt 2: AC2 VERIFIED; evidence in evidence/r2.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,18 +17,18 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T08:56:16Z",
-    "heartbeat_at": "2026-11-18T08:58:42Z"
+    "heartbeat_at": "2026-11-18T08:59:25Z"
   },
   "findings": [
     {
       "id": "v1",
       "severity": "blocker",
-      "title": "Windows events stdout violates byte parity for non-ASCII text",
-      "evidence": "docs/sdlc/gh-3/evidence/ac7-win32.jsonl",
-      "open": false,
-      "repro": "node docs/sdlc/gh-3/evidence/verify-driver.mjs . ac7 docs/sdlc/gh-3/evidence",
-      "expected": "Native Python and Node stdout bytes match for the same events file.",
-      "actual": "For cafe with accented e, Python writes e9 and Node writes c3a9; both exit 0."
+      "title": "Windows events still violates parity for text outside the ANSI code page",
+      "evidence": "docs/sdlc/gh-3/evidence/r2/extra-win32.json",
+      "open": true,
+      "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
+      "expected": "Native Python and Node events stdout bytes and exit status match, including text unrepresentable in cp1252.",
+      "actual": "Accented e now matches; Korean and Chinese text makes native Python exit 1 with empty stdout, while Node emits question marks and exits 0."
     },
     {
       "id": "v2",
@@ -38,17 +38,18 @@
       "open": false,
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Follower prints post-rotation event within 2 seconds.",
-      "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux."
+      "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
+      "verification": "Re-proved on Windows and Linux in evidence/r2/boundaries-*.json: larger replacement event observed."
     },
     {
       "id": "v3",
       "severity": "blocker",
-      "title": "project add mishandles names inherited from Object.prototype",
-      "evidence": "docs/sdlc/gh-3/evidence/boundaries-win32.json",
-      "open": false,
-      "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
-      "expected": "Project name is persisted as its own JSON key, as in Python.",
-      "actual": "__proto__ exits 0 but writes an empty projects object; constructor and toString exit 1. Python saves all three."
+      "title": "Saved __proto__ project is dropped when Node reloads config",
+      "evidence": "docs/sdlc/gh-3/evidence/r2/extra-linux.json",
+      "open": true,
+      "repro": "node docs/sdlc/gh-3/evidence/r2/extra-boundaries.mjs . docs/sdlc/gh-3/evidence/r2",
+      "expected": "After project add __proto__, project list and steps --project __proto__ read the saved project as Python does.",
+      "actual": "On Windows and Linux the saved config has its own __proto__ key, but project list says no projects and steps exits 1 (unknown project); Python lists it and steps exits 0."
     }
   ],
   "questions": []
