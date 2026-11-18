@@ -33,6 +33,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC13 | VERIFIED | CLI/library | `evidence/ac13-win32.jsonl`, `evidence/ac13-linux.jsonl`: UTC sums and timestamp formats match Python, including TZ=Asia/Seoul, offset and naive timestamps. |
 | AC14 | VERIFIED | Python suite/source | `evidence/ac14-source-audit.json`, `evidence/verify-gate-linux.txt`: No Python product changes; Linux runs 213 tests, OK with 1 skipped. |
 | AC15 | VERIFIED | Gate command | `evidence/ac15-config.json`, `evidence/ac15-reduced-win32.json`, `evidence/ac15-reduced-linux.json`, `evidence/ac15-node-fail-linux.json`, `evidence/ac15-python-fail-linux.json`: Approved config values preserved; both platform gates pass; reduced PATH excludes all agents, gh and hc; injected Node or Python failures return 1 in scratch copies. |
+| AC16 | VERIFIED | Docs/package | `evidence/ac16-win32.jsonl`, `evidence/ac16-linux.jsonl`: Exact Node rule, README commands and Layout reviewed; defaults match in both suites; npm ls empty; lock tracked. |
 
 ## Blast radius
 

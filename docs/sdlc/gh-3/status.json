@@ -3,7 +3,7 @@
   "phase": "verify",
   "status": "running",
   "next": "verify",
-  "summary": "Independent verification in progress; AC15 VERIFIED. Approved config values preserved; both platform gates pass; reduced PATH excludes all agents, gh and hc; injected Node or Python failures return 1 in scratch copies.",
+  "summary": "Independent verification in progress; AC16 VERIFIED. Exact Node rule, README commands and Layout reviewed; defaults match in both suites; npm ls empty; lock tracked.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T05:11:18Z",
-    "heartbeat_at": "2026-11-18T05:24:08Z"
+    "heartbeat_at": "2026-11-18T05:24:10Z"
   },
   "findings": [
     {

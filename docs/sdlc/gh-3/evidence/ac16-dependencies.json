@@ -1,0 +1,12 @@
+{
+  "command": [
+    "C:\\Program Files\\nodejs\\node.exe",
+    "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
+    "ls",
+    "--omit=dev",
+    "--all"
+  ],
+  "exit": 0,
+  "stdout": "software-factory@0.1.0 D:\\code\\software-factory.gh-3\n\u2514\u2500\u2500 (empty)\n\n",
+  "stderr": ""
+}
