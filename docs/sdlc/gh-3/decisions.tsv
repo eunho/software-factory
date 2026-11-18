@@ -26,3 +26,4 @@ ts	phase	decision	why	evidence	result
 2026-11-18T04:52:50Z	plan	not chased in M1: integer-like JSON keys, NaN/Infinity literals, astral-plane widths and sorting, invalid UTF-8, argparse prefix abbreviations	no criterion covers them; each would cost more than its risk; build records any it meets	docs/sdlc/gh-3/plan.md#risks	decided, reversible
 2026-11-18T04:52:50Z	plan	8 slices; S3 may run in parallel with S4-S6, the rest in order	S3 touches only src/config.js and its test; the others share src/cli.js, tests/node/cli.test.js or DESIGN.md	docs/sdlc/gh-3/plan.md#slices	decided
 2026-11-18T04:52:50Z	plan	no gap sent back to define	every criterion maps to a slice with a runnable check; the one conflict (AC5 host vs Python append) is settled by the spec's own words	docs/sdlc/gh-3/plan.md#coverage	pass
+2026-11-18T05:11:18Z	start	verify run by codex, model gpt-6.1-sol, host ai	status routes to verify; identity confirmed by hc get t5y	verify-gh3-87fc31dc	claimed
