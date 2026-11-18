@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Attempt 2: AC16 VERIFIED; evidence in evidence/r2.",
+  "status": "fail",
+  "next": "build",
+  "summary": "13/16 criteria verified. Reopened v1 (Windows unencodable stdout) and v3 (__proto__ lost on reload); new v4 (reduced Windows PATH gate fails). v2 rotation fix confirmed.",
   "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
@@ -17,7 +17,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T08:56:16Z",
-    "heartbeat_at": "2026-11-18T09:05:23Z"
+    "heartbeat_at": "2026-11-18T09:07:26Z"
   },
   "findings": [
     {
@@ -39,7 +39,7 @@
       "repro": "node docs/sdlc/gh-3/evidence/verify-boundaries.mjs . docs/sdlc/gh-3/evidence",
       "expected": "Follower prints post-rotation event within 2 seconds.",
       "actual": "Old stream 182 bytes, replacement 1182 bytes; no new event after 2100 ms on Windows or Linux.",
-      "verification": "Re-proved on Windows and Linux in evidence/r2/boundaries-*.json: larger replacement event observed."
+      "verification": "Re-proved on Windows (730 ms) and Linux (745 ms), within 2 seconds; evidence/r2/follow-deadline-win32.json and follow-deadline-linux.json."
     },
     {
       "id": "v3",
@@ -57,9 +57,9 @@
       "title": "Windows Node suite fails with the required reduced PATH after ANSI output fix",
       "evidence": "docs/sdlc/gh-3/evidence/r2/ac15-reduced-win32.json",
       "open": true,
-      "repro": "C:/Program Files/Git/bin/bash.exe docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
+      "repro": "& 'C:/Program Files/Git/bin/bash.exe' docs/sdlc/gh-3/evidence/verify-reduced-path.sh",
       "expected": "Node suite passes with only node, git and shell tools on PATH.",
-      "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so caf? stdout changes from ANSI e9 to UTF-8 c3a9. Minimal repro: node docs/sdlc/gh-3/evidence/r2/reduced-encoding.mjs . docs/sdlc/gh-3/evidence/r2"
+      "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs."
     }
   ],
   "questions": []

@@ -21,6 +21,8 @@ case "$1" in
     node "$repo/docs/sdlc/gh-3/evidence/verify-boundaries.mjs" "$repo" "$out";;
   extra)
     node "$out/extra-boundaries.mjs" "$repo" "$out";;
+  deadline)
+    node "$out/follow-deadline.mjs" "$repo" "$out";;
   reduced)
     cd "$repo" || exit 2
     python3 "$repo/docs/sdlc/gh-3/evidence/verify-capture.py" "$out/ac15-reduced-linux.json" bash "$repo/docs/sdlc/gh-3/evidence/verify-reduced-path.sh" | tail -12;;

@@ -1,0 +1,35 @@
+{
+  "verified_head": "6bd405020d269fc4edea35d3a910a549fc158ccf",
+  "criteria": 16,
+  "verified": 13,
+  "not_verified": [
+    "AC7",
+    "AC11",
+    "AC15"
+  ],
+  "open_findings": [
+    "v1",
+    "v3",
+    "v4"
+  ],
+  "closed_findings": [
+    "v2"
+  ],
+  "status": "fail",
+  "next": "build",
+  "evidence_paths_exist": true,
+  "product_boundary_command": [
+    "git",
+    "diff",
+    "--name-only",
+    "6bd405020d269fc4edea35d3a910a549fc158ccf",
+    "--",
+    ".",
+    ":!docs/sdlc/gh-3"
+  ],
+  "product_files_changed": [],
+  "v2_arrival_ms": {
+    "win32": 730,
+    "linux": 745
+  }
+}

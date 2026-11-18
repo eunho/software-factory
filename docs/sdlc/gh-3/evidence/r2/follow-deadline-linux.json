@@ -1,0 +1,21 @@
+{
+  "platform": "linux",
+  "command": [
+    "/home/eunho/.local/node-v24/bin/node",
+    "/home/eunho/sf-gh3-verify-62c9f5a/bin/factory.js",
+    "events",
+    "-n",
+    "1",
+    "--follow"
+  ],
+  "home": "/tmp/gh3-r2-follow-6XTv6V",
+  "action": "follow, rotate, immediately emit a larger record",
+  "ready": true,
+  "oldBytes": 182,
+  "newBytes": 1182,
+  "observed": true,
+  "arrivalMs": 745,
+  "stdout": "2026-11-18T09:06:19Z  factory: app info: before-rotation\n2026-11-18T09:06:19Z  factory: app info: after-rotation-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+  "stderr": "",
+  "pass": true
+}
