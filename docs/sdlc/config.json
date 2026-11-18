@@ -3,7 +3,7 @@
   "artifact_dir": "docs/sdlc",
   "tracker": "github",
   "commands": {
-    "test": "python3 -m unittest discover -s tests -v"
+    "test": "bash scripts/test.sh"
   },
   "gates": { "define": "human", "merge": "human" },
   "limits": { "max_attempts": 3, "stale_minutes": 30, "run_minutes": 90 }

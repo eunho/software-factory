@@ -113,7 +113,15 @@ scripts/install-skill.sh    symlink the skill into ~/.claude/skills
 tests/                      unittest, offline, with a stub agent
 ```
 
-Python 3.11+, standard library only. Tests: `python3 -m unittest discover -s tests -v`.
+The Python package (`factory/`) is Python 3.11+, standard library only, until M5 of the Node
+rebuild (ADR 0001) removes it. The rule for the Node factory:
+
+Node 24+, ES modules, plain JavaScript with no build step. Runtime dependencies are `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and `marked`, each pinned to an exact version with `package-lock.json` committed. Adding a dependency needs an ADR. Tests use `node:test`, run offline, and spend nothing.
+
+Tests: `bash scripts/test.sh` (the gate's test command). It runs the Node suite
+(`node --test "tests/node/**/*.test.js"`), then the Python suite
+(`python3 -m unittest discover -s tests -v`) wherever `python3` can import `fcntl`
+(macOS and Linux). Elsewhere it prints that the Python suite was skipped.
 
 ## Configuration
 
