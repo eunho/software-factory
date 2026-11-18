@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "docs\\sdlc\\gh-3\\evidence\\verify-driver.mjs",
+    ".",
+    "ac9",
+    "docs\\sdlc\\gh-3\\evidence\\r4"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac9\",\"platform\":\"win32\",\"checks\":6,\"failures\":[],\"evidence\":\"D:\\\\code\\\\software-factory.gh-3\\\\docs\\\\sdlc\\\\gh-3\\\\evidence\\\\r4\\\\ac9-win32.jsonl\"}\n",
+  "stderr": "WARNING factory.events: notify command failed: spawn C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac9-1wb5fA\\absent ENOENT\r\nWARNING factory.events: notify command exited 3: \r\nWARNING factory.events: notify command failed: timed out after 1 seconds\r\n"
+}
