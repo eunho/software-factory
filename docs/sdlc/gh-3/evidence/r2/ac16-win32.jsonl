@@ -1,0 +1,5 @@
+{"criterion":"ac16","platform":"win32","node":"v24.20.0","repo":"D:\\code\\software-factory.gh-3","home":"C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac16-TFYMjK","started":"2026-11-18T09:03:52.331Z"}
+{"check":"rules docs defaults and dependency contract","action":"begin"}
+{"action":"read docs, compare exact rule and JSON defaults, inspect package and lock","pkg":{"name":"software-factory","version":"0.1.0","private":true,"type":"module","engines":{"node":">=24"}},"lock":{"name":"software-factory","version":"0.1.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"software-factory","version":"0.1.0","engines":{"node":">=24"}}}}}
+{"check":"rules docs defaults and dependency contract","verdict":"PASS"}
+{"criterion":"ac16","verdict":"PASS","failures":[],"finished":"2026-11-18T09:03:52.335Z"}

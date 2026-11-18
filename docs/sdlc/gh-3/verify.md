@@ -35,6 +35,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | AC13 | VERIFIED | CLI/public library | `evidence/r2/ac13-win32.jsonl`, `evidence/r2/ac13-linux.jsonl`: timestamps written by ledger, events and pause use UTC seconds; offsets, naive dates and invalid dates match Python with TZ=Asia/Seoul. |
 | AC14 | VERIFIED | Python suite/source | `evidence/r2/ac14-source-audit.json`, `evidence/r2/gate-linux.txt`: no Python product file changes; clean Linux gate runs 213 tests, OK with one skip. |
 | AC15 | NOT VERIFIED | Gate command | `evidence/r2/ac15-config.json`, `evidence/r2/ac15-reduced-win32.json`, `evidence/r2/ac15-reduced-linux.json`, `evidence/r2/ac15-node-fail-win32.json`, `evidence/r2/ac15-node-fail-linux.json`, `evidence/r2/ac15-python-fail-linux.json`: approved config preserved and injected failures return 1; Linux reduced PATH passes; Windows reduced PATH fails with v4. |
+| AC16 | VERIFIED | Docs/package | `evidence/r2/ac16-win32.jsonl`, `evidence/r2/ac16-linux.jsonl`, `evidence/r2/ac16-dependencies.json`, `evidence/r2/ac16-lock.json`: exact approved rule, docs/defaults match, empty runtime dependencies and tracked lock confirmed. |
 
 ## Blast radius
 
