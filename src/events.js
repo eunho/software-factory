@@ -158,3 +158,51 @@ export function read(limit = null) {
   }
   return records;
 }
+
+// Yield events as they are appended, until `signal` aborts (it starts at the end of the file). A file that shrinks
+// was rotated, so reading starts again from its beginning.
+export async function* follow({ pollMs = 1000, signal } = {}) {
+  const file = eventsPath();
+  const sizeOf = () => {
+    try {
+      return fs.statSync(file).size;
+    } catch {
+      return 0;
+    }
+  };
+  let position = sizeOf();
+  while (!signal?.aborted) {
+    const size = sizeOf();
+    if (size < position) position = 0;
+    if (size > position) {
+      const buffer = Buffer.alloc(size - position);
+      const fd = fs.openSync(file, 'r');
+      let got = 0;
+      try {
+        got = fs.readSync(fd, buffer, 0, buffer.length, position);
+      } finally {
+        fs.closeSync(fd);
+      }
+      position += got;
+      for (const line of splitLines(buffer.subarray(0, got).toString('utf8'))) {
+        let value;
+        try {
+          value = loads(line);
+        } catch {
+          continue;
+        }
+        if (isDict(value)) yield value;
+      }
+    } else {
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', done);
+          resolve();
+        };
+        const timer = setTimeout(done, pollMs);
+        signal?.addEventListener('abort', done);
+      });
+    }
+  }
+}

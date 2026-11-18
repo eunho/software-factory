@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as cfg from './config.js';
+import * as events from './events.js';
 import * as ledger from './ledger.js';
 import { setVerbosity } from './log.js';
 import { writeErr, writeOut } from './out.js';
@@ -52,7 +53,11 @@ export function parseArgs(spec, argv, usage) {
       flag = arg.slice(0, arg.indexOf('='));
       inline = arg.slice(arg.indexOf('=') + 1);
     }
-    const opt = options.find((o) => o.flags.includes(flag));
+    let opt = options.find((o) => o.flags.includes(flag));
+    if (!opt && /^-[^-]./.test(arg)) {
+      opt = options.find((o) => o.kind !== 'flag' && o.flags.includes(arg.slice(0, 2)));
+      if (opt) inline = arg.slice(2);
+    }
     if (!opt) throw new UsageError(`unrecognized arguments: ${arg}`, usage);
     if (opt.kind === 'flag') {
       result[opt.dest] = true;
@@ -161,6 +166,30 @@ COMMANDS.ledger = {
     writeOut();
     const perDay = ledger.costByProjectDay(records).sort(byKey);
     writeOut(table(['project', 'day', 'usd'], perDay.map(([[p, d], c]) => [p, d, format2f(c)])));
+    return 0;
+  },
+};
+
+COMMANDS.events = {
+  help: 'what happened, one line per event (--follow to keep watching)',
+  usage: 'usage: factory events [-h] [-n N] [--follow] [--json]',
+  spec: {
+    options: [
+      { flags: ['-n'], dest: 'n', kind: 'int', default: 20 },
+      { flags: ['--follow', '-f'], dest: 'follow', kind: 'flag', default: false },
+      { flags: ['--json'], dest: 'json', kind: 'flag', default: false },
+    ],
+  },
+  async run(args) {
+    const show = (record) => {
+      if (args.json) writeOut(dumps(record, { sortKeys: true }));
+      else writeOut(`${pyStr(Object.hasOwn(record, 'at') ? record.at : '')}  ${truthy(record.message) ? pyStr(record.message) : events.message(record)}`);
+    };
+    for (const record of args.n > 0 ? events.read(args.n) : []) show(record);
+    if (args.follow) {
+      process.once('SIGINT', () => process.exit(130));
+      for await (const record of events.follow()) show(record);
+    }
     return 0;
   },
 };
