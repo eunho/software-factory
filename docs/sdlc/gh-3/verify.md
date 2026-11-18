@@ -19,6 +19,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | Criterion | Verdict | Surface | Evidence and observation |
 |---|---|---|---|
 | AC1 | VERIFIED | CLI | `evidence/ac1-win32.jsonl`, `evidence/ac1-linux.jsonl`: 96 step combinations per platform; shipped defaults, overrides and off-ladder values match Python. |
+| AC2 | VERIFIED | CLI/library | `evidence/ac2-win32.jsonl`, `evidence/ac2-linux.jsonl`: Every config error matches required exit, stdout and stderr behavior. |
 
 ## Blast radius
 

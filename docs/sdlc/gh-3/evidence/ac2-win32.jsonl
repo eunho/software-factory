@@ -1,0 +1,32 @@
+{"criterion":"ac2","platform":"win32","node":"v24.20.0","repo":"D:\\code\\software-factory.gh-3","home":"C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac2-UKuw9Z","started":"2026-11-18T05:17:03.016Z"}
+{"check":"unknown empty","action":"begin"}
+{"config":{}}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","steps","--project","nope"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: none)\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","steps","--project","nope"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: none)\r\n","stdoutHex":""}
+{"check":"unknown empty","verdict":"PASS"}
+{"check":"unknown sorted","action":"begin"}
+{"config":{"projects":{"z":{},"a":{}}}}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","steps","--project","nope"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: a, z)\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","steps","--project","nope"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: a, z)\r\n","stdoutHex":""}
+{"check":"unknown sorted","verdict":"PASS"}
+{"check":"unknown agent","action":"begin"}
+{"config":{"steps":{"build":{"agent":"ghost"}}}}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: step 'build' names unknown agent 'ghost'\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: step 'build' names unknown agent 'ghost'\r\n","stdoutHex":""}
+{"check":"unknown agent","verdict":"PASS"}
+{"check":"invalid JSON","action":"begin"}
+{"config":"{"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac2-UKuw9Z\\config.json: invalid JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac2-UKuw9Z\\config.json: invalid JSON: Expected property name or '}' in JSON at position 1 (line 1 column 2)\r\n","stdoutHex":""}
+{"check":"invalid JSON","verdict":"PASS"}
+{"check":"nonobject","action":"begin"}
+{"config":"[]"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac2-UKuw9Z\\config.json: expected a JSON object\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","steps"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac2-UKuw9Z\\config.json: expected a JSON object\r\n","stdoutHex":""}
+{"check":"nonobject","verdict":"PASS"}
+{"check":"malformed project","action":"begin"}
+{"config":{"projects":{"x":5}}}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","project","list"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"Traceback (most recent call last):\r\n  File \"D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py\", line 20, in <module>\r\n    sys.exit(cli.main(sys.argv[2:]))\r\n             ~~~~~~~~^^^^^^^^^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 942, in main\r\n    return int(func(args) or 0)\r\n               ~~~~^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 268, in cmd_project_list\r\n    entry = cfg.project_entry(config, name)\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\config.py\", line 165, in project_entry\r\n    if entry.get(\"path\"):\r\n       ^^^^^^^^^\r\nAttributeError: 'int' object has no attribute 'get'\r\n","stdoutHex":""}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","project","list"],"cwd":"D:\\code\\software-factory.gh-3","exit":1,"signal":null,"stdout":"","stderr":"factory: project 'x' must be a JSON object, not 5\r\n","stdoutHex":""}
+{"check":"malformed project","verdict":"PASS"}
+{"criterion":"ac2","verdict":"PASS","failures":[],"finished":"2026-11-18T05:17:04.107Z"}
