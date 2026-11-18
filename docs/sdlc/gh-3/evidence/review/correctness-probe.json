@@ -1,0 +1,55 @@
+﻿{
+  "platform": "win32",
+  "product": "e93a678",
+  "cases": [
+    {
+      "name": "symlink followed by parent component",
+      "supplied": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\alias\\..\\project",
+      "python": {
+        "exit": 0,
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\python\\config.json\r\n",
+        "stderr": ""
+      },
+      "node": {
+        "exit": 0,
+        "stdout": "project app: o/app at C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\node\\config.json\r\n",
+        "stderr": ""
+      },
+      "pythonSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project",
+      "nodeSavedPath": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-review-correctness-rMwAHK\\project"
+    },
+    {
+      "name": "invalid command inherited from Object.prototype",
+      "args": [
+        "toString"
+      ],
+      "python": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "usage: factory [-h] [--version] [-v] <command> ...\r\nfactory: error: argument <command>: invalid choice: 'toString' (choose from 'doctor', 'steps', 'project', 'run', 'ledger', 'serve', 'status', 'add', 'approve', 'logs', 'events', '_exec', 'pause', 'resume', 'service', 'takeover')\r\n"
+      },
+      "node": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "factory: Cannot read properties of undefined (reading 'options')\r\n"
+      }
+    },
+    {
+      "name": "invalid command inherited from Object.prototype",
+      "args": [
+        "project",
+        "toString"
+      ],
+      "python": {
+        "exit": 2,
+        "stdout": "",
+        "stderr": "usage: factory project [-h] <subcommand> ...\r\nfactory project: error: argument <subcommand>: invalid choice: 'toString' (choose from 'add', 'list', 'init')\r\n"
+      },
+      "node": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "factory: Cannot read properties of undefined (reading 'options')\r\n"
+      }
+    }
+  ]
+}

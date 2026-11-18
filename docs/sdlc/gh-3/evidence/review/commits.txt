@@ -1,0 +1,89 @@
+84b46e3 chore(sdlc): start review gh-3
+91ae924 chore(sdlc): verify gh-3
+dce4020 chore(sdlc): verify gh-3 AC15
+02fb94f chore(sdlc): verify gh-3 AC16
+2139073 chore(sdlc): verify gh-3 AC14
+62ec24e chore(sdlc): verify gh-3 AC13
+f1d620b chore(sdlc): verify gh-3 AC12
+552d5cc chore(sdlc): verify gh-3 AC11
+de2cb72 chore(sdlc): verify gh-3 AC10
+9bb382d chore(sdlc): verify gh-3 AC9
+99a7295 chore(sdlc): verify gh-3 AC8
+72b6f10 chore(sdlc): verify gh-3 AC7
+5508149 chore(sdlc): verify gh-3 AC6
+cf9928d chore(sdlc): verify gh-3 AC5
+0142203 chore(sdlc): verify gh-3 AC4
+f5c7b7d chore(sdlc): verify gh-3 AC3
+b0121c6 chore(sdlc): verify gh-3 AC2
+a467853 chore(sdlc): verify gh-3 AC1
+2e649c5 chore(sdlc): start verify gh-3
+e93a678 chore(sdlc): build gh-3
+405f980 fix(gh-3): reg by absolute path, unencodable stdout fails as Python, __proto__ survives config merge
+3301555 chore(sdlc): start build gh-3
+72ec30f chore(sdlc): verify gh-3
+bbaa50f chore(sdlc): verify gh-3 AC16
+5177cbb chore(sdlc): verify gh-3 AC15
+2e65fab chore(sdlc): record gh-3 reduced PATH failure
+7232b88 chore(sdlc): verify gh-3 AC14
+f2e413a chore(sdlc): verify gh-3 AC13
+4e98956 chore(sdlc): verify gh-3 AC12
+43cf938 chore(sdlc): verify gh-3 AC11
+6b3253f chore(sdlc): verify gh-3 AC10
+439e3b3 chore(sdlc): verify gh-3 AC9
+35af749 chore(sdlc): verify gh-3 AC8
+ccf37f0 chore(sdlc): verify gh-3 AC7
+84bb521 chore(sdlc): verify gh-3 AC6
+75163fe chore(sdlc): verify gh-3 AC5
+bbd915d chore(sdlc): verify gh-3 AC4
+3ce595c chore(sdlc): verify gh-3 AC3
+2bfb823 chore(sdlc): verify gh-3 AC2
+451ccab chore(sdlc): verify gh-3 AC1
+62c9f5a chore(sdlc): start verify gh-3
+6bd4050 chore(sdlc): build gh-3 attempt 2
+9467c85 fix(gh-3): ANSI stdout on Windows pipes, follow after replacement, prototype-named projects
+2be91ab chore(sdlc): verify gh-3
+426ed4c chore(sdlc): verify gh-3 AC16
+e509925 chore(sdlc): verify gh-3 AC15
+b04af44 chore(sdlc): verify gh-3 AC14
+1e26064 chore(sdlc): verify gh-3 rotation and project boundaries
+7111990 chore(sdlc): verify gh-3 ac13
+59e98a3 chore(sdlc): verify gh-3 ac12
+310287e chore(sdlc): verify gh-3 ac11
+6e22d51 chore(sdlc): verify gh-3 ac10
+1ef3f12 chore(sdlc): verify gh-3 ac9
+d0323a2 chore(sdlc): verify gh-3 ac8
+138f7b3 chore(sdlc): verify gh-3 AC7 failure
+e143c6a chore(sdlc): verify gh-3 ac6
+8bb603d chore(sdlc): verify gh-3 ac5
+56de836 chore(sdlc): verify gh-3 ac4
+4ef707b chore(sdlc): verify gh-3 ac3
+acace9e chore(sdlc): verify gh-3 ac2
+7a1f07a chore(sdlc): verify gh-3 AC1
+2aaba96 chore(sdlc): start verify gh-3
+0b627f5 chore(sdlc): build gh-3
+9e801fb chore(sdlc): build gh-3 progress: S8
+429128c build(gh-3): S8 pause, resume and project add/list leave files Python reads the same
+9421592 chore(sdlc): build gh-3 progress: S7
+8227690 build(gh-3): S7 events prints and follows the stream as Python does
+1087518 chore(sdlc): build gh-3 progress: S6
+6dc8c0e build(gh-3): S6 Node emit and notify hook behave as Python's do
+3adcc8d chore(sdlc): build gh-3 progress: S5
+94e5d3d build(gh-3): S5 ledger appends from Node and Python mix without breaking a line
+4260210 chore(sdlc): build gh-3 progress: S4
+f5d8623 build(gh-3): S4 ledger prints what Python prints for the same ledger files
+c7d2a9d chore(sdlc): build gh-3 progress: S3
+6bef380 build(gh-3): S3 family-split check finds and words problems as Python does
+341943c chore(sdlc): build gh-3 progress: S2
+2206657 build(gh-3): S2 node bin/factory.js answers --version and steps as Python does
+6acb2a6 chore(sdlc): build gh-3 progress: S1
+b4d3743 build(gh-3): S1 gate runs the Node suite beside the Python suite
+613d143 chore(sdlc): start build gh-3
+097cc19 chore(sdlc): plan gh-3
+81d911b chore(sdlc): plan gh-3 progress: draft plan.md
+2c03f6a chore(sdlc): start plan gh-3
+d22700a chore(sdlc): define gh-3
+1bc8022 chore(sdlc): start define gh-3
+c30efc1 chore(sdlc): answers gh-3
+a396ba4 chore(sdlc): define gh-3
+39c0e7e chore(sdlc): define gh-3 progress: land glossary, ADRs and config from gh-2, probes
+c755e70 chore(sdlc): start define gh-3
