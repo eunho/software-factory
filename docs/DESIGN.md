@@ -111,7 +111,24 @@ config/defaults.json        shipped defaults
 skills/sdlc-factory/SKILL.md  Claude Code front door
 scripts/install-skill.sh    symlink the skill into ~/.claude/skills
 tests/                      unittest, offline, with a stub agent
+
+bin/factory.js              the Node factory's entry point: `node bin/factory.js <command>`
+package.json                the Node package (no runtime dependency yet), package-lock.json beside it
+src/
+  pyjson.js                 Python's json and str() output for JSON values
+  config.js                 port of factory/config.py
+  log.js, out.js            the stderr logger; console output (CRLF on a Windows console, as Python)
+  cli.js                    argument parsing and the commands the Node factory has so far
+tests/node/                 node:test, offline
+scripts/test.sh             the gate's test command: the Node suite, then the Python suite where it can run
 ```
+
+The Node factory (ADR 0001) is rebuilt beside the Python one, one child ticket at a time. Its
+entry point is `node bin/factory.js` and it needs Node 24 or newer: it refuses to start on an
+older Node with one line naming the version it found. It reads the same `config/defaults.json`
+and the same `$FACTORY_HOME` as the Python factory, and for the same arguments it prints the
+same stdout and exits with the same code (`steps` so far). A command that has not been ported
+exits 2 and points to `bin/factory`. `bin/factory` stays Python's until the last child (M5).
 
 The Python package (`factory/`) is Python 3.11+, standard library only, until M5 of the Node
 rebuild (ADR 0001) removes it. The rule for the Node factory:

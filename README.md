@@ -54,6 +54,8 @@ Any phase that stops with a question goes through the answer step.
 ## Prerequisites
 
 - Python 3.11 or newer, and git.
+- Node 24 or newer, for the Node entry point (`node bin/factory.js steps`). The Node
+  factory is being rebuilt beside the Python one; `bin/factory` stays Python's until then.
 - `gh`, logged in (`gh auth login`), for projects on GitHub.
 - The agent CLIs the config names: `claude` (Claude Code) and `codex`, each
   logged in. The defaults use both, because verify and review must run on a
