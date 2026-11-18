@@ -30,6 +30,7 @@ The push-guard probe refused a simulated push to main (exit 1), without pushing.
 | AC10 | VERIFIED | CLI/library | `evidence/ac10-win32.jsonl`, `evidence/ac10-linux.jsonl`: Python observes Node pause; resume clears pause and valid or corrupt breakers with matching output. |
 | AC11 | VERIFIED | CLI/library | `evidence/ac11-win32.jsonl`, `evidence/ac11-linux.jsonl`: Project writes preserve keys; checkout, non-checkout, tilde, Linux symlink and invalid arguments pass. |
 | AC12 | VERIFIED | CLI/library | `evidence/ac12-win32.jsonl`, `evidence/ac12-linux.jsonl`: Version, working directories, Linux symlink, usage, invalid arguments, verbosity and EPIPE pass. |
+| AC13 | VERIFIED | CLI/library | `evidence/ac13-win32.jsonl`, `evidence/ac13-linux.jsonl`: UTC sums and timestamp formats match Python, including TZ=Asia/Seoul, offset and naive timestamps. |
 
 ## Blast radius
 
