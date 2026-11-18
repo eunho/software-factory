@@ -29,6 +29,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | AC7 | NOT VERIFIED | CLI | `evidence/r2/ac7-win32.jsonl`, `evidence/r2/ac7-linux.jsonl`, `evidence/r2/boundaries-win32.json`, `evidence/r2/boundaries-linux.json`, `evidence/r2/extra-win32.json`: ordinary reads, accented-e bytes and both rotation schedules pass, but v1 remains for unencodable text. |
 | AC8 | VERIFIED | Public library + Python | `evidence/r2/ac8-win32.jsonl`, `evidence/r2/ac8-linux.jsonl`, console JSON: all nine events match Python, literal messages and size boundary pass; file write failure is logged without rejecting emit. |
 | AC9 | VERIFIED | Public notify API + process | `evidence/r2/ac9-win32.jsonl`, `evidence/r2/ac9-linux.jsonl`, console JSON: argv, string form, placeholders, selection and reminder pass; stdin is EOF, shell text stays literal; missing, failing and timed-out commands log and return, with the sleeper stopped. |
+| AC10 | VERIFIED | CLI + Python daemon | `evidence/r2/ac10-win32.jsonl`, `evidence/r2/ac10-linux.jsonl`: Python observes Node pause; Node clears a Python breaker; resume output and remaining files match for none, valid, corrupt and both states. |
 
 ## Blast radius
 
