@@ -1,24 +1,24 @@
 {
   "ticket": "gh-3",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
   "summary": "All five axes complete: four blockers (r1 config data loss, r3 suppressed test failure, r8 private config permissions, r9 credential diagnostics); nine minor follow-ups. Product unchanged; gate passes.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "review-gh3-a1-t66",
-    "agent": "codex",
-    "model": "gpt-6.1-sol",
+    "id": "build-gh3-a4-sonnet",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-5",
     "host": "ai",
-    "started_at": "2026-11-18T09:23:46Z",
-    "heartbeat_at": "2026-11-18T09:39:28Z"
+    "started_at": "2026-11-18T17:00:43Z",
+    "heartbeat_at": "2026-11-18T17:00:43Z"
   },
   "findings": [
     {
