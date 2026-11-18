@@ -31,6 +31,7 @@ Push guard: simulated main push rejected, exit 1, no push attempted.
 | AC9 | VERIFIED | Public notify API + process | `evidence/r2/ac9-win32.jsonl`, `evidence/r2/ac9-linux.jsonl`, console JSON: argv, string form, placeholders, selection and reminder pass; stdin is EOF, shell text stays literal; missing, failing and timed-out commands log and return, with the sleeper stopped. |
 | AC10 | VERIFIED | CLI + Python daemon | `evidence/r2/ac10-win32.jsonl`, `evidence/r2/ac10-linux.jsonl`: Python observes Node pause; Node clears a Python breaker; resume output and remaining files match for none, valid, corrupt and both states. |
 | AC11 | NOT VERIFIED | CLI | `evidence/r2/ac11-win32.jsonl`, `evidence/r2/ac11-linux.jsonl`, `evidence/r2/extra-win32.json`, `evidence/r2/extra-linux.json`: named path and invalid-argument cases pass; v3 persists because __proto__ disappears after config reload. |
+| AC12 | VERIFIED | CLI | `evidence/r2/ac12-win32.jsonl`, `evidence/r2/ac12-linux.jsonl`: cwd independence, Linux symlink, version, usage exits, unsupported commands, verbosity and closed-pipe behavior pass. |
 
 ## Blast radius
 
