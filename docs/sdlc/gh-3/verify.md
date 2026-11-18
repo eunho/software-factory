@@ -18,3 +18,4 @@ Both gates ran independently from the clean claimed head before criterion probes
 |---|---|---|---|
 | AC1 | VERIFIED | CLI | `evidence/r4/ac1-win32.jsonl`, `evidence/r4/ac1-linux.jsonl` |
 | AC2 | VERIFIED | CLI | `evidence/r4/ac2-win32.jsonl`, `evidence/r4/ac2-linux.jsonl` |
+| AC3 | VERIFIED | library + CLI | `evidence/r4/ac3-win32.jsonl`, `evidence/r4/ac3-linux.jsonl` |
