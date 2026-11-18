@@ -1074,7 +1074,18 @@ read. Writing it costs no tokens.
 left (`pass`, `fail`, `blocked`), or `interrupted`, `timeout`, `missing`,
 `not-updated`, `provider-wait`, `env-failure`; a takeover has `note:
 "takeover"`. A gate record has `step: "gate"`, `result` `pass` or `fail`, and
-an extra `head` (the commit it judged). Writers take an exclusive file lock.
+an extra `head` (the commit it judged).
+
+Several processes append to one file, so a line must never be torn. The Python factory takes
+an exclusive file lock (`fcntl.flock`) around each append. The Node factory takes no lock,
+because Node's standard library has none and a native addon would be a new dependency. It
+writes each record as one line, whole, in a single append-mode write (`O_APPEND`), which is
+atomic against other appenders on Windows and on local macOS and Linux filesystems. Python
+also writes each line in one append-mode write, so its lock only orders Python writers, and
+Node and Python writers mix safely. The Python factory cannot run on Windows (no `fcntl`),
+so mixed writers occur only on macOS and Linux. A record Node writes has compact JSON, keys
+in the order given (`at` and `host` first), and non-ASCII written raw; a float with a whole
+value is written without `.0`.
 
 - A `triage` record (one per triage agent run) has `step: "triage"`, the
   attempt (1 or 2), `result` `accept`, `needs-info`, `reject`, `invalid`,

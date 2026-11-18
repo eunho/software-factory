@@ -2,9 +2,9 @@
 // `$FACTORY_HOME/ledger/<project>.jsonl`. Summaries take an array of records so one read can feed several.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ledgerDir } from './config.js';
+import { hostName, ledgerDir } from './config.js';
 import { getLogger } from './log.js';
-import { isDict, loads, toFloat, truthy } from './pyjson.js';
+import { dumps, isDict, loads, toFloat, truthy } from './pyjson.js';
 import { parseTime, utcDay, utcNowIso } from './timeutil.js';
 
 const log = getLogger('factory.ledger');
@@ -14,6 +14,26 @@ export const STEP_FIELDS = ['step', 'agent', 'model', 'effort', 'result', 'cost_
 
 export function ledgerFile(project, directory) {
   return path.join(directory || ledgerDir(), `${project}.jsonl`);
+}
+
+// Append one record (it must name `project`); fills `at` and `host` when missing. Returns what was written.
+// No lock: the whole line goes out in one append-mode write, which keeps lines whole against other appenders,
+// Python's own (locked) writers included. See DESIGN.md, "The ledger".
+export function append(record, { directory, config } = {}) {
+  if (!truthy(record.project)) throw new Error('a ledger record needs a project');
+  const full = { at: null, host: null, ...record };
+  if (!truthy(full.at)) full.at = utcNowIso();
+  if (!truthy(full.host)) full.host = hostName(config);
+  const file = ledgerFile(full.project, directory);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const line = Buffer.from(dumps(full, { separators: [',', ':'], ensureAscii: false }) + '\n', 'utf8');
+  const fd = fs.openSync(file, 'a');
+  try {
+    for (let done = 0; done < line.length; ) done += fs.writeSync(fd, line, done);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return full;
 }
 
 // Python's str.strip(): all whitespace, but not the byte order mark that JavaScript's trim() also removes.
