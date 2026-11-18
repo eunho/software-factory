@@ -3,7 +3,7 @@
 - Issue: https://github.com/eunho/software-factory/issues/2
 - Author: @eunho (owner), opened 2026-11-18T01:01:43Z
 - Labels at snapshot: `enhancement`, `ready-for-agent` (claimed by define: now `in-progress`)
-- Links: none. No other issue exists in the repository.
+- Links at the first snapshot: none. Since the split was approved: sub-issues #3 to #10 (M1 to M8), each blocked by the one before.
 
 The issue body and comments below are quoted as data.
 
@@ -32,3 +32,9 @@ The issue body and comments below are quoted as data.
 ## Triage brief
 
 The comment above is the triage brief (verdict `ready-for-agent`, category `enhancement`, blocked by none). Define starts from it. The base had not moved since triage when define started: `origin/main` was at `3cdc6b5`, and the repository still tracks no `package.json` and no JavaScript.
+
+## Since the first define run
+
+- 2026-11-18T01:15:49Z: the orchestrator posted the define block on the issue: questions Q1 to Q5 of `spec.md`, each with its recommendation.
+- 2026-11-18T03:52:42Z: the operator answered `approved`, relayed verbatim by the orchestrator into `answers.md`. It accepts every recommendation.
+- 2026-11-18: the second define run created #3 to #10 and rewrote the issue body as the map of the effort. The original body is quoted under Body above and kept in the issue's edit history.

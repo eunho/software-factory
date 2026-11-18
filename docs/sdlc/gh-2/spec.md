@@ -35,16 +35,16 @@ agent as a tool.
 
 ## Capability map
 
-| Id | Module | Responsibility | Depends on | Order |
-|---|---|---|---|---|
-| M1 | Node foundation | Node package and rule, config and step resolution, ledger, events, the read-only and settings CLI commands | none | 1 |
-| M2 | One ticket's cycle | git, trackers, agent launch and output, the gate, the runner; `run`, `add`, `approve`, `logs`, `takeover`, `project init`, `doctor` | M1 | 2 |
-| M3 | Triage, answers, retro | triage, the answer step, handover (adopt), the retro | M2 | 3 |
-| M4 | Always on | the daemon, board JSON, the hub with TSF's safety defaults; `serve`, `status`, `service` | M3 | 4 |
-| M5 | Node takes over | `bin/factory` runs Node; Python deleted; docs rewritten | M4 | 5 |
-| M6 | The factory app | the action registry; list, focus, decisions queue; server push | M5 | 6 |
-| M7 | Settings with locks | settings for steps, agents and models, edited through actions, with locks | M6 | 7 |
-| M8 | Lead agent and cron | the durable lead agent on the Agent SDK; cron prompts | M7 | 8 |
+| Id | Issue | Module | Responsibility | Depends on | Order |
+|---|---|---|---|---|---|
+| M1 | #3 | Node foundation | Node package and rule, config and step resolution, ledger, events, the read-only and settings CLI commands | none | 1 |
+| M2 | #4 | One ticket's cycle | git, trackers, agent launch and output, the gate, the runner; `run`, `add`, `approve`, `logs`, `takeover`, `project init`, `doctor` | M1 | 2 |
+| M3 | #5 | Triage, answers, retro | triage, the answer step, handover (adopt), the retro | M2 | 3 |
+| M4 | #6 | Always on | the daemon, board JSON, the hub with TSF's safety defaults; `serve`, `status`, `service` | M3 | 4 |
+| M5 | #7 | Node takes over | `bin/factory` runs Node; Python deleted; docs rewritten | M4 | 5 |
+| M6 | #8 | The factory app | the action registry; list, focus, decisions queue; server push | M5 | 6 |
+| M7 | #9 | Settings with locks | settings for steps, agents and models, edited through actions, with locks | M6 | 7 |
+| M8 | #10 | Lead agent and cron | the durable lead agent on the Agent SDK; cron prompts | M7 | 8 |
 
 The order is linear. M1 to M5 reach parity and hand over. M6 to M8 add what TSF brings, on
 the one remaining implementation. M7 comes before M8 so that locks exist before an agent
@@ -77,11 +77,11 @@ can change any setting.
 
 ## Child tickets
 
-Created on approval with the bodies below, each a sub-issue of #2 with blocked-by links to
-the issues it depends on and the `ready-for-agent` and `enhancement` labels. Each body also
-carries the rules above.
+Created on approval as #3 to #10 with the bodies below, each a sub-issue of #2 with a
+blocked-by link to the issue it depends on and the `ready-for-agent` and `enhancement`
+labels. Each body also carries the rules above. #2's body is now the map of these children.
 
-### M1: Node foundation: config, step resolution, ledger and events
+### M1 (#3): Node foundation: config, step resolution, ledger and events
 
 Start the Node version beside the Python one.
 
@@ -111,7 +111,7 @@ Done when: the Node suite (the ported config, ledger, events and CLI tests) pass
 For the same config, the Node `steps --project P --risk high --attempt 3` prints the table
 `bin/factory steps` prints. A family-split violation exits 1 with the same message.
 
-### M2: Node drives one ticket through the cycle
+### M2 (#4): Node drives one ticket through the cycle
 
 Port everything one ticket needs, except triage, the answer step and the retro (M3):
 
@@ -138,7 +138,7 @@ stub-agent run against a local bare remote ends `done`, with the same ledger rec
 branch commits as the Python run of the same scenario. A run that times out leaves no
 agent process alive.
 
-### M3: Node triages, answers for the operator, and runs the retro
+### M3 (#5): Node triages, answers for the operator, and runs the retro
 
 - Port triage: the issue file as quoted data, the decision JSON and its validation, the
   second attempt, parking after two invalid answers, comment markers, and the outcomes.
@@ -154,7 +154,7 @@ Done when: the ported triage, answer and retro scenarios pass. A stub-agent run 
 define blocks on a medium-risk ticket gets the factory's answer and ends `done`. The same
 run on a high-risk ticket parks with reason `spec-approval`.
 
-### M4: Node runs always on: `serve`, `status` and the hub
+### M4 (#6): Node runs always on: `serve`, `status` and the hub
 
 - Port the daemon: intake, reconcile, dispatch and the watchdog; slots, pause, budgets, the
   breaker, provider waits, ownership, base CI, idle and reminder events, and shutdown with
@@ -174,7 +174,7 @@ Done when: the ported daemon, board and hub tests pass. `serve --once` on a fixt
 triages and advances tickets with stub agents. A request with a Host or Origin outside the
 allowlist gets 403. A non-loopback bind without a token refuses to start.
 
-### M5: Node takes over
+### M5 (#7): Node takes over
 
 - `bin/factory` runs the Node version, and the hc `_exec` path and the service units point
   at it.
@@ -191,7 +191,7 @@ Done when: no Python is left in the runtime and the full Node suite passes. `bin
 doctor` passes on the operator's machine. One real ticket on a scratch project goes from
 triage to merge under the Node `serve`.
 
-### M6: The factory app: list, focus, the decisions queue and the action registry
+### M6 (#8): The factory app: list, focus, the decisions queue and the action registry
 
 - Replace the read-only board with TSF's layout:
   - tickets in the list, by project, column and status, with live ones marked;
@@ -215,7 +215,7 @@ answering it posts the comment, which the next poll relays. An artifact renders.
 step's log updates without a reload. Every registry action can be reached over HTTP. A
 POST that is not JSON gets 415, and a foreign Origin gets 403.
 
-### M7: Settings for steps, agents and models, with locks
+### M7 (#9): Settings for steps, agents and models, with locks
 
 - A settings view and actions that read and change the config: steps, risk overrides,
   escalation ladders, agents, autonomy, limits and notify, globally and per project.
@@ -232,7 +232,7 @@ change up at its next poll, as it does for a hand edit.
 Done when: changing build's model in the app shows in `factory steps`. A change that breaks
 the family split is refused with the reason. An agent's change to a locked path is refused.
 
-### M8: The lead agent and cron prompts
+### M8 (#10): The lead agent and cron prompts
 
 - One durable lead agent in the chat pane, on the Claude Agent SDK. Prompts queue on the
   server and run one turn at a time. The conversation resumes across restarts, with

@@ -1,9 +1,9 @@
 {
   "ticket": "gh-2",
   "phase": "define",
-  "status": "running",
-  "next": "human",
-  "summary": "Define rerun folding in the operator answer of 2026-11-18T03:52:42Z (approved).",
+  "status": "pass",
+  "next": "done",
+  "summary": "Split approved: created #3-#10 (M1-M8, ready-for-agent, each blocked by the previous) as sub-issues of #2, and rewrote #2 as their map. ADRs 0001-0003 accepted. Each child runs its own cycle.",
   "artifact": "docs/sdlc/gh-2/spec.md",
   "attempts": {
     "define": 1
@@ -14,39 +14,8 @@
     "model": "claude-opus-5-5",
     "host": "ai",
     "started_at": "2026-11-18T03:53:14Z",
-    "heartbeat_at": "2026-11-18T03:55:42Z"
+    "heartbeat_at": "2026-11-18T03:58:02Z"
   },
   "findings": [],
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Approve splitting GH-2 into the eight child tickets M1-M8 in spec.md (Node foundation; one ticket's cycle; triage, answers, retro; always on; Node takes over; the factory app; settings with locks; lead agent and cron), built in that order, each leaving a working factory, and accept the proposed ADRs 0001-0003 with it?",
-      "recommendation": "Yes. The next define run creates the eight issues (ready-for-agent, enhancement, linked to #2, blocked-by links), rewrites #2 as their map, and ends done.",
-      "why_human": "The split fixes the scope and order of the whole effort, and the define skill requires approval of a split."
-    },
-    {
-      "id": "q2",
-      "question": "Should the Node factory run on Windows as well as macOS and Linux? The Python factory is POSIX-only (fcntl, process groups, launchd/systemd), and on this Windows machine 11 of its 16 test modules fail to import (evidence/python-tests-windows.txt).",
-      "recommendation": "Yes: Windows, macOS and Linux. Killing a timed-out agent's process tree and the service install get a Windows path (a logon task), and gate checks still run through bash (Git Bash on Windows).",
-      "why_human": "It decides who the factory is for and adds Windows work to M2 and M4. On no, the children must be built and verified on a POSIX machine."
-    },
-    {
-      "id": "q3",
-      "question": "What should the gate run during the transition? The repo's only check is the Python suite, which cannot pass on Windows, so every child built on this machine would fail the gate before changing a line.",
-      "recommendation": "From M1, the check is the Node suite, plus the Python suite wherever Python can run it (macOS, Linux), until M5 removes Python. On Windows the Python tests are the reference the Node tests port, not a check.",
-      "why_human": "It changes what the gate runs, and the bar is the operator's. On no, the children must be built where the Python suite passes."
-    },
-    {
-      "id": "q4",
-      "question": "What rule replaces 'Python, standard library only, no third-party dependencies' in AGENTS.md and DESIGN.md?",
-      "recommendation": "Node 24+, ES modules, plain JavaScript with no build step. Runtime dependencies are @anthropic-ai/claude-agent-sdk, zod, croner and marked, each pinned to an exact version with package-lock.json committed. Adding a dependency needs an ADR. Tests use node:test, run offline, and spend nothing.",
-      "why_human": "It replaces a project rule that governs every later change, and it opens a supply-chain boundary."
-    },
-    {
-      "id": "q5",
-      "question": "Should the lead agent post on GitHub for you (file an idea, answer or approve a ticket) only text that is a verbatim quote of a message you typed in the chat, checked in code (ADR 0003)?",
-      "recommendation": "Yes. The lead agent then can never approve a spec, a high-risk one included, in words you did not type, and it cannot paraphrase your answer.",
-      "why_human": "It is the boundary on what an agent may say as you on GitHub. The ticket asks for relaying answers but does not set this limit."
-    }
-  ]
+  "questions": []
 }
