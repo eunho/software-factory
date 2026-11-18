@@ -118,7 +118,8 @@ src/
   pyjson.js                 Python's json and str() output for JSON values
   config.js                 port of factory/config.py
   timeutil.js               port of factory/timeutil.py
-  ledger.js                 port of factory/ledger.py (reading and summaries)
+  ledger.js                 port of factory/ledger.py
+  events.js                 port of factory/events.py: emit, the messages, the notify hook, read
   log.js, out.js            the stderr logger; console output (CRLF on a Windows console, as Python)
   cli.js                    argument parsing and the commands the Node factory has so far
 tests/node/                 node:test, offline
@@ -717,8 +718,13 @@ follows it can keep its person posted.
 `notify`: `command` is an argv list (`{message}`, `{event}`, `{project}`,
 `{ticket}`, `{ref}`, `{url}` are substituted) run for each event named in
 `events` (default `needs-you`, `done`, `failed`), with a 20 s timeout. A
-failure is logged and changes nothing. GitHub stays the place where the
-question is asked and answered; this only tells someone to look. To reach an
+failure is logged and changes nothing. The command runs without a shell on
+every platform, with stdin empty, so a message can never be read as shell
+syntax. On Windows the command must therefore be an executable found on `PATH`
+(`hc` is `hc.exe`); a batch file fails to start, and that failure is logged
+like any other. The Node factory waits on the process exit, not on its pipes,
+and stops a command still running at the timeout. GitHub stays the place where
+the question is asked and answered; this only tells someone to look. To reach an
 orchestrator session in Herdr: `["hc", "send", "<terminal>", "{message}"]`.
 
 `needs-you` is emitted once per block (when the block comment is first
