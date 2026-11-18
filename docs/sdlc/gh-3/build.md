@@ -100,3 +100,21 @@ Diff before this round: 128 files, +7299 -6 (attempt 2 figure). After:  205 file
 Gate: `bash scripts/test.sh` -> tests 108, pass 106, fail 0, skipped 2; exit 0.
 Reduced PATH: `bash docs/sdlc/gh-3/evidence/verify-reduced-path.sh` -> pass 105, fail 0, exit_code=0 (Windows Git Bash).
 Linux not rerun here; verify runs it.
+
+## Attempt 4: findings addressed (93ca941)
+Diff (non-docs, `git diff --shortstat main...HEAD -- . ':!docs'`) before this round: 29 files, +2720 -2. After: 29 files, +2768 -2.
+
+| Id | What was done | Commit |
+|---|---|---|
+| r1 | `loads` returns a BigInt for an integer past 2**53, so a rewrite keeps every digit; `str`, `repr`, `dumps`, truthiness and `toFloat` accept it; test rewrites `9007199254740993` in two places | 93ca941 |
+| r3 | the pause interop test checks python3 availability apart from the run, then requires exit 0 and `True` | 93ca941 |
+| r8 | `writeJson` creates its temp file with `wx` and mode 0600 before writing; test asserts mode 600 (skipped on Windows, which has no POSIX modes) | 93ca941 |
+| r9 | an unparseable config now reports `invalid JSON: syntax error (text withheld)`; V8's message quotes the input; test asserts a token does not reach stderr | 93ca941 |
+| r13 | closed by the r8 change: a failed write or rename removes this call's temp file and rethrows; no separate test | 93ca941 |
+| r2, r4, r5, r6, r7, r10, r11, r12 | not changed: minor follow-ups the review itself marks as such | - |
+
+## Gate (attempt 4)
+`bash scripts/test.sh` -> Node tests pass 108, fail 0; exit 0 (Windows Git Bash). Python suite skipped (no `fcntl`); Linux not run here, so the 0600 test has not run anywhere yet. Verify runs it on Linux.
+
+## Follow-ups (attempt 4)
+r2, r4, r5, r6, r7, r10, r11, r12 above.

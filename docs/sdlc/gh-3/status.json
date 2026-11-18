@@ -1,10 +1,10 @@
 {
   "ticket": "gh-3",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "All five axes complete: four blockers (r1 config data loss, r3 suppressed test failure, r8 private config permissions, r9 credential diagnostics); nine minor follow-ups. Product unchanged; gate passes.",
-  "artifact": "docs/sdlc/gh-3/review.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r1, r3, r8, r9 (and r13 with r8); minors r2,r4-r7,r10-r12 left as follow-ups. Gate green on Windows; 0600 test needs Linux.",
+  "artifact": "docs/sdlc/gh-3/build.md",
   "attempts": {
     "define": 1,
     "plan": 1,
@@ -18,7 +18,7 @@
     "model": "claude-sonnet-5-5",
     "host": "ai",
     "started_at": "2026-11-18T17:00:43Z",
-    "heartbeat_at": "2026-11-18T17:00:43Z"
+    "heartbeat_at": "2026-11-18T17:02:24Z"
   },
   "findings": [
     {
@@ -72,7 +72,7 @@
       "title": "Project add corrupts unrelated large integers",
       "location": "src/pyjson.js:27",
       "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
-      "open": true,
+      "open": false,
       "fix": "Preserve exact integer values through config read/modify/write."
     },
     {
@@ -92,7 +92,7 @@
       "title": "Pause interoperability test suppresses Python subprocess failures",
       "location": "tests/node/cli-state.test.js:34",
       "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
-      "open": true,
+      "open": false,
       "fix": "Detect availability separately; require successful Python exit and True when available."
     },
     {
@@ -142,7 +142,7 @@
       "title": "Project add broadens private token configuration from 0600 to 0644",
       "location": "src/config.js:110",
       "evidence": "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
-      "open": true,
+      "open": false,
       "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures."
     },
     {
@@ -152,7 +152,7 @@
       "title": "Raw JSON parser diagnostic can disclose config credentials",
       "location": "src/config.js:92",
       "evidence": "docs/sdlc/gh-3/evidence/review/security-diagnostics-linux.json",
-      "open": true,
+      "open": false,
       "fix": "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors."
     },
     {
@@ -192,7 +192,7 @@
       "title": "Failed atomic rename leaves completed temporary file",
       "location": "src/config.js:110",
       "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
-      "open": true,
+      "open": false,
       "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up."
     }
   ],
