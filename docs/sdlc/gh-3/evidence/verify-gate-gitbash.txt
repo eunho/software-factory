@@ -1,0 +1,151 @@
+✔ with no events file both print nothing and exit 0 (135.4825ms)
+✔ events prints the at and the message; both writers are read (202.4689ms)
+✔ --json reprints each event with sorted keys and escaped non-ASCII (99.4648ms)
+✔ a bad line is skipped, and one without an at prints an empty cell (42.9489ms)
+✔ --follow prints events appended by either implementation, and keeps going after a rotation (4087.4402ms)
+✔ a closed stdout ends the command quietly with exit 0 (153.085ms)
+✔ an empty ledger prints no ledger records (138.7747ms)
+✔ the table and the sums, with half-even costs, float durations and a skipped line (42.2458ms)
+✔ --json reprints records as json.dumps does (39.6752ms)
+✔ --project and --ticket filter (184.0837ms)
+✔ a time zone east of UTC changes nothing: no offset means UTC, and offsets are applied (85.4341ms)
+✔ a record with an invalid at counts toward no day (39.5565ms)
+✔ cost_usd that float() refuses in the table is one error line (42.8329ms)
+▶ pause and resume
+  ✔ pause writes since and host, prints the path, and Python reads it as paused (772.8962ms)
+  ✔ pause takes its host from FACTORY_HOST or the machine name, never from the config (40.7003ms)
+  ✔ resume with no state (40.1415ms)
+  ✔ resume lifts the pause (115.0505ms)
+  ✔ resume clears a breaker Python tripped, with its reason, and joins the two messages (41.0998ms)
+  ✔ a breaker file that cannot be read has the reason "breaker tripped" (113.0385ms)
+✔ pause and resume (1123.9166ms)
+▶ project add and list
+  ✔ port of test_project_add_and_list (121.2988ms)
+  ✔ list prints the path in its platform form and the no-projects line (75.139ms)
+  ✔ add keeps the other keys of the file and of the entry (40.2284ms)
+  ✔ a float in the config keeps its form when the file is rewritten (42.2374ms)
+  ✔ a path that is not a git checkout adds a warning on stderr and still exits 0 (39.2896ms)
+  ✔ a path is stored with dots removed and as a path that does not exist yet (84.441ms)
+  ✔ a missing --repo or --path, or another tracker, exits 2 and writes nothing (161.1801ms)
+  ✔ project with no subcommand prints usage naming add and list on stdout and exits 2 (37.0612ms)
+  ✔ project init is a later child; an unknown subcommand is a usage error (75.4792ms)
+  ✔ a project entry that is not an object is one factory: line and exit 1 (39.8431ms)
+✔ project add and list (716.651ms)
+▶ steps and the command shell
+  ✔ steps prints the table (97.9ms)
+  ✔ an unknown risk prints as medium; the project shows in the header (43.5828ms)
+  ✔ --version (40.5249ms)
+  ✔ every console line ends with CRLF on win32 and LF elsewhere (38.6673ms)
+  ✔ no command prints usage and exits 2 (41.0552ms)
+  ✔ a bad argument exits 2 with a usage error on stderr (171.9499ms)
+  ✔ argparse reads int the way Python does (205.3637ms)
+  ✔ a command of a later child exits 2 and points to bin/factory (350.4302ms)
+  ✔ -v and -vv are accepted (78.3021ms)
+  ✔ a config error prints one factory: line and exits 1 (80.5416ms)
+  ✔ a config shape that crashes Python is one line here, with no stack frames (118.3467ms)
+  ✔ an unexpected error shows its stack only at -vv (78.4188ms)
+  ✔ a step that names an unknown agent (39.3473ms)
+  ✔ a broken family split does not stop steps (39.4269ms)
+  ✔ it runs from any working directory (37.9985ms)
+  ﹣ it runs through a symlink (0.0436ms) # SKIP
+✔ steps and the command shell (1463.3998ms)
+▶ paths
+  ✔ paths follow FACTORY_HOME (1.0479ms)
+  ✔ pyPath drops dots, doubled and trailing separators and uses the platform separator (0.4438ms)
+✔ paths (2.0666ms)
+▶ merge
+  ✔ deepMerge: objects merge, lists replace, the base is untouched (0.6155ms)
+  ✔ user config, overrides and project entries (3.1038ms)
+  ✔ an unknown project names the known ones, sorted (2.1657ms)
+  ✔ a user config that is not JSON, or not an object, is a ConfigError (3.058ms)
+  ✔ a project entry that is not an object is a ConfigError, not a crash (0.2487ms)
+✔ merge (9.7099ms)
+▶ resolveStep
+  ✔ medium uses steps (1.5512ms)
+  ✔ an unknown or missing risk is medium (1.2867ms)
+  ✔ risk overrides (1.2328ms)
+  ✔ a project's steps and risk overrides (0.7168ms)
+  ✔ escalation by attempt (1.1088ms)
+  ✔ ladder tops and off-ladder values stay put (0.9893ms)
+  ✔ an unknown agent or step (1.0647ms)
+  ✔ a step whose model is null shows None (0.8888ms)
+✔ resolveStep (9.2239ms)
+▶ Python formatting
+  ✔ repr and str of JSON values (0.1685ms)
+  ✔ float repr follows Python (0.2171ms)
+✔ Python formatting (0.5021ms)
+▶ family split
+  ✔ the shipped defaults have no problem (1.3769ms)
+  ✔ a review violation is an error with three problems, worded as Python words them (1.0574ms)
+  ✔ one risk level of a project gives one problem (1.4139ms)
+  ✔ an extra risk key is checked under its own name; projects come after global, by name (1.8843ms)
+  ✔ warn mode returns the problems and logs each as a warning (1.2341ms)
+✔ family split (7.1955ms)
+✔ DESIGN.md config block equals config/defaults.json (1.7353ms)
+▶ message
+  ✔ the texts of AC8 (2.466ms)
+  ✔ the other kinds, word for word (0.9891ms)
+  ✔ every empty () is removed from a needs-you, reminder or done line, not only the first (0.8397ms)
+✔ message (5.8148ms)
+▶ emit
+  ✔ records and notifies only the listed events; a reminder counts as needs-you (137.4338ms)
+WARNING factory.events: notify command exited 9: C:\Program Files\nodejs\node.exe: -e requires an argument
+  ✔ a string command runs with the message as its one argument (47.502ms)
+  ✔ {message}, {event}, {project}, {ticket}, {url} and {ref} are substituted, with no shell (42.6495ms)
+  ✔ the emitted line has sorted keys, Python separators and escaped non-ASCII (2.1102ms)
+  ✔ null fields are left out; a given host is kept (0.9377ms)
+  ✔ the file is renamed to events.jsonl.1 once it is past 5,000,000 bytes (6.9672ms)
+  ✔ emit never throws when the stream cannot be written (1.281ms)
+✔ emit (239.3725ms)
+▶ notify failures are logged, and emit still returns
+  ✔ a missing binary (2.2185ms)
+  ✔ exit 3 (49.1039ms)
+  ✔ a command still running at the timeout is stopped (1034.6715ms)
+  ✔ a grandchild holding the pipes does not hold emit past the exit (41.2967ms)
+  ✔ a batch file cannot start without a shell and is logged (1.8921ms)
+✔ notify failures are logged, and emit still returns (1129.4157ms)
+▶ read
+  ✔ the last N lines, then the bad ones dropped (2.7074ms)
+  ✔ no file reads as empty; CRLF lines are read (1.5651ms)
+✔ read (4.4081ms)
+▶ append
+  ✔ fills at and host, keeps their order first, and reads back (4.9566ms)
+  ✔ a record that has at and host keeps them (0.8052ms)
+  ✔ host comes from FACTORY_HOST, then the config, then the short machine name (3.1927ms)
+  ✔ a record without a project is refused and nothing is written (0.7065ms)
+  ✔ a line is compact JSON with non-ASCII written raw (1.4228ms)
+  ✔ an explicit directory is used (1.2894ms)
+✔ append (13.1019ms)
+▶ writers in separate processes
+  ✔ four Node processes writing 50 records of more than 2,000 characters leave 200 whole records (74.7817ms)
+  ✔ Python reads what Node appended, as the same value (599.9637ms)
+  ﹣ 2 Node and 2 Python writers at once leave every record whole (0.0777ms) # needs python3 with fcntl (macOS, Linux)
+✔ writers in separate processes (675.5208ms)
+▶ reading
+  ✔ malformed lines are skipped with a warning naming file and line (3.2077ms)
+  ✔ a line that is JSON but not an object is skipped silently; CRLF and CR end lines (2.5028ms)
+  ✔ no project reads every file in name order; a missing file reads as empty (3.2288ms)
+  ✔ filterRecords matches every given field (0.9178ms)
+✔ reading (10.6117ms)
+▶ summaries
+  ✔ port of test_summaries (2.2873ms)
+  ✔ a cost that float() refuses counts as zero (1.0736ms)
+✔ summaries (3.5814ms)
+▶ time
+  ✔ parseTime follows fromisoformat for the forms the factory meets (0.533ms)
+  ✔ utcDay is the UTC calendar day, or null (0.3616ms)
+✔ time (1.0238ms)
+▶ Python number and JSON formatting
+  ✔ format2f rounds half to even on the exact binary value (0.5205ms)
+  ✔ dumps matches json.dumps (0.6115ms)
+✔ Python number and JSON formatting (1.2053ms)
+ℹ tests 104
+ℹ suites 18
+ℹ pass 102
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 4778.7368
+Python suite skipped: python3 is missing or cannot import fcntl (it runs on macOS and Linux)
+exit_code=0
