@@ -1,23 +1,23 @@
 {
   "ticket": "gh-3",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Attempt 3 fixes v1 (unencodable stdout fails as Python), v3 (deepMerge keeps __proto__), v4 (reg by absolute path).",
-  "artifact": "docs/sdlc/gh-3/build.md",
+  "summary": "Verify attempt 3: independently re-prove all criteria and fixes v1-v4.",
+  "artifact": "docs/sdlc/gh-3/verify.md",
   "attempts": {
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2
+    "verify": 3
   },
   "run": {
-    "id": "build-gh3-a3",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-5",
+    "id": "verify-gh3-a3-t65",
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
     "host": "ai",
-    "started_at": "2026-11-18T09:10:36Z",
-    "heartbeat_at": "2026-11-18T09:12:29Z"
+    "started_at": "2026-11-18T09:14:07Z",
+    "heartbeat_at": "2026-11-18T09:14:07Z"
   },
   "findings": [
     {
