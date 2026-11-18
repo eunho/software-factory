@@ -155,3 +155,67 @@ describe('Python formatting', () => {
     for (const [value, text] of cases) assert.equal(floatRepr(value), text);
   });
 });
+
+describe('family split', () => {
+  const broken = (extra = {}) => cfg.deepMerge(cfg.loadConfig(), extra);
+  beforeEach(() => {
+    useHome();
+  });
+
+  test('the shipped defaults have no problem', () => {
+    assert.deepEqual(cfg.checkFamilySplit(cfg.loadConfig()), []);
+  });
+
+  test('a review violation is an error with three problems, worded as Python words them', () => {
+    const config = broken({ steps: { review: { agent: 'claude' } } });
+    assert.throws(() => cfg.checkFamilySplit(config), (e) => {
+      assert.ok(e instanceof cfg.FamilySplitError && e instanceof cfg.ConfigError);
+      assert.equal(e.problems.length, 3);
+      assert.equal(
+        e.message,
+        'author and judge share a family:\n' +
+          '  global, risk high: review (claude) and build (claude) are both family anthropic\n' +
+          '  global, risk low: review (claude) and build (claude) are both family anthropic\n' +
+          '  global, risk medium: review (claude) and build (claude) are both family anthropic',
+      );
+      return true;
+    });
+  });
+
+  test("one risk level of a project gives one problem", () => {
+    const config = broken({ projects: { p: { path: '/tmp/p', risk_overrides: { high: { verify: { agent: 'claude' } } } } } });
+    assert.throws(() => cfg.checkFamilySplit(config), (e) => {
+      assert.deepEqual(e.problems, ['project p, risk high: verify (claude) and build (claude) are both family anthropic']);
+      return true;
+    });
+  });
+
+  test('an extra risk key is checked under its own name; projects come after global, by name', () => {
+    const config = broken({
+      steps: { verify: { agent: 'claude' } },
+      projects: { b: { path: '/b' }, a: { path: '/a', risk_overrides: { urgent: {} } } },
+    });
+    const scopes = cfg.familyProblems(config).map((p) => p.split(':')[0]);
+    assert.deepEqual(scopes, [
+      'global, risk high', 'global, risk low', 'global, risk medium',
+      'project a, risk high', 'project a, risk low', 'project a, risk medium', 'project a, risk urgent',
+      'project b, risk high', 'project b, risk low', 'project b, risk medium',
+    ]);
+  });
+
+  test('warn mode returns the problems and logs each as a warning', () => {
+    const config = broken({ family_split: 'warn', steps: { verify: { agent: 'claude' } } });
+    const lines = [];
+    const write = process.stderr.write;
+    process.stderr.write = (text) => lines.push(String(text));
+    let problems;
+    try {
+      problems = cfg.checkFamilySplit(config);
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.equal(problems.length, 3);
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /^WARNING factory\.config: family split: global, risk high: verify \(claude\) and build \(claude\) are both family anthropic\r?\n$/);
+  });
+});

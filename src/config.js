@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDict, loads, pyRepr, pyStr, truthy } from './pyjson.js';
+import { getLogger } from './log.js';
+
+const log = getLogger('factory.config');
 
 export const REPO_ROOT = fs.realpathSync.native(fileURLToPath(new URL('../', import.meta.url)));
 export const DEFAULTS_PATH = pyPath(path.join(REPO_ROOT, 'config', 'defaults.json'));
@@ -157,4 +160,33 @@ export function resolveStep(config, project, step, risk, attempt = 1) {
   }
   const family = pyStr(truthy(agents[agent].family) ? agents[agent].family : agent);
   return { agent, model, effort, family };
+}
+
+// ---------------------------------------------------------------- family split
+
+export function familyProblems(config) {
+  const problems = [];
+  const scopes = [null, ...Object.keys(orEmpty(config.projects)).sort()];
+  for (const project of scopes) {
+    const eff = effectiveConfig(config, project);
+    const risks = [...new Set([...RISKS, ...Object.keys(orEmpty(eff.risk_overrides))])].sort();
+    const scope = project ? `project ${project}` : 'global';
+    for (const risk of risks) {
+      const build = resolveStep(config, project, 'build', risk, 1);
+      for (const judge of JUDGE_STEPS) {
+        const choice = resolveStep(config, project, judge, risk, 1);
+        if (choice.family === build.family) {
+          problems.push(`${scope}, risk ${risk}: ${judge} (${choice.agent}) and build (${build.agent}) are both family ${build.family}`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+export function checkFamilySplit(config) {
+  const problems = familyProblems(config);
+  if (problems.length && get(config, 'family_split', 'error') === 'error') throw new FamilySplitError(problems);
+  for (const problem of problems) log.warning(`family split: ${problem}`);
+  return problems;
 }
