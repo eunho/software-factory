@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "docs\\sdlc\\gh-3\\evidence\\verify-driver.mjs",
+    ".",
+    "ac2",
+    "docs\\sdlc\\gh-3\\evidence\\r3"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac2\",\"platform\":\"win32\",\"checks\":7,\"failures\":[],\"evidence\":\"D:\\\\code\\\\software-factory.gh-3\\\\docs\\\\sdlc\\\\gh-3\\\\evidence\\\\r3\\\\ac2-win32.jsonl\"}\n",
+  "stderr": ""
+}

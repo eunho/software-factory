@@ -12,6 +12,7 @@ In progress. Config contains only `test: bash scripts/test.sh`; typecheck, lint 
 | Criterion | Verdict | Surface | Evidence |
 |---|---|---|---|
 | AC1 | VERIFIED | CLI | `evidence/r3/ac1-win32.jsonl`, `evidence/r3/ac1-linux.jsonl`: 96 step combinations per platform, identical bytes and exits. |
+| AC2 | VERIFIED | CLI | `evidence/r3/ac2-win32.jsonl`, `evidence/r3/ac2-linux.jsonl`: all config errors; exact stderr except approved parser/shape details. |
 
 ## Blast radius
 
