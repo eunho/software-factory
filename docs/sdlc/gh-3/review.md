@@ -2,7 +2,22 @@
 
 ## Summary
 
-Review in progress; no final verdict yet. Pinned base: `3cdc6b52ff9ee49b46b088f5c054d6b8618025a6`
+**Verdict: fail; next: build.** Required repairs: r1, r3, r8 and r9. Minors are
+follow-ups and do not fail the phase. No human decision is needed.
+
+| Axis | Blockers | Majors | Minors | Worst finding in this axis |
+|---|---:|---:|---:|---|
+| Spec | 1 | 0 | 2 | r1: project updates corrupt unrelated config integers |
+| Standards | 1 | 0 | 3 | r3: Python interoperability failures are silently suppressed |
+| Correctness | 0 | 0 | 3 | Minor follow-ups: invalid-name exits, rotation interleaving, failed-write cleanup |
+| Security | 2 | 0 | 0 | r8/r9: config credentials become readable or reach stderr |
+| Simplicity | 0 | 0 | 1 | r11: redundant CLI invocation in one test |
+
+All five axes ran in separate fresh subreview contexts, with only their own briefs.
+The parent read every report and reproduction receipt and assigned the canonical
+ids used below and in status.json. Axis-local ids are mapped in each section.
+
+Pinned base: `3cdc6b52ff9ee49b46b088f5c054d6b8618025a6`
 (`origin/main`). Pinned head: `84b46e3`. Product head: `e93a678`.
 
 Captured `git diff <base>...84b46e3` once and `git log <base>..84b46e3 --oneline`;
@@ -15,7 +30,8 @@ Read spec, plan, build, verify, answers, decisions, AGENTS/CLAUDE, DESIGN and AD
 
 `git diff e93a678..84b46e3 -- . ':!docs/sdlc'` printed nothing. Verify's head is
 older because its later commits hold evidence and status; its product verdict
-still covers this diff. Existing VERIFIED criteria were not rerun as review work.
+still covers this diff. The existing acceptance matrix was not repeated. The
+new focused probes below cover gaps beyond those recorded fixtures.
 
 Mandatory final-change gate, using Windows Git Bash:
 
@@ -35,7 +51,8 @@ native git probe above is the successful check, and no push to main was attempte
 
 ## Spec
 
-Independent axis complete: one blocker and one minor in `evidence/review/spec.md`.
+Independent report: one blocker and one minor in `evidence/review/spec.md`
+(spec-r1/2 map to r1/r2). The parent adds the minor evidence-pointer gap r10.
 
 - **r1, blocker, `src/pyjson.js:27`:** `project add` silently changes unrelated
   integers above the safe-integer range. The public CLI probe shows both a global
@@ -82,9 +99,48 @@ locations, rule citations and fix directions are in the axis report.
 
 ## Correctness
 
-Boundary checks in progress. `node docs/sdlc/gh-3/evidence/review/correctness-probe.mjs .`
-records results in `evidence/review/correctness-probe.json`: a Windows junction plus
-`..` preserved Python parity; inherited command names reveal an exit-code mismatch.
+Independent axis complete: no additional blocker or major. The full static
+checks and focused run are in `evidence/review/correctness.md` (c1/c2 map to
+r12/r13). The parent's existing usage-exit finding is r7; config data loss is
+owned once by Spec r1.
+
+- **r7, minor follow-up, `src/cli.js:343` and `src/cli.js:292`:** inherited names
+  are treated as command descriptors. `toString` and `project toString` return
+  exit 1 with an internal property-access error, while Python rejects them with
+  exit 2. AC12's bad-argument behavior is the expected public result. This exotic
+  invalid input is a minor alternate path under the review rule. Fix: check own
+  keys or use a prototype-free registry before descriptor lookup. Evidence:
+  `node docs/sdlc/gh-3/evidence/review/correctness-probe.mjs .`, cases 2-3 in
+  `correctness-probe.json`.
+- **r12, minor follow-up, `src/events.js:183`:** rotation between stat and open
+  can throw ENOENT and permanently end the follower. A controlled real rename at
+  that interleaving makes the iterator reject; after creating the replacement,
+  its next result is `{ done: true }`. The normal and larger-replacement rotation
+  paths remain verified. Fix: retry an absent pathname and reconcile identity
+  with the opened descriptor before reading. Evidence: the first follow-up below.
+- **r13, minor follow-up, `src/config.js:110`:** failed atomic writes leave their
+  temporary file. Saving to an existing directory reproduces a real EPERM rename
+  failure with one complete temporary file left and the destination untouched.
+  Fix: remove only this invocation's temporary file on failure while preserving
+  the original exception. This cleanup also appears in r8's fix direction;
+  its exceptional-path maintenance effect is reported here separately.
+
+```text
+node docs/sdlc/gh-3/evidence/review/correctness-followups.mjs .
+exit 0; stderr empty (the repro asserts the failures, not successful handling)
+rotation: ENOENT; afterReplacement = { done: true }
+failed rename: EPERM; destinationStillDirectory = true; leftovers.length = 1
+```
+
+Receipts: `evidence/review/correctness-followups-output.json`. The script controls
+the race rather than measuring its natural frequency; both new paths are minor
+follow-ups. An initial hc-exec transport timeout is retained in that receipt and
+is not a product finding. The parent's junction-plus-parent hypothesis preserved
+Python parity on Windows, so no path-resolution finding was raised.
+
+Checks covered CLI/config errors, numeric and stored-file compatibility, UTC
+handling, concurrent append ordering/descriptors, event rotation/follow, notify
+exit/timeout cleanup and atomic state/config failure. No broader matrix ran.
 
 ## Security
 
@@ -145,3 +201,21 @@ product abstraction or fix-growth finding was supported.
 
 No earlier review findings exist. Evidence for all four resolutions is linked in
 `verify.md` and `evidence/r3/final-audit.json` and resolves on this branch.
+
+## Assumptions and limits
+
+No new product assumption or scope exception is approved by this review. The
+operator-approved Windows/WSL proof and unexecuted macOS assumption remain as
+recorded in spec.md. POSIX permissions were exercised on Linux; no Windows ACL or
+macOS execution claim is made. The multibyte Windows ACP path remains an unrun
+minor follow-up. All probes used disposable factory homes and synthetic data.
+
+## Closure checks
+
+- All five independent axes completed; no axis was skipped.
+- Every blocker cites a public repro or the documented no-suppression rule.
+- v1-v4 remain closed; canonical r1-r13 are recorded in status.json.
+- Product changes since the pinned head: none. This run changes only review
+  artifacts, decision rows and status under `docs/sdlc/gh-3/`.
+- Gate is green; its result does not resolve the four blocking review findings.
+- Final audit receipt: `evidence/review/final-audit.json`.

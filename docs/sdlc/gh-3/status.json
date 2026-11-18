@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Four axes complete; four blocking findings recorded in review; final fresh correctness axis in progress.",
+  "status": "fail",
+  "next": "build",
+  "summary": "All five axes complete: four blockers (r1 config data loss, r3 suppressed test failure, r8 private config permissions, r9 credential diagnostics); nine minor follow-ups. Product unchanged; gate passes.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.1-sol",
     "host": "ai",
     "started_at": "2026-11-18T09:23:46Z",
-    "heartbeat_at": "2026-11-18T09:36:15Z"
+    "heartbeat_at": "2026-11-18T09:39:28Z"
   },
   "findings": [
     {
@@ -64,6 +64,136 @@
       "expected": "Node suite passes with only node, git and shell tools on PATH.",
       "actual": "Gate exits 1 with 2 Node test failures. reg query cannot be resolved (ENOENT), so accented-e stdout changes from ANSI e9 to UTF-8 c3a9. Isolated repro is in evidence/r2/reduced-encoding.mjs.",
       "verification": "Confirmed fixed at e93a678: reduced-PATH gates exit 0 on Windows and Linux; ANSI event bytes stay identical even though bare reg is unavailable. evidence/r3/ac15-reduced-win32.json, ac15-reduced-linux.json, ac15-reduced-encoding-win32.json."
+    },
+    {
+      "id": "r1",
+      "severity": "blocker",
+      "axis": "Spec",
+      "title": "Project add corrupts unrelated large integers",
+      "location": "src/pyjson.js:27",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
+      "open": true,
+      "fix": "Preserve exact integer values through config read/modify/write."
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "axis": "Spec",
+      "title": "Multibyte Windows ACP output falls back to UTF-8",
+      "location": "src/out.js:27",
+      "evidence": "docs/sdlc/gh-3/evidence/review/spec.md",
+      "open": true,
+      "fix": "Compare native output on ACP 932/949 before adapting that encoder path; follow-up."
+    },
+    {
+      "id": "r3",
+      "severity": "blocker",
+      "axis": "Standards",
+      "title": "Pause interoperability test suppresses Python subprocess failures",
+      "location": "tests/node/cli-state.test.js:34",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Detect availability separately; require successful Python exit and True when available."
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "String notify command test does not observe launch",
+      "location": "tests/node/events.test.js:78",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Observe a launch-specific external result; follow-up."
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "Rotation test derives its expected boundary from production constant",
+      "location": "tests/node/events.test.js:105",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Assert literal 5000000/5000001 byte boundaries; follow-up."
+    },
+    {
+      "id": "r6",
+      "severity": "minor",
+      "axis": "Standards",
+      "title": "Notify timeout test does not observe child termination",
+      "location": "tests/node/events.test.js:139",
+      "evidence": "docs/sdlc/gh-3/evidence/review/standards.md",
+      "open": true,
+      "fix": "Observe child liveness or delayed effect with a positive control; follow-up."
+    },
+    {
+      "id": "r7",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Inherited command names return internal error and wrong usage exit",
+      "location": "src/cli.js:343",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-probe.json",
+      "open": true,
+      "fix": "Require own-key command registry lookup, including project subcommands at line 292; follow-up."
+    },
+    {
+      "id": "r8",
+      "severity": "blocker",
+      "axis": "Security",
+      "title": "Project add broadens private token configuration from 0600 to 0644",
+      "location": "src/config.js:110",
+      "evidence": "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
+      "open": true,
+      "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures."
+    },
+    {
+      "id": "r9",
+      "severity": "blocker",
+      "axis": "Security",
+      "title": "Raw JSON parser diagnostic can disclose config credentials",
+      "location": "src/config.js:92",
+      "evidence": "docs/sdlc/gh-3/evidence/review/security-diagnostics-linux.json",
+      "open": true,
+      "fix": "Use source-free JSON diagnostics and ensure no input token reaches stderr or verbose errors."
+    },
+    {
+      "id": "r10",
+      "severity": "minor",
+      "axis": "Spec",
+      "title": "Decision evidence cites a missing scratchpad",
+      "location": "docs/sdlc/gh-3/decisions.tsv:21",
+      "evidence": "docs/sdlc/gh-3/review.md",
+      "open": true,
+      "fix": "Append a superseding row pointing to the existing gate command and recorded output; follow-up."
+    },
+    {
+      "id": "r11",
+      "severity": "minor",
+      "axis": "Simplicity",
+      "title": "Empty-ledger test runs the same CLI twice",
+      "location": "tests/node/cli-ledger.test.js:24",
+      "evidence": "docs/sdlc/gh-3/evidence/review/simplicity.md",
+      "open": true,
+      "fix": "Run once and assert independent code/stdout/stderr literals; follow-up."
+    },
+    {
+      "id": "r12",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Rotation between follower stat and open permanently ends iterator",
+      "location": "src/events.js:183",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
+      "open": true,
+      "fix": "Retry absent pathname and reconcile opened descriptor identity/size; narrow interleaving follow-up."
+    },
+    {
+      "id": "r13",
+      "severity": "minor",
+      "axis": "Correctness",
+      "title": "Failed atomic rename leaves completed temporary file",
+      "location": "src/config.js:110",
+      "evidence": "docs/sdlc/gh-3/evidence/review/correctness-followups-output.json",
+      "open": true,
+      "fix": "Clean up only this invocation temp pathname on failure, preserving the original error; follow-up."
     }
   ],
   "questions": []
