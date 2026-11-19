@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Checked all 20 prior findings against unchanged product and evidence. Windows gate passed. Recording operator disposition of r16 and ship follow-ups.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Operator moved r16 to #11. Ten minors are ship follow-ups. Windows gate passed.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.2-sol",
     "host": "ai",
     "started_at": "2026-11-19T02:51:58Z",
-    "heartbeat_at": "2026-11-19T02:53:37Z"
+    "heartbeat_at": "2026-11-19T02:55:01Z"
   },
   "findings": [
     {
@@ -227,8 +227,9 @@
       "title": "Windows project add can broaden access to a credential-bearing config",
       "location": "src/config.js:112",
       "evidence": "docs/sdlc/gh-3/evidence/review-r2/fresh-security.md",
-      "open": true,
-      "fix": "On Windows, protect the temporary config before writing credential bytes and preserve the destination access restrictions through replacement. Verify the ACL behavior with a disposable synthetic config."
+      "open": false,
+      "fix": "On Windows, protect the temporary config before writing credential bytes and preserve the destination access restrictions through replacement. Verify the ACL behavior with a disposable synthetic config.",
+      "resolution": "Closed for gh-3 by the operator decision at docs/sdlc/gh-3/answers.md#eunho-at-2026-11-19t024951z (2026-11-19T02:49:51Z, mirrored at https://github.com/eunho/software-factory/issues/3#issuecomment-6998164156). Moved to https://github.com/eunho/software-factory/issues/11, blocked by #3."
     }
   ],
   "questions": []

@@ -1,53 +1,56 @@
-# Review: gh-3 at f5b4681a2ec0bd48c477da24363f67502badb9f9 (attempt 2)
+# Review: gh-3 at 7ea2f6b389bcd9fbe36f9a5c644f36aba35ef8d7 (attempt 1)
 
 ## Summary
 
-**Verdict: fail. Route to build, then verify.** The fresh security review found
-that the supported Windows `project add` command can broaden access to a
-credential-bearing config during atomic replacement (r16). Earlier blockers
-r1/r3/r8/r9 and cleanup follow-up r13 are resolved in 93ca941. Ten minors remain.
+**Verdict: pass. Next phase is ship.** The operator moved r16 to #11 and chose
+to ship M1. The finding is closed on gh-3 and retains its blocker severity and
+evidence. Ten open minors go to ship as follow-ups. [Operator answer](answers.md#eunho-at-2026-11-19t024951z),
+[issue comment](https://github.com/eunho/software-factory/issues/3#issuecomment-6998164156),
+and [issue #11](https://github.com/eunho/software-factory/issues/11).
 
-| Axis | Blockers | Majors | Minors | Worst finding in this axis |
+| Axis | Open blockers | Open majors | Open minors | Highest severity open in this axis |
 |---|---:|---:|---:|---|
 | Spec | 0 | 0 | 2 | Existing ACP coverage and evidence-pointer follow-ups r2/r10 |
 | Standards | 0 | 0 | 4 | Minor test-observation/oracle follow-ups r4/r5/r6/r14 |
 | Correctness | 0 | 0 | 2 | Existing usage-exit and narrow rotation follow-ups r7/r12 |
-| Security | 1 | 0 | 0 | Windows config ACL inheritance (r16) |
+| Security | 0 | 0 | 0 | None. Windows config ACL inheritance (r16) moved to #11. |
 | Simplicity | 0 | 0 | 2 | Redundant CLI invocations (r11/r15) |
 
-The interrupted run pushed its five axis notes and fresh Spec, Standards and
-Correctness reports at `629ea9f`. This takeover reconciled those three reports
-against the notes and compared the fresh Security and Simplicity reports from
-two scoped reviewers. The security verdict changes with r16. The simplicity
-report adds r15. All five reports cover the product verified at `93ca941`.
-
-Pinned base: `3cdc6b52ff9ee49b46b088f5c054d6b8618025a6` (main and origin/main).
-Prior review pin: `7c507188d5b97c0c99add93c5c2615dd881001aa`.
-Takeover pin: `f5b4681a2ec0bd48c477da24363f67502badb9f9`.
-Product head: `93ca941ca71214825413d9171694ff30430d6aa3`.
-The full three-dot diff and two-dot commit list were captured at the takeover
-pin. The prior inventory is in `evidence/review-r2/commits.txt`.
-Cumulative non-SDLC diff: 33 files, +2932/-6. New product/test changes since the
-previous pinned review: 3 files, +55/-7, all in 93ca941.
-
-Verify's headline SHA is older (81cb56b), but its product SHA is 93ca941.
-`git diff --exit-code 93ca941 f5b4681 -- . ':!docs/sdlc/gh-3'` exited 0
-with empty output. The recorded acceptance and fix checks apply to this product.
-The takeover ran the required gate through native Git Bash:
+The rerun captured `git diff origin/main...HEAD` and
+`git log origin/main..HEAD --oneline` at the claimed head. The base resolved to
+`3cdc6b52ff9ee49b46b088f5c054d6b8618025a6`. Commit `5cd8dc0` adds the answer
+and routes back to review. The claim updates the phase state. Git confirmed the
+scope of the changes:
 
 ```text
-"C:/Program Files/Git/bin/bash.exe" -c "bash scripts/test.sh"
+git diff --stat f4ca586 5cd8dc0
+ docs/sdlc/gh-3/answers.md  | 8 ++++++++
+ docs/sdlc/gh-3/status.json | 2 +-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+git diff --exit-code 93ca941 7ea2f6b -- . ':!docs/sdlc/gh-3'
+exit 0, empty output
+```
+
+The product remains identical to `93ca941`, the product commit covered by all
+16 criteria in [verify.md](verify.md), whose heading names the older claim
+`81cb56b`. All 20 prior findings were checked by comparing the relevant source,
+test, and evidence blobs at `f4ca586` and `7ea2f6b`. The five prior axis reports
+still apply. The rerun reused them because the product diff is empty and read
+the builder's disposition in [build.md](build.md#attempt-4-findings-addressed-93ca941).
+
+The required gate ran in native Git Bash:
+
+```text
+bash scripts/test.sh
 tests 111; suites 19; pass 108; fail 0; skipped 3; exit 0
 Python suite skipped: python3 is missing or cannot import fcntl (it runs on macOS and Linux)
 ```
 
-The gate skipped the POSIX-mode, symlink entry-point and mixed Python writer
-tests on Windows. The existing Linux gate covers Node and 213 Python tests
-with one Python skip. [Takeover gate](evidence/review-r2/takeover-gate-win32.json)
-and [Linux gate](evidence/r4/gate-linux.txt).
+The Windows gate skipped the POSIX-mode, symlink entry-point and mixed Python
+writer tests. The existing Linux gate on the same product covers Node and 213
+Python tests with one Python skip. [Linux gate](evidence/r4/gate-linux.txt).
 
-The native git simulated main-push guard probe was refused with exit 1; no
-main push was attempted.
+The native Git push guard refused the simulated main-push probe with exit 1.
 
 ## Spec
 
@@ -134,8 +137,8 @@ Receipt: `evidence/review-r2/write-failures.json`.
 
 ## Security
 
-The fresh Security report confirms r8 on POSIX and r9 on both tested platforms.
-It identifies a separate Windows ACL finding, recorded as r16.
+The prior Security reports confirm r8 on POSIX and r9 on both tested platforms.
+They identify the Windows ACL finding, recorded as r16.
 [Initial report](evidence/review-r2/security.md) and [fresh report](evidence/review-r2/fresh-security.md).
 
 - **r16, blocker, `src/config.js:112`:** The newly supported Windows
@@ -154,6 +157,12 @@ It identifies a separate Windows ACL finding, recorded as r16.
   [Node file modes](https://nodejs.org/download/release/v24.20.0/docs/api/fs.html#fsopenpath-flags-mode-callback),
   [Node Windows filesystem implementation](https://github.com/nodejs/node/blob/v24.20.0/deps/uv/src/win/fs.c),
   and [Windows file security](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights).
+
+  **Disposition for gh-3:** closed by operator decision and moved to #11,
+  which GitHub lists as blocked by #3. The source-based evidence still applies
+  at this head. Windows ACL verification is tracked in #11.
+  [Operator answer](answers.md#eunho-at-2026-11-19t024951z) and
+  [issue #11](https://github.com/eunho/software-factory/issues/11).
 
 On Linux, exclusive 0600 creation precedes credential writes. The source-free
 config error omits parser excerpts and the source-bearing cause. The existing
@@ -214,18 +223,27 @@ test lines. The new redaction test can share the existing config-error test.
 | r12 | Still open, minor; stat/open rotation interleaving unchanged. |
 | r13 | Resolved in 93ca941; actual failed rename leaves no temp file. |
 | r14 | Still open, minor; permission test observation gap found in the interrupted run. |
+| r15 | Still open, minor; duplicate malformed-config test setup and CLI call unchanged. |
+| r16 | Closed for gh-3 by the operator's 2026-11-19 answer and moved to [#11](https://github.com/eunho/software-factory/issues/11). The blocker severity and evidence are retained. |
+
+## Follow-ups for ship
+
+- Spec: r2 and r10.
+- Standards: r4, r5, r6 and r14.
+- Correctness: r7 and r12.
+- Simplicity: r11 and r15.
 
 ## Assumptions and limits
 
 The operator-approved WSL evidence and macOS execution limits still apply.
 The Windows ACL conclusion is based on source and API behavior and assumes a
 parent directory with broader inheritable access than the original config.
-The takeover counted as attempt 2 after the earlier human reset. Its commits
-contain only review artifacts under `docs/sdlc/gh-3`.
+The 2026-11-19T02:49:51Z operator answer is newer than the prior review, so this
+rerun reset the review counter before claiming attempt 1.
 
 ## Closure checks
 
-- All five fresh reports reconcile to the findings above.
-- The Windows gate passes. The open Windows ACL blocker routes the ticket to build.
-- The push guard refused the base-branch probe.
-- [Final audit](evidence/review-r2/final-audit.json) and [phase state](status.json).
+- All five prior axis reports apply to the unchanged product. All 20 findings are accounted for above.
+- The Windows gate passed. Ten open minors go to ship as follow-ups.
+- The push guard refused the base-branch probe. The run changed only review artifacts under `docs/sdlc/gh-3`.
+- [Phase state](status.json).
