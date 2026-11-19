@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Four fresh axes reconciled and Windows gate passes. Simplicity retains r11 and adds minor r15. Security review is in progress.",
+  "summary": "All five fresh axes reconciled. Security found Windows config ACL blocker r16; closing to build.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.2-sol",
     "host": "AI",
     "started_at": "2026-11-19T00:51:27Z",
-    "heartbeat_at": "2026-11-19T00:55:04Z"
+    "heartbeat_at": "2026-11-19T00:57:06Z"
   },
   "findings": [
     {
@@ -146,7 +146,7 @@
       "evidence": "docs/sdlc/gh-3/evidence/review/security-permissions-linux.json",
       "open": false,
       "fix": "Exclusively create private 0600 temp files before writing, close/rename, and clean up failures.",
-      "verification": "Confirmed fixed on Linux: public project add preserves 0600, synthetic token values, and leaves no config temp file. evidence/r4/regressions-linux.json; full Linux gate executes the POSIX test."
+      "verification": "Confirmed on Linux: public project add preserves POSIX mode 0600 and synthetic token values and leaves no config temp file. See evidence/r4/regressions-linux.json. Windows ACL inheritance is tracked in r16."
     },
     {
       "id": "r9",
@@ -219,6 +219,16 @@
       "evidence": "docs/sdlc/gh-3/evidence/review-r2/fresh-simplicity.md",
       "open": true,
       "fix": "Add the synthetic-token absence assertion to the existing AC2 malformed-config CLI test while retaining its exit, stdout, prefix, and one-line assertions."
+    },
+    {
+      "id": "r16",
+      "severity": "blocker",
+      "axis": "Security",
+      "title": "Windows project add can broaden access to a credential-bearing config",
+      "location": "src/config.js:112",
+      "evidence": "docs/sdlc/gh-3/evidence/review-r2/fresh-security.md",
+      "open": true,
+      "fix": "On Windows, protect the temporary config before writing credential bytes and preserve the destination access restrictions through replacement. Verify the ACL behavior with a disposable synthetic config."
     }
   ],
   "questions": []
