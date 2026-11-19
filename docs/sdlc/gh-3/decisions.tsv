@@ -64,3 +64,5 @@ ts	phase	decision	why	evidence	result
 2026-11-19T00:58:03Z	review	close review as fail and route to build	fresh Security identified r16; existing verification covers config values and POSIX mode, and the Windows gate did not measure Windows ACLs	docs/sdlc/gh-3/evidence/review-r2/final-audit.json	fail; next build, then verify
 2026-11-19T02:51:58Z	review	reset the review attempt counter and claim attempt 1	the operator answer is newer than review-gh3-t7r-1133b26f	docs/sdlc/gh-3/answers.md#eunho-at-2026-11-19t024951z	attempt 1 claimed
 2026-11-19T02:55:01Z	review	close r16 on gh-3 and carry the ten open minors to ship	the operator moved the Windows ACL work to #11 and chose to ship M1	docs/sdlc/gh-3/answers.md#eunho-at-2026-11-19t024951z; https://github.com/eunho/software-factory/issues/11	r16 retains blocker severity and prior evidence; pass; next ship
+2026-11-19T02:56:52Z	start	Claim ship with Codex	Review passed and routes to ship	ship-gh3-t7n-4b9ade66	running
+2026-11-19T02:58:23Z	ship	Keep branch on current main	No main commits since divergence; prior PR #1 already in base	git rebase and range-diff at 092f153	Unchanged; verdicts cover head
