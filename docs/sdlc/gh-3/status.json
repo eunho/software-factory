@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Review rerun after the operator decision on r16.",
+  "summary": "Checked all 20 prior findings against unchanged product and evidence. Windows gate passed. Recording operator disposition of r16 and ship follow-ups.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.2-sol",
     "host": "ai",
     "started_at": "2026-11-19T02:51:58Z",
-    "heartbeat_at": "2026-11-19T02:51:58Z"
+    "heartbeat_at": "2026-11-19T02:53:37Z"
   },
   "findings": [
     {
