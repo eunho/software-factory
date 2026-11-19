@@ -1,24 +1,24 @@
 {
   "ticket": "gh-3",
   "phase": "review",
-  "status": "fail",
+  "status": "running",
   "next": "review",
-  "summary": "Windows project add can broaden access to a credential-bearing config (r16). Ten minors remain. Windows gate passes; next build, then verify.",
+  "summary": "Review rerun after the operator decision on r16.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 2
+    "review": 1
   },
   "run": {
-    "id": "review-gh3-t7r-1133b26f",
+    "id": "review-gh3-t7w-d7d84b41",
     "agent": "codex",
     "model": "gpt-6.2-sol",
-    "host": "AI",
-    "started_at": "2026-11-19T00:51:27Z",
-    "heartbeat_at": "2026-11-19T00:58:03Z"
+    "host": "ai",
+    "started_at": "2026-11-19T02:51:58Z",
+    "heartbeat_at": "2026-11-19T02:51:58Z"
   },
   "findings": [
     {
