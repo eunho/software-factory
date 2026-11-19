@@ -1,9 +1,9 @@
 {
   "ticket": "gh-3",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "All five fresh axes reconciled. Security found Windows config ACL blocker r16; closing to build.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Windows project add can broaden access to a credential-bearing config (r16). Ten minors remain. Windows gate passes; next build, then verify.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
     "define": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6.2-sol",
     "host": "AI",
     "started_at": "2026-11-19T00:51:27Z",
-    "heartbeat_at": "2026-11-19T00:57:06Z"
+    "heartbeat_at": "2026-11-19T00:58:03Z"
   },
   "findings": [
     {

@@ -1,0 +1,151 @@
+{
+  "run": {
+    "id": "review-gh3-t7r-1133b26f",
+    "agent": "codex",
+    "model": "gpt-6.2-sol",
+    "host": "AI",
+    "started_at": "2026-11-19T00:51:27Z",
+    "heartbeat_at": "2026-11-19T00:58:03Z"
+  },
+  "takeover_from": {
+    "id": "review-gh3-t6s-aef84f2f",
+    "head": "629ea9f",
+    "heartbeat_at": "2026-11-18T17:31:58Z"
+  },
+  "attempt": 2,
+  "pin": "f5b4681a2ec0bd48c477da24363f67502badb9f9",
+  "verified_product": "93ca941ca71214825413d9171694ff30430d6aa3",
+  "diff_command": [
+    "git",
+    "diff",
+    "3cdc6b52ff9ee49b46b088f5c054d6b8618025a6...f5b4681a2ec0bd48c477da24363f67502badb9f9"
+  ],
+  "commit_list_command": [
+    "git",
+    "log",
+    "3cdc6b52ff9ee49b46b088f5c054d6b8618025a6..f5b4681a2ec0bd48c477da24363f67502badb9f9",
+    "--oneline"
+  ],
+  "product_checks": [
+    {
+      "command": [
+        "git",
+        "diff",
+        "--exit-code",
+        "93ca941ca71214825413d9171694ff30430d6aa3",
+        "f5b4681a2ec0bd48c477da24363f67502badb9f9",
+        "--",
+        ".",
+        ":!docs/sdlc/gh-3"
+      ],
+      "exit": 0,
+      "stdout": ""
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--exit-code",
+        "93ca941ca71214825413d9171694ff30430d6aa3",
+        "HEAD",
+        "--",
+        ".",
+        ":!docs/sdlc/gh-3"
+      ],
+      "exit": 0,
+      "stdout": ""
+    }
+  ],
+  "reports": [
+    {
+      "axis": "spec",
+      "resolved": [
+        "r1"
+      ],
+      "open": [
+        "r2",
+        "r10"
+      ],
+      "path": "docs/sdlc/gh-3/evidence/review-r2/fresh-spec.md",
+      "sha256": "16b9c5eaeec438ce70204c193607210d0b68426307a68163409dcdc45d7d0395"
+    },
+    {
+      "axis": "standards",
+      "resolved": [
+        "r3"
+      ],
+      "open": [
+        "r4",
+        "r5",
+        "r6",
+        "r14"
+      ],
+      "path": "docs/sdlc/gh-3/evidence/review-r2/fresh-standards.md",
+      "sha256": "f7165e58eaa2b7c54f3b81bcfbae4fc6c68de94414ae0b62461b4cbac934f798"
+    },
+    {
+      "axis": "correctness",
+      "resolved": [
+        "r13"
+      ],
+      "open": [
+        "r7",
+        "r12"
+      ],
+      "path": "docs/sdlc/gh-3/evidence/review-r2/fresh-correctness.md",
+      "sha256": "a380a9f31733650c007311c350a6f81228ada9c177b9f405855f3b1d9afb72cd"
+    },
+    {
+      "axis": "security",
+      "resolved": [
+        "r8",
+        "r9"
+      ],
+      "open": [
+        "r16"
+      ],
+      "path": "docs/sdlc/gh-3/evidence/review-r2/fresh-security.md",
+      "sha256": "6108f4649488ed3b4f53a62618f1e66c9a3ae24873e3692d4dbaf247b0d1b812"
+    },
+    {
+      "axis": "simplicity",
+      "resolved": [],
+      "open": [
+        "r11",
+        "r15"
+      ],
+      "path": "docs/sdlc/gh-3/evidence/review-r2/fresh-simplicity.md",
+      "sha256": "394b94fd780e3bf32ea263b4e93608a17406655fb8a9b16c925499a6a20eb84a"
+    }
+  ],
+  "gate": {
+    "path": "docs/sdlc/gh-3/evidence/review-r2/takeover-gate-win32.json",
+    "exit": 0,
+    "counts": {
+      "tests": 111,
+      "suites": 19,
+      "pass": 108,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 3,
+      "todo": 0
+    }
+  },
+  "open_blocker_or_major_ids": [
+    "r16"
+  ],
+  "open_minor_ids": [
+    "r2",
+    "r4",
+    "r5",
+    "r6",
+    "r7",
+    "r10",
+    "r11",
+    "r12",
+    "r14",
+    "r15"
+  ],
+  "verdict": "fail",
+  "next": "build"
+}
