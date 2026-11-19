@@ -2,7 +2,7 @@
   "ticket": "gh-3",
   "phase": "review",
   "status": "fail",
-  "next": "build",
+  "next": "review",
   "summary": "Windows project add can broaden access to a credential-bearing config (r16). Ten minors remain. Windows gate passes; next build, then verify.",
   "artifact": "docs/sdlc/gh-3/review.md",
   "attempts": {
