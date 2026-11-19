@@ -1,0 +1,23 @@
+{
+  "run_id": "review-gh3-t7r-1133b26f",
+  "recorded_at": "2026-11-19T00:53:55Z",
+  "head": "f5b4681a2ec0bd48c477da24363f67502badb9f9",
+  "platform": "win32",
+  "node": "v24.20.0",
+  "command": [
+    "C:/Program Files/Git/bin/bash.exe",
+    "-c",
+    "bash scripts/test.sh"
+  ],
+  "exit": 0,
+  "counts": {
+    "tests": 111,
+    "suites": 19,
+    "pass": 108,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 3,
+    "todo": 0
+  },
+  "python": "Python suite skipped: python3 is missing or cannot import fcntl (it runs on macOS and Linux)"
+}
