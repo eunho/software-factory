@@ -1,9 +1,9 @@
 {
     "ticket":  "gh-3",
     "phase":  "ship",
-    "status":  "running",
-    "next":  "ship",
-    "summary":  "Verify and review cover the branch. Base is current. Windows gate passed; WSL rerun in progress.",
+    "status":  "pass",
+    "next":  "done",
+    "summary":  "PR #12 is merge-ready for a human. Windows Git Bash and WSL Ubuntu gates passed.",
     "artifact":  "docs/sdlc/gh-3/ship.md",
     "attempts":  {
                      "define":  1,
@@ -18,7 +18,7 @@
                 "agent":  "codex",
                 "host":  "AI",
                 "started_at":  "2026-11-19T02:56:52Z",
-                "heartbeat_at":  "2026-11-19T02:58:23Z"
+                "heartbeat_at":  "2026-11-19T02:59:50Z"
             },
     "findings":  [
                      {
