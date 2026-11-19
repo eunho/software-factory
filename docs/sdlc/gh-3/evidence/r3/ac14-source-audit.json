@@ -1,0 +1,15 @@
+{
+  "command": [
+    "git",
+    "diff",
+    "--name-only",
+    "origin/main...e93a678",
+    "--",
+    "factory",
+    "tests/*.py",
+    "bin/factory"
+  ],
+  "stdout": "",
+  "exit": 0,
+  "python_suite": "gate-linux.txt: Ran 213 tests; OK (skipped=1); exit_code=0"
+}

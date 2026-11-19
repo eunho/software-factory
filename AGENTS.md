@@ -20,11 +20,11 @@ Rules:
   branch is the truth.
 - Every agent runs with its permission-bypass flag. No step may wait on a prompt.
 - Issue text reaches an agent only as a file, never inside a prompt.
-- No third-party dependencies.
+- Node 24+, ES modules, plain JavaScript with no build step. Runtime dependencies are `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and `marked`, each pinned to an exact version with `package-lock.json` committed. Adding a dependency needs an ADR. Tests use `node:test`, run offline, and spend nothing.
 - Never change the skills to suit the factory: they must keep working when a
   person runs them by hand. The factory adapts around them.
 - Every answer the factory gives for the operator is visible: on the issue,
   in `answers.md` as the factory's, in the ledger and the event stream. Event
   messages and notify pings never carry issue text.
 
-Before finishing any change: `python3 -m unittest discover -s tests -v`.
+Before finishing any change: `bash scripts/test.sh`.

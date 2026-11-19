@@ -1,0 +1,1 @@
+{"criterion":"ac16","platform":"linux","checks":2,"failures":[],"evidence":"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/ac16-linux.jsonl"}

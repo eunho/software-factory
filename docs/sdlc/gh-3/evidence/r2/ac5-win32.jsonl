@@ -1,0 +1,9 @@
+{"criterion":"ac5","platform":"win32","node":"v24.20.0","repo":"D:\\code\\software-factory.gh-3","home":"C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac5-Y5C8FU","started":"2026-11-18T09:00:26.831Z"}
+{"check":"Node write, Python read","action":"begin"}
+{"command":["python","-I","-c","import sys; sys.path.insert(0, \"D:\\\\code\\\\software-factory.gh-3\")\nimport types,json; sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import ledger\nprint(json.dumps(ledger.read_records('app')[-1], ensure_ascii=True))"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"{\"at\": \"2026-11-18T09:00:26Z\", \"host\": \"verifyhost\", \"project\": \"app\", \"ticket\": \"gh-5\", \"note\": \"caf\\u00e9\", \"cost_usd\": 0.5}\r\n","stderr":"","stdoutHex":"7b226174223a2022323032362d31312d31385430393a30303a32365a222c2022686f7374223a2022766572696679686f7374222c202270726f6a656374223a2022617070222c20227469636b6574223a202267682d35222c20226e6f7465223a20226361665c7530306539222c2022636f73745f757364223a20302e357d0d0a"}
+{"action":"append","result":{"at":"2026-11-18T09:00:26Z","host":"verifyhost","project":"app","ticket":"gh-5","note":"café","cost_usd":0.5},"disk":"{\"at\":\"2026-11-18T09:00:26Z\",\"host\":\"verifyhost\",\"project\":\"app\",\"ticket\":\"gh-5\",\"note\":\"café\",\"cost_usd\":0.5}\n"}
+{"check":"Node write, Python read","verdict":"PASS"}
+{"check":"host fallback order and refusal","action":"begin"}
+{"action":"host precedence, append without project","fromConfig":{"at":"2026-11-18T09:00:27Z","host":"configured","project":"app"},"fromOS":{"at":"2026-11-18T09:00:27Z","host":"ai","project":"app"},"unchangedBytes":302}
+{"check":"host fallback order and refusal","verdict":"PASS"}
+{"criterion":"ac5","verdict":"PASS","failures":[],"finished":"2026-11-18T09:00:27.776Z"}

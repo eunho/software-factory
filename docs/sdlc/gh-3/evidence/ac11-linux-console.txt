@@ -1,0 +1,1 @@
+{"criterion":"ac11","platform":"linux","checks":9,"failures":[],"evidence":"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/ac11-linux.jsonl"}

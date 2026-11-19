@@ -1,0 +1,13 @@
+{"criterion":"ac5","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2aaba96","home":"/tmp/gh3-verify-ac5-AYDzXn","started":"2026-11-18T05:17:48.161Z"}
+{"check":"Node write, Python read","action":"begin"}
+{"command":["python3","-I","-c","import sys; sys.path.insert(0, \"/home/eunho/sf-gh3-verify-2aaba96\")\nimport types,json; sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import ledger\nprint(json.dumps(ledger.read_records('app')[-1], ensure_ascii=True))"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"{\"at\": \"2026-11-18T05:17:48Z\", \"host\": \"verifyhost\", \"project\": \"app\", \"ticket\": \"gh-5\", \"note\": \"caf\\u00e9\", \"cost_usd\": 0.5}\n","stderr":"","stdoutHex":"7b226174223a2022323032362d31312d31385430353a31373a34385a222c2022686f7374223a2022766572696679686f7374222c202270726f6a656374223a2022617070222c20227469636b6574223a202267682d35222c20226e6f7465223a20226361665c7530306539222c2022636f73745f757364223a20302e357d0a"}
+{"action":"append","result":{"at":"2026-11-18T05:17:48Z","host":"verifyhost","project":"app","ticket":"gh-5","note":"café","cost_usd":0.5},"disk":"{\"at\":\"2026-11-18T05:17:48Z\",\"host\":\"verifyhost\",\"project\":\"app\",\"ticket\":\"gh-5\",\"note\":\"café\",\"cost_usd\":0.5}\n"}
+{"check":"Node write, Python read","verdict":"PASS"}
+{"check":"host fallback order and refusal","action":"begin"}
+{"action":"host precedence, append without project","fromConfig":{"at":"2026-11-18T05:17:48Z","host":"configured","project":"app"},"fromOS":{"at":"2026-11-18T05:17:48Z","host":"ai","project":"app"},"unchangedBytes":302}
+{"check":"host fallback order and refusal","verdict":"PASS"}
+{"check":"Python write, Node read","action":"begin"}
+{"command":["python3","-I","-c","import sys; sys.path.insert(0, \"/home/eunho/sf-gh3-verify-2aaba96\")\nfrom factory import ledger\nimport json\nr=ledger.append({'project':'back','note':'python', 'cost_usd':0.125}); print(json.dumps(r))"],"cwd":"/home/eunho/sf-gh3-verify-2aaba96","exit":0,"signal":null,"stdout":"{\"at\": \"2026-11-18T05:17:48Z\", \"host\": \"verifyhost\", \"project\": \"back\", \"note\": \"python\", \"cost_usd\": 0.125}\n","stderr":"","stdoutHex":"7b226174223a2022323032362d31312d31385430353a31373a34385a222c2022686f7374223a2022766572696679686f7374222c202270726f6a656374223a20226261636b222c20226e6f7465223a2022707974686f6e222c2022636f73745f757364223a20302e3132357d0a"}
+{"action":"Python append -> Node readRecords","got":[{"at":"2026-11-18T05:17:48Z","host":"verifyhost","project":"back","note":"python","cost_usd":{"value":0.125}}]}
+{"check":"Python write, Node read","verdict":"PASS"}
+{"criterion":"ac5","verdict":"PASS","failures":[],"finished":"2026-11-18T05:17:48.230Z"}

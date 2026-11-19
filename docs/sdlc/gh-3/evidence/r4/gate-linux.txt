@@ -1,0 +1,378 @@
+✔ with no events file both print nothing and exit 0 (103.72883ms)
+✔ events prints the at and the message; both writers are read (159.26846ms)
+✔ --json reprints each event with sorted keys and escaped non-ASCII (63.577189ms)
+✔ a bad line is skipped, and one without an at prints an empty cell (28.525283ms)
+✔ --follow prints events appended by either implementation, and keeps going after a rotation (4051.022248ms)
+﹣ on Windows a pipe gets the ANSI code page, byte for byte as Python writes it (0.190892ms) # SKIP
+﹣ on Windows a reduced PATH still gets the ANSI page, and text outside it fails as Python does (0.041367ms) # SKIP
+✔ --follow reads a replacement file that is already larger than the old read position (1028.960815ms)
+✔ a closed stdout ends the command quietly with exit 0 (63.47961ms)
+✔ an empty ledger prints no ledger records (106.006381ms)
+✔ the table and the sums, with half-even costs, float durations and a skipped line (35.822364ms)
+✔ --json reprints records as json.dumps does (35.41383ms)
+✔ --project and --ticket filter (132.180705ms)
+✔ a time zone east of UTC changes nothing: no offset means UTC, and offsets are applied (67.110662ms)
+✔ a record with an invalid at counts toward no day (30.175073ms)
+✔ cost_usd that float() refuses in the table is one error line (29.230753ms)
+▶ project add keeps the config whole and private
+  ✔ integers past 2**53 survive a rewrite (36.130117ms)
+  ✔ the rewritten file keeps mode 0600 (37.632542ms)
+  ✔ a config that is not JSON is reported without quoting its text (28.779652ms)
+✔ project add keeps the config whole and private (103.762964ms)
+▶ pause and resume
+  ✔ pause writes since and host, prints the path, and Python reads it as paused (143.434903ms)
+  ✔ pause takes its host from FACTORY_HOST or the machine name, never from the config (27.305797ms)
+  ✔ resume with no state (27.035208ms)
+  ✔ resume lifts the pause (92.394651ms)
+  ✔ resume clears a breaker Python tripped, with its reason, and joins the two messages (26.775126ms)
+  ✔ a breaker file that cannot be read has the reason "breaker tripped" (84.6994ms)
+✔ pause and resume (402.136148ms)
+▶ project add and list
+  ✔ port of test_project_add_and_list (79.248024ms)
+  ✔ names that Object.prototype also has are stored as ordinary keys (153.340663ms)
+  ✔ list prints the path in its platform form and the no-projects line (51.197653ms)
+  ✔ add keeps the other keys of the file and of the entry (29.766668ms)
+  ✔ a float in the config keeps its form when the file is rewritten (25.840829ms)
+  ✔ a path that is not a git checkout adds a warning on stderr and still exits 0 (27.561372ms)
+  ✔ a path is stored with dots removed and as a path that does not exist yet (55.018513ms)
+  ✔ a missing --repo or --path, or another tracker, exits 2 and writes nothing (103.532311ms)
+  ✔ project with no subcommand prints usage naming add and list on stdout and exits 2 (25.921495ms)
+  ✔ project init is a later child; an unknown subcommand is a usage error (55.398176ms)
+  ✔ a project entry that is not an object is one factory: line and exit 1 (26.414989ms)
+✔ project add and list (633.777908ms)
+▶ steps and the command shell
+  ✔ steps prints the table (81.086511ms)
+  ✔ an unknown risk prints as medium; the project shows in the header (34.729401ms)
+  ✔ --version (33.000386ms)
+  ✔ every console line ends with CRLF on win32 and LF elsewhere (31.427441ms)
+  ✔ no command prints usage and exits 2 (33.869403ms)
+  ✔ a bad argument exits 2 with a usage error on stderr (114.17518ms)
+  ✔ argparse reads int the way Python does (155.377655ms)
+  ✔ a command of a later child exits 2 and points to bin/factory (227.6136ms)
+  ✔ -v and -vv are accepted (51.087883ms)
+  ✔ a config error prints one factory: line and exits 1 (51.862887ms)
+  ✔ a config shape that crashes Python is one line here, with no stack frames (78.705305ms)
+  ✔ an unexpected error shows its stack only at -vv (52.480245ms)
+  ✔ a step that names an unknown agent (28.771848ms)
+  ✔ a broken family split does not stop steps (27.752173ms)
+  ✔ it runs from any working directory (25.049202ms)
+  ✔ it runs through a symlink (25.968782ms)
+✔ steps and the command shell (1055.345036ms)
+▶ paths
+  ✔ paths follow FACTORY_HOME (0.721854ms)
+  ✔ pyPath drops dots, doubled and trailing separators and uses the platform separator (0.394345ms)
+✔ paths (2.134575ms)
+▶ merge
+  ✔ deepMerge: objects merge, lists replace, the base is untouched (1.225089ms)
+  ✔ user config, overrides and project entries (2.515751ms)
+  ✔ an unknown project names the known ones, sorted (1.377276ms)
+  ✔ a user config that is not JSON, or not an object, is a ConfigError (0.626925ms)
+  ✔ a project entry that is not an object is a ConfigError, not a crash (0.167957ms)
+✔ merge (6.41493ms)
+▶ resolveStep
+  ✔ medium uses steps (0.832222ms)
+  ✔ an unknown or missing risk is medium (0.858926ms)
+  ✔ risk overrides (0.631215ms)
+  ✔ a project's steps and risk overrides (0.730701ms)
+  ✔ escalation by attempt (0.980047ms)
+  ✔ ladder tops and off-ladder values stay put (0.583025ms)
+  ✔ an unknown agent or step (0.623761ms)
+  ✔ a step whose model is null shows None (0.416716ms)
+✔ resolveStep (6.098696ms)
+▶ Python formatting
+  ✔ repr and str of JSON values (0.117633ms)
+  ✔ float repr follows Python (0.144418ms)
+✔ Python formatting (0.329337ms)
+▶ family split
+  ✔ the shipped defaults have no problem (0.882675ms)
+  ✔ a review violation is an error with three problems, worded as Python words them (1.274879ms)
+  ✔ one risk level of a project gives one problem (4.628589ms)
+  ✔ an extra risk key is checked under its own name; projects come after global, by name (3.980571ms)
+  ✔ warn mode returns the problems and logs each as a warning (0.916263ms)
+✔ family split (12.025174ms)
+✔ DESIGN.md config block equals config/defaults.json (2.612869ms)
+▶ message
+  ✔ the texts of AC8 (1.801211ms)
+  ✔ the other kinds, word for word (0.646397ms)
+  ✔ every empty () is removed from a needs-you, reminder or done line, not only the first (0.520133ms)
+✔ message (4.518751ms)
+▶ emit
+  ✔ records and notifies only the listed events; a reminder counts as needs-you (84.338109ms)
+WARNING factory.events: notify command exited 9: /home/eunho/.local/node-v24/bin/node: -e requires an argument
+  ✔ a string command runs with the message as its one argument (3.596376ms)
+  ✔ {message}, {event}, {project}, {ticket}, {url} and {ref} are substituted, with no shell (20.753706ms)
+  ✔ the emitted line has sorted keys, Python separators and escaped non-ASCII (0.643292ms)
+  ✔ null fields are left out; a given host is kept (0.389416ms)
+  ✔ the file is renamed to events.jsonl.1 once it is past 5,000,000 bytes (6.780703ms)
+  ✔ emit never throws when the stream cannot be written (0.507393ms)
+✔ emit (117.672121ms)
+▶ notify failures are logged, and emit still returns
+  ✔ a missing binary (1.865117ms)
+  ✔ exit 3 (31.044691ms)
+  ✔ a command still running at the timeout is stopped (1004.066228ms)
+  ✔ a grandchild holding the pipes does not hold emit past the exit (19.45798ms)
+  ﹣ a batch file cannot start without a shell and is logged (0.127474ms) # SKIP
+✔ notify failures are logged, and emit still returns (1056.930381ms)
+▶ read
+  ✔ the last N lines, then the bad ones dropped (0.419448ms)
+  ✔ no file reads as empty; CRLF lines are read (0.150087ms)
+✔ read (0.631116ms)
+▶ append
+  ✔ fills at and host, keeps their order first, and reads back (2.323618ms)
+  ✔ a record that has at and host keeps them (0.27889ms)
+  ✔ host comes from FACTORY_HOST, then the config, then the short machine name (0.593902ms)
+  ✔ a record without a project is refused and nothing is written (1.500424ms)
+  ✔ a line is compact JSON with non-ASCII written raw (0.807038ms)
+  ✔ an explicit directory is used (0.518705ms)
+✔ append (7.12917ms)
+▶ writers in separate processes
+  ✔ four Node processes writing 50 records of more than 2,000 characters leave 200 whole records (42.479398ms)
+  ✔ Python reads what Node appended, as the same value (46.214685ms)
+  ✔ 2 Node and 2 Python writers at once leave every record whole (61.599523ms)
+✔ writers in separate processes (150.762405ms)
+▶ reading
+  ✔ malformed lines are skipped with a warning naming file and line (1.965857ms)
+  ✔ a line that is JSON but not an object is skipped silently; CRLF and CR end lines (1.180361ms)
+  ✔ no project reads every file in name order; a missing file reads as empty (0.869147ms)
+  ✔ filterRecords matches every given field (1.215281ms)
+✔ reading (6.24998ms)
+▶ summaries
+  ✔ port of test_summaries (6.58542ms)
+  ✔ a cost that float() refuses counts as zero (0.915185ms)
+✔ summaries (7.757234ms)
+▶ time
+  ✔ parseTime follows fromisoformat for the forms the factory meets (0.352748ms)
+  ✔ utcDay is the UTC calendar day, or null (0.167201ms)
+✔ time (0.698151ms)
+▶ Python number and JSON formatting
+  ✔ format2f rounds half to even on the exact binary value (0.315365ms)
+  ✔ dumps matches json.dumps (3.798679ms)
+✔ Python number and JSON formatting (4.287825ms)
+ℹ tests 111
+ℹ suites 19
+ℹ pass 108
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 3
+ℹ todo 0
+ℹ duration_ms 5583.176514
+test_build_command_substitutes_and_appends_prompt (test_agents.CommandAndPromptTest.test_build_command_substitutes_and_appends_prompt) ... ok
+test_phase_prompt (test_agents.CommandAndPromptTest.test_phase_prompt) ... ok
+test_skill_invocation (test_agents.CommandAndPromptTest.test_skill_invocation) ... ok
+test_claude_json (test_agents.ParseTest.test_claude_json) ... ok
+test_claude_json_error (test_agents.ParseTest.test_claude_json_error) ... ok
+test_claude_json_with_noise_and_garbage (test_agents.ParseTest.test_claude_json_with_noise_and_garbage) ... ok
+test_codex_failure (test_agents.ParseTest.test_codex_failure) ... ok
+test_codex_jsonl_sums_and_prices_usage (test_agents.ParseTest.test_codex_jsonl_sums_and_prices_usage) ... ok
+test_codex_unknown_price_is_zero (test_agents.ParseTest.test_codex_unknown_price_is_zero) ... ok
+test_rate_limit_patterns (test_agents.ParseTest.test_rate_limit_patterns) ... ok
+test_cannot_exec_exit_code_is_env_failure (test_agents.RunAgentTest.test_cannot_exec_exit_code_is_env_failure) ... ok
+test_codex_cost_from_process (test_agents.RunAgentTest.test_codex_cost_from_process) ... ok
+test_codex_rate_limit_events (test_agents.RunAgentTest.test_codex_rate_limit_events) ... ok
+test_missing_binary_is_env_failure (test_agents.RunAgentTest.test_missing_binary_is_env_failure) ... ok
+test_no_provider_wait_on_success_or_in_tool_output (test_agents.RunAgentTest.test_no_provider_wait_on_success_or_in_tool_output) ... ok
+test_provider_wait_on_failed_run (test_agents.RunAgentTest.test_provider_wait_on_failed_run) ... ok
+test_stdin_is_dev_null (test_agents.RunAgentTest.test_stdin_is_dev_null) ... ok
+test_success_and_log_tee (test_agents.RunAgentTest.test_success_and_log_tee) ... ok
+test_timeout_kills_process_group (test_agents.RunAgentTest.test_timeout_kills_process_group) ... ok
+test_a_block_with_no_question_and_no_spec_goes_to_the_person (test_answers.AnswerStepTest.test_a_block_with_no_question_and_no_spec_goes_to_the_person) ... ok
+test_a_broken_answer_goes_to_the_person (test_answers.AnswerStepTest.test_a_broken_answer_goes_to_the_person) ... ok
+test_a_high_risk_ticket_is_never_answered_for_the_person (test_answers.AnswerStepTest.test_a_high_risk_ticket_is_never_answered_for_the_person) ... ok
+test_a_reply_after_the_factorys_answer_reaches_the_next_run (test_answers.AnswerStepTest.test_a_reply_after_the_factorys_answer_reaches_the_next_run) ... ok
+test_a_spec_without_questions_is_approved_by_policy_without_an_agent (test_answers.AnswerStepTest.test_a_spec_without_questions_is_approved_by_policy_without_an_agent) ... ok
+test_an_important_low_confidence_question_goes_to_the_person_with_the_factorys_view (test_answers.AnswerStepTest.test_an_important_low_confidence_question_goes_to_the_person_with_the_factorys_view) ... ok
+test_the_cap_stops_a_phase_that_keeps_asking (test_answers.AnswerStepTest.test_the_cap_stops_a_phase_that_keeps_asking) ... ok
+test_the_factory_answers_and_the_ticket_runs_to_done_without_a_person (test_answers.AnswerStepTest.test_the_factory_answers_and_the_ticket_runs_to_done_without_a_person) ... ok
+test_the_same_family_as_the_asker_is_avoided (test_answers.AnswerStepTest.test_the_same_family_as_the_asker_is_avoided) ... ok
+test_a_followup_of_a_followup_is_only_proposed (test_answers.FollowupChainTest.test_a_followup_of_a_followup_is_only_proposed) ... ok
+test_parse_and_the_rule (test_answers.ParseVerdictTest.test_parse_and_the_rule) ... ok
+test_settings_defaults (test_answers.ParseVerdictTest.test_settings_defaults) ... ok
+test_board_with_the_daemon (test_board.BoardBuildTest.test_board_with_the_daemon) ... ok
+test_cached_reads (test_board.BoardBuildTest.test_cached_reads) ... ok
+test_keys_are_a_superset_of_the_fixture (test_board.BoardBuildTest.test_keys_are_a_superset_of_the_fixture) ... ok
+test_old_done_tickets_leave_the_board (test_board.BoardBuildTest.test_old_done_tickets_leave_the_board) ... ok
+test_without_a_daemon (test_board.BoardBuildTest.test_without_a_daemon) ... ok
+test_artifact_names (test_board.ColumnRulesTest.test_artifact_names) ... ok
+test_every_state (test_board.ColumnRulesTest.test_every_state) ... ok
+test_fields (test_board.ColumnRulesTest.test_fields) ... ok
+test_queue_entries (test_board.ColumnRulesTest.test_queue_entries) ... ok
+test_config_error_is_reported (test_cli.CliTest.test_config_error_is_reported) ... ok
+test_ledger (test_cli.CliTest.test_ledger) ... ok
+test_project_add_and_list (test_cli.CliTest.test_project_add_and_list) ... ok
+test_project_without_subcommand_prints_help (test_cli.CliTest.test_project_without_subcommand_prints_help) ... ok
+test_run_drives_a_ticket (test_cli.CliTest.test_run_drives_a_ticket) ... ok
+test_run_refuses_a_family_violation (test_cli.CliTest.test_run_refuses_a_family_violation) ... ok
+test_steps_table (test_cli.CliTest.test_steps_table) ... ok
+test_doctor_checks_with_fakes (test_cli.DoctorTest.test_doctor_checks_with_fakes) ... ok
+test_bin_factory_runs_from_any_cwd_and_through_a_symlink (test_cli.LauncherTest.test_bin_factory_runs_from_any_cwd_and_through_a_symlink) ... ok
+test_add_files_the_idea_verbatim (test_commands.AddApproveTest.test_add_files_the_idea_verbatim) ... ok
+test_approve_posts_an_unmarked_comment (test_commands.AddApproveTest.test_approve_posts_an_unmarked_comment) ... ok
+test_status_text_and_json (test_commands.AddApproveTest.test_status_text_and_json) ... ok
+test_detects_only_what_is_there (test_commands.ProjectInitTest.test_detects_only_what_is_there) ... ok
+test_writes_the_config_once_and_never_commits (test_commands.ProjectInitTest.test_writes_the_config_once_and_never_commits) ... ok
+test_install_writes_the_file_and_prints_the_command (test_commands.ServiceTest.test_install_writes_the_file_and_prints_the_command) ... ok
+test_launchd_plist (test_commands.ServiceTest.test_launchd_plist) ... ok
+test_systemd_unit (test_commands.ServiceTest.test_systemd_unit) ... ok
+test_skill_frontmatter_and_install_script (test_commands.SkillTest.test_skill_frontmatter_and_install_script) ... ok
+test_defaults_match_design (test_config.DefaultsTest.test_defaults_match_design) ... ok
+test_paths_follow_factory_home (test_config.DefaultsTest.test_paths_follow_factory_home) ... ok
+test_defaults_pass (test_config.FamilySplitTest.test_defaults_pass) ... ok
+test_violation_in_one_risk_level_of_a_project (test_config.FamilySplitTest.test_violation_in_one_risk_level_of_a_project) ... ok
+test_violation_is_an_error (test_config.FamilySplitTest.test_violation_is_an_error) ... ok
+test_warn_mode_returns_problems (test_config.FamilySplitTest.test_warn_mode_returns_problems) ... ok
+test_bad_user_config (test_config.MergeTest.test_bad_user_config) ... ok
+test_deep_merge_objects_merge_lists_replace (test_config.MergeTest.test_deep_merge_objects_merge_lists_replace) ... ok
+test_save_user_config_round_trip (test_config.MergeTest.test_save_user_config_round_trip) ... ok
+test_unknown_project (test_config.MergeTest.test_unknown_project) ... ok
+test_user_config_and_overrides (test_config.MergeTest.test_user_config_and_overrides) ... ok
+test_escalation_by_attempt (test_config.ResolveStepTest.test_escalation_by_attempt) ... ok
+test_ladder_tops_and_off_ladder_values_stay (test_config.ResolveStepTest.test_ladder_tops_and_off_ladder_values_stay) ... ok
+test_medium_uses_steps (test_config.ResolveStepTest.test_medium_uses_steps) ... ok
+test_project_steps_and_risk_overrides (test_config.ResolveStepTest.test_project_steps_and_risk_overrides) ... ok
+test_risk_overrides (test_config.ResolveStepTest.test_risk_overrides) ... ok
+test_unknown_agent_or_step (test_config.ResolveStepTest.test_unknown_agent_or_step) ... ok
+test_unknown_or_missing_risk_is_medium (test_config.ResolveStepTest.test_unknown_or_missing_risk_is_medium) ... ok
+test_a_success_between_failures_keeps_the_breaker_closed (test_daemon.DispatchTest.test_a_success_between_failures_keeps_the_breaker_closed) ... ok
+test_breaker_trips_after_consecutive_env_failures_and_resume_clears_it (test_daemon.DispatchTest.test_breaker_trips_after_consecutive_env_failures_and_resume_clears_it) ... ok
+test_budget_drain (test_daemon.DispatchTest.test_budget_drain) ... ok
+test_pause_and_resume (test_daemon.DispatchTest.test_pause_and_resume) ... ok
+test_project_max_tickets (test_daemon.DispatchTest.test_project_max_tickets) ... ok
+test_provider_wait_backs_off_the_ticket (test_daemon.DispatchTest.test_provider_wait_backs_off_the_ticket) ... ok
+test_running_record_is_rebuildable (test_daemon.DispatchTest.test_running_record_is_rebuildable) ... ok
+test_slots_total_and_per_project_with_turns (test_daemon.DispatchTest.test_slots_total_and_per_project_with_turns) ... ok
+test_unreachable_tracker_trips_the_breaker (test_daemon.DispatchTest.test_unreachable_tracker_trips_the_breaker) ... ok
+test_issue_to_merged_with_one_approval (test_daemon.EndToEndTest.test_issue_to_merged_with_one_approval) ... ok
+test_two_daemons_racing_on_one_issue (test_daemon.EndToEndTest.test_two_daemons_racing_on_one_issue) ... ok
+test_a_ticket_started_by_hand_is_adopted_when_it_gets_the_queue_label (test_daemon.HandoverTest.test_a_ticket_started_by_hand_is_adopted_when_it_gets_the_queue_label) ... ok
+test_define_waits_for_open_blockers (test_daemon.HandoverTest.test_define_waits_for_open_blockers) ... ok
+test_a_ticket_owned_elsewhere_is_left_alone_until_takeover (test_daemon.OwnershipTest.test_a_ticket_owned_elsewhere_is_left_alone_until_takeover) ... ok
+test_removing_the_queue_label_stops_a_ticket (test_daemon.OwnershipTest.test_removing_the_queue_label_stops_a_ticket) ... ok
+test_retro_off_and_retro_failure (test_daemon.RetroTest.test_retro_off_and_retro_failure) ... ok
+test_retro_runs_once_after_the_attempt_cap (test_daemon.RetroTest.test_retro_runs_once_after_the_attempt_cap) ... ok
+test_a_failed_triage_backs_off (test_daemon.ServeTest.test_a_failed_triage_backs_off) ... ok
+test_serve_once_without_projects_exits_cleanly (test_daemon.ServeTest.test_serve_once_without_projects_exits_cleanly) ... ok
+test_sigterm_stops_serve (test_daemon.ServeTest.test_sigterm_stops_serve) ... ok
+test_shutdown_terminates_a_hanging_agent_after_the_grace_period (test_daemon.ShutdownTest.test_shutdown_terminates_a_hanging_agent_after_the_grace_period) ... ok
+test_base_ci_red_pauses_the_project_until_green (test_daemon.WatchdogTest.test_base_ci_red_pauses_the_project_until_green) ... ok
+test_waiting_work_while_nothing_runs_is_an_event (test_daemon.WatchdogTest.test_waiting_work_while_nothing_runs_is_an_event) ... ok
+test_a_cut_stream_is_never_a_provider_wait (test_extras.EdgeCaseTest.test_a_cut_stream_is_never_a_provider_wait) ... ok
+test_a_queued_proposal_loses_the_proposed_label_on_any_state_change (test_extras.EdgeCaseTest.test_a_queued_proposal_loses_the_proposed_label_on_any_state_change) ... ok
+test_needs_info_on_the_operators_own_issue_pings_the_operator (test_extras.EdgeCaseTest.test_needs_info_on_the_operators_own_issue_pings_the_operator) ... ok
+test_state_label_changes_only_what_differs (test_extras.EdgeCaseTest.test_state_label_changes_only_what_differs) ... ok
+test_the_wrapper_runs_the_factorys_code_even_in_a_repo_with_a_factory_package (test_extras.EdgeCaseTest.test_the_wrapper_runs_the_factorys_code_even_in_a_repo_with_a_factory_package) ... ok
+test_a_failing_or_missing_notify_command_never_raises (test_extras.EventsTest.test_a_failing_or_missing_notify_command_never_raises) ... ok
+test_emit_records_and_notifies_only_the_listed_events (test_extras.EventsTest.test_emit_records_and_notifies_only_the_listed_events) ... ok
+test_events_command (test_extras.EventsTest.test_events_command) ... ok
+test_the_daemon_reminds_once_about_a_ticket_that_waits (test_extras.EventsTest.test_the_daemon_reminds_once_about_a_ticket_that_waits) ... ok
+test_falls_back_to_a_direct_run_when_hc_cannot_start_the_terminal (test_extras.LaunchTest.test_falls_back_to_a_direct_run_when_hc_cannot_start_the_terminal) ... ok
+test_mode (test_extras.LaunchTest.test_mode) ... ok
+test_terminal_names_are_valid_and_distinct (test_extras.LaunchTest.test_terminal_names_are_valid_and_distinct) ... ok
+test_the_wrapper_runs_the_step_and_leaves_its_result (test_extras.LaunchTest.test_the_wrapper_runs_the_step_and_leaves_its_result)
+What a Herdr terminal runs: `factory _exec <spec>` (here with a fake hc that just runs it). ... ok
+test_the_wrapper_times_out_and_reports_it (test_extras.LaunchTest.test_the_wrapper_times_out_and_reports_it) ... ok
+test_logs_prints_the_latest_run_rendered (test_extras.LogsCommandTest.test_logs_prints_the_latest_run_rendered) ... ok
+test_a_product_call_goes_to_the_operator_and_a_reply_retriages (test_extras.NeedsHumanTriageTest.test_a_product_call_goes_to_the_operator_and_a_reply_retriages) ... ok
+test_a_repos_own_hook_is_left_alone (test_extras.PushGuardTest.test_a_repos_own_hook_is_left_alone) ... ok
+test_installed_with_the_worktree_and_kept_current (test_extras.PushGuardTest.test_installed_with_the_worktree_and_kept_current) ... ok
+test_off_and_inactive (test_extras.PushGuardTest.test_off_and_inactive) ... ok
+test_the_real_guard_lets_the_factorys_pushes_through_and_refuses_the_base_branch (test_extras.PushGuardTest.test_the_real_guard_lets_the_factorys_pushes_through_and_refuses_the_base_branch) ... skipped 'the sdlc-git skill is not installed'
+test_claude_and_codex_events_become_readable_lines (test_extras.RenderTest.test_claude_and_codex_events_become_readable_lines) ... ok
+test_line_renderer_handles_split_chunks (test_extras.RenderTest.test_line_renderer_handles_split_chunks) ... ok
+test_stream_output_is_parsed_like_the_single_result (test_extras.RenderTest.test_stream_output_is_parsed_like_the_single_result) ... ok
+test_added_file_under_protected_glob_is_ok (test_gate.GateTest.test_added_file_under_protected_glob_is_ok) ... ok
+test_branch_config_used_only_when_base_has_none (test_gate.GateTest.test_branch_config_used_only_when_base_has_none) ... ok
+test_check_order_and_timeout (test_gate.GateTest.test_check_order_and_timeout) ... ok
+test_commands_come_from_base_not_branch (test_gate.GateTest.test_commands_come_from_base_not_branch) ... ok
+test_failing_command_writes_finding_commits_and_pushes (test_gate.GateTest.test_failing_command_writes_finding_commits_and_pushes) ... ok
+test_pass (test_gate.GateTest.test_pass) ... ok
+test_protected_path_deleted_fails (test_gate.GateTest.test_protected_path_deleted_fails) ... ok
+test_protected_path_modified_fails (test_gate.GateTest.test_protected_path_modified_fails) ... ok
+test_repo_limits (test_gate.GateTest.test_repo_limits) ... ok
+test_agent_tool_files_are_hidden_from_git_in_a_worktree (test_gitops.GitopsTest.test_agent_tool_files_are_hidden_from_git_in_a_worktree) ... ok
+test_base_branch_and_remote (test_gitops.GitopsTest.test_base_branch_and_remote) ... ok
+test_changed_files_letters (test_gitops.GitopsTest.test_changed_files_letters) ... ok
+test_commit_files_only_named_and_noop (test_gitops.GitopsTest.test_commit_files_only_named_and_noop) ... ok
+test_fresh_worktree_branches_from_origin_base (test_gitops.GitopsTest.test_fresh_worktree_branches_from_origin_base) ... ok
+test_remove_dirty_worktree_is_refused (test_gitops.GitopsTest.test_remove_dirty_worktree_is_refused) ... ok
+test_remove_worktree_and_merged_branch (test_gitops.GitopsTest.test_remove_worktree_and_merged_branch) ... ok
+test_sync_divergence_fails_clearly (test_gitops.GitopsTest.test_sync_divergence_fails_clearly) ... ok
+test_worktree_from_existing_remote_branch_and_sync (test_gitops.GitopsTest.test_worktree_from_existing_remote_branch_and_sync) ... ok
+test_works_without_a_remote (test_gitops.NoRemoteTest.test_works_without_a_remote) ... ok
+test_a_push_that_lost_a_race_at_the_remote_is_rejected (test_gitops.PushClassificationTest.test_a_push_that_lost_a_race_at_the_remote_is_rejected) ... ok
+test_batch_reads (test_gitops.PushClassificationTest.test_batch_reads) ... ok
+test_repo_lock_is_shared_by_a_checkout_and_its_worktrees (test_gitops.PushClassificationTest.test_repo_lock_is_shared_by_a_checkout_and_its_worktrees) ... ok
+test_is_loopback (test_hub.HubAuthTest.test_is_loopback) ... ok
+test_refuses_a_non_loopback_host_without_a_token (test_hub.HubAuthTest.test_refuses_a_non_loopback_host_without_a_token) ... ok
+test_token_required_for_api_only (test_hub.HubAuthTest.test_token_required_for_api_only) ... ok
+test_artifact_validation (test_hub.HubEndpointsTest.test_artifact_validation) ... ok
+test_pages_and_api (test_hub.HubEndpointsTest.test_pages_and_api) ... ok
+test_board_lists_peers_after_this_machine (test_hub.PeerPollerTest.test_board_lists_peers_after_this_machine) ... ok
+test_states_and_last_known_entry (test_hub.PeerPollerTest.test_states_and_last_known_entry) ... ok
+test_append_fills_defaults_and_reads_back (test_ledger.LedgerTest.test_append_fills_defaults_and_reads_back) ... ok
+test_concurrent_writers (test_ledger.LedgerTest.test_concurrent_writers) ... ok
+test_malformed_lines_are_skipped (test_ledger.LedgerTest.test_malformed_lines_are_skipped) ... ok
+test_summaries (test_ledger.LedgerTest.test_summaries) ... ok
+test_crash_without_status_retries_once_then_parks (test_runner.FailureModesTest.test_crash_without_status_retries_once_then_parks) ... ok
+test_judge_of_the_builders_family_is_refused (test_runner.FailureModesTest.test_judge_of_the_builders_family_is_refused) ... ok
+test_live_run_elsewhere_holds_the_ticket (test_runner.FailureModesTest.test_live_run_elsewhere_holds_the_ticket) ... ok
+test_missing_agent_is_env_failure (test_runner.FailureModesTest.test_missing_agent_is_env_failure) ... ok
+test_provider_wait_after_claim_is_taken_over_next_time (test_runner.FailureModesTest.test_provider_wait_after_claim_is_taken_over_next_time) ... ok
+test_provider_wait_before_claim (test_runner.FailureModesTest.test_provider_wait_before_claim) ... ok
+test_stale_run_elsewhere_is_taken_over (test_runner.FailureModesTest.test_stale_run_elsewhere_is_taken_over) ... ok
+test_define_blocks_then_approval_carries_the_ticket_to_done (test_runner.HappyPathTest.test_define_blocks_then_approval_carries_the_ticket_to_done) ... ok
+test_prompt_and_agent_options (test_runner.HappyPathTest.test_prompt_and_agent_options) ... ok
+test_approvers_may_answer (test_runner.HelpersTest.test_approvers_may_answer) ... ok
+test_followups_execute_get_the_queue_label (test_runner.HelpersTest.test_followups_execute_get_the_queue_label) ... ok
+test_parse_followups (test_runner.HelpersTest.test_parse_followups) ... ok
+test_relay_is_idempotent_and_ignores_factory_comments (test_runner.HelpersTest.test_relay_is_idempotent_and_ignores_factory_comments) ... ok
+test_attempt_cap_parks_with_open_findings (test_runner.LoopTest.test_attempt_cap_parks_with_open_findings) ... ok
+test_define_pass_with_a_human_gate_waits_for_approval (test_runner.LoopTest.test_define_pass_with_a_human_gate_waits_for_approval) ... ok
+test_gate_failure_routes_back_to_build (test_runner.LoopTest.test_gate_failure_routes_back_to_build) ... ok
+test_gate_runs_after_a_restart_between_build_and_gate (test_runner.LoopTest.test_gate_runs_after_a_restart_between_build_and_gate) ... ok
+test_interrupted_run_is_taken_over (test_runner.LoopTest.test_interrupted_run_is_taken_over) ... ok
+test_max_steps_and_resume (test_runner.LoopTest.test_max_steps_and_resume) ... ok
+test_ticket_budget_parks (test_runner.LoopTest.test_ticket_budget_parks) ... ok
+test_verify_fail_goes_back_to_build_then_verify (test_runner.LoopTest.test_verify_fail_goes_back_to_build_then_verify) ... ok
+test_runs_without_a_remote (test_runner.NoRemoteRunnerTest.test_runs_without_a_remote) ... ok
+test_answered_since_block (test_status.FieldsTest.test_answered_since_block) ... ok
+test_attempts_and_findings (test_status.FieldsTest.test_attempts_and_findings) ... ok
+test_gate_finding_replaces_earlier (test_status.FieldsTest.test_gate_finding_replaces_earlier) ... ok
+test_heartbeat_age (test_status.FieldsTest.test_heartbeat_age) ... ok
+test_read_status_from_origin (test_status.FieldsTest.test_read_status_from_origin) ... ok
+test_read_write_and_malformed (test_status.FieldsTest.test_read_write_and_malformed) ... ok
+test_done_and_invalid (test_status.NextPhaseTest.test_done_and_invalid) ... ok
+test_follows_next (test_status.NextPhaseTest.test_follows_next) ... ok
+test_human_waits_until_answered (test_status.NextPhaseTest.test_human_waits_until_answered) ... ok
+test_no_status_is_define (test_status.NextPhaseTest.test_no_status_is_define) ... ok
+test_running_fresh_is_held (test_status.NextPhaseTest.test_running_fresh_is_held) ... ok
+test_running_stale_or_exited_is_takeover (test_status.NextPhaseTest.test_running_stale_or_exited_is_takeover) ... ok
+test_comments_operator_and_pr (test_tracker.GitHubTrackerTest.test_comments_operator_and_pr) ... ok
+test_ensure_labels_creates_missing (test_tracker.GitHubTrackerTest.test_ensure_labels_creates_missing) ... ok
+test_errors (test_tracker.GitHubTrackerTest.test_errors) ... ok
+test_list_issues_filters_prs_and_paginates (test_tracker.GitHubTrackerTest.test_list_issues_filters_prs_and_paginates) ... ok
+test_remove_label_encodes_and_ignores_404 (test_tracker.GitHubTrackerTest.test_remove_label_encodes_and_ignores_404) ... ok
+test_writes_send_text_on_stdin_never_argv (test_tracker.GitHubTrackerTest.test_writes_send_text_on_stdin_never_argv) ... ok
+test_ids (test_tracker.LocalTrackerTest.test_ids) ... ok
+test_issue_lifecycle (test_tracker.LocalTrackerTest.test_issue_lifecycle) ... ok
+test_make_tracker (test_tracker.LocalTrackerTest.test_make_tracker) ... ok
+test_prs_and_labels (test_tracker.LocalTrackerTest.test_prs_and_labels) ... ok
+test_error_messages_never_echo_values (test_triage.ParseTest.test_error_messages_never_echo_values) ... ok
+test_plain_fenced_and_prose (test_triage.ParseTest.test_plain_fenced_and_prose) ... ok
+test_the_last_valid_object_wins (test_triage.ParseTest.test_the_last_valid_object_wins) ... ok
+test_title_round_trip_through_ticket_md (test_triage.ParseTest.test_title_round_trip_through_ticket_md) ... ok
+test_validation (test_triage.ParseTest.test_validation) ... ok
+test_accept_writes_files_pushes_and_comments (test_triage.TriageStepTest.test_accept_writes_files_pushes_and_comments) ... ok
+test_accepting_a_queued_proposal_drops_the_proposed_label (test_triage.TriageStepTest.test_accepting_a_queued_proposal_drops_the_proposed_label) ... ok
+test_branch_pushed_by_another_machine_meanwhile_is_discarded_quietly (test_triage.TriageStepTest.test_branch_pushed_by_another_machine_meanwhile_is_discarded_quietly) ... ok
+test_fenced_answer_is_accepted (test_triage.TriageStepTest.test_fenced_answer_is_accepted) ... ok
+test_invalid_answer_is_retried_once_then_parked (test_triage.TriageStepTest.test_invalid_answer_is_retried_once_then_parked) ... ok
+test_issue_without_the_queue_label_is_skipped (test_triage.TriageStepTest.test_issue_without_the_queue_label_is_skipped) ... ok
+test_needs_info_then_reply_then_accept (test_triage.TriageStepTest.test_needs_info_then_reply_then_accept) ... ok
+test_rate_limit_is_a_provider_wait_and_missing_agent_an_env_failure (test_triage.TriageStepTest.test_rate_limit_is_a_provider_wait_and_missing_agent_an_env_failure) ... ok
+test_reject_removes_the_queue_label (test_triage.TriageStepTest.test_reject_removes_the_queue_label) ... ok
+
+----------------------------------------------------------------------
+Ran 213 tests in 46.462s
+
+OK (skipped=1)
+exit_code=0

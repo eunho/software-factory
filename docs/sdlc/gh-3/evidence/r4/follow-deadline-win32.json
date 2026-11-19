@@ -1,0 +1,21 @@
+{
+  "platform": "win32",
+  "command": [
+    "C:\\Program Files\\nodejs\\node.exe",
+    "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+    "events",
+    "-n",
+    "1",
+    "--follow"
+  ],
+  "home": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-follow-AOZVkr",
+  "action": "follow, rotate, immediately emit a larger record",
+  "ready": true,
+  "oldBytes": 182,
+  "newBytes": 1182,
+  "observed": true,
+  "arrivalMs": 760,
+  "stdout": "2026-11-18T17:10:12Z  factory: app info: before-rotation\r\n2026-11-18T17:10:12Z  factory: app info: after-rotation-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n",
+  "stderr": "",
+  "pass": true
+}

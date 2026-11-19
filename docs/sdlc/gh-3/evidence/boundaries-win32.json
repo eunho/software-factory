@@ -1,0 +1,165 @@
+[
+  {
+    "action": "project add special name",
+    "command": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+      "project",
+      "add",
+      "__proto__",
+      "--repo",
+      "o/app",
+      "--path",
+      "D:\\code\\software-factory.gh-3"
+    ],
+    "exit": 0,
+    "stdout": "project __proto__: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-boundary-BhdB0t\\config.json\r\n",
+    "stderr": "",
+    "expectedProject": "__proto__",
+    "ownKey": false,
+    "config": {
+      "projects": {}
+    },
+    "python": {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "add",
+        "__proto__",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project __proto__: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-boundary-BhdB0t\\config.json\r\n",
+      "stderr": "",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "__proto__": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+      "project",
+      "add",
+      "constructor",
+      "--repo",
+      "o/app",
+      "--path",
+      "D:\\code\\software-factory.gh-3"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "factory: project 'constructor' in the user config must be a JSON object\r\n",
+    "expectedProject": "constructor",
+    "ownKey": false,
+    "config": {},
+    "python": {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "add",
+        "constructor",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project constructor: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-boundary-BhdB0t\\config.json\r\n",
+      "stderr": "",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "constructor": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "project add special name",
+    "command": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+      "project",
+      "add",
+      "toString",
+      "--repo",
+      "o/app",
+      "--path",
+      "D:\\code\\software-factory.gh-3"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "factory: project 'toString' in the user config must be a JSON object\r\n",
+    "expectedProject": "toString",
+    "ownKey": false,
+    "config": {},
+    "python": {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "add",
+        "toString",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project toString: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-boundary-BhdB0t\\config.json\r\n",
+      "stderr": "",
+      "ownKey": true,
+      "config": {
+        "projects": {
+          "toString": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    }
+  },
+  {
+    "action": "events --follow then rotate and immediately emit a larger record",
+    "command": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+      "events",
+      "-n",
+      "1",
+      "--follow"
+    ],
+    "oldBytes": 182,
+    "newBytes": 1182,
+    "elapsedMs": 2111,
+    "sawNewEvent": false,
+    "stdout": "2026-11-18T05:21:28Z  factory: app info: before-rotation\r\n",
+    "stderr": ""
+  }
+]

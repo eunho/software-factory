@@ -1,0 +1,255 @@
+{
+  "root": "D:\\code\\software-factory.gh-3",
+  "platform": "win32",
+  "node": "v24.20.0",
+  "logs": [
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "add",
+        "app",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project app: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\config.json\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "-c",
+        "import sys;sys.path.insert(0,\"D:\\\\code\\\\software-factory.gh-3\")\nimport json,os\noriginal=json.loads(\"{\\\"metadata\\\":{\\\"ids\\\":[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,100000000000000000000000000000000000000000000000000000000000000000000000000000007],\\\"zero\\\":0,\\\"float\\\":120.0},\\\"projects\\\":{\\\"app\\\":{\\\"keep\\\":9007199254740993}}}\")\nsaved=json.load(open(os.path.join(os.environ['FACTORY_HOME'],'config.json')))\nassert saved['metadata']==original['metadata']\nassert saved['projects']['app']['keep']==original['projects']['app']['keep']\nprint('all unrelated values preserved exactly')"
+      ],
+      "exit": 0,
+      "stdout": "all unrelated values preserved exactly\r\n",
+      "stderr": ""
+    },
+    {
+      "action": "seed exact JSON; project add; read raw file; Python compare",
+      "original": "{\"metadata\":{\"ids\":[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,100000000000000000000000000000000000000000000000000000000000000000000000000000007],\"zero\":0,\"float\":120.0},\"projects\":{\"app\":{\"keep\":9007199254740993}}}",
+      "saved": "{\n  \"metadata\": {\n    \"ids\": [\n      9007199254740991,\n      9007199254740992,\n      9007199254740993,\n      -9007199254740993,\n      100000000000000000000000000000000000000000000000000000000000000000000000000000007\n    ],\n    \"zero\": 0,\n    \"float\": 120.0\n  },\n  \"projects\": {\n    \"app\": {\n      \"keep\": 9007199254740993,\n      \"repo\": \"o/app\",\n      \"path\": \"D:\\\\code\\\\software-factory.gh-3\",\n      \"tracker\": \"github\"\n    }\n  }\n}\n"
+    },
+    {
+      "name": "r1: exact signed integers, nested arrays, floats, and Python readback",
+      "verdict": "PASS"
+    },
+    {
+      "skipped": "POSIX permissions require Linux"
+    },
+    {
+      "name": "r8: public project add preserves private config on Linux",
+      "verdict": "PASS"
+    },
+    {
+      "action": "writeJson to directory; inspect original and temp paths",
+      "error": {
+        "code": "EPERM",
+        "message": "EPERM: operation not permitted, rename 'C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\.blocked.json.38004.rmbdqogl' -> 'C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\blocked.json'"
+      },
+      "leftovers": [],
+      "destinationStillDirectory": true
+    },
+    {
+      "name": "r13: actual failed rename cleans its completed temp file",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "steps"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\config.json: invalid JSON: syntax error (text withheld)\r\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "-vv",
+        "steps"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\config.json: invalid JSON: syntax error (text withheld)\r\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r4-regressions-JTKFiC\\config.json: invalid JSON: syntax error (text withheld)\r\n"
+    },
+    {
+      "action": "load malformed config through CLI and public API",
+      "sourceWithheldFromStack": true
+    },
+    {
+      "name": "r9: malformed config never exposes input in normal or verbose diagnostics",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "ledger"
+      ],
+      "exit": 0,
+      "stdout": "at                    project  ticket  kind  step  try  agent  model  effort  result  usd   secs\r\n2026-11-18T10:00:00Z  app      gh-1                                                   0.12  9007199254740993\r\n\r\nproject  ticket  usd\r\napp      gh-1    0.12\r\n\r\nproject  day         usd\r\napp      2026-11-18  0.12\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "ledger"
+      ],
+      "exit": 0,
+      "stdout": "at                    project  ticket  kind  step  try  agent  model  effort  result  usd   secs\r\n2026-11-18T10:00:00Z  app      gh-1                                                   0.12  9007199254740993\r\n\r\nproject  ticket  usd\r\napp      gh-1    0.12\r\n\r\nproject  day         usd\r\napp      2026-11-18  0.12\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "ledger",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"project\": \"app\", \"ticket\": \"gh-1\", \"cost_usd\": 0.125, \"duration_s\": 9007199254740993, \"metadata\": -9007199254740993}\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "ledger",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"project\": \"app\", \"ticket\": \"gh-1\", \"cost_usd\": 0.125, \"duration_s\": 9007199254740993, \"metadata\": -9007199254740993}\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T10:00:00Z  integer metadata\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T10:00:00Z  integer metadata\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"event\": \"info\", \"id\": 9007199254740993, \"message\": \"integer metadata\"}\r\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"event\": \"info\", \"id\": 9007199254740993, \"message\": \"integer metadata\"}\r\n",
+      "stderr": ""
+    },
+    {
+      "name": "blast radius: large JSON integers still print through ledger/events CLI",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "toString"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: Cannot read properties of undefined (reading 'options')\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "toString"
+      ],
+      "exit": 2,
+      "stdout": "",
+      "stderr": "usage: factory [-h] [--version] [-v] <command> ...\r\nfactory: error: argument <command>: invalid choice: 'toString' (choose from 'doctor', 'steps', 'project', 'run', 'ledger', 'serve', 'status', 'add', 'approve', 'logs', 'events', '_exec', 'pause', 'resume', 'service', 'takeover')\r\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "toString"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: Cannot read properties of undefined (reading 'options')\r\n"
+    },
+    {
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "toString"
+      ],
+      "exit": 2,
+      "stdout": "",
+      "stderr": "usage: factory project [-h] <subcommand> ...\r\nfactory project: error: argument <subcommand>: invalid choice: 'toString' (choose from 'add', 'list', 'init')\r\n"
+    },
+    {
+      "action": "reconfirm existing minor r7, retain open",
+      "expectedMinor": true
+    },
+    {
+      "name": "known minor r7: inherited command remains a usage-exit mismatch",
+      "verdict": "PASS"
+    }
+  ],
+  "failures": [],
+  "tempHomeRemoved": true
+}

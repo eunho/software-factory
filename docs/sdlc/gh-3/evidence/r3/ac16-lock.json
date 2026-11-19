@@ -1,0 +1,11 @@
+{
+  "command": [
+    "git",
+    "ls-files",
+    "--error-unmatch",
+    "package-lock.json"
+  ],
+  "exit": 0,
+  "stdout": "package-lock.json\n",
+  "stderr": ""
+}

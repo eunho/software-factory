@@ -1,0 +1,3 @@
+{
+  "stderr_and_stdout": "WARNING factory.events: notify command failed: spawn /tmp/gh3-verify-ac9-C0Agq3/absent ENOENT\nWARNING factory.events: notify command exited 3: \nWARNING factory.events: notify command failed: timed out after 1 seconds\n{\"criterion\":\"ac9\",\"platform\":\"linux\",\"checks\":6,\"failures\":[],\"evidence\":\"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/ac9-linux.jsonl\"}\n"
+}

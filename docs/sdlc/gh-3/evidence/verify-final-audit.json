@@ -1,0 +1,17 @@
+{
+  "criteria": 16,
+  "verified": 14,
+  "not_verified": [
+    "AC7",
+    "AC11"
+  ],
+  "findings": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "product_files_changed": [],
+  "status": "fail",
+  "next": "build",
+  "evidence_paths_exist": true
+}

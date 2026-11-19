@@ -1,0 +1,15 @@
+{
+  "command": [
+    "git",
+    "hook",
+    "run",
+    "--to-stdin=D:\\code\\software-factory\\.git\\worktrees\\software-factory.gh-3\\sdlc-guard-probe",
+    "pre-push",
+    "--",
+    "origin",
+    "probe"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "sdlc push guard: refusing to push to the base branch 'main'. Open a pull request.\nsdlc push guard: this needs a human. End the run blocked; do not retry with --no-verify.\n"
+}

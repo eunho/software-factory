@@ -1,0 +1,274 @@
+{
+  "root": "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+  "platform": "linux",
+  "node": "v24.21.0",
+  "logs": [
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "project",
+        "add",
+        "app",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb"
+      ],
+      "exit": 0,
+      "stdout": "project app: o/app at /home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb (github) -> /tmp/gh3-r4-regressions-JjtiF9/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb is not a git checkout\n"
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "-c",
+        "import sys;sys.path.insert(0,\"/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb\")\nimport json,os\noriginal=json.loads(\"{\\\"metadata\\\":{\\\"ids\\\":[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,100000000000000000000000000000000000000000000000000000000000000000000000000000007],\\\"zero\\\":0,\\\"float\\\":120.0},\\\"projects\\\":{\\\"app\\\":{\\\"keep\\\":9007199254740993}}}\")\nsaved=json.load(open(os.path.join(os.environ['FACTORY_HOME'],'config.json')))\nassert saved['metadata']==original['metadata']\nassert saved['projects']['app']['keep']==original['projects']['app']['keep']\nprint('all unrelated values preserved exactly')"
+      ],
+      "exit": 0,
+      "stdout": "all unrelated values preserved exactly\n",
+      "stderr": ""
+    },
+    {
+      "action": "seed exact JSON; project add; read raw file; Python compare",
+      "original": "{\"metadata\":{\"ids\":[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,100000000000000000000000000000000000000000000000000000000000000000000000000000007],\"zero\":0,\"float\":120.0},\"projects\":{\"app\":{\"keep\":9007199254740993}}}",
+      "saved": "{\n  \"metadata\": {\n    \"ids\": [\n      9007199254740991,\n      9007199254740992,\n      9007199254740993,\n      -9007199254740993,\n      100000000000000000000000000000000000000000000000000000000000000000000000000000007\n    ],\n    \"zero\": 0,\n    \"float\": 120.0\n  },\n  \"projects\": {\n    \"app\": {\n      \"keep\": 9007199254740993,\n      \"repo\": \"o/app\",\n      \"path\": \"/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb\",\n      \"tracker\": \"github\"\n    }\n  }\n}\n"
+    },
+    {
+      "name": "r1: exact signed integers, nested arrays, floats, and Python readback",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "project",
+        "add",
+        "app",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb"
+      ],
+      "exit": 0,
+      "stdout": "project app: o/app at /home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb (github) -> /tmp/gh3-r4-regressions-JjtiF9/config.json\n",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb is not a git checkout\n"
+    },
+    {
+      "action": "chmod 0600; project add; stat and read config",
+      "before": "600",
+      "after": "600",
+      "leftovers": []
+    },
+    {
+      "name": "r8: public project add preserves private config on Linux",
+      "verdict": "PASS"
+    },
+    {
+      "action": "writeJson to directory; inspect original and temp paths",
+      "error": {
+        "code": "EISDIR",
+        "message": "EISDIR: illegal operation on a directory, rename '/tmp/gh3-r4-regressions-JjtiF9/.blocked.json.507.lbu7uln1' -> '/tmp/gh3-r4-regressions-JjtiF9/blocked.json'"
+      },
+      "leftovers": [],
+      "destinationStillDirectory": true
+    },
+    {
+      "name": "r13: actual failed rename cleans its completed temp file",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "steps"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: /tmp/gh3-r4-regressions-JjtiF9/config.json: invalid JSON: syntax error (text withheld)\n"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "-vv",
+        "steps"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: /tmp/gh3-r4-regressions-JjtiF9/config.json: invalid JSON: syntax error (text withheld)\n"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: /tmp/gh3-r4-regressions-JjtiF9/config.json: invalid JSON: syntax error (text withheld)\n"
+    },
+    {
+      "action": "load malformed config through CLI and public API",
+      "sourceWithheldFromStack": true
+    },
+    {
+      "name": "r9: malformed config never exposes input in normal or verbose diagnostics",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "ledger"
+      ],
+      "exit": 0,
+      "stdout": "at                    project  ticket  kind  step  try  agent  model  effort  result  usd   secs\n2026-11-18T10:00:00Z  app      gh-1                                                   0.12  9007199254740993\n\nproject  ticket  usd\napp      gh-1    0.12\n\nproject  day         usd\napp      2026-11-18  0.12\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "ledger"
+      ],
+      "exit": 0,
+      "stdout": "at                    project  ticket  kind  step  try  agent  model  effort  result  usd   secs\n2026-11-18T10:00:00Z  app      gh-1                                                   0.12  9007199254740993\n\nproject  ticket  usd\napp      gh-1    0.12\n\nproject  day         usd\napp      2026-11-18  0.12\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "ledger",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"project\": \"app\", \"ticket\": \"gh-1\", \"cost_usd\": 0.125, \"duration_s\": 9007199254740993, \"metadata\": -9007199254740993}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "ledger",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"project\": \"app\", \"ticket\": \"gh-1\", \"cost_usd\": 0.125, \"duration_s\": 9007199254740993, \"metadata\": -9007199254740993}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T10:00:00Z  integer metadata\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T10:00:00Z  integer metadata\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "events",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"event\": \"info\", \"id\": 9007199254740993, \"message\": \"integer metadata\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "events",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout": "{\"at\": \"2026-11-18T10:00:00Z\", \"event\": \"info\", \"id\": 9007199254740993, \"message\": \"integer metadata\"}\n",
+      "stderr": ""
+    },
+    {
+      "name": "blast radius: large JSON integers still print through ledger/events CLI",
+      "verdict": "PASS"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "toString"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: Cannot read properties of undefined (reading 'options')\n"
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "toString"
+      ],
+      "exit": 2,
+      "stdout": "",
+      "stderr": "usage: factory [-h] [--version] [-v] <command> ...\nfactory: error: argument <command>: invalid choice: 'toString' (choose from doctor, steps, project, run, ledger, serve, status, add, approve, logs, events, _exec, pause, resume, service, takeover)\n"
+    },
+    {
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/bin/factory.js",
+        "project",
+        "toString"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "factory: Cannot read properties of undefined (reading 'options')\n"
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-81cb56bdced653e64c6c7f30f11c3db4f7ee1deb",
+        "project",
+        "toString"
+      ],
+      "exit": 2,
+      "stdout": "",
+      "stderr": "usage: factory project [-h] <subcommand> ...\nfactory project: error: argument <subcommand>: invalid choice: 'toString' (choose from add, list, init)\n"
+    },
+    {
+      "action": "reconfirm existing minor r7, retain open",
+      "expectedMinor": true
+    },
+    {
+      "name": "known minor r7: inherited command remains a usage-exit mismatch",
+      "verdict": "PASS"
+    }
+  ],
+  "failures": [],
+  "tempHomeRemoved": true
+}

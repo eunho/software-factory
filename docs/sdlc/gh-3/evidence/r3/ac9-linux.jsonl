@@ -1,0 +1,20 @@
+{"criterion":"ac9","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","home":"/tmp/gh3-verify-ac9-4gQgZv","started":"2026-11-18T09:17:26.077Z"}
+{"seed":"notify.mjs","bytes":188,"sample":"import fs from 'node:fs';let input='';for await(const c of process.stdin)input+=c;fs.appendFileSync(process.env.VERIFY_NOTIFY_SINK,JSON.stringify({argv:process.argv.slice(2),input})+'\\n');"}
+{"check":"argv, placeholders, selection, reminder alias, stdin EOF, no shell","action":"begin"}
+{"action":"emit done, needs-you, reminder with literal shell metacharacters","rows":[{"argv":["factory: app GH-1 needs you ($(touch injected); & | `echo bad`). https://x/1","needs-you","app","gh-1","https://x/1","GH-1"],"input":""},{"argv":["factory: app GH-1 still needs you ($(touch injected); & | `echo bad`). https://x/1","reminder","app","gh-1","https://x/1","GH-1"],"input":""}]}
+{"check":"argv, placeholders, selection, reminder alias, stdin EOF, no shell","verdict":"PASS"}
+{"check":"string command gets single message arg","action":"begin"}
+{"seed":"string-notify","bytes":61,"sample":"#!/bin/sh\nprintf \"%s\\n\" \"$@\" >> \"$VERIFY_NOTIFY_SINK.string\"\n"}
+{"action":"string executable argv readback","text":"factory: app info: string\n"}
+{"check":"string command gets single message arg","verdict":"PASS"}
+{"check":"missing","action":"begin"}
+{"action":"emit with failing notify","name":"missing","elapsedMs":2,"record":{"at":"2026-11-18T09:17:26Z","detail":"missing","event":"failed","host":"verifyhost","message":"factory: app failed: missing","project":"app","ticket":null}}
+{"check":"missing","verdict":"PASS"}
+{"check":"exit 3","action":"begin"}
+{"action":"emit with failing notify","name":"exit 3","elapsedMs":16,"record":{"at":"2026-11-18T09:17:26Z","detail":"exit 3","event":"failed","host":"verifyhost","message":"factory: app failed: exit 3","project":"app","ticket":null}}
+{"check":"exit 3","verdict":"PASS"}
+{"check":"timeout","action":"begin"}
+{"action":"timeout process liveness probe","pid":1069,"alive":false}
+{"action":"emit with failing notify","name":"timeout","elapsedMs":1102,"record":{"at":"2026-11-18T09:17:26Z","detail":"timeout","event":"failed","host":"verifyhost","message":"factory: app failed: timeout","project":"app","ticket":null}}
+{"check":"timeout","verdict":"PASS"}
+{"criterion":"ac9","verdict":"PASS","failures":[],"finished":"2026-11-18T09:17:27.247Z"}

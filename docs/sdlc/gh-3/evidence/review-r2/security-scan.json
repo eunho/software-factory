@@ -1,0 +1,15 @@
+{
+  "base": "84b46e37f15401dbf81111eaa760ec6ee22a8e7e",
+  "head": "7c507188d5b97c0c99add93c5c2615dd881001aa",
+  "changedBlobsScanned": 112,
+  "candidates": [],
+  "method": [
+    "private-key",
+    "github-token",
+    "provider-token",
+    "aws-access-key",
+    "credential-url",
+    "environment-output"
+  ],
+  "limitation": "Signature scan plus manual source/evidence review; no claim to detect every possible credential."
+}

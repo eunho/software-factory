@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "docs/sdlc/gh-3/evidence/verify-driver.mjs",
+    ".",
+    "ac8",
+    "docs/sdlc/gh-3/evidence"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac8\",\"platform\":\"win32\",\"checks\":12,\"failures\":[],\"evidence\":\"D:\\\\code\\\\software-factory.gh-3\\\\docs\\\\sdlc\\\\gh-3\\\\evidence\\\\ac8-win32.jsonl\"}\n",
+  "stderr": "ERROR factory.events: recording event failed: EISDIR: illegal operation on a directory, write\r\n"
+}

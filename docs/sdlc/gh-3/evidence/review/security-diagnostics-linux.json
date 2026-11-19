@@ -1,0 +1,15 @@
+{
+  "head": "84b46e37f15401dbf81111eaa760ec6ee22a8e7e",
+  "platform": "linux",
+  "node": "v24.21.0",
+  "fixture": "synthetic credential only, value deliberately unquoted",
+  "nodeExit": 1,
+  "pythonExit": 1,
+  "nodeStdoutEmpty": true,
+  "nodeDiagnosticContainsEntireSyntheticToken": true,
+  "pythonDiagnosticContainsSyntheticToken": false,
+  "nodeStderrRedacted": "factory: <TEMP_FACTORY_HOME>/config.json: invalid JSON: Unexpected token 'S', ...\":{\"token\":[SYNTHETIC_TOKEN]}}\" is not valid JSON\n",
+  "pythonStderrRedacted": "factory: <TEMP_FACTORY_HOME>/config.json: invalid JSON: Expecting value: line 1 column 17 (char 16)\n",
+  "reproduced": true,
+  "tempHomeRemoved": true
+}

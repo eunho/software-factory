@@ -1,0 +1,6 @@
+{
+  "command": "git hook run --to-stdin=<git-dir>/sdlc-guard-probe pre-push -- origin probe",
+  "exit": 1,
+  "stderr": "sdlc push guard: refusing to push to the base branch 'main'. Open a pull request.",
+  "remote_push_attempted": false
+}

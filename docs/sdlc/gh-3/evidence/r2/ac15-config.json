@@ -1,0 +1,37 @@
+{
+  "approved_gh2": {
+    "base_branch": "main",
+    "artifact_dir": "docs/sdlc",
+    "tracker": "github",
+    "commands": {
+      "test": "python3 -m unittest discover -s tests -v"
+    },
+    "gates": {
+      "define": "human",
+      "merge": "human"
+    },
+    "limits": {
+      "max_attempts": 3,
+      "stale_minutes": 30,
+      "run_minutes": 90
+    }
+  },
+  "landed_config": {
+    "base_branch": "main",
+    "artifact_dir": "docs/sdlc",
+    "tracker": "github",
+    "commands": {
+      "test": "bash scripts/test.sh"
+    },
+    "gates": {
+      "define": "human",
+      "merge": "human"
+    },
+    "limits": {
+      "max_attempts": 3,
+      "stale_minutes": 30,
+      "run_minutes": 90
+    }
+  },
+  "result": "Only commands.test differs from the approved gh-2 config."
+}

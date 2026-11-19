@@ -1,0 +1,6 @@
+{
+  "command": "git diff --name-only origin/main...HEAD -- factory tests bin *.py :!docs/sdlc",
+  "python_product_files_changed": [],
+  "python_gate_evidence": "gate-linux.txt",
+  "result": "VERIFIED"
+}

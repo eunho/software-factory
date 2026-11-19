@@ -1,0 +1,114 @@
+# Probes for the gh-3 define run, 2026-11-18T04:15:35Z, host ai, v24.20.0, Python 3.14.6
+
+## 1. The Python CLI's M1 commands run on Windows once fcntl is stubbed (none of them takes a lock)
+$ factory --version
+factory 0.1.0
+exit=0
+$ factory steps --risk high --attempt 3
+risk high, attempt 3
+step    agent   model             effort  family
+triage  claude  claude-fable-5-2  medium  anthropic
+define  claude  claude-fable-5-2  xhigh   anthropic
+plan    claude  claude-fable-5-2  xhigh   anthropic
+build   claude  claude-fable-5-2  xhigh   anthropic
+verify  codex   gpt-6.1-sol       xhigh   openai
+review  codex   gpt-6.1-sol       xhigh   openai
+ship    claude  claude-opus-5-5   high    anthropic
+retro   claude  claude-fable-5-2  high    anthropic
+answer  codex   gpt-6.1-sol       high    openai
+exit=0
+$ factory steps --project nope
+factory: unknown project 'nope' (known: none)
+exit=1
+$ factory steps --attempt x
+usage: factory steps [-h] [--project PROJECT] [--risk RISK]
+                     [--attempt ATTEMPT]
+factory steps: error: argument --attempt: invalid int value: 'x'
+exit=2
+$ factory project add app --repo o/app --path .
+project app: o/app at D:\code\software-factory.gh-3 (github) -> C:\Users\eunho\AppData\Local\Temp\claude\6f2e4ee4d137f452\f1fd4cb6-bb15-49e9-9833-1d5bb552ce2b\scratchpad\probe\home\config.json
+exit=0
+$ factory project list
+project  tracker  repo   path
+app      github   o/app  D:\code\software-factory.gh-3
+exit=0
+$ factory pause
+paused: dispatch starts nothing new (C:\Users\eunho\AppData\Local\Temp\claude\6f2e4ee4d137f452\f1fd4cb6-bb15-49e9-9833-1d5bb552ce2b\scratchpad\probe\home\state\paused)
+exit=0
+$ factory resume
+pause lifted
+exit=0
+$ factory resume
+nothing to resume: not paused, breaker not tripped
+exit=0
+$ factory events
+exit=0
+$ factory ledger
+no ledger records
+exit=0
+
+## 2. Number formatting: Python f'{x:.2f}' and str(float) vs JavaScript toFixed(2) and String(x)
+$ python -c "print(f\"{0.125:.2f}\", f\"{0.375:.2f}\", f\"{2.675:.2f}\", str(120.0), str(0.0), str(1e16))"
+0.12 0.38 2.67 120.0 0.0 1e+16
+$ node -e "console.log((0.125).toFixed(2), (0.375).toFixed(2), (2.675).toFixed(2), String(120.0), String(0.0), String(1e16))"
+0.13 0.38 2.67 120 0 10000000000000000
+
+## 3. Node 24 JSON.parse gives a reviver the source text of each number, so 0.0 and 0 can be told apart
+a 0 {"source":"0.0"}
+b 60 {"source":"60"}
+c 60 {"source":"6e1"}
+
+## 4. Node has no flock in its standard library
+fs.flock: undefined  fs.flockSync: undefined
+
+## 5. Six Node processes appending 300 lines of ~5 KB each to one file at once on Windows (one appendFileSync per line, no lock)
+lines 1800 malformed 0
+
+## 6. The Python ledger cannot be imported on Windows, so the Python factory never writes there
+ModuleNotFoundError: No module named 'fcntl'
+
+## 7. hc on this machine is an executable, so a notify command can start it without a shell
+hc.exe
+
+## 8. Python's ledger output for the AC4/AC13 cases, and its behavior on two config errors (Windows, fcntl stubbed)
+ledger file:
+{"at":"2026-11-12T10:00:00Z","host":"h","project":"app","ticket":"gh-1","kind":"run","step":"build","attempt":1,"cost_usd":0.125,"duration_s":120.0,"note":"café"}
+{broken
+{"at":"2026-11-12T01:30:00+02:00","project":"app","ticket":"gh-2","kind":"run","cost_usd":0.375,"duration_s":60}
+{"at":"2026-11-12 23:30:00","project":"app","ticket":"gh-2","kind":"gate","cost_usd":0.0,"duration_s":0.0}
+$ factory ledger
+WARNING factory.ledger: C:\Users\eunho\AppData\Local\Temp\tmp.moM1gXxcR5\ledger\app.jsonl:2: skipping malformed ledger line
+at                         project  ticket  kind  step   try  agent  model  effort  result  usd   secs
+2026-11-12T10:00:00Z       app      gh-1    run   build  1                                  0.12  120.0
+2026-11-12T01:30:00+02:00  app      gh-2    run                                             0.38  60
+2026-11-12 23:30:00        app      gh-2    gate                                            0.00  0.0
+
+project  ticket  usd
+app      gh-1    0.12
+app      gh-2    0.38
+
+project  day         usd
+app      2026-11-11  0.38
+app      2026-11-12  0.12
+exit=0
+$ factory ledger --json
+{"at": "2026-11-12T10:00:00Z", "host": "h", "project": "app", "ticket": "gh-1", "kind": "run", "step": "build", "attempt": 1, "cost_usd": 0.125, "duration_s": 120.0, "note": "caf\u00e9"}
+{"at": "2026-11-12T01:30:00+02:00", "project": "app", "ticket": "gh-2", "kind": "run", "cost_usd": 0.375, "duration_s": 60}
+{"at": "2026-11-12 23:30:00", "project": "app", "ticket": "gh-2", "kind": "gate", "cost_usd": 0.0, "duration_s": 0.0}
+exit=0
+$ factory project list   # config {"projects": {"x": 5}}
+AttributeError: 'int' object has no attribute 'get'
+exit=1 (a traceback)
+$ factory steps   # config {"steps": {"review": {"agent": "claude"}}}: the split is broken
+risk medium, attempt 1
+step    agent   model              effort  family
+triage  claude  claude-opus-5-5    low     anthropic
+define  claude  claude-fable-5-2   medium  anthropic
+plan    claude  claude-fable-5-2   medium  anthropic
+build   claude  claude-opus-5-5    medium  anthropic
+verify  codex   gpt-6.1-sol        medium  openai
+review  claude  gpt-6.1-sol        high    anthropic
+ship    claude  claude-sonnet-5-5  medium  anthropic
+retro   claude  claude-opus-5-5    medium  anthropic
+answer  codex   gpt-6.1-sol        medium  openai
+exit=0

@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "bash",
+    "/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r4/linux.sh",
+    "setup"
+  ],
+  "exit": 0,
+  "stdout": "archive_head=81cb56bdced653e64c6c7f30f11c3db4f7ee1deb\nproduct_head=93ca941\nv24.21.0\nPython 3.14.4\ntest_accept_writes_files_pushes_and_comments (test_triage.TriageStepTest.test_accept_writes_files_pushes_and_comments) ... ok\ntest_accepting_a_queued_proposal_drops_the_proposed_label (test_triage.TriageStepTest.test_accepting_a_queued_proposal_drops_the_proposed_label) ... ok\ntest_branch_pushed_by_another_machine_meanwhile_is_discarded_quietly (test_triage.TriageStepTest.test_branch_pushed_by_another_machine_meanwhile_is_discarded_quietly) ... ok\ntest_fenced_answer_is_accepted (test_triage.TriageStepTest.test_fenced_answer_is_accepted) ... ok\ntest_invalid_answer_is_retried_once_then_parked (test_triage.TriageStepTest.test_invalid_answer_is_retried_once_then_parked) ... ok\ntest_issue_without_the_queue_label_is_skipped (test_triage.TriageStepTest.test_issue_without_the_queue_label_is_skipped) ... ok\ntest_needs_info_then_reply_then_accept (test_triage.TriageStepTest.test_needs_info_then_reply_then_accept) ... ok\ntest_rate_limit_is_a_provider_wait_and_missing_agent_an_env_failure (test_triage.TriageStepTest.test_rate_limit_is_a_provider_wait_and_missing_agent_an_env_failure) ... ok\ntest_reject_removes_the_queue_label (test_triage.TriageStepTest.test_reject_removes_the_queue_label) ... ok\n\n----------------------------------------------------------------------\nRan 213 tests in 46.462s\n\nOK (skipped=1)\nexit_code=0\n",
+  "stderr": ""
+}

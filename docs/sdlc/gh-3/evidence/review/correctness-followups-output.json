@@ -1,0 +1,22 @@
+{
+  "command": [
+    "node",
+    "docs/sdlc/gh-3/evidence/review/correctness-followups.mjs",
+    "D:/code/software-factory.gh-3"
+  ],
+  "exit": 0,
+  "stdout": "{\n  \"platform\": \"win32\",\n  \"product\": \"e93a678\",\n  \"cases\": [\n    {\n      \"name\": \"atomic rename failure leaves the completed temp file\",\n      \"error\": {\n        \"code\": \"EPERM\",\n        \"message\": \"EPERM: operation not permitted, rename 'C:\\\\Users\\\\eunho\\\\AppData\\\\Local\\\\Temp\\\\gh3-correctness-followups-QUw5a7\\\\.blocked.json.32808.4mrhx1m9' -> 'C:\\\\Users\\\\eunho\\\\AppData\\\\Local\\\\Temp\\\\gh3-correctness-followups-QUw5a7\\\\blocked.json'\"\n      },\n      \"destinationStillDirectory\": true,\n      \"leftovers\": [\n        {\n          \"name\": \".blocked.json.32808.4mrhx1m9\",\n          \"contents\": \"{\\n  \\\"sample\\\": \\\"pending write\\\"\\n}\\n\"\n        }\n      ]\n    },\n    {\n      \"name\": \"rotation between follower stat and open ends the iterator\",\n      \"controlledInterleaving\": true,\n      \"observed\": {\n        \"error\": {\n          \"code\": \"ENOENT\",\n          \"message\": \"ENOENT: no such file or directory, open 'C:\\\\Users\\\\eunho\\\\AppData\\\\Local\\\\Temp\\\\gh3-correctness-followups-QUw5a7\\\\events.jsonl'\"\n        }\n      },\n      \"afterReplacement\": {\n        \"done\": true\n      }\n    }\n  ]\n}\n",
+  "stderr": "",
+  "hcExecAttempt": {
+    "exit": null,
+    "stdout": "",
+    "stderr": "",
+    "error": "spawnSync hc ETIMEDOUT"
+  },
+  "nodeVersion": "v24.20.0",
+  "handoff": {
+    "command": "hc send t66 <report path and summary>",
+    "exit": 0,
+    "stdout": "{\"started\":true,\"status\":\"working\",\"turn\":1}\n"
+  }
+}

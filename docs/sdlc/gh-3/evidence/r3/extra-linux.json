@@ -1,0 +1,518 @@
+{
+  "platform": "linux",
+  "root": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+  "home": "/tmp/gh3-r2-extra-Ii0o32",
+  "log": [
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "add",
+        "__proto__",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project __proto__: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-r2-extra-Ii0o32/config.json\n",
+      "stdoutHex": "70726f6a656374205f5f70726f746f5f5f3a206f2f617070206174202f686f6d652f65756e686f2f73662d6768332d7665726966792d32653634396335376462633836623334653234633436663938643132363235353938333935633031202867697468756229202d3e202f746d702f6768332d72322d65787472612d4969306f33322f636f6e6669672e6a736f6e0a",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n"
+    },
+    {
+      "action": "read written config",
+      "name": "__proto__",
+      "config": {
+        "projects": {
+          "__proto__": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project    tracker  repo   path\n__proto__  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a65637420202020747261636b657220207265706f202020706174680a5f5f70726f746f5f5f20206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project    tracker  repo   path\n__proto__  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a65637420202020747261636b657220207265706f202020706174680a5f5f70726f746f5f5f20206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "__proto__",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project __proto__\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a656374205f5f70726f746f5f5f0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project __proto__\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a656374205f5f70726f746f5f5f0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "__proto__",
+      "args": [
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "add",
+        "constructor",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project constructor: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-r2-extra-Ii0o32/config.json\n",
+      "stdoutHex": "70726f6a65637420636f6e7374727563746f723a206f2f617070206174202f686f6d652f65756e686f2f73662d6768332d7665726966792d32653634396335376462633836623334653234633436663938643132363235353938333935633031202867697468756229202d3e202f746d702f6768332d72322d65787472612d4969306f33322f636f6e6669672e6a736f6e0a",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n"
+    },
+    {
+      "action": "read written config",
+      "name": "constructor",
+      "config": {
+        "projects": {
+          "constructor": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project      tracker  repo   path\nconstructor  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a656374202020202020747261636b657220207265706f202020706174680a636f6e7374727563746f7220206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project      tracker  repo   path\nconstructor  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a656374202020202020747261636b657220207265706f202020706174680a636f6e7374727563746f7220206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "constructor",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project constructor\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420636f6e7374727563746f720a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project constructor\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420636f6e7374727563746f720a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "constructor",
+      "args": [
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "add",
+        "toString",
+        "--repo",
+        "o/app",
+        "--path",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01"
+      ],
+      "exit": 0,
+      "stdout": "project toString: o/app at /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 (github) -> /tmp/gh3-r2-extra-Ii0o32/config.json\n",
+      "stdoutHex": "70726f6a65637420746f537472696e673a206f2f617070206174202f686f6d652f65756e686f2f73662d6768332d7665726966792d32653634396335376462633836623334653234633436663938643132363235353938333935633031202867697468756229202d3e202f746d702f6768332d72322d65787472612d4969306f33322f636f6e6669672e6a736f6e0a",
+      "stderr": "warning: /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01 is not a git checkout\n"
+    },
+    {
+      "action": "read written config",
+      "name": "toString",
+      "config": {
+        "projects": {
+          "toString": {
+            "repo": "o/app",
+            "path": "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project   tracker  repo   path\ntoString  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a656374202020747261636b657220207265706f202020706174680a746f537472696e6720206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project   tracker  repo   path\ntoString  github   o/app  /home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01\n",
+      "stdoutHex": "70726f6a656374202020747261636b657220207265706f202020706174680a746f537472696e6720206769746875622020206f2f61707020202f686f6d652f65756e686f2f73662d6768332d7665726966792d326536343963353764626338366233346532346334366639386431323632353539383339356330310a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "toString",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project toString\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420746f537472696e670a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project toString\nstep    agent   model              effort  family\ntriage  claude  claude-opus-5-5    low     anthropic\ndefine  claude  claude-fable-5-2   medium  anthropic\nplan    claude  claude-fable-5-2   medium  anthropic\nbuild   claude  claude-opus-5-5    medium  anthropic\nverify  codex   gpt-6.1-sol        medium  openai\nreview  codex   gpt-6.1-sol        high    openai\nship    claude  claude-sonnet-5-5  medium  anthropic\nretro   claude  claude-opus-5-5    medium  anthropic\nanswer  codex   gpt-6.1-sol        medium  openai\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420746f537472696e670a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "toString",
+      "args": [
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "café",
+      "emitted": {
+        "at": "2026-11-18T09:17:33Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "café",
+        "host": "verifyhost",
+        "message": "factory: app info: café"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: café\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20636166c3a90a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: café\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20636166c3a90a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "café",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "€",
+      "emitted": {
+        "at": "2026-11-18T09:17:33Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "€",
+        "host": "verifyhost",
+        "message": "factory: app info: €"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: €\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20e282ac0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: €\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20e282ac0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "€",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "한글",
+      "emitted": {
+        "at": "2026-11-18T09:17:33Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "한글",
+        "host": "verifyhost",
+        "message": "factory: app info: 한글"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: 한글\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20ed959ceab8800a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: 한글\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20ed959ceab8800a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "한글",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "中文",
+      "emitted": {
+        "at": "2026-11-18T09:17:33Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "中文",
+        "host": "verifyhost",
+        "message": "factory: app info: 中文"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "/home/eunho/.local/node-v24/bin/node",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: 中文\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20e4b8ade696870a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python3",
+        "-I",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py",
+        "/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T09:17:33Z  factory: app info: 中文\n",
+      "stdoutHex": "323032362d31312d31385430393a31373a33335a2020666163746f72793a2061707020696e666f3a20e4b8ade696870a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "中文",
+      "sameExit": true,
+      "sameStdout": true
+    }
+  ],
+  "failures": []
+}

@@ -111,9 +111,38 @@ config/defaults.json        shipped defaults
 skills/sdlc-factory/SKILL.md  Claude Code front door
 scripts/install-skill.sh    symlink the skill into ~/.claude/skills
 tests/                      unittest, offline, with a stub agent
+
+bin/factory.js              the Node factory's entry point: `node bin/factory.js <command>`
+package.json                the Node package (no runtime dependency yet), package-lock.json beside it
+src/
+  pyjson.js                 Python's json and str() output for JSON values
+  config.js                 port of factory/config.py
+  timeutil.js               port of factory/timeutil.py
+  ledger.js                 port of factory/ledger.py
+  events.js                 port of factory/events.py: emit, the messages, the notify hook, read, follow
+  state.js                  the pause and breaker files (daemon.py's state files)
+  log.js, out.js            the stderr logger; console output (CRLF on a Windows console, as Python)
+  cli.js                    argument parsing and the commands the Node factory has so far
+tests/node/                 node:test, offline
+scripts/test.sh             the gate's test command: the Node suite, then the Python suite where it can run
 ```
 
-Python 3.11+, standard library only. Tests: `python3 -m unittest discover -s tests -v`.
+The Node factory (ADR 0001) is rebuilt beside the Python one, one child ticket at a time. Its
+entry point is `node bin/factory.js` and it needs Node 24 or newer: it refuses to start on an
+older Node with one line naming the version it found. It reads the same `config/defaults.json`
+and the same `$FACTORY_HOME` as the Python factory, and for the same arguments it prints the
+same stdout and exits with the same code (`steps` so far). A command that has not been ported
+exits 2 and points to `bin/factory`. `bin/factory` stays Python's until the last child (M5).
+
+The Python package (`factory/`) is Python 3.11+, standard library only, until M5 of the Node
+rebuild (ADR 0001) removes it. The rule for the Node factory:
+
+Node 24+, ES modules, plain JavaScript with no build step. Runtime dependencies are `@anthropic-ai/claude-agent-sdk`, `zod`, `croner` and `marked`, each pinned to an exact version with `package-lock.json` committed. Adding a dependency needs an ADR. Tests use `node:test`, run offline, and spend nothing.
+
+Tests: `bash scripts/test.sh` (the gate's test command). It runs the Node suite
+(`node --test "tests/node/**/*.test.js"`), then the Python suite
+(`python3 -m unittest discover -s tests -v`) wherever `python3` can import `fcntl`
+(macOS and Linux). Elsewhere it prints that the Python suite was skipped.
 
 ## Configuration
 
@@ -690,8 +719,13 @@ follows it can keep its person posted.
 `notify`: `command` is an argv list (`{message}`, `{event}`, `{project}`,
 `{ticket}`, `{ref}`, `{url}` are substituted) run for each event named in
 `events` (default `needs-you`, `done`, `failed`), with a 20 s timeout. A
-failure is logged and changes nothing. GitHub stays the place where the
-question is asked and answered; this only tells someone to look. To reach an
+failure is logged and changes nothing. The command runs without a shell on
+every platform, with stdin empty, so a message can never be read as shell
+syntax. On Windows the command must therefore be an executable found on `PATH`
+(`hc` is `hc.exe`); a batch file fails to start, and that failure is logged
+like any other. The Node factory waits on the process exit, not on its pipes,
+and stops a command still running at the timeout. GitHub stays the place where
+the question is asked and answered; this only tells someone to look. To reach an
 orchestrator session in Herdr: `["hc", "send", "<terminal>", "{message}"]`.
 
 `needs-you` is emitted once per block (when the block comment is first
@@ -1047,7 +1081,18 @@ read. Writing it costs no tokens.
 left (`pass`, `fail`, `blocked`), or `interrupted`, `timeout`, `missing`,
 `not-updated`, `provider-wait`, `env-failure`; a takeover has `note:
 "takeover"`. A gate record has `step: "gate"`, `result` `pass` or `fail`, and
-an extra `head` (the commit it judged). Writers take an exclusive file lock.
+an extra `head` (the commit it judged).
+
+Several processes append to one file, so a line must never be torn. The Python factory takes
+an exclusive file lock (`fcntl.flock`) around each append. The Node factory takes no lock,
+because Node's standard library has none and a native addon would be a new dependency. It
+writes each record as one line, whole, in a single append-mode write (`O_APPEND`), which is
+atomic against other appenders on Windows and on local macOS and Linux filesystems. Python
+also writes each line in one append-mode write, so its lock only orders Python writers, and
+Node and Python writers mix safely. The Python factory cannot run on Windows (no `fcntl`),
+so mixed writers occur only on macOS and Linux. A record Node writes has compact JSON, keys
+in the order given (`at` and `host` first), and non-ASCII written raw; a float with a whole
+value is written without `.0`.
 
 - A `triage` record (one per triage agent run) has `step: "triage"`, the
   attempt (1 or 2), `result` `accept`, `needs-info`, `reject`, `invalid`,

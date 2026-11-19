@@ -1,0 +1,14 @@
+{
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu",
+    "--",
+    "bash",
+    "/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r2/linux.sh",
+    "ac8"
+  ],
+  "exit": 0,
+  "stdout": "{\"criterion\":\"ac8\",\"platform\":\"linux\",\"checks\":12,\"failures\":[],\"evidence\":\"/mnt/d/code/software-factory.gh-3/docs/sdlc/gh-3/evidence/r2/ac8-linux.jsonl\"}\n",
+  "stderr": "ERROR factory.events: recording event failed: EISDIR: illegal operation on a directory, open '/tmp/gh3-blocked-events-rtoQaK/events.jsonl'\n"
+}

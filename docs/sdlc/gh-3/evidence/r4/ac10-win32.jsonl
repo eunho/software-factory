@@ -1,0 +1,43 @@
+{"criterion":"ac10","platform":"win32","node":"v24.20.0","repo":"D:\\code\\software-factory.gh-3","home":"C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac10-rc3ADm","started":"2026-11-18T17:09:04.917Z"}
+{"check":"Node pause consumed by Python, resume parity","action":"begin"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","pause"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"paused: dispatch starts nothing new (C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-verify-ac10-rc3ADm\\state\\paused)\r\n","stderr":"","stdoutHex":"7061757365643a20646973706174636820737461727473206e6f7468696e67206e65772028433a5c55736572735c65756e686f5c417070446174615c4c6f63616c5c54656d705c6768332d7665726966792d616331302d72633341446d5c73746174655c706175736564290d0a"}
+{"command":["python","-I","-c","import sys; sys.path.insert(0, \"D:\\\\code\\\\software-factory.gh-3\")\nimport types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\nprint(daemon.is_paused())"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"True\r\n","stderr":"","stdoutHex":"547275650d0a"}
+{"action":"Node pause; Python daemon.is_paused","state":{"since":"2026-11-18T17:09:04Z","host":"verifyhost"}}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"pause lifted\r\n","stderr":"","stdoutHex":"7061757365206c69667465640d0a"}
+{"seed":"state/paused","bytes":52,"sample":"{\"since\":\"2026-11-18T17:09:04Z\",\"host\":\"verifyhost\"}"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"pause lifted\r\n","stderr":"","stdoutHex":"7061757365206c69667465640d0a"}
+{"check":"Node pause consumed by Python, resume parity","verdict":"PASS"}
+{"check":"Python trip_breaker then Node resume","action":"begin"}
+{"command":["python","-I","-c","import sys; sys.path.insert(0, \"D:\\\\code\\\\software-factory.gh-3\")\nimport types;sys.modules.setdefault('fcntl',types.ModuleType('fcntl'))\nfrom factory import daemon\ndaemon.trip_breaker('python triggered reason',2,'pythonhost')\nprint(daemon.read_breaker())"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"{'reason': 'python triggered reason', 'since': '2026-11-18T17:09:06Z'}\r\n","stderr":"","stdoutHex":"7b27726561736f6e273a2027707974686f6e2074726967676572656420726561736f6e272c202773696e6365273a2027323032362d31312d31385431373a30393a30365a277d0d0a"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"breaker cleared (python triggered reason)\r\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028707974686f6e2074726967676572656420726561736f6e290d0a"}
+{"action":"Python trip_breaker, disk read, Node resume","stored":{"reason":"python triggered reason","since":"2026-11-18T17:09:06Z","failures":2,"host":"pythonhost"},"remaining":false}
+{"check":"Python trip_breaker then Node resume","verdict":"PASS"}
+{"check":"none","action":"begin"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"nothing to resume: not paused, breaker not tripped\r\n","stderr":"","stdoutHex":"6e6f7468696e6720746f20726573756d653a206e6f74207061757365642c20627265616b6572206e6f7420747269707065640d0a"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"nothing to resume: not paused, breaker not tripped\r\n","stderr":"","stdoutHex":"6e6f7468696e6720746f20726573756d653a206e6f74207061757365642c20627265616b6572206e6f7420747269707065640d0a"}
+{"action":"resume readback","paused":false,"breaker":false}
+{"check":"none","verdict":"PASS"}
+{"check":"breaker","action":"begin"}
+{"seed":"state/breaker.json","bytes":62,"sample":"{\"reason\":\"environment failed\",\"since\":\"2026-11-12T10:00:00Z\"}"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"breaker cleared (environment failed)\r\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028656e7669726f6e6d656e74206661696c6564290d0a"}
+{"seed":"state/breaker.json","bytes":62,"sample":"{\"reason\":\"environment failed\",\"since\":\"2026-11-12T10:00:00Z\"}"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"breaker cleared (environment failed)\r\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028656e7669726f6e6d656e74206661696c6564290d0a"}
+{"action":"resume readback","paused":false,"breaker":false}
+{"check":"breaker","verdict":"PASS"}
+{"check":"corrupt","action":"begin"}
+{"seed":"state/breaker.json","bytes":4,"sample":"{bad"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"breaker cleared (breaker tripped)\r\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028627265616b65722074726970706564290d0a"}
+{"seed":"state/breaker.json","bytes":4,"sample":"{bad"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"breaker cleared (breaker tripped)\r\n","stderr":"","stdoutHex":"627265616b657220636c65617265642028627265616b65722074726970706564290d0a"}
+{"action":"resume readback","paused":false,"breaker":false}
+{"check":"corrupt","verdict":"PASS"}
+{"check":"both","action":"begin"}
+{"seed":"state/breaker.json","bytes":17,"sample":"{\"reason\":\"both\"}"}
+{"seed":"state/paused","bytes":2,"sample":"{}"}
+{"command":["python","-I","D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py","D:\\code\\software-factory.gh-3","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"pause lifted; breaker cleared (both)\r\n","stderr":"","stdoutHex":"7061757365206c69667465643b20627265616b657220636c65617265642028626f7468290d0a"}
+{"seed":"state/breaker.json","bytes":17,"sample":"{\"reason\":\"both\"}"}
+{"seed":"state/paused","bytes":2,"sample":"{}"}
+{"command":["C:\\Program Files\\nodejs\\node.exe","D:\\code\\software-factory.gh-3\\bin\\factory.js","resume"],"cwd":"D:\\code\\software-factory.gh-3","exit":0,"signal":null,"stdout":"pause lifted; breaker cleared (both)\r\n","stderr":"","stdoutHex":"7061757365206c69667465643b20627265616b657220636c65617265642028626f7468290d0a"}
+{"action":"resume readback","paused":false,"breaker":false}
+{"check":"both","verdict":"PASS"}
+{"criterion":"ac10","verdict":"PASS","failures":[],"finished":"2026-11-18T17:09:07.526Z"}

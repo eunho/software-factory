@@ -1,0 +1,5 @@
+{
+  "command": "git ls-files package-lock.json",
+  "stdout": "package-lock.json\n",
+  "exit": 0
+}

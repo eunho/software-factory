@@ -1,0 +1,32 @@
+{"criterion":"ac2","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","home":"/tmp/gh3-verify-ac2-OZWKnc","started":"2026-11-18T09:16:53.698Z"}
+{"check":"unknown empty","action":"begin"}
+{"config":{}}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","steps","--project","nope"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: none)\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","steps","--project","nope"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: none)\n","stdoutHex":""}
+{"check":"unknown empty","verdict":"PASS"}
+{"check":"unknown sorted","action":"begin"}
+{"config":{"projects":{"z":{},"a":{}}}}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","steps","--project","nope"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: a, z)\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","steps","--project","nope"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: unknown project 'nope' (known: a, z)\n","stdoutHex":""}
+{"check":"unknown sorted","verdict":"PASS"}
+{"check":"unknown agent","action":"begin"}
+{"config":{"steps":{"build":{"agent":"ghost"}}}}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: step 'build' names unknown agent 'ghost'\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: step 'build' names unknown agent 'ghost'\n","stdoutHex":""}
+{"check":"unknown agent","verdict":"PASS"}
+{"check":"invalid JSON","action":"begin"}
+{"config":"{"}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: /tmp/gh3-verify-ac2-OZWKnc/config.json: invalid JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: /tmp/gh3-verify-ac2-OZWKnc/config.json: invalid JSON: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n","stdoutHex":""}
+{"check":"invalid JSON","verdict":"PASS"}
+{"check":"nonobject","action":"begin"}
+{"config":"[]"}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: /tmp/gh3-verify-ac2-OZWKnc/config.json: expected a JSON object\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","steps"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: /tmp/gh3-verify-ac2-OZWKnc/config.json: expected a JSON object\n","stdoutHex":""}
+{"check":"nonobject","verdict":"PASS"}
+{"check":"malformed project","action":"begin"}
+{"config":{"projects":{"x":5}}}
+{"command":["python3","-I","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","project","list"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"Traceback (most recent call last):\n  File \"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/docs/sdlc/gh-3/prototype/pyfactory.py\", line 20, in <module>\n    sys.exit(cli.main(sys.argv[2:]))\n             ~~~~~~~~^^^^^^^^^^^^^^\n  File \"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/factory/cli.py\", line 942, in main\n    return int(func(args) or 0)\n               ~~~~^^^^^^\n  File \"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/factory/cli.py\", line 268, in cmd_project_list\n    entry = cfg.project_entry(config, name)\n  File \"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/factory/config.py\", line 165, in project_entry\n    if entry.get(\"path\"):\n       ^^^^^^^^^\nAttributeError: 'int' object has no attribute 'get'\n","stdoutHex":""}
+{"command":["/home/eunho/.local/node-v24/bin/node","/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01/bin/factory.js","project","list"],"cwd":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","exit":1,"signal":null,"stdout":"","stderr":"factory: project 'x' must be a JSON object, not 5\n","stdoutHex":""}
+{"check":"malformed project","verdict":"PASS"}
+{"criterion":"ac2","verdict":"PASS","failures":[],"finished":"2026-11-18T09:16:54.261Z"}

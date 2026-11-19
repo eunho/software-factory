@@ -1,0 +1,5 @@
+{"criterion":"ac16","platform":"linux","node":"v24.21.0","repo":"/home/eunho/sf-gh3-verify-2e649c57dbc86b34e24c46f98d12625598395c01","home":"/tmp/gh3-verify-ac16-yB5235","started":"2026-11-18T09:18:40.418Z"}
+{"check":"rules docs defaults and dependency contract","action":"begin"}
+{"action":"read docs, compare exact rule and JSON defaults, inspect package and lock","pkg":{"name":"software-factory","version":"0.1.0","private":true,"type":"module","engines":{"node":">=24"}},"lock":{"name":"software-factory","version":"0.1.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"software-factory","version":"0.1.0","engines":{"node":">=24"}}}}}
+{"check":"rules docs defaults and dependency contract","verdict":"PASS"}
+{"criterion":"ac16","verdict":"PASS","failures":[],"finished":"2026-11-18T09:18:40.422Z"}

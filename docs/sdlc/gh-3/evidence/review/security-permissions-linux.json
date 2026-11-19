@@ -1,0 +1,16 @@
+{
+  "head": "84b46e37f15401dbf81111eaa760ec6ee22a8e7e",
+  "platform": "linux",
+  "node": "v24.21.0",
+  "fixture": "synthetic credentials only",
+  "initialMode": "600",
+  "pythonSaveMode": "600",
+  "nodeProjectAddExit": 0,
+  "nodeSaveMode": "644",
+  "syntheticTokensPreserved": true,
+  "parentDirectoriesTraversable": true,
+  "groupReadable": true,
+  "otherUsersReadable": true,
+  "reproduced": true,
+  "tempHomeRemoved": true
+}

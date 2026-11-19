@@ -1,0 +1,518 @@
+{
+  "platform": "win32",
+  "root": "D:\\code\\software-factory.gh-3",
+  "home": "C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-extra-2vLiQd",
+  "log": [
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "add",
+        "__proto__",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project __proto__: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-extra-2vLiQd\\config.json\r\n",
+      "stdoutHex": "70726f6a656374205f5f70726f746f5f5f3a206f2f61707020617420443a5c636f64655c736f6674776172652d666163746f72792e67682d33202867697468756229202d3e20433a5c55736572735c65756e686f5c417070446174615c4c6f63616c5c54656d705c6768332d72322d65787472612d32764c6951645c636f6e6669672e6a736f6e0d0a",
+      "stderr": ""
+    },
+    {
+      "action": "read written config",
+      "name": "__proto__",
+      "config": {
+        "projects": {
+          "__proto__": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project    tracker  repo   path\r\n__proto__  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a65637420202020747261636b657220207265706f202020706174680d0a5f5f70726f746f5f5f20206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project    tracker  repo   path\r\n__proto__  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a65637420202020747261636b657220207265706f202020706174680d0a5f5f70726f746f5f5f20206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "__proto__",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project __proto__\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a656374205f5f70726f746f5f5f0d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project __proto__\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a656374205f5f70726f746f5f5f0d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "__proto__",
+      "args": [
+        "steps",
+        "--project",
+        "__proto__"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "add",
+        "constructor",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project constructor: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-extra-2vLiQd\\config.json\r\n",
+      "stdoutHex": "70726f6a65637420636f6e7374727563746f723a206f2f61707020617420443a5c636f64655c736f6674776172652d666163746f72792e67682d33202867697468756229202d3e20433a5c55736572735c65756e686f5c417070446174615c4c6f63616c5c54656d705c6768332d72322d65787472612d32764c6951645c636f6e6669672e6a736f6e0d0a",
+      "stderr": ""
+    },
+    {
+      "action": "read written config",
+      "name": "constructor",
+      "config": {
+        "projects": {
+          "constructor": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project      tracker  repo   path\r\nconstructor  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a656374202020202020747261636b657220207265706f202020706174680d0a636f6e7374727563746f7220206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project      tracker  repo   path\r\nconstructor  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a656374202020202020747261636b657220207265706f202020706174680d0a636f6e7374727563746f7220206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "constructor",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project constructor\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420636f6e7374727563746f720d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project constructor\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420636f6e7374727563746f720d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "constructor",
+      "args": [
+        "steps",
+        "--project",
+        "constructor"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "add",
+        "toString",
+        "--repo",
+        "o/app",
+        "--path",
+        "D:\\code\\software-factory.gh-3"
+      ],
+      "exit": 0,
+      "stdout": "project toString: o/app at D:\\code\\software-factory.gh-3 (github) -> C:\\Users\\eunho\\AppData\\Local\\Temp\\gh3-r2-extra-2vLiQd\\config.json\r\n",
+      "stdoutHex": "70726f6a65637420746f537472696e673a206f2f61707020617420443a5c636f64655c736f6674776172652d666163746f72792e67682d33202867697468756229202d3e20433a5c55736572735c65756e686f5c417070446174615c4c6f63616c5c54656d705c6768332d72322d65787472612d32764c6951645c636f6e6669672e6a736f6e0d0a",
+      "stderr": ""
+    },
+    {
+      "action": "read written config",
+      "name": "toString",
+      "config": {
+        "projects": {
+          "toString": {
+            "repo": "o/app",
+            "path": "D:\\code\\software-factory.gh-3",
+            "tracker": "github"
+          }
+        }
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project   tracker  repo   path\r\ntoString  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a656374202020747261636b657220207265706f202020706174680d0a746f537472696e6720206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "project",
+        "list"
+      ],
+      "exit": 0,
+      "stdout": "project   tracker  repo   path\r\ntoString  github   o/app  D:\\code\\software-factory.gh-3\r\n",
+      "stdoutHex": "70726f6a656374202020747261636b657220207265706f202020706174680d0a746f537472696e6720206769746875622020206f2f6170702020443a5c636f64655c736f6674776172652d666163746f72792e67682d330d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "toString",
+      "args": [
+        "project",
+        "list"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project toString\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420746f537472696e670d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "exit": 0,
+      "stdout": "risk medium, attempt 1, project toString\r\nstep    agent   model              effort  family\r\ntriage  claude  claude-opus-5-5    low     anthropic\r\ndefine  claude  claude-fable-5-2   medium  anthropic\r\nplan    claude  claude-fable-5-2   medium  anthropic\r\nbuild   claude  claude-opus-5-5    medium  anthropic\r\nverify  codex   gpt-6.1-sol        medium  openai\r\nreview  codex   gpt-6.1-sol        high    openai\r\nship    claude  claude-sonnet-5-5  medium  anthropic\r\nretro   claude  claude-opus-5-5    medium  anthropic\r\nanswer  codex   gpt-6.1-sol        medium  openai\r\n",
+      "stdoutHex": "7269736b206d656469756d2c20617474656d707420312c2070726f6a65637420746f537472696e670d0a73746570202020206167656e742020206d6f64656c20202020202020202020202020206566666f7274202066616d696c790d0a7472696167652020636c617564652020636c617564652d6f7075732d352d35202020206c6f772020202020616e7468726f7069630d0a646566696e652020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a706c616e20202020636c617564652020636c617564652d6661626c652d352d322020206d656469756d2020616e7468726f7069630d0a6275696c64202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a7665726966792020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a7265766965772020636f6465782020206770742d362e312d736f6c202020202020202068696768202020206f70656e61690d0a7368697020202020636c617564652020636c617564652d736f6e6e65742d352d3520206d656469756d2020616e7468726f7069630d0a726574726f202020636c617564652020636c617564652d6f7075732d352d35202020206d656469756d2020616e7468726f7069630d0a616e737765722020636f6465782020206770742d362e312d736f6c20202020202020206d656469756d20206f70656e61690d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare readback",
+      "name": "toString",
+      "args": [
+        "steps",
+        "--project",
+        "toString"
+      ],
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "café",
+      "emitted": {
+        "at": "2026-11-18T17:10:11Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "café",
+        "host": "verifyhost",
+        "message": "factory: app info: café"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T17:10:11Z  factory: app info: caf�\r\n",
+      "stdoutHex": "323032362d31312d31385431373a31303a31315a2020666163746f72793a2061707020696e666f3a20636166e90d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T17:10:11Z  factory: app info: caf�\r\n",
+      "stdoutHex": "323032362d31312d31385431373a31303a31315a2020666163746f72793a2061707020696e666f3a20636166e90d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "café",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "€",
+      "emitted": {
+        "at": "2026-11-18T17:10:11Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "€",
+        "host": "verifyhost",
+        "message": "factory: app info: €"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T17:10:11Z  factory: app info: �\r\n",
+      "stdoutHex": "323032362d31312d31385431373a31303a31315a2020666163746f72793a2061707020696e666f3a20800d0a",
+      "stderr": ""
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events"
+      ],
+      "exit": 0,
+      "stdout": "2026-11-18T17:10:11Z  factory: app info: �\r\n",
+      "stdoutHex": "323032362d31312d31385431373a31303a31315a2020666163746f72793a2061707020696e666f3a20800d0a",
+      "stderr": ""
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "€",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "한글",
+      "emitted": {
+        "at": "2026-11-18T17:10:11Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "한글",
+        "host": "verifyhost",
+        "message": "factory: app info: 한글"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stdoutHex": "",
+      "stderr": "factory: 'charmap' codec can't encode character '\\ud55c'\r\n"
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stdoutHex": "",
+      "stderr": "Traceback (most recent call last):\r\n  File \"D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py\", line 20, in <module>\r\n    sys.exit(cli.main(sys.argv[2:]))\r\n             ~~~~~~~~^^^^^^^^^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 942, in main\r\n    return int(func(args) or 0)\r\n               ~~~~^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 624, in cmd_events\r\n    show(record)\r\n    ~~~~^^^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 621, in show\r\n    print(f\"{record.get('at', '')}  {record.get('message') or events.message(record)}\", flush=True)\r\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\eunho\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\encodings\\cp1252.py\", line 19, in encode\r\n    return codecs.charmap_encode(input,self.errors,encoding_table)[0]\r\n           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nUnicodeEncodeError: 'charmap' codec can't encode characters in position 41-42: character maps to <undefined>\r\n"
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "한글",
+      "sameExit": true,
+      "sameStdout": true
+    },
+    {
+      "action": "emit public event with unicode",
+      "detail": "中文",
+      "emitted": {
+        "at": "2026-11-18T17:10:11Z",
+        "event": "info",
+        "project": "app",
+        "ticket": null,
+        "detail": "中文",
+        "host": "verifyhost",
+        "message": "factory: app info: 中文"
+      }
+    },
+    {
+      "impl": "node",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\code\\software-factory.gh-3\\bin\\factory.js",
+        "events"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stdoutHex": "",
+      "stderr": "factory: 'charmap' codec can't encode character '\\u4e2d'\r\n"
+    },
+    {
+      "impl": "python",
+      "command": [
+        "python",
+        "-I",
+        "D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py",
+        "D:\\code\\software-factory.gh-3",
+        "events"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stdoutHex": "",
+      "stderr": "Traceback (most recent call last):\r\n  File \"D:\\code\\software-factory.gh-3\\docs\\sdlc\\gh-3\\prototype\\pyfactory.py\", line 20, in <module>\r\n    sys.exit(cli.main(sys.argv[2:]))\r\n             ~~~~~~~~^^^^^^^^^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 942, in main\r\n    return int(func(args) or 0)\r\n               ~~~~^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 624, in cmd_events\r\n    show(record)\r\n    ~~~~^^^^^^^^\r\n  File \"D:\\code\\software-factory.gh-3\\factory\\cli.py\", line 621, in show\r\n    print(f\"{record.get('at', '')}  {record.get('message') or events.message(record)}\", flush=True)\r\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\eunho\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\encodings\\cp1252.py\", line 19, in encode\r\n    return codecs.charmap_encode(input,self.errors,encoding_table)[0]\r\n           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nUnicodeEncodeError: 'charmap' codec can't encode characters in position 41-42: character maps to <undefined>\r\n"
+    },
+    {
+      "action": "compare Unicode",
+      "detail": "中文",
+      "sameExit": true,
+      "sameStdout": true
+    }
+  ],
+  "failures": []
+}

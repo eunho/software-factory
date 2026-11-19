@@ -1,0 +1,67 @@
+{
+  "pinnedBase": "3cdc6b52ff9ee49b46b088f5c054d6b8618025a6",
+  "pinnedHead": "84b46e37f15401dbf81111eaa760ec6ee22a8e7e",
+  "productHead": "e93a678",
+  "run": "review-gh3-a1-t66",
+  "status": "fail",
+  "next": "build",
+  "axes": [
+    "docs/sdlc/gh-3/evidence/review/spec.md",
+    "docs/sdlc/gh-3/evidence/review/standards.md",
+    "docs/sdlc/gh-3/evidence/review/correctness.md",
+    "docs/sdlc/gh-3/evidence/review/security.md",
+    "docs/sdlc/gh-3/evidence/review/simplicity.md"
+  ],
+  "reviewFindings": 13,
+  "blockers": [
+    "r1",
+    "r3",
+    "r8",
+    "r9"
+  ],
+  "majors": [],
+  "minorFollowups": [
+    "r2",
+    "r4",
+    "r5",
+    "r6",
+    "r7",
+    "r10",
+    "r11",
+    "r12",
+    "r13"
+  ],
+  "earlierFindingsClosed": [
+    "v1",
+    "v2",
+    "v3",
+    "v4"
+  ],
+  "evidencePathsExist": true,
+  "productBoundaryCommand": [
+    "git",
+    "diff",
+    "--name-only",
+    "84b46e3",
+    "--",
+    ".",
+    ":!docs/sdlc/gh-3"
+  ],
+  "productFilesChanged": [],
+  "mandatoryGate": {
+    "command": [
+      "C:/Program Files/Git/bin/bash.exe",
+      "-c",
+      "bash scripts/test.sh"
+    ],
+    "exit": 0,
+    "nodeTests": 108,
+    "passed": 106,
+    "failed": 0,
+    "platformSkips": 2,
+    "python": "skipped on native Windows; prior unchanged Linux product proof retained"
+  },
+  "questions": [],
+  "realCredentialsUsedInProbes": false,
+  "decisionAudit": "New review rows point to the current run/status, existing repro/report files and final review; no product assumption silently adopted."
+}
