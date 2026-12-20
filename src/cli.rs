@@ -1,0 +1,1393 @@
+use crate::checks;
+use crate::hub::{self, HubOptions};
+use crate::queue::{self, NewQueueItem};
+use crate::sdlc;
+use crate::service;
+use crate::skills;
+use crate::specs;
+use crate::state::{self, FactoryPaths};
+use crate::supervise;
+use crate::tickets;
+use crate::util::truncate_chars;
+use anyhow::{anyhow, Result};
+use clap::{Parser, Subcommand};
+use serde::Serialize;
+use serde_json::json;
+use std::fs;
+use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "factory",
+    version,
+    about = "SDLC Software Factory: a persistent coding-agent team for your repository",
+    subcommand_required = true,
+    arg_required_else_help = true
+)]
+pub struct Cli {
+    #[arg(long, global = true, help = "Print JSON output where supported")]
+    pub json: bool,
+    #[arg(long, global = true, help = "Factory instance name")]
+    pub instance: Option<String>,
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Check tools, install bundled skills, and prepare the factory home
+    Setup {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Inspect health, skills, specs, tools, and config
+    Doctor {
+        #[arg(long)]
+        strict: bool,
+    },
+    /// List, show, or install bundled skills
+    Skills {
+        #[command(subcommand)]
+        command: SkillsCommand,
+    },
+    /// Read the bundled context library (skills)
+    Context {
+        #[command(subcommand)]
+        command: ContextCommand,
+    },
+    /// List, show, preview, or validate factory specs
+    Specs {
+        #[command(subcommand)]
+        command: SpecsCommand,
+    },
+    /// List, show, or validate agent specs
+    Agents {
+        #[command(subcommand)]
+        command: AgentsCommand,
+    },
+    /// Start a factory team in a repository
+    Up {
+        /// Factory spec name or path (default: sdlc-factory)
+        spec: Option<String>,
+        /// Repository directory for the seats
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        /// Instance name (default: spec name)
+        #[arg(long)]
+        name: Option<String>,
+        /// Print the plan without writing files or starting tmux
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Stop a factory instance, keeping queue and tickets
+    Down {
+        name: Option<String>,
+        /// Stop even when claimed queue items exist and release their custody
+        #[arg(long)]
+        force: bool,
+    },
+    /// List factory instances and seats
+    Ps {
+        /// Show one row per seat with session liveness
+        #[arg(long)]
+        nodes: bool,
+    },
+    /// Type a message into a live seat terminal
+    Send {
+        address: String,
+        #[arg(required = true)]
+        message: Vec<String>,
+    },
+    /// Report the calling seat, instance, and queue depth
+    Whoami {
+        #[arg(long)]
+        seat: Option<String>,
+    },
+    /// Durable work queue: create, list, show, claim, complete, block, handoff
+    Queue {
+        #[command(subcommand)]
+        command: QueueCommand,
+    },
+    /// Local tickets: list, show, state, category
+    Ticket {
+        #[command(subcommand)]
+        command: TicketCommand,
+    },
+    /// File an idea as a local ticket and queue triage
+    Add {
+        idea: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+    },
+    /// Queue the next due SDLC phase for a ticket
+    Advance {
+        ticket: String,
+        /// Queue even when the status has not changed since the last advance
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show the next due phase without changing anything
+    Route { ticket: String },
+    /// Record an answer verbatim and resume the blocked phase
+    Answer {
+        ticket: String,
+        #[arg(long)]
+        author: Option<String>,
+        /// Mark the answer as the factory's answer for the operator
+        #[arg(long)]
+        factory: bool,
+        #[arg(required = true)]
+        text: Vec<String>,
+    },
+    /// Run the deterministic gate (typecheck, lint, test) in a repository
+    Gate {
+        ticket: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Write docs/sdlc/config.json from detected repo commands (never commits)
+    Init { path: Option<PathBuf> },
+    /// Run the read-only hub and the ticket dispatcher loop
+    Serve {
+        #[arg(long)]
+        host: Option<String>,
+        #[arg(long)]
+        port: Option<u16>,
+        /// Run one dispatch tick, print the result, and exit
+        #[arg(long)]
+        once: bool,
+    },
+    /// Background hub lifecycle
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+    /// Print recent event lines
+    Events {
+        #[arg(short = 'n', long = "lines", default_value_t = 30)]
+        lines: usize,
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Print a terminal summary of instances, queues, and attention items
+    Status,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SkillsCommand {
+    List,
+    Show {
+        name: String,
+    },
+    Install {
+        /// Overwrite managed or conflicting skill directories
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ContextCommand {
+    List,
+    Get { reference: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SpecsCommand {
+    List,
+    Show { name: String },
+    Preview { name: String },
+    Validate { path: PathBuf },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AgentsCommand {
+    List,
+    Show { name: String },
+    Validate { path: PathBuf },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum QueueCommand {
+    Create {
+        #[arg(long)]
+        destination: String,
+        #[arg(long)]
+        summary: Option<String>,
+        #[arg(long)]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+        #[arg(long)]
+        ticket: Option<String>,
+        #[arg(long)]
+        phase: Option<String>,
+        #[arg(long = "context")]
+        context: Vec<String>,
+    },
+    List {
+        #[arg(long)]
+        destination: Option<String>,
+        #[arg(long)]
+        status: Option<String>,
+    },
+    Show {
+        id: String,
+    },
+    Claim {
+        id: String,
+        #[arg(long)]
+        by: Option<String>,
+    },
+    Complete {
+        id: String,
+        #[arg(long)]
+        outcome: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+    },
+    Fail {
+        id: String,
+        #[arg(long)]
+        outcome: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+    },
+    Block {
+        id: String,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        on: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+    },
+    Handoff {
+        id: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+    },
+    Transitions {
+        id: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TicketCommand {
+    List,
+    Show {
+        ticket: String,
+    },
+    State {
+        ticket: String,
+        state: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    Category {
+        ticket: String,
+        category: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DaemonCommand {
+    Start,
+    Stop,
+    Status,
+}
+
+fn auto_install_enabled(command: &Commands) -> bool {
+    if let Ok(value) = std::env::var("FACTORY_SKILLS_AUTO") {
+        if matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        ) {
+            return false;
+        }
+    }
+    !matches!(
+        command,
+        Commands::Skills { .. }
+            | Commands::Context { .. }
+            | Commands::Specs { .. }
+            | Commands::Agents { .. }
+            | Commands::Daemon {
+                command: DaemonCommand::Stop | DaemonCommand::Status
+            }
+    )
+}
+
+fn auto_install(paths: &FactoryPaths) {
+    match skills::ensure_installed(paths, false) {
+        Ok(report) if !report.already_current => {
+            eprintln!(
+                "skills: installed {} bundled skills for Claude Code and Codex",
+                report.installed.len()
+            );
+            if !report.skipped.is_empty() {
+                eprintln!(
+                    "skills: skipped existing unmanaged skills: {}",
+                    report.skipped.join(", ")
+                );
+            }
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("warning: could not install bundled skills: {error}"),
+    }
+}
+
+fn output_json<T: Serialize>(value: &T) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+fn resolve_instance(paths: &FactoryPaths, explicit: Option<&str>) -> Result<String> {
+    state::resolve_instance(paths, explicit)
+}
+
+fn print_advance(result: &sdlc::AdvanceResult) {
+    let mut detail = String::new();
+    if let Some(phase) = &result.phase {
+        detail.push_str(&format!(" {phase}"));
+    }
+    if let Some(seat) = &result.seat {
+        detail.push_str(&format!(" -> {seat}"));
+    }
+    if let Some(item) = &result.queue_item {
+        detail.push_str(&format!(" [{item}]"));
+    }
+    println!(
+        "{} {}:{} ({})",
+        result.ticket, result.action, detail, result.reason
+    );
+}
+
+pub fn run(cli: Cli) -> Result<i32> {
+    let Cli {
+        json,
+        instance,
+        command,
+    } = cli;
+    let paths = FactoryPaths::discover()?;
+    if auto_install_enabled(&command) {
+        auto_install(&paths);
+    }
+    match command {
+        Commands::Setup { dry_run } => {
+            let report = checks::setup(&paths, dry_run)?;
+            if json {
+                output_json(&report)?;
+            } else {
+                print!("{}", checks::print_report(&report));
+            }
+            Ok(if report.ok { 0 } else { 1 })
+        }
+        Commands::Doctor { strict } => {
+            let report = checks::doctor(&paths, strict)?;
+            if json {
+                output_json(&report)?;
+            } else {
+                print!("{}", checks::print_report(&report));
+            }
+            Ok(if report.ok { 0 } else { 1 })
+        }
+        Commands::Skills { command } => match command {
+            SkillsCommand::List => {
+                let list = skills::bundled_skills()?;
+                if json {
+                    let items: Vec<_> = list
+                        .iter()
+                        .map(|skill| {
+                            json!({
+                                "name": skill.name,
+                                "description": skill.description,
+                                "files": skill.files.len(),
+                                "path": format!("skills/{}/SKILL.md", skill.dir),
+                            })
+                        })
+                        .collect();
+                    output_json(&items)?;
+                } else {
+                    for skill in &list {
+                        println!(
+                            "{:<30} {}",
+                            skill.name,
+                            truncate_chars(skill.description.lines().next().unwrap_or(""), 86)
+                        );
+                    }
+                }
+                Ok(0)
+            }
+            SkillsCommand::Show { name } => {
+                let skill = skills::find_skill(&name)?;
+                if json {
+                    output_json(&json!({
+                        "name": skill.name,
+                        "description": skill.description,
+                        "path": format!("skills/{}/SKILL.md", skill.dir),
+                        "files": skill.files.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+                        "content": skill.skill_md().unwrap_or(""),
+                    }))?;
+                } else {
+                    print!("{}", skill.skill_md().unwrap_or(""));
+                }
+                Ok(0)
+            }
+            SkillsCommand::Install { force } => {
+                let report = skills::ensure_installed(&paths, force)?;
+                if json {
+                    output_json(&report)?;
+                } else if report.already_current {
+                    println!(
+                        "bundled skills are current (version {}, {} skills)",
+                        report.version, report.total
+                    );
+                } else {
+                    println!(
+                        "installed {} bundled skills (version {}) into:",
+                        report.installed.len(),
+                        report.version
+                    );
+                    for target in &report.targets {
+                        println!("  {target}");
+                    }
+                    if !report.skipped.is_empty() {
+                        println!(
+                            "skipped existing unmanaged skills: {}",
+                            report.skipped.join(", ")
+                        );
+                    }
+                }
+                Ok(0)
+            }
+        },
+        Commands::Context { command } => match command {
+            ContextCommand::List => {
+                let list = skills::bundled_skills()?;
+                if json {
+                    let items: Vec<_> = list
+                        .iter()
+                        .map(|skill| {
+                            json!({
+                                "ref": format!("skills/{}", skill.dir),
+                                "name": skill.name,
+                                "description": skill.description,
+                            })
+                        })
+                        .collect();
+                    output_json(&items)?;
+                } else {
+                    for skill in &list {
+                        println!("skills/{:<28} {}", skill.dir, skill.name);
+                    }
+                }
+                Ok(0)
+            }
+            ContextCommand::Get { reference } => {
+                let skill = skills::find_skill(&reference)?;
+                if json {
+                    output_json(&json!({
+                        "ref": format!("skills/{}", skill.dir),
+                        "name": skill.name,
+                        "description": skill.description,
+                        "content": skill.skill_md().unwrap_or(""),
+                    }))?;
+                } else {
+                    print!("{}", skill.skill_md().unwrap_or(""));
+                }
+                Ok(0)
+            }
+        },
+        Commands::Specs { command } => match command {
+            SpecsCommand::List => {
+                let list = specs::list_factory_specs(&paths)?;
+                if json {
+                    output_json(&list)?;
+                } else {
+                    for item in &list {
+                        println!(
+                            "{:<18} {:<8} {:<5} {}",
+                            item.name,
+                            item.source,
+                            item.seats
+                                .map(|n| n.to_string())
+                                .unwrap_or_else(|| "-".to_string()),
+                            truncate_chars(&item.description, 72)
+                        );
+                    }
+                }
+                Ok(0)
+            }
+            SpecsCommand::Show { name } => {
+                let factory = specs::load_factory_spec(Some(&name), &paths)?;
+                if json {
+                    output_json(&json!({
+                        "name": factory.spec.name,
+                        "summary": factory.spec.summary,
+                        "source": factory.origin.manifest_name(),
+                        "reference": factory.reference,
+                        "spec": factory.spec,
+                    }))?;
+                } else {
+                    print!("{}", factory.manifest);
+                }
+                Ok(0)
+            }
+            SpecsCommand::Preview { name } => {
+                let factory = specs::load_factory_spec(Some(&name), &paths)?;
+                let errors = specs::validate_factory(&factory, &paths);
+                if json {
+                    let seats = specs::resolve_all_seats(&factory, &paths).unwrap_or_default();
+                    output_json(&json!({
+                        "name": factory.spec.name,
+                        "summary": factory.spec.summary,
+                        "source": factory.origin.manifest_name(),
+                        "reference": factory.reference,
+                        "seats": seats.iter().map(|seat| json!({
+                            "address": seat.local_address(),
+                            "pod": seat.pod,
+                            "member": seat.member.id,
+                            "runtime": seat.runtime,
+                            "model": seat.member.model,
+                            "policy": seat.member.policy.as_deref().unwrap_or("default"),
+                            "skills": seat.skills,
+                        })).collect::<Vec<_>>(),
+                        "errors": errors,
+                    }))?;
+                } else {
+                    print!("{}", specs::preview_factory(&factory, &paths)?);
+                }
+                Ok(if errors.is_empty() { 0 } else { 1 })
+            }
+            SpecsCommand::Validate { path } => {
+                let factory = specs::load_factory_spec(Some(&path.display().to_string()), &paths)?;
+                let errors = specs::validate_factory(&factory, &paths);
+                if json {
+                    output_json(
+                        &json!({"ok": errors.is_empty(), "name": factory.spec.name, "errors": errors}),
+                    )?;
+                } else if errors.is_empty() {
+                    println!("ok: {} ({})", factory.spec.name, factory.reference);
+                } else {
+                    for error in &errors {
+                        println!("error: {error}");
+                    }
+                }
+                Ok(if errors.is_empty() { 0 } else { 1 })
+            }
+        },
+        Commands::Agents { command } => match command {
+            AgentsCommand::List => {
+                let list = specs::list_agent_specs(&paths)?;
+                if json {
+                    output_json(&list)?;
+                } else {
+                    for item in &list {
+                        println!(
+                            "{:<24} {:<8} {}",
+                            item.name,
+                            item.source,
+                            truncate_chars(&item.description, 76)
+                        );
+                    }
+                }
+                Ok(0)
+            }
+            AgentsCommand::Show { name } => {
+                let agent = specs::load_agent_by_name(&name, &paths)?;
+                if json {
+                    output_json(&json!({
+                        "name": agent.spec.name,
+                        "description": agent.spec.description,
+                        "runtime": agent.spec.defaults.runtime,
+                        "reference": agent.reference,
+                        "profiles": agent.spec.profiles.keys().collect::<Vec<_>>(),
+                        "spec": agent.spec,
+                    }))?;
+                } else {
+                    print!("{}", agent.manifest);
+                }
+                Ok(0)
+            }
+            AgentsCommand::Validate { path } => {
+                let agent = specs::load_agent_file(&path)?;
+                let errors = specs::validate_loaded_agent_file(&agent);
+                if json {
+                    output_json(
+                        &json!({"ok": errors.is_empty(), "name": agent.spec.name, "errors": errors}),
+                    )?;
+                } else if errors.is_empty() {
+                    println!("ok: {} ({})", agent.spec.name, agent.reference);
+                } else {
+                    for error in &errors {
+                        println!("error: {error}");
+                    }
+                }
+                Ok(if errors.is_empty() { 0 } else { 1 })
+            }
+        },
+        Commands::Up {
+            spec,
+            cwd,
+            name,
+            dry_run,
+        } => {
+            let report = supervise::up(
+                &paths,
+                supervise::UpOptions {
+                    spec,
+                    cwd,
+                    name: name.or(instance),
+                    dry_run,
+                },
+            )?;
+            if json {
+                output_json(&report)?;
+            } else {
+                println!(
+                    "factory: {} ({}){}",
+                    report.instance,
+                    report.status,
+                    if report.dry_run { " [dry-run]" } else { "" }
+                );
+                println!("cwd: {}", report.cwd);
+                for seat in &report.seats {
+                    println!(
+                        "  {:<32} {:<12} policy={:<11} yolo={:<5} {:<8} {}",
+                        seat.address,
+                        seat.runtime,
+                        seat.policy,
+                        if seat.yolo { "yes" } else { "no" },
+                        seat.status,
+                        seat.session
+                    );
+                    if report.dry_run {
+                        println!("    command: {}", seat.command);
+                        println!("    startup: {}", seat.startup_path);
+                    }
+                    if let Some(error) = &seat.error {
+                        eprintln!("    error: {error}");
+                    }
+                }
+                for error in &report.errors {
+                    eprintln!("seat failed: {error}");
+                }
+                if report.dry_run {
+                    println!("dry run: nothing was written and no session was started");
+                }
+            }
+            Ok(if report.dry_run || report.status == "running" {
+                0
+            } else {
+                1
+            })
+        }
+        Commands::Down { name, force } => {
+            let report = supervise::down(&paths, name.or(instance).as_deref(), force)?;
+            if json {
+                output_json(&report)?;
+            } else {
+                println!(
+                    "factory: {} {} ({} sessions stopped, {} missing)",
+                    report.instance,
+                    report.status,
+                    report.sessions_stopped.len(),
+                    report.sessions_missing.len()
+                );
+                if !report.released_claims.is_empty() {
+                    println!("released claims: {}", report.released_claims.join(", "));
+                }
+            }
+            Ok(0)
+        }
+        Commands::Ps { nodes } => {
+            let report = supervise::ps(&paths, instance.as_deref())?;
+            if json {
+                output_json(&report)?;
+            } else {
+                print!("{}", supervise::format_ps(&report, nodes));
+            }
+            Ok(0)
+        }
+        Commands::Send { address, message } => {
+            let text = message.join(" ");
+            let report = supervise::send(&paths, &address, &text)?;
+            if json {
+                output_json(&report)?;
+            } else {
+                println!("sent to {} ({})", report.seat, report.session);
+            }
+            Ok(0)
+        }
+        Commands::Whoami { seat } => {
+            let report = supervise::whoami(&paths, seat.as_deref())?;
+            if json {
+                output_json(&report)?;
+            } else {
+                println!("seat: {}", report.seat);
+                println!("instance: {}", report.instance);
+                println!("cwd: {}", report.cwd);
+                println!("live: {}", if report.live { "yes" } else { "no" });
+                println!(
+                    "queue: {} queued, {} claimed, {} blocked",
+                    report.queued, report.claimed, report.blocked
+                );
+                println!("skills: {}", report.skills.join(", "));
+            }
+            Ok(0)
+        }
+        Commands::Queue { command } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            run_queue(&paths, &inst, command, json)
+        }
+        Commands::Ticket { command } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            run_ticket(&paths, &inst, command, json)
+        }
+        Commands::Add { idea, title, repo } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let (ticket, item) =
+                tickets::ticket_add(&paths, &inst, title.as_deref(), &idea, repo.as_deref())?;
+            let _ = supervise::nudge_item(&paths, &inst, &item.destination, &item.id);
+            if json {
+                output_json(&json!({"ticket": ticket, "queue_item": item}))?;
+            } else {
+                println!(
+                    "filed {} -> {} for triage ({})",
+                    ticket.reference(),
+                    inst,
+                    item.id
+                );
+                println!("state: {}", ticket.state);
+            }
+            Ok(0)
+        }
+        Commands::Advance { ticket, force } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let result = sdlc::advance_ticket(&paths, &inst, &ticket, force)?;
+            if json {
+                output_json(&result)?;
+            } else {
+                print_advance(&result);
+            }
+            Ok(0)
+        }
+        Commands::Route { ticket } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let (ticket_obj, route, status) = sdlc::route_for_ticket(&paths, &inst, &ticket)?;
+            if json {
+                output_json(&json!({
+                    "ticket": ticket_obj.reference(),
+                    "ticket_state": ticket_obj.state,
+                    "route": route.label(),
+                    "phase": route.phase(),
+                    "seat_role": route.seat_role(),
+                    "reason": route.reason,
+                    "status": status,
+                }))?;
+            } else {
+                println!(
+                    "{}: {} -> seat role '{}' (ticket state: {})",
+                    ticket_obj.reference(),
+                    route.label(),
+                    route.seat_role(),
+                    ticket_obj.state
+                );
+            }
+            Ok(0)
+        }
+        Commands::Answer {
+            ticket,
+            author,
+            factory,
+            text,
+        } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let answer_text = text.join(" ");
+            let default_author = std::env::var("USER").unwrap_or_else(|_| "operator".to_string());
+            let (answer_path, result) = sdlc::answer_and_advance(
+                &paths,
+                &inst,
+                &ticket,
+                &answer_text,
+                Some(author.as_deref().unwrap_or(&default_author)),
+                factory,
+            )?;
+            if json {
+                output_json(&json!({
+                    "answer_file": answer_path.display().to_string(),
+                    "advance": result,
+                }))?;
+            } else {
+                println!("answer recorded: {}", answer_path.display());
+                print_advance(&result);
+            }
+            Ok(0)
+        }
+        Commands::Gate { ticket, dir } => {
+            let repo = if let Some(dir) = dir {
+                dir
+            } else if let Some(reference) = &ticket {
+                let inst = resolve_instance(&paths, instance.as_deref())?;
+                let ticket_obj = tickets::load_ticket(&paths, &inst, reference)?;
+                PathBuf::from(ticket_obj.repo)
+            } else {
+                std::env::current_dir()?
+            };
+            let result = sdlc::run_gate(&paths, &repo, ticket.as_deref())?;
+            if json {
+                output_json(&result)?;
+            } else {
+                if result.checks.is_empty() {
+                    println!("gate: no commands configured in docs/sdlc/config.json");
+                }
+                for check in &result.checks {
+                    println!(
+                        "gate {:<10} {:<5} exit={} {}",
+                        check.name,
+                        if check.passed { "pass" } else { "fail" },
+                        check
+                            .exit_code
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        check.command
+                    );
+                    if let Some(evidence) = &check.evidence {
+                        println!("  evidence: {evidence}");
+                    }
+                }
+                println!(
+                    "gate: {}",
+                    if result.passed {
+                        "pass"
+                    } else {
+                        "fail (status routes to build)"
+                    }
+                );
+            }
+            Ok(if result.passed { 0 } else { 1 })
+        }
+        Commands::Init { path } => {
+            let repo = path.unwrap_or(std::env::current_dir()?);
+            let result = sdlc::init_project(&repo)?;
+            if json {
+                output_json(&result)?;
+            } else {
+                println!(
+                    "{} {}",
+                    result.path,
+                    if result.created {
+                        "created"
+                    } else {
+                        "already exists"
+                    }
+                );
+                for note in &result.notes {
+                    println!("- {note}");
+                }
+                if !result.config.commands.is_empty() {
+                    println!("commands:");
+                    for (name, command) in &result.config.commands {
+                        println!("  {name}: {command}");
+                    }
+                }
+            }
+            Ok(0)
+        }
+        Commands::Serve { host, port, once } => {
+            match hub::serve(&paths, HubOptions { host, port, once })? {
+                Some(report) => {
+                    if json {
+                        output_json(&report)?;
+                    } else {
+                        println!(
+                            "tick: {} instances, {} tickets, {} advanced, {} errors",
+                            report.instances,
+                            report.tickets,
+                            report.queued.len(),
+                            report.errors.len()
+                        );
+                        for error in &report.errors {
+                            eprintln!("tick error: {error}");
+                        }
+                    }
+                    Ok(0)
+                }
+                None => Ok(0),
+            }
+        }
+        Commands::Daemon { command } => match command {
+            DaemonCommand::Start => {
+                let status = service::daemon_start(&paths)?;
+                if json {
+                    output_json(&status)?;
+                } else {
+                    println!(
+                        "hub started: {} (pid {})",
+                        status.url,
+                        status
+                            .pid
+                            .map(|pid| pid.to_string())
+                            .unwrap_or_else(|| "?".to_string())
+                    );
+                    println!("log: {}", status.log);
+                }
+                Ok(0)
+            }
+            DaemonCommand::Stop => {
+                let status = service::daemon_stop(&paths)?;
+                if json {
+                    output_json(&status)?;
+                } else if status.running {
+                    println!("hub is still running (pid {:?})", status.pid);
+                } else {
+                    println!("hub stopped");
+                }
+                Ok(if status.running { 1 } else { 0 })
+            }
+            DaemonCommand::Status => {
+                let status = service::daemon_status(&paths)?;
+                if json {
+                    output_json(&status)?;
+                } else {
+                    println!("running: {}", if status.running { "yes" } else { "no" });
+                    if let Some(pid) = status.pid {
+                        println!("pid: {pid}");
+                    }
+                    println!("url: {}", status.url);
+                    println!("reachable: {}", if status.reachable { "yes" } else { "no" });
+                    println!("log: {}", status.log);
+                }
+                Ok(if status.running { 0 } else { 1 })
+            }
+        },
+        Commands::Events { lines, follow } => run_events(&paths, lines, follow, json),
+        Commands::Status => {
+            let board = hub::build_board(&paths)?;
+            if json {
+                output_json(&board)?;
+            } else {
+                println!(
+                    "{} {} on {} (YOLO default: on)",
+                    board.product, board.version, board.machine
+                );
+                if board.instances.is_empty() {
+                    println!("no factory instances; run `factory up`");
+                }
+                for inst in &board.instances {
+                    println!(
+                        "{}: {} in {} | queue {} queued, {} claimed, {} blocked, {} done | tickets {} total, {} done",
+                        inst.name,
+                        inst.status,
+                        inst.cwd,
+                        inst.queue.queued,
+                        inst.queue.claimed,
+                        inst.queue.blocked,
+                        inst.queue.done,
+                        inst.tickets.total,
+                        inst.tickets.done
+                    );
+                }
+                if !board.attention.is_empty() {
+                    println!("needs a person:");
+                    for item in &board.attention {
+                        println!(
+                            "  {} {} {} {}",
+                            item.id,
+                            item.ticket.as_deref().unwrap_or("-"),
+                            item.destination,
+                            item.summary
+                        );
+                    }
+                }
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn run_queue(
+    paths: &FactoryPaths,
+    instance: &str,
+    command: QueueCommand,
+    json: bool,
+) -> Result<i32> {
+    match command {
+        QueueCommand::Create {
+            destination,
+            summary,
+            body,
+            body_file,
+            ticket,
+            phase,
+            context,
+        } => {
+            let summary = summary
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| anyhow!("queue create needs --summary"))?;
+            let item = queue::create_item(
+                paths,
+                instance,
+                NewQueueItem {
+                    destination,
+                    summary,
+                    body,
+                    body_file: body_file.map(|path| path.display().to_string()),
+                    source: Some("cli".to_string()),
+                    ticket,
+                    phase,
+                    context,
+                },
+            )?;
+            let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);
+            if json {
+                output_json(&item)?;
+            } else {
+                println!(
+                    "created {} -> {} ({})",
+                    item.id, item.destination, item.status
+                );
+            }
+            Ok(0)
+        }
+        QueueCommand::List {
+            destination,
+            status,
+        } => {
+            let items =
+                queue::list_items(paths, instance, destination.as_deref(), status.as_deref())?;
+            if json {
+                output_json(&items)?;
+            } else if items.is_empty() {
+                println!("no queue items");
+            } else {
+                for item in &items {
+                    println!(
+                        "{}\t{:<8}\t{:<30}\t{:<8}\t{}",
+                        item.id,
+                        item.status.to_string(),
+                        item.destination,
+                        item.phase.as_deref().unwrap_or("-"),
+                        item.summary
+                    );
+                }
+            }
+            Ok(0)
+        }
+        QueueCommand::Show { id } => {
+            let item = queue::get_item(paths, instance, &id)?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!("id: {}", item.id);
+                println!("status: {}", item.status);
+                println!("destination: {}", item.destination);
+                println!("summary: {}", item.summary);
+                if let Some(ticket) = &item.ticket {
+                    println!("ticket: {ticket}");
+                }
+                if let Some(phase) = &item.phase {
+                    println!("phase: {phase}");
+                }
+                if let Some(claimed) = &item.claimed_by {
+                    println!("claimed_by: {claimed}");
+                }
+                if let Some(reason) = &item.blocked_reason {
+                    println!("blocked_reason: {reason}");
+                }
+                if let Some(on) = &item.blocked_on {
+                    println!("blocked_on: {on}");
+                }
+                if let Some(outcome) = &item.outcome {
+                    println!("outcome: {outcome}");
+                }
+                if let Some(file) = &item.body_file {
+                    println!("body_file: {file}");
+                }
+                if let Some(body) = &item.body {
+                    println!("body:\n{body}");
+                }
+                for context in &item.context {
+                    println!("context: {context}");
+                }
+                println!("history:");
+                for event in &item.history {
+                    println!(
+                        "  {} {} {} -> {} {}",
+                        event.at,
+                        event.actor,
+                        event.from,
+                        event.to,
+                        event.note.as_deref().unwrap_or("")
+                    );
+                }
+            }
+            Ok(0)
+        }
+        QueueCommand::Claim { id, by } => {
+            let item = queue::claim_item(paths, instance, &id, by.as_deref())?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!(
+                    "claimed {} by {}",
+                    item.id,
+                    item.claimed_by.as_deref().unwrap_or("?")
+                );
+            }
+            Ok(0)
+        }
+        QueueCommand::Complete { id, outcome, actor } => {
+            let item =
+                queue::complete_item(paths, instance, &id, outcome.as_deref(), actor.as_deref())?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!("completed {}", item.id);
+            }
+            Ok(0)
+        }
+        QueueCommand::Fail { id, outcome, actor } => {
+            let item =
+                queue::fail_item(paths, instance, &id, outcome.as_deref(), actor.as_deref())?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!("failed {}", item.id);
+            }
+            Ok(0)
+        }
+        QueueCommand::Block {
+            id,
+            reason,
+            on,
+            actor,
+        } => {
+            let item = queue::block_item(
+                paths,
+                instance,
+                &id,
+                reason.as_deref(),
+                on.as_deref(),
+                actor.as_deref(),
+            )?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!("blocked {}", item.id);
+            }
+            Ok(0)
+        }
+        QueueCommand::Handoff {
+            id,
+            to,
+            note,
+            actor,
+        } => {
+            let item =
+                queue::handoff_item(paths, instance, &id, &to, note.as_deref(), actor.as_deref())?;
+            if json {
+                output_json(&item)?;
+            } else {
+                println!("handed off {} -> {}", item.id, item.destination);
+            }
+            Ok(0)
+        }
+        QueueCommand::Transitions { id } => {
+            let item = queue::get_item(paths, instance, &id)?;
+            if json {
+                output_json(&item.history)?;
+            } else {
+                for event in &item.history {
+                    println!(
+                        "{} {} {} -> {} {}",
+                        event.at,
+                        event.actor,
+                        event.from,
+                        event.to,
+                        event.note.as_deref().unwrap_or("")
+                    );
+                }
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn run_ticket(
+    paths: &FactoryPaths,
+    instance: &str,
+    command: TicketCommand,
+    json: bool,
+) -> Result<i32> {
+    match command {
+        TicketCommand::List => {
+            let list = tickets::list_tickets(paths, instance)?;
+            if json {
+                output_json(&list)?;
+            } else if list.is_empty() {
+                println!("no tickets");
+            } else {
+                for ticket in &list {
+                    println!(
+                        "{}\t{:<16}\t{}\t{}",
+                        ticket.reference(),
+                        ticket.state,
+                        ticket.queue_item.as_deref().unwrap_or("-"),
+                        ticket.repo
+                    );
+                }
+            }
+            Ok(0)
+        }
+        TicketCommand::Show { ticket } => {
+            let ticket_obj = tickets::load_ticket(paths, instance, &ticket)?;
+            let md_path = paths
+                .tickets_dir(instance)
+                .join(format!("{}.md", ticket_obj.id));
+            if json {
+                output_json(&json!({
+                    "ticket": ticket_obj,
+                    "ticket_file": md_path.display().to_string(),
+                }))?;
+            } else {
+                println!("ticket: {}", ticket_obj.reference());
+                println!("state: {}", ticket_obj.state);
+                if let Some(category) = &ticket_obj.category {
+                    println!("category: {category}");
+                }
+                println!("repo: {}", ticket_obj.repo);
+                println!("title: {}", ticket_obj.title);
+                if let Some(item) = &ticket_obj.queue_item {
+                    println!("queue_item: {item}");
+                }
+                println!("ticket_file: {}", md_path.display());
+            }
+            Ok(0)
+        }
+        TicketCommand::State {
+            ticket,
+            state,
+            note,
+        } => {
+            let ticket_obj =
+                tickets::set_ticket_state(paths, instance, &ticket, &state, note.as_deref())?;
+            if json {
+                output_json(&ticket_obj)?;
+            } else {
+                println!("{} -> {}", ticket_obj.reference(), ticket_obj.state);
+            }
+            Ok(0)
+        }
+        TicketCommand::Category { ticket, category } => {
+            let ticket_obj = tickets::set_ticket_category(paths, instance, &ticket, &category)?;
+            if json {
+                output_json(&ticket_obj)?;
+            } else {
+                println!(
+                    "{} category {}",
+                    ticket_obj.reference(),
+                    ticket_obj.category.as_deref().unwrap_or("?")
+                );
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn print_event_line(line: &str, json: bool) {
+    if json {
+        println!("{line}");
+        return;
+    }
+    if let Ok(event) = serde_json::from_str::<state::EventRecord>(line) {
+        println!("{} {:<14} {}", event.at, event.event, event.message);
+    }
+}
+
+fn run_events(paths: &FactoryPaths, lines: usize, follow: bool, json: bool) -> Result<i32> {
+    let path = paths.events_file();
+    if !follow {
+        let events = state::read_events(paths, lines)?;
+        if json {
+            output_json(&events)?;
+        } else {
+            for event in &events {
+                println!("{} {:<14} {}", event.at, event.event, event.message);
+            }
+        }
+        return Ok(0);
+    }
+    let mut offset = 0usize;
+    if path.exists() {
+        let data = fs::read_to_string(&path).unwrap_or_default();
+        let all: Vec<&str> = data
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        let start = all.len().saturating_sub(lines);
+        for line in &all[start..] {
+            print_event_line(line, json);
+        }
+        offset = data.len();
+    }
+    loop {
+        thread::sleep(Duration::from_millis(500));
+        let Ok(data) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if data.len() < offset {
+            offset = 0;
+        }
+        if data.len() > offset {
+            let new_data = &data[offset..];
+            for line in new_data.lines().filter(|line| !line.trim().is_empty()) {
+                print_event_line(line, json);
+            }
+            offset = data.len();
+        }
+    }
+}
+
+pub fn parse_for_test(args: &[&str]) -> Result<Cli> {
+    Cli::try_parse_from(args).map_err(|error| anyhow!(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_parses_core_commands() {
+        let cli = parse_for_test(&["factory", "up", "--dry-run"]).unwrap();
+        assert!(matches!(cli.command, Commands::Up { dry_run: true, .. }));
+        let cli =
+            parse_for_test(&["factory", "queue", "list", "--status", "queued", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.command, Commands::Queue { .. }));
+        let cli =
+            parse_for_test(&["factory", "answer", "T-1", "keep", "CSV", "--factory"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Answer { factory: true, .. }
+        ));
+        assert!(parse_for_test(&["factory"]).is_err());
+    }
+
+    #[test]
+    fn auto_install_skips_read_only_commands() {
+        let cli = parse_for_test(&["factory", "skills", "list"]).unwrap();
+        assert!(!auto_install_enabled(&cli.command));
+        let cli = parse_for_test(&["factory", "status"]).unwrap();
+        assert!(auto_install_enabled(&cli.command));
+    }
+}

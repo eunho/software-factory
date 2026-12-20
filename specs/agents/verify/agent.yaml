@@ -1,0 +1,24 @@
+name: verify
+version: "1.0"
+description: Independent verify phase seat. Runs on a different model family from build.
+
+defaults:
+  runtime: codex
+
+profiles:
+  default:
+    uses:
+      skills: [factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion]
+      guidance: [role]
+
+resources:
+  guidance:
+    - id: role
+      path: guidance/role.md
+
+startup:
+  files:
+    - path: guidance/role.md
+      delivery_hint: send_text
+      required: true
+  actions: []

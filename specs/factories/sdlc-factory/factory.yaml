@@ -1,0 +1,118 @@
+version: "0.2"
+name: sdlc-factory
+summary: >
+  The starter Software Factory team. Persistent seats own intake, define, plan,
+  build, independent verification, independent review, ship, and coordination.
+  Each phase uses a fresh task packet, the phase guidance, and the bundled
+  skills. Clean work continues without a human; a person is reached only when
+  the factory is stuck or a decision truly needs one.
+
+culture_file: CULTURE.md
+
+pods:
+  - id: control
+    label: Control
+    members:
+      - id: lead
+        agent_ref: "builtin:agents/lead"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+    edges: []
+
+  - id: intake
+    label: Intake
+    members:
+      - id: triage
+        agent_ref: "builtin:agents/triage"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+    edges: []
+
+  - id: delivery
+    label: Delivery
+    members:
+      - id: define
+        agent_ref: "builtin:agents/define"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+      - id: plan
+        agent_ref: "builtin:agents/plan"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+      - id: build
+        agent_ref: "builtin:agents/build"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+      - id: ship
+        agent_ref: "builtin:agents/ship"
+        runtime: claude-code
+        profile: default
+        cwd: "."
+    edges:
+      - kind: delegates_to
+        from: define
+        to: plan
+      - kind: delegates_to
+        from: plan
+        to: build
+
+  - id: assurance
+    label: Assurance
+    members:
+      - id: verify
+        agent_ref: "builtin:agents/verify"
+        runtime: codex
+        profile: default
+        cwd: "."
+      - id: review
+        agent_ref: "builtin:agents/review"
+        runtime: codex
+        profile: default
+        cwd: "."
+    edges:
+      - kind: delegates_to
+        from: verify
+        to: review
+
+edges:
+  - kind: delegates_to
+    from: control-lead
+    to: intake-triage
+  - kind: delegates_to
+    from: intake-triage
+    to: delivery-define
+  - kind: delegates_to
+    from: control-lead
+    to: delivery-define
+  - kind: delegates_to
+    from: control-lead
+    to: delivery-plan
+  - kind: delegates_to
+    from: control-lead
+    to: delivery-build
+  - kind: delegates_to
+    from: control-lead
+    to: assurance-verify
+  - kind: delegates_to
+    from: control-lead
+    to: assurance-review
+  - kind: delegates_to
+    from: control-lead
+    to: delivery-ship
+  - kind: can_observe
+    from: assurance-verify
+    to: delivery-build
+  - kind: can_observe
+    from: assurance-review
+    to: delivery-build
+  - kind: can_observe
+    from: assurance-review
+    to: assurance-verify
+  - kind: can_observe
+    from: control-lead
+    to: intake-triage

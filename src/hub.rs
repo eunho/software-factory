@@ -1,0 +1,964 @@
+use crate::queue::{self, QueueCounts};
+use crate::sdlc::{self, AdvanceResult};
+use crate::state::{self, load_instance, read_events, FactoryPaths};
+use crate::supervise;
+use crate::tickets;
+use crate::util::{hostname, now_iso};
+use anyhow::{bail, Context, Result};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{IpAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Default)]
+pub struct HubOptions {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub once: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct HubContext {
+    pub paths: FactoryPaths,
+    pub host: String,
+    pub port: u16,
+    pub token: Option<String>,
+    pub require_token: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TicketBoard {
+    pub id: String,
+    pub state: String,
+    pub category: Option<String>,
+    pub queue_item: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TicketsSummary {
+    pub total: usize,
+    pub done: usize,
+    pub blocked: usize,
+    pub open: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstanceBoard {
+    pub name: String,
+    pub spec: String,
+    pub cwd: String,
+    pub status: String,
+    pub updated_at: String,
+    pub seats: Vec<supervise::SeatPs>,
+    pub queue: QueueCounts,
+    pub tickets: TicketsSummary,
+    pub ticket_list: Vec<TicketBoard>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AttentionItem {
+    pub id: String,
+    pub ticket: Option<String>,
+    pub destination: String,
+    pub summary: String,
+    pub phase: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Board {
+    pub generated_at: String,
+    pub machine: String,
+    pub product: String,
+    pub version: String,
+    pub yolo_default: bool,
+    pub columns: Vec<&'static str>,
+    pub instances: Vec<InstanceBoard>,
+    pub attention: Vec<AttentionItem>,
+    pub events: Vec<state::EventRecord>,
+}
+
+pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
+    let ps_report = supervise::ps(paths, None)?;
+    let mut instances = Vec::new();
+    let mut attention = Vec::new();
+    for inst in ps_report.instances {
+        let items = queue::load_all_items(paths, &inst.name)?;
+        for item in &items {
+            if item.destination.starts_with("human@") && item.status.is_open() {
+                attention.push(AttentionItem {
+                    id: item.id.clone(),
+                    ticket: item.ticket.clone(),
+                    destination: item.destination.clone(),
+                    summary: item.summary.clone(),
+                    phase: item.phase.clone(),
+                    created_at: item.created_at.clone(),
+                });
+            }
+        }
+        let ticket_list_raw = tickets::list_tickets(paths, &inst.name)?;
+        let done = ticket_list_raw
+            .iter()
+            .filter(|ticket| ticket.state == "done" || ticket.state == "wontfix")
+            .count();
+        let blocked = ticket_list_raw
+            .iter()
+            .filter(|ticket| {
+                matches!(
+                    ticket.state.as_str(),
+                    "ready-for-human" | "blocked" | "needs-info"
+                )
+            })
+            .count();
+        let ticket_list: Vec<TicketBoard> = ticket_list_raw
+            .iter()
+            .map(|ticket| TicketBoard {
+                id: ticket.reference(),
+                state: ticket.state.clone(),
+                category: ticket.category.clone(),
+                queue_item: ticket.queue_item.clone(),
+            })
+            .collect();
+        instances.push(InstanceBoard {
+            name: inst.name,
+            spec: inst.spec,
+            cwd: inst.cwd,
+            status: inst.status,
+            updated_at: inst.updated_at,
+            seats: inst.seats,
+            queue: inst.queue,
+            tickets: TicketsSummary {
+                total: ticket_list_raw.len(),
+                done,
+                blocked,
+                open: ticket_list_raw.len().saturating_sub(done),
+            },
+            ticket_list,
+        });
+    }
+    Ok(Board {
+        generated_at: now_iso(),
+        machine: hostname(),
+        product: crate::PRODUCT_NAME.to_string(),
+        version: crate::VERSION.to_string(),
+        yolo_default: true,
+        columns: vec![
+            "queue", "triage", "define", "plan", "build", "verify", "review", "ship", "human",
+            "done",
+        ],
+        instances,
+        attention,
+        events: read_events(paths, 30)?,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TickReport {
+    pub instances: usize,
+    pub tickets: usize,
+    pub queued: Vec<AdvanceResult>,
+    pub errors: Vec<String>,
+}
+
+pub fn tick_all(paths: &FactoryPaths) -> Result<TickReport> {
+    let instances = state::list_instances(paths)?;
+    let mut report = TickReport {
+        instances: instances.len(),
+        tickets: 0,
+        queued: Vec::new(),
+        errors: Vec::new(),
+    };
+    for instance in instances {
+        let tickets = tickets::list_tickets(paths, &instance.name)?;
+        for ticket in tickets {
+            report.tickets += 1;
+            if matches!(ticket.state.as_str(), "done" | "wontfix") {
+                continue;
+            }
+            match sdlc::advance_ticket(paths, &instance.name, &ticket.reference(), false) {
+                Ok(result) => {
+                    if result.action == "queued"
+                        || result.action == "human"
+                        || result.action == "done"
+                    {
+                        report.queued.push(result);
+                    }
+                }
+                Err(error) => report
+                    .errors
+                    .push(format!("{}: {error}", ticket.reference())),
+            }
+        }
+    }
+    Ok(report)
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>()
+        .map(|address| address.is_loopback())
+        .unwrap_or(false)
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickReport>> {
+    let config = paths.load_config()?;
+    let host = options.host.unwrap_or(config.daemon.host.clone());
+    let port = options.port.unwrap_or(config.daemon.port);
+    let token = config
+        .daemon
+        .token
+        .clone()
+        .filter(|value| !value.trim().is_empty());
+    let require_token = !is_loopback_host(&host);
+    if require_token && token.is_none() {
+        bail!(
+            "hub host '{host}' is not loopback; set daemon.token in {} before binding beyond loopback",
+            paths.config_file().display()
+        );
+    }
+    if options.once {
+        return Ok(Some(tick_all(paths)?));
+    }
+    if let Err(error) = crate::skills::ensure_installed(paths, false) {
+        eprintln!("warning: could not install bundled skills: {error}");
+    }
+    let listener = TcpListener::bind((host.as_str(), port))
+        .with_context(|| format!("bind hub on {host}:{port}"))?;
+    listener.set_nonblocking(true)?;
+    let context = Arc::new(HubContext {
+        paths: paths.clone(),
+        host: host.clone(),
+        port,
+        token,
+        require_token,
+    });
+    println!("hub: http://{host}:{port}/");
+    {
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+    }
+    let poll = Duration::from_secs(config.daemon.poll_seconds.max(1));
+    let mut last_tick = Instant::now();
+    loop {
+        loop {
+            match listener.accept() {
+                Ok((stream, _peer)) => {
+                    let context = Arc::clone(&context);
+                    thread::spawn(move || handle_connection(stream, context));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    eprintln!("hub accept error: {error}");
+                    break;
+                }
+            }
+        }
+        if last_tick.elapsed() >= poll {
+            if let Err(error) = tick_all(paths) {
+                eprintln!("hub tick error: {error}");
+            }
+            last_tick = Instant::now();
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut buffer = [0u8; 16384];
+    let read = match stream.read(&mut buffer) {
+        Ok(0) | Err(_) => return,
+        Ok(count) => count,
+    };
+    let request = String::from_utf8_lossy(&buffer[..read]);
+    let mut lines = request.lines();
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    let mut auth_header: Option<String> = None;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("authorization") {
+                auth_header = Some(value.trim().to_string());
+            }
+        }
+    }
+    let response = respond(method, target, auth_header.as_deref(), &context);
+    let bytes = render_http(method, &response);
+    let _ = stream.write_all(&bytes);
+    let _ = stream.flush();
+}
+
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl HttpResponse {
+    fn new(status: u16, content_type: &str, body: Vec<u8>) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".to_string(), content_type.to_string())],
+            body,
+        }
+    }
+
+    fn json(status: u16, value: &Value) -> Self {
+        let body = serde_json::to_vec_pretty(value).unwrap_or_else(|_| b"{}".to_vec());
+        Self::new(status, "application/json; charset=utf-8", body)
+    }
+
+    fn text(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self::new(status, content_type, body.into())
+    }
+
+    fn header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_string(), value.into()));
+        self
+    }
+
+    pub fn header_value(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    pub fn body_text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+fn status_text(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Payload Too Large",
+        500 => "Internal Server Error",
+        _ => "OK",
+    }
+}
+
+fn render_http(method: &str, response: &HttpResponse) -> Vec<u8> {
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\n",
+        response.status,
+        status_text(response.status)
+    );
+    for (name, value) in &response.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!("Content-Length: {}\r\n", response.body.len()));
+    head.push_str("Connection: close\r\n\r\n");
+    let mut bytes = head.into_bytes();
+    if !method.eq_ignore_ascii_case("HEAD") {
+        bytes.extend_from_slice(&response.body);
+    }
+    bytes
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = &value[index + 1..index + 3];
+                if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                    out.push(byte);
+                    index += 3;
+                } else {
+                    out.push(bytes[index]);
+                    index += 1;
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_query(query: &str) -> Vec<(String, String)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    query
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .map(|part| match part.split_once('=') {
+            Some((key, value)) => (percent_decode(key), percent_decode(value)),
+            None => (percent_decode(part), String::new()),
+        })
+        .collect()
+}
+
+fn one_param<'a>(params: &'a [(String, String)], key: &str) -> Result<Option<&'a str>, String> {
+    let matches: Vec<&str> = params
+        .iter()
+        .filter(|(name, _)| name == key)
+        .map(|(_, value)| value.as_str())
+        .collect();
+    match matches.len() {
+        0 => Ok(None),
+        1 => Ok(Some(matches[0])),
+        _ => Err(format!("parameter '{key}' must appear exactly once")),
+    }
+}
+
+fn required_param<'a>(params: &'a [(String, String)], key: &str) -> Result<&'a str, String> {
+    one_param(params, key)?.ok_or_else(|| format!("missing parameter '{key}'"))
+}
+
+fn valid_artifact_name(name: &str) -> bool {
+    let plain = |part: &str| -> bool {
+        if part.is_empty() || part.len() > 128 {
+            return false;
+        }
+        let mut chars = part.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if !first.is_ascii_alphanumeric() {
+            return false;
+        }
+        if part.contains("..") || part == "." || part == ".." {
+            return false;
+        }
+        chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-')
+    };
+    if let Some(rest) = name.strip_prefix("evidence/") {
+        plain(rest)
+    } else {
+        plain(name)
+    }
+}
+
+fn valid_ticket_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+}
+
+fn base_response(path: &str, response: HttpResponse) -> HttpResponse {
+    let mut response = response
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer");
+    if path.starts_with("/api/") {
+        response = response.header("Cache-Control", "no-store");
+    }
+    if response.status == 401 {
+        response = response.header("WWW-Authenticate", "Bearer");
+    }
+    if response.status == 405 {
+        response = response.header("Allow", "GET, HEAD");
+    }
+    response
+}
+
+pub fn respond(
+    method: &str,
+    target: &str,
+    auth_header: Option<&str>,
+    context: &HubContext,
+) -> HttpResponse {
+    let method_upper = method.trim().to_ascii_uppercase();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let params = parse_query(query);
+
+    if context.require_token && path.starts_with("/api/") {
+        let expected = context.token.as_deref().unwrap_or("");
+        let mut authorized = false;
+        if let Some(header) = auth_header {
+            let value = header.trim();
+            if let Some(token) = value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+            {
+                authorized = constant_time_eq(token.as_bytes(), expected.as_bytes());
+            }
+        }
+        if !authorized {
+            let query_tokens: Vec<&str> = params
+                .iter()
+                .filter(|(name, _)| name == "token")
+                .map(|(_, value)| value.as_str())
+                .collect();
+            if query_tokens.len() == 1 {
+                authorized = constant_time_eq(query_tokens[0].as_bytes(), expected.as_bytes());
+            }
+        }
+        if !authorized {
+            return base_response(
+                path,
+                HttpResponse::json(401, &json!({"error": "unauthorized"})),
+            );
+        }
+    }
+
+    if method_upper != "GET" && method_upper != "HEAD" {
+        return base_response(
+            path,
+            HttpResponse::json(405, &json!({"error": "method not allowed"})),
+        );
+    }
+
+    let response = match path {
+        "/" => HttpResponse::text(200, "text/html; charset=utf-8", crate::hub::DASHBOARD.as_bytes())
+            .header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            )
+            .header("X-Frame-Options", "DENY"),
+        "/healthz" => HttpResponse::json(
+            200,
+            &json!({
+                "ok": true,
+                "service": "sdlc-software-factory",
+                "product": crate::PRODUCT_NAME,
+                "version": crate::VERSION,
+                "host": context.host,
+                "yolo_default": true,
+            }),
+        ),
+        "/api/board" | "/api/status" => match build_board(&context.paths) {
+            Ok(board) => match serde_json::to_value(&board) {
+                Ok(value) => HttpResponse::json(200, &value),
+                Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+            },
+            Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
+        "/api/queue" => {
+            let instance = match one_param(&params, "instance") {
+                Ok(value) => value,
+                Err(error) => {
+                    return base_response(
+                        path,
+                        HttpResponse::json(400, &json!({"error": error})),
+                    )
+                }
+            };
+            let status_filter = match one_param(&params, "status") {
+                Ok(value) => value,
+                Err(error) => {
+                    return base_response(
+                        path,
+                        HttpResponse::json(400, &json!({"error": error})),
+                    )
+                }
+            };
+            if let Some(name) = instance {
+                if let Err(error) = load_instance(&context.paths, name) {
+                    return base_response(path, HttpResponse::json(404, &json!({"error": error.to_string()})));
+                }
+                match queue::list_items(&context.paths, name, None, status_filter) {
+                    Ok(items) => match serde_json::to_value(&items) {
+                        Ok(value) => HttpResponse::json(200, &json!({"instance": name, "items": value})),
+                        Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+                    },
+                    Err(error) => HttpResponse::json(400, &json!({"error": error.to_string()})),
+                }
+            } else {
+                match state::list_instances(&context.paths) {
+                    Ok(instances) => {
+                        let mut all = Vec::new();
+                        for inst in instances {
+                            let items = match queue::list_items(
+                                &context.paths,
+                                &inst.name,
+                                None,
+                                status_filter,
+                            ) {
+                                Ok(items) => items,
+                                Err(error) => {
+                                    return base_response(
+                                        path,
+                                        HttpResponse::json(400, &json!({"error": error.to_string()})),
+                                    )
+                                }
+                            };
+                            for mut item in items {
+                                let mut value = serde_json::to_value(&item).unwrap_or(Value::Null);
+                                if let Some(object) = value.as_object_mut() {
+                                    object.insert(
+                                        "instance".to_string(),
+                                        Value::String(inst.name.clone()),
+                                    );
+                                }
+                                all.push(value);
+                                item.history.clear();
+                            }
+                        }
+                        HttpResponse::json(200, &json!({"items": all}))
+                    }
+                    Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+                }
+            }
+        }
+        "/api/events" => {
+            let limit = one_param(&params, "limit")
+                .ok()
+                .flatten()
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(100)
+                .min(500);
+            match read_events(&context.paths, limit) {
+                Ok(events) => match serde_json::to_value(&events) {
+                    Ok(value) => HttpResponse::json(200, &json!({"events": value})),
+                    Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+                },
+                Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+            }
+        }
+        "/api/artifact" => artifact_response(context, &params),
+        _ => HttpResponse::json(404, &json!({"error": "not found"})),
+    };
+    base_response(path, response)
+}
+
+fn artifact_response(context: &HubContext, params: &[(String, String)]) -> HttpResponse {
+    let instance = match required_param(params, "instance") {
+        Ok(value) => value,
+        Err(error) => return HttpResponse::json(400, &json!({"error": error})),
+    };
+    let ticket_ref = match required_param(params, "ticket") {
+        Ok(value) => value,
+        Err(error) => return HttpResponse::json(400, &json!({"error": error})),
+    };
+    let name = match required_param(params, "name") {
+        Ok(value) => value,
+        Err(error) => return HttpResponse::json(400, &json!({"error": error})),
+    };
+    let state = match load_instance(&context.paths, instance) {
+        Ok(state) => state,
+        Err(_) => return HttpResponse::json(404, &json!({"error": "instance not found"})),
+    };
+    let _ = state;
+    let ticket_id = tickets::canonical_ticket_id(ticket_ref);
+    if !valid_ticket_id(&ticket_id) {
+        return HttpResponse::json(400, &json!({"error": "invalid ticket id"}));
+    }
+    let ticket = match tickets::load_ticket(&context.paths, instance, &ticket_id) {
+        Ok(ticket) => ticket,
+        Err(_) => return HttpResponse::json(404, &json!({"error": "ticket not found"})),
+    };
+    if !valid_artifact_name(name) {
+        return HttpResponse::json(400, &json!({"error": "invalid artifact name"}));
+    }
+    let repo = PathBuf::from(&ticket.repo);
+    let artifact_dir = sdlc::read_config(&repo)
+        .map(|config| config.artifact_dir)
+        .unwrap_or_else(|_| "docs/sdlc".to_string());
+    let path = repo.join(&artifact_dir).join(&ticket.id).join(name);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(_) => return HttpResponse::json(404, &json!({"error": "artifact not found"})),
+    };
+    let bytes = if bytes.len() > 2 * 1024 * 1024 {
+        bytes[..2 * 1024 * 1024].to_vec()
+    } else {
+        bytes
+    };
+    HttpResponse::text(200, "text/plain; charset=utf-8", bytes)
+        .header("Content-Security-Policy", "default-src 'none'; sandbox")
+}
+
+pub const DASHBOARD: &str = include_str!("web/dashboard.html");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{InstanceState, SeatState};
+    use crate::util::write_json;
+    use std::fs;
+
+    fn temp_home(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "sdlc-factory-hub-{tag}-{}-{}",
+            std::process::id(),
+            now_iso().replace(':', "-")
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn context(tag: &str, require_token: bool, token: Option<&str>) -> HubContext {
+        let paths = FactoryPaths::with_home(temp_home(tag));
+        HubContext {
+            paths,
+            host: "127.0.0.1".to_string(),
+            port: 4790,
+            token: token.map(str::to_string),
+            require_token,
+        }
+    }
+
+    fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
+        response.header_value(name)
+    }
+
+    #[test]
+    fn health_and_board_work_with_security_headers() {
+        let ctx = context("health", false, None);
+        let health = respond("GET", "/healthz", None, &ctx);
+        assert_eq!(health.status, 200);
+        assert!(health.body_text().contains("\"yolo_default\": true"));
+        assert_eq!(header(&health, "X-Content-Type-Options"), Some("nosniff"));
+        assert_eq!(header(&health, "Referrer-Policy"), Some("no-referrer"));
+        assert_eq!(header(&health, "Cache-Control"), None);
+
+        let board = respond("GET", "/api/board", None, &ctx);
+        assert_eq!(board.status, 200);
+        assert_eq!(header(&board, "Cache-Control"), Some("no-store"));
+        let value: Value = serde_json::from_slice(&board.body).unwrap();
+        assert_eq!(value["product"], crate::PRODUCT_NAME);
+        assert!(value["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "human"));
+
+        let page = respond("GET", "/", None, &ctx);
+        assert_eq!(page.status, 200);
+        assert!(page.body_text().contains("SDLC Software Factory"));
+        assert!(header(&page, "Content-Security-Policy").is_some());
+        assert_eq!(header(&page, "X-Frame-Options"), Some("DENY"));
+
+        let post = respond("POST", "/api/board", None, &ctx);
+        assert_eq!(post.status, 405);
+        assert_eq!(header(&post, "Allow"), Some("GET, HEAD"));
+
+        let missing = respond("GET", "/api/nope", None, &ctx);
+        assert_eq!(missing.status, 404);
+    }
+
+    #[test]
+    fn non_loopback_token_is_required_and_constant_checked() {
+        let ctx = context("token", true, Some("secret-token"));
+        let denied = respond("GET", "/api/board", None, &ctx);
+        assert_eq!(denied.status, 401);
+        assert_eq!(header(&denied, "WWW-Authenticate"), Some("Bearer"));
+        assert_eq!(header(&denied, "Cache-Control"), Some("no-store"));
+
+        let wrong = respond("GET", "/api/board", Some("Bearer nope"), &ctx);
+        assert_eq!(wrong.status, 401);
+        let header_ok = respond("GET", "/api/board", Some("Bearer secret-token"), &ctx);
+        assert_eq!(header_ok.status, 200);
+        let query_ok = respond("GET", "/api/board?token=secret-token", None, &ctx);
+        assert_eq!(query_ok.status, 200);
+        let duplicate = respond(
+            "GET",
+            "/api/board?token=secret-token&token=secret-token",
+            None,
+            &ctx,
+        );
+        assert_eq!(duplicate.status, 401);
+
+        let health = respond("GET", "/healthz", None, &ctx);
+        assert_eq!(health.status, 200);
+    }
+
+    #[test]
+    fn artifact_is_limited_to_known_ticket_and_safe_name() {
+        let ctx = context("artifact", false, None);
+        let instance = "demo";
+        let repo = temp_home("artifact-repo");
+        fs::create_dir_all(ctx.paths.instance_dir(instance)).unwrap();
+        fs::create_dir_all(repo.join("docs/sdlc/t-1/evidence")).unwrap();
+        fs::write(repo.join("docs/sdlc/t-1/evidence/ac1.txt"), "proof output").unwrap();
+        fs::write(repo.join("docs/sdlc/t-1/verify.md"), "verify text").unwrap();
+        let state = InstanceState {
+            name: instance.to_string(),
+            spec_name: "sdlc-factory".to_string(),
+            spec_ref: "builtin".to_string(),
+            cwd: repo.display().to_string(),
+            host: "host".to_string(),
+            created_at: now_iso(),
+            updated_at: now_iso(),
+            status: "running".to_string(),
+            culture_path: None,
+            paused: false,
+            seats: vec![SeatState {
+                address: "delivery-build@demo".to_string(),
+                pod: "delivery".to_string(),
+                member: "build".to_string(),
+                role: "build".to_string(),
+                runtime: "claude-code".to_string(),
+                model: None,
+                policy: None,
+                cwd: ".".to_string(),
+                session: "s".to_string(),
+                startup_path: "startup.md".to_string(),
+                skills: vec![],
+                status: "running".to_string(),
+            }],
+        };
+        write_json(&ctx.paths.instance_file(instance), &state).unwrap();
+        let ticket = tickets::Ticket {
+            id: "t-1".to_string(),
+            title: "Title".to_string(),
+            state: "in-progress".to_string(),
+            category: None,
+            repo: repo.display().to_string(),
+            created_at: now_iso(),
+            updated_at: now_iso(),
+            queue_item: None,
+            queued_phase: None,
+            last_route_key: None,
+            answer_pending: false,
+            history: vec![],
+        };
+        write_json(&ctx.paths.tickets_dir(instance).join("t-1.json"), &ticket).unwrap();
+
+        let ok = respond(
+            "GET",
+            "/api/artifact?instance=demo&ticket=T-1&name=evidence/ac1.txt",
+            None,
+            &ctx,
+        );
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body_text(), "proof output");
+        assert!(header(&ok, "Content-Security-Policy")
+            .unwrap()
+            .contains("sandbox"));
+        assert!(header(&ok, "Content-Type")
+            .unwrap()
+            .starts_with("text/plain"));
+
+        let root_file = respond(
+            "GET",
+            "/api/artifact?instance=demo&ticket=t-1&name=verify.md",
+            None,
+            &ctx,
+        );
+        assert_eq!(root_file.status, 200);
+
+        for bad in [
+            "/api/artifact?instance=demo&ticket=t-1&name=../secret",
+            "/api/artifact?instance=demo&ticket=t-1&name=evidence/../status.json",
+            "/api/artifact?instance=demo&ticket=t-1&name=/etc/passwd",
+            "/api/artifact?instance=demo&ticket=t-1&name=sub/file.txt",
+        ] {
+            let response = respond("GET", bad, None, &ctx);
+            assert_eq!(response.status, 400, "expected 400 for {bad}");
+        }
+        let duplicate = respond(
+            "GET",
+            "/api/artifact?instance=demo&ticket=t-1&ticket=t-1&name=verify.md",
+            None,
+            &ctx,
+        );
+        assert_eq!(duplicate.status, 400);
+        let unknown = respond(
+            "GET",
+            "/api/artifact?instance=demo&ticket=t-99&name=verify.md",
+            None,
+            &ctx,
+        );
+        assert_eq!(unknown.status, 404);
+    }
+
+    #[test]
+    fn head_has_headers_but_no_body() {
+        let ctx = context("head", false, None);
+        let response = respond("HEAD", "/healthz", None, &ctx);
+        assert_eq!(response.status, 200);
+        let rendered = String::from_utf8_lossy(&render_http("HEAD", &response)).into_owned();
+        assert!(rendered.contains("Content-Length:"));
+        assert!(!rendered.contains("\"yolo_default\""));
+        let get = String::from_utf8_lossy(&render_http("GET", &response)).into_owned();
+        assert!(get.contains("\"yolo_default\""));
+    }
+
+    #[test]
+    fn queue_api_returns_items_without_bodies() {
+        let ctx = context("queue", false, None);
+        let instance = "demo";
+        fs::create_dir_all(ctx.paths.instance_dir(instance)).unwrap();
+        let state = InstanceState {
+            name: instance.to_string(),
+            spec_name: "sdlc-factory".to_string(),
+            spec_ref: "builtin".to_string(),
+            cwd: ctx.paths.home.display().to_string(),
+            host: "host".to_string(),
+            created_at: now_iso(),
+            updated_at: now_iso(),
+            status: "running".to_string(),
+            culture_path: None,
+            paused: false,
+            seats: vec![SeatState {
+                address: "delivery-build@demo".to_string(),
+                pod: "delivery".to_string(),
+                member: "build".to_string(),
+                role: "build".to_string(),
+                runtime: "claude-code".to_string(),
+                model: None,
+                policy: None,
+                cwd: ".".to_string(),
+                session: "s".to_string(),
+                startup_path: "startup.md".to_string(),
+                skills: vec![],
+                status: "running".to_string(),
+            }],
+        };
+        write_json(&ctx.paths.instance_file(instance), &state).unwrap();
+        queue::create_item(
+            &ctx.paths,
+            instance,
+            queue::NewQueueItem {
+                destination: "delivery-build".to_string(),
+                summary: "T-1 build".to_string(),
+                body: Some("packet".to_string()),
+                ticket: Some("t-1".to_string()),
+                phase: Some("build".to_string()),
+                ..queue::NewQueueItem::default()
+            },
+        )
+        .unwrap();
+        let response = respond("GET", "/api/queue?instance=demo&status=queued", None, &ctx);
+        assert_eq!(response.status, 200);
+        let value: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(value["items"].as_array().unwrap().len(), 1);
+        assert_eq!(value["items"][0]["id"], "q-0001");
+    }
+}

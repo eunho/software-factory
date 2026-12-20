@@ -1,0 +1,253 @@
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn temp_root(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "sdlc-factory-cli-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Sandbox {
+    root: PathBuf,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        Self {
+            root: temp_root(tag),
+        }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.join("factory-home")
+    }
+
+    fn user_home(&self) -> PathBuf {
+        self.root.join("user-home")
+    }
+
+    fn claude_skills(&self) -> PathBuf {
+        self.root.join("claude-skills")
+    }
+
+    fn agents_skills(&self) -> PathBuf {
+        self.root.join("agents-skills")
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.root.join("repo")
+    }
+
+    fn command(&self, args: &[&str]) -> Output {
+        let binary = env!("CARGO_BIN_EXE_factory");
+        Command::new(binary)
+            .args(args)
+            .current_dir(&self.root)
+            .env("HOME", self.user_home())
+            .env("FACTORY_HOME", self.home())
+            .env("FACTORY_CLAUDE_SKILLS_DIR", self.claude_skills())
+            .env("FACTORY_AGENTS_SKILLS_DIR", self.agents_skills())
+            .env_remove("FACTORY_INSTANCE")
+            .env_remove("FACTORY_SEAT")
+            .env_remove("FACTORY_YOLO")
+            .env_remove("FACTORY_SKILLS_AUTO")
+            .output()
+            .unwrap()
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn has_skill(dir: &Path, name: &str) -> bool {
+    let path = dir.join(name).join("SKILL.md");
+    path.exists()
+        && fs::read_to_string(path)
+            .map(|text| text.contains(&format!("name: {name}")))
+            .unwrap_or(false)
+}
+
+#[test]
+fn first_run_installs_bundled_skills_without_network() {
+    let sandbox = Sandbox::new("first-run");
+    let output = sandbox.command(&["status"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        stderr(&output).contains("skills: installed"),
+        "expected first-run skill notice, stderr: {}",
+        stderr(&output)
+    );
+    for dir in [
+        sandbox.claude_skills(),
+        sandbox.agents_skills(),
+        sandbox.home().join("skills"),
+    ] {
+        assert!(
+            has_skill(&dir, "factory-skills"),
+            "missing factory-skills in {}",
+            dir.display()
+        );
+        assert!(
+            has_skill(&dir, "factory-define"),
+            "missing factory-define in {}",
+            dir.display()
+        );
+        assert!(
+            has_skill(&dir, "factory-verify"),
+            "missing factory-verify in {}",
+            dir.display()
+        );
+        assert!(has_skill(&dir, "test-driven-development"));
+        assert!(dir.join(".factory-skills.json").exists());
+    }
+    let claude_md =
+        fs::read_to_string(sandbox.claude_skills().join("factory-skills/SKILL.md")).unwrap();
+    assert!(claude_md.contains("SDLC Software Factory"));
+    let old_brand = ["open", "rig"].concat();
+    assert!(!claude_md.to_ascii_lowercase().contains(&old_brand));
+
+    // Second run must not reinstall or print the first-run notice.
+    let second = sandbox.command(&["status"]);
+    assert!(second.status.success(), "stderr: {}", stderr(&second));
+    assert!(
+        !stderr(&second).contains("skills: installed"),
+        "second run reinstalled skills: {}",
+        stderr(&second)
+    );
+
+    let skills = sandbox.claude_skills();
+    let expected = fs::read_dir(&skills)
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .map(|entry| entry.path().is_dir())
+                .unwrap_or(false)
+        })
+        .count();
+    assert!(
+        expected >= 35,
+        "expected full bundled skill set, got {expected}"
+    );
+}
+
+#[test]
+fn skill_install_preserves_unmanaged_conflicts_until_forced() {
+    let sandbox = Sandbox::new("conflict");
+    let conflict = sandbox.claude_skills().join("factory-define");
+    fs::create_dir_all(&conflict).unwrap();
+    fs::write(conflict.join("SKILL.md"), "USER CUSTOM SKILL").unwrap();
+
+    let output = sandbox.command(&["skills", "install", "--json"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert!(report["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|value| value == "factory-define"));
+    assert_eq!(
+        fs::read_to_string(conflict.join("SKILL.md")).unwrap(),
+        "USER CUSTOM SKILL"
+    );
+    assert!(has_skill(&sandbox.agents_skills(), "factory-define"));
+    assert!(!conflict.join(".factory-managed").exists());
+
+    let forced = sandbox.command(&["skills", "install", "--force", "--json"]);
+    assert!(forced.status.success(), "stderr: {}", stderr(&forced));
+    assert!(has_skill(&sandbox.claude_skills(), "factory-define"));
+    assert!(conflict.join(".factory-managed").exists());
+}
+
+#[test]
+fn dry_run_up_and_doctor_work_from_the_cli() {
+    let sandbox = Sandbox::new("dry-up");
+    fs::create_dir_all(sandbox.repo()).unwrap();
+    let repo = sandbox.repo();
+    let output = sandbox.command(&["up", "--cwd", repo.to_str().unwrap(), "--dry-run", "--json"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report: Value = serde_json::from_str(&stdout(&output)).expect("dry-run stdout is JSON");
+    assert_eq!(report["instance"], "sdlc-factory");
+    assert_eq!(report["dry_run"], true);
+    assert_eq!(report["seats"].as_array().unwrap().len(), 8);
+    assert!(report["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|seat| seat["yolo"] == true));
+    let build = report["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|seat| seat["member"] == "build")
+        .unwrap();
+    assert!(build["command"]
+        .as_str()
+        .unwrap()
+        .contains("--dangerously-skip-permissions"));
+    let review = report["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|seat| seat["member"] == "review")
+        .unwrap();
+    assert!(review["command"]
+        .as_str()
+        .unwrap()
+        .contains("danger-full-access"));
+    assert!(!sandbox
+        .home()
+        .join("instances/sdlc-factory/instance.json")
+        .exists());
+    assert!(!repo.join(".factory").exists());
+
+    let doctor = sandbox.command(&["doctor", "--json"]);
+    assert!(doctor.status.success(), "stderr: {}", stderr(&doctor));
+    let report: Value = serde_json::from_str(&stdout(&doctor)).expect("doctor stdout is JSON");
+    assert_eq!(report["ok"], true);
+    assert!(report["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["name"] == "skill install" && item["status"] == "ok"));
+}
+
+#[test]
+fn help_and_specs_list_are_branded_and_offline() {
+    let sandbox = Sandbox::new("brand");
+    let help = sandbox.command(&["--help"]);
+    assert!(help.status.success());
+    let text = stdout(&help);
+    assert!(text.contains("SDLC Software Factory"));
+    let old_brand = ["open", "rig"].concat();
+    assert!(!text.to_ascii_lowercase().contains(&old_brand));
+
+    let specs = sandbox.command(&["specs", "list", "--json"]);
+    assert!(specs.status.success(), "stderr: {}", stderr(&specs));
+    let list: Value = serde_json::from_str(&stdout(&specs)).unwrap();
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["name"] == "sdlc-factory" && item["source"] == "builtin"));
+
+    let preview = sandbox.command(&["specs", "preview", "sdlc-factory", "--json"]);
+    assert!(preview.status.success(), "stderr: {}", stderr(&preview));
+    let preview: Value = serde_json::from_str(&stdout(&preview)).unwrap();
+    assert_eq!(preview["errors"].as_array().unwrap().len(), 0);
+    assert_eq!(preview["seats"].as_array().unwrap().len(), 8);
+}

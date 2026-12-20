@@ -1,0 +1,24 @@
+name: define
+version: "1.0"
+description: define phase seat of the starter SDLC factory.
+
+defaults:
+  runtime: claude-code
+
+profiles:
+  default:
+    uses:
+      skills: [factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion]
+      guidance: [role]
+
+resources:
+  guidance:
+    - id: role
+      path: guidance/role.md
+
+startup:
+  files:
+    - path: guidance/role.md
+      delivery_hint: send_text
+      required: true
+  actions: []
