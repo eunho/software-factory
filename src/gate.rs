@@ -305,10 +305,7 @@ fn run_job_once(
     let digest = crate::sdlc::ticket_config(&loaded)
         .map(|config| policy_digest(&config))
         .unwrap_or_default();
-    let base = match &loaded.base_branch {
-        Some(base) => base.clone(),
-        None => crate::sdlc::trusted_base(&repo)?,
-    };
+    let base = crate::sdlc::ticket_base(&loaded)?;
     if let Some(record) =
         record_for(paths, instance, ticket, head).filter(|record| record.policy_digest == digest)
     {
@@ -377,6 +374,9 @@ struct JobFile {
     pid: u32,
     #[serde(default)]
     pgid: Option<u32>,
+    /// When the check's process started: ids are reused, this pair is not.
+    #[serde(default)]
+    started: Option<String>,
     worktree: String,
 }
 
@@ -391,13 +391,15 @@ fn reconcile_previous_job(paths: &FactoryPaths, instance: &str, ticket: &str, re
     let Ok(job) = read_json::<JobFile>(&path) else {
         return;
     };
-    if job.pid != std::process::id() && crate::service::pid_alive(job.pid) {
-        // Cannot happen while the lock is held by this process, unless the
-        // owner is another live process; leave its files alone.
-        return;
-    }
+    // This process holds the gate lock, so the job's owner is gone or gave
+    // up. Its check is stopped unless its id now names another process (a
+    // group id is never reused while a member lives, so a missing leader
+    // does not make the group someone else's).
     #[cfg(unix)]
-    if let Some(pgid) = job.pgid {
+    if let Some(pgid) = job.pgid.filter(|pgid| {
+        crate::supervise::process_started(*pgid)
+            .is_none_or(|started| job.started.as_deref() == Some(started.as_str()))
+    }) {
         let _ = std::process::Command::new("kill")
             .args(["-KILL", &format!("-{pgid}")])
             .stderr(std::process::Stdio::null())
@@ -441,6 +443,7 @@ fn run_in_worktree(
     let mut job = JobFile {
         pid: std::process::id(),
         pgid: None,
+        started: None,
         worktree: worktree_arg.clone(),
     };
     write_json(&job_file, &job)?;
@@ -502,6 +505,7 @@ fn run_in_worktree(
         record.checks.push(name.to_string());
         let outcome = run_one_command_with(&worktree, name, command, timeout, paths, |pgid| {
             job.pgid = Some(pgid);
+            job.started = crate::supervise::process_started(pgid);
             let _ = write_json(&job_file, &job);
         });
         let (passed, log) = match outcome {
@@ -538,6 +542,15 @@ pub fn clear_errors(paths: &FactoryPaths, instance: &str, ticket: &str) {
         return;
     }
     let dir = gates_dir(paths, instance, ticket);
+    if !dir.exists() {
+        return;
+    }
+    // Under the gate lock, so a job that is failing right now does not
+    // publish into the fresh count. A busy gate is running: it has no
+    // recorded error to clear.
+    let Ok(_lock) = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate") else {
+        return;
+    };
     let Ok(entries) = fs::read_dir(&dir) else {
         return;
     };

@@ -68,7 +68,8 @@ Rules:
 
 ## Recording the answer
 
-- Factory answer: `factory answer <ticket> --factory --author "<agent> <model>"
+- Factory answer (the lead seat only; any other seat blocks with the
+  question): `factory answer <ticket> --factory --author "<agent> <model>"
   "<what was decided and why>"`. The factory records it as the factory's, for
   the operator, and the blocked phase reruns with it.
 - Person answer: the person (or the operator) runs `factory answer <ticket>

@@ -119,7 +119,9 @@ $FACTORY_HOME/                     # default ~/.factory
 tool) put in front of every seat session, per-run session, and factory gate
 command. Empty: they run as the factory's own user, and `doctor` warns when
 YOLO is on. A `config.json` that cannot be read stops those launches: no
-agent or gate starts without the wrapper a person configured.
+agent or gate starts without the wrapper a person configured. Once a wrapper was in use
+(`state/isolation-in-use`), a missing `config.json` stops launches and gates;
+only a config that is present may turn the wrapper off.
 
 Environment variables:
 
@@ -327,12 +329,15 @@ last positional argument for both harnesses.
 1. Resolve cwd, load and validate the factory spec.
 2. Check that an existing instance with the same name is not running, take
    the instance's lifecycle lock (`lifecycle.lock`, shared with `down`), and
-   refuse when another live (or stopping) instance already runs in the same
-   repository, compared by canonical git root, not by directory: ticket
-   branches are `t-<n>` per instance and would collide. The check and the
+   refuse when another live (or stopping) instance already runs or has an
+   open ticket in the same repository, compared by git common directory
+   (`repo_identity`), so linked worktrees count as one: ticket branches are
+   `t-<n>` per instance and would collide. The repositories of this
+   instance's own open tickets are checked too. The check and the
    instance save hold the repository lock (`state/repos/<hash>.lock`, keyed
-   by the git root), so two `up` calls cannot both pass it. `factory add
-   --repo` refuses a repository another live instance owns.
+   by that identity), so two `up` calls cannot both pass it. `factory add
+   --repo` refuses a repository another live instance owns, under the same
+   lock until its ticket is saved.
 3. Resolve every seat (runtime, skills, guidance).
 4. Build each launch plan and startup packet in memory.
 5. `--dry-run` returns the plan without writing files (not even the home
@@ -494,6 +499,10 @@ Rules:
   claim lands after its check. Every new claim starts a run (`run` =
   `<item>-r<n>`, see Runs); the run record is written before the claim is
   saved.
+- `basis` (`sdlc::basis`) says what a phase item's packet was written for:
+  branch head, phase, takeover, answers. An item whose basis is not the
+  ticket's current one is refused at admission and replaced by the next
+  advance, so a retry never starts on the packet of the run that died.
 - Admission (`sdlc::not_admitted`): a queued or blocked phase item the router
   created starts, by claim or by dispatcher launch, only while the router's decision
   still names its phase. The decision is made again from freshly fetched
@@ -687,7 +696,8 @@ pushed work counts; an unpushed worktree is never read:
    origin +refs/heads/<id>:refs/remotes/origin/<id>` with
    `GIT_TERMINAL_PROMPT=0`, SSH batch mode, null stdin, and a 20 second limit.
    A branch the remote no longer has deletes the stale remote ref and reads
-   as absent; a failed `ls-remote` or fetch is `unavailable` (never the last
+   as absent, unless ship was cleared: then the last head the router saw
+   (`refs/factory/<instance>/<id>`) is read, since a merge may delete it; a failed `ls-remote` or fetch is `unavailable` (never the last
    fetched ref). With `fetch=false` (the dispatcher fetched this tick) the
    remote ref is read as is.
 2. A git repository with no `origin`: the local branch `<ticket-id>`.
@@ -785,12 +795,15 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   (else the fork point with the base branch), and when the base moved since
   that fork, the `git merge-tree --write-tree --merge-base` of the start with
   the new base, so merging or rebasing onto the base is not charged to the
-  phase. Any `protected_paths` entry (prefix, or one `*`), or another
+  phase. A path that merge conflicts on always counts as changed. A branch
+  that shares no history with the base → human (`history`). Any
+  `protected_paths` entry (prefix, or one `*`), or another
   ticket's `<artifact_dir>/<id>/`, → human (`scope`). Phases other than
   build and ship (triage included) may change only their own
   `<artifact_dir>/<id>/`.
   A result of any phase needs a run of that phase on record, and only that
-  run may report it: when the ticket's latest run is of another phase and
+  run may report it (any edit to `status.json` since a run of another phase
+  started is that run's doing): when the ticket's latest run is of another phase and
   the result was not there at its start, it is a violation. Once the branch
   was merged, the base is read as it was before that merge, so a phase's own
   commits never pass for others' work. Git
@@ -887,11 +900,13 @@ routing table are bundled in the skills `factory-sdlc-contract` and
      packet with reason, repo, artifact/status paths, and questions with
      recommendations, create one `T-<n> needs a person` human item, set ticket
      `ready-for-human`, emit `needs-you`, and nudge the lead if live;
-   - **triage**: with an answer pending, supersede a `blocked` triage item;
+   - **triage**: with an answer pending, supersede a `blocked` triage item
+     whose packet did not carry it;
      reuse an open triage item; otherwise write `packets/<id>-triage.md`
      listing the ticket file and the reporter replies triage has not seen
      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
-     with that packet, set `answers_triaged` to `answers_recorded`, and clear
+     with that packet, set `answers_triaged` to what a finished triage run
+     was given or a status acknowledged (sending is not reading), and clear
      answer-pending (triage takes the reply, one generation at a time);
    - **phase**:
      - with an answer pending, close a `blocked` item for the same ticket and
@@ -926,14 +941,16 @@ route (the watchdog's "stalled").
 
 `factory answer <ticket> [--factory] [--author NAME] "<text>"`:
 
-0. A seat process (`FACTORY_SEAT` set) may record only a factory answer
-   (`--factory`); a person's answer comes from a person or the operator.
+0. Among seat processes (`FACTORY_SEAT` set) only the lead may answer, and
+   only for the factory (`--factory`); a person's answer comes from a person
+   or the operator.
 1. Writes the next inbox file, `tickets/<id>.answers/<n>.md` under the
    instance (never into a repository checkout), and sets the ticket's
    `answers_recorded` to `n`. `n` is one more than the larger of
-   `answers_recorded` and the highest file present, and the file is created
-   with `create_new` and synced, so an answer left by a crash between the
-   file and the ticket save is counted and never overwritten:
+   `answers_recorded` and the highest file present. The file appears complete
+   or not at all and is never overwritten; one left by a crash before the
+   ticket save is counted by the next advance (`reconcile_answers`). Steps 1
+   to 3 hold the ticket lock, so no later question is closed by the answer:
    - person: `## Answer <n>: <author> at <time>` and
      `<!-- factory:human-answer -->`, followed by the words verbatim;
    - factory: `## Answer <n>: The factory, for the operator (<author>) at
@@ -1018,6 +1035,14 @@ else the current directory):
 It is evidence only: it never writes `status.json`. The build seat routes on
 its own result, and only the factory gate counts for the router. Exit code is
 0 on pass and 1 on failure.
+
+The factory gate records its running check in `gates/<ticket>/job.json`
+(process group and start time). After a crash the next job, which holds the
+gate lock, stops that check unless the id now names another process.
+
+`answers_consumed` is held to what runs can have read: at most the largest
+count any run's packet delivered, at least the count at the latest run's
+start (`settle_acknowledged`).
 
 ## 10. Events
 

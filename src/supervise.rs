@@ -238,6 +238,14 @@ fn process_table() -> Vec<(u32, u32, String)> {
         .collect()
 }
 
+/// When a live process started, if it is one.
+pub(crate) fn process_started(pid: u32) -> Option<String> {
+    process_table()
+        .into_iter()
+        .find(|(live, _, _)| *live == pid)
+        .map(|(_, _, started)| started)
+}
+
 /// The processes of a session's panes and everything they started, except
 /// this process and its parents (a seat may run `factory down` itself).
 fn session_processes(session: &str) -> Vec<Process> {
@@ -541,10 +549,30 @@ pub fn isolated_command(paths: &FactoryPaths, command: &str) -> Result<String> {
 }
 
 /// The configured `isolation.wrapper`; an unreadable config is an error.
+/// So is a config file that is gone after a wrapper was in use: only a
+/// config that is there may say "no wrapper".
 pub fn isolation_wrapper(paths: &FactoryPaths) -> Result<Vec<String>> {
+    let marker = paths.state_dir().join("isolation-in-use");
     paths
         .load_config()
-        .map(|config| config.isolation.wrapper)
+        .and_then(|config| {
+            let wrapper = config.isolation.wrapper;
+            let file = paths.config_file();
+            if !wrapper.is_empty() {
+                if !marker.exists() {
+                    crate::util::write_text(&marker, "isolation.wrapper is configured\n")?;
+                }
+            } else if marker.exists() {
+                if !file.exists() {
+                    bail!(
+                        "{} is gone, but agents ran behind an isolation wrapper; restore it",
+                        file.display()
+                    );
+                }
+                std::fs::remove_file(&marker)?;
+            }
+            Ok(wrapper)
+        })
         .with_context(|| {
             format!(
                 "read {} for isolation.wrapper; refusing to start without it",
@@ -591,6 +619,12 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
         .unwrap_or_else(|| factory.spec.name.clone());
     queue::validate_instance_name(&instance_name)?;
 
+    let _lifecycle = if options.dry_run {
+        None
+    } else {
+        Some(crate::state::lock_lifecycle(paths, &instance_name)?)
+    };
+    // Under the lock: another `up` of this name may just have finished.
     if paths.instance_file(&instance_name).exists() && !options.dry_run {
         let existing = load_instance(paths, &instance_name)?;
         if existing.status == "running" || existing.status == "degraded" {
@@ -600,11 +634,6 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             );
         }
     }
-    let _lifecycle = if options.dry_run {
-        None
-    } else {
-        Some(crate::state::lock_lifecycle(paths, &instance_name)?)
-    };
     // Ticket branches are named `t-<n>` per instance: two live instances on
     // one repository would push to the same branches.
     let mut repo_lock = None;
@@ -614,7 +643,11 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
         // repository share its ticket branches. The repository lock is held
         // until this instance's record is saved, whatever its name.
         let this_repo = crate::state::repo_identity(&cwd);
-        repo_lock = Some(crate::state::lock_repository(paths, &this_repo)?);
+        repo_lock = Some(crate::state::lock_repository(
+            paths,
+            &this_repo,
+            Duration::from_secs(2),
+        )?);
         if let Some(other) = crate::state::instance_owning(paths, &this_repo, &instance_name) {
             let other = &other;
             bail!(
@@ -623,6 +656,18 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
                 other.status,
                 other.name
             );
+        }
+        // Its open tickets elsewhere may have lost their repository to another
+        // instance while this one was down.
+        for repo in crate::state::open_ticket_repos(paths, &instance_name) {
+            if let Some(other) = crate::state::instance_owning(paths, &repo, &instance_name) {
+                bail!(
+                    "'{instance_name}' has open tickets in {}, which instance '{}' now works in; close them or run `factory down {}` first",
+                    repo.display(),
+                    other.name,
+                    other.name
+                );
+            }
         }
     }
 
@@ -916,12 +961,16 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
         // Per-run sessions belong to the instance too.
         for run in crate::runs::list(paths, &instance)
             .into_iter()
-            .filter(|run| run.is_open() && run.per_run)
+            .filter(|run| run.per_run && !run.session_closed)
         {
             if let Some(session) = &run.session {
                 if tmux_kill_session(session)? {
                     sessions_stopped.push(session.clone());
                 }
+            }
+            if !run.is_open() {
+                let _ =
+                    crate::runs::update(paths, &instance, &run.id, |run| run.session_closed = true);
             }
         }
     }

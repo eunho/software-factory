@@ -7,7 +7,6 @@
 //! a newer run now holds. Attempt caps count runs, not the `attempts` map an
 //! agent writes into `status.json`.
 
-use crate::branch;
 use crate::queue::QueueItem;
 use crate::state::FactoryPaths;
 use crate::tickets;
@@ -16,7 +15,7 @@ use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
@@ -131,15 +130,6 @@ pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
     runs
 }
 
-fn ticket_repo(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<(PathBuf, u32)> {
-    let ticket = tickets::load_ticket(paths, instance, ticket).ok()?;
-    Some((PathBuf::from(&ticket.repo), ticket.answers_recorded))
-}
-
-fn head_of(repo: &Path, ticket: &str) -> Option<String> {
-    branch::ticket_head(repo, ticket)
-}
-
 /// Record the start of the run a claim just created (`item.run`).
 pub fn begin(
     paths: &FactoryPaths,
@@ -153,12 +143,12 @@ pub fn begin(
     let (start_sha, answers_seen) = match item
         .ticket
         .as_deref()
-        .and_then(|ticket| ticket_repo(paths, instance, ticket).map(|found| (ticket, found)))
+        .and_then(|ticket| tickets::load_ticket(paths, instance, ticket).ok())
     {
         // What the packet delivered, not what has been recorded since.
-        Some((ticket, (repo, answers))) => (
-            head_of(&repo, ticket),
-            item.answers_delivered.unwrap_or(answers),
+        Some(ticket) => (
+            crate::sdlc::ticket_head(paths, instance, &ticket),
+            item.answers_delivered.unwrap_or(ticket.answers_recorded),
         ),
         None => (None, 0),
     };
@@ -235,8 +225,8 @@ pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Res
     run.ended_at = Some(now_iso());
     run.outcome = Some(outcome.to_string());
     if let Some(ticket) = run.ticket.as_deref() {
-        if let Some((repo, _)) = ticket_repo(paths, instance, ticket) {
-            run.end_sha = head_of(&repo, ticket);
+        if let Ok(ticket) = tickets::load_ticket(paths, instance, ticket) {
+            run.end_sha = crate::sdlc::ticket_head(paths, instance, &ticket);
         }
     }
     save(paths, instance, &run)

@@ -403,12 +403,14 @@ fn itemless_stalls(
         let reason = format!(
             "stalled: no open item and no new status for {stale}+ minutes after the last item closed"
         );
-        match sdlc::escalate_ticket(paths, instance, &ticket.reference(), &reason) {
-            Ok(result) => {
-                if let Some(id) = result.queue_item {
-                    escalated.push(id);
-                }
-            }
+        match sdlc::escalate_idle_ticket(
+            paths,
+            instance,
+            &ticket.reference(),
+            ticket.last_route_key.as_deref(),
+            &reason,
+        ) {
+            Ok(result) => escalated.extend(result.and_then(|result| result.queue_item)),
             Err(error) => errors.push(format!("{}: {error}", ticket.reference())),
         }
     }

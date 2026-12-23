@@ -236,6 +236,23 @@ fn launch(
     item: &queue::QueueItem,
 ) -> anyhow::Result<Option<(String, std::thread::JoinHandle<()>)>> {
     let instance = state.name.as_str();
+    // An earlier run's agent that has not stopped yet may still push.
+    if let Some(alive) = item_runs(paths, instance, &item.id)
+        .into_iter()
+        .filter(|run| !run.is_open() && !run.session_closed)
+        .find(|run| {
+            run.session
+                .as_deref()
+                .is_some_and(|session| run.per_run && supervise::tmux_has_session(session))
+        })
+    {
+        anyhow::bail!("waiting for the session of {} to stop", alive.id);
+    }
+    // `down` holds this lock from start to end: a session is either started
+    // before it looks for sessions, or refused.
+    let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {
+        return Ok(None);
+    };
     let Some((claimed, session)) =
         queue::reserve_for_run(paths, instance, &item.id, &seat.address, template.capacity)?
     else {

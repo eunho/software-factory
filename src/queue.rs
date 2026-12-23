@@ -97,6 +97,10 @@ pub struct QueueItem {
     /// item has seen those answers, not ones recorded after the packet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers_delivered: Option<u32>,
+    /// What the packet was written for (`sdlc::basis`): admission refuses the
+    /// item when the ticket has moved on, even within the same phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
     /// The run that holds the claim (`runs::Run`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -140,6 +144,7 @@ pub struct NewQueueItem {
     pub context: Vec<String>,
     pub dedup_key: Option<String>,
     pub answers_delivered: Option<u32>,
+    pub basis: Option<String>,
 }
 
 fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
@@ -283,6 +288,7 @@ pub fn create_item_once(
         }],
         dedup_key: new_item.dedup_key,
         answers_delivered: new_item.answers_delivered,
+        basis: new_item.basis,
         run: None,
         retries: 0,
     };

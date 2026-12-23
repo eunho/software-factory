@@ -68,6 +68,8 @@ the attention queue.
 
 ## Rules
 
+- `--ticket` takes a reference (`T-42`), never a title. From a seat, the
+  summary you give is stored in the body, and the board shows a neutral label.
 - Write a body that points to files and artifacts. **Never put issue text or
   question text in a summary, body, or event line.** A summary is one short
   line; a phase is `triage`, `answer`, or a cycle phase.

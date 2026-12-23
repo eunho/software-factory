@@ -1139,6 +1139,44 @@ fn a_ticket_cannot_be_filed_into_a_repository_another_instance_owns() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("belongs to instance 'other'"));
     let repo = cycle.repo().display().to_string();
     cycle.ok(None, &["add", "Here", "--repo", &repo]);
+    // A linked worktree shares its repository's branches.
+    let linked = cycle.root.join("linked");
+    let linked_text = linked.display().to_string();
+    git(
+        &cycle.work(),
+        &["worktree", "add", "--quiet", "-b", "side", &linked_text],
+    );
+    let refused = cycle.run(None, &["add", "Linked", "--repo", &linked_text]);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("belongs to instance 'other'"));
+    // Give the other instance seats of its own.
+    let own_seats = other.to_string().replace("@demo", "@other");
+    fs::write(dir.join("instance.json"), own_seats).unwrap();
+    // An open ticket claims a third repository; closing it lets go.
+    let third = cycle.root.join("seed").display().to_string();
+    cycle.ok(
+        None,
+        &[
+            "add",
+            "First there",
+            "--repo",
+            &third,
+            "--instance",
+            "other",
+        ],
+    );
+    let refused = cycle.run(
+        None,
+        &["add", "Second", "--repo", &third, "--instance", "demo"],
+    );
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("belongs to instance 'other'"));
+    cycle.ok(
+        None,
+        &["ticket", "state", "T-1", "wontfix", "--instance", "other"],
+    );
+    cycle.ok(
+        None,
+        &["add", "Second", "--repo", &third, "--instance", "demo"],
+    );
 }
 
 fn tmux_present() -> bool {
@@ -1971,4 +2009,193 @@ fn an_agent_that_exits_at_startup_uses_no_attempt() {
     }
     let person = cycle.open_item("human@demo");
     assert_eq!(person["ticket"], "t-1", "{person}");
+}
+
+#[test]
+fn a_retry_gets_a_packet_for_what_the_dead_run_left() {
+    let cycle = Cycle::new("stale-packet", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Stale packet");
+    let seat = "delivery-build@demo";
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The run announces itself and dies.
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "build", "status": "running"}),
+    );
+    let file = cycle.home().join(format!("instances/demo/runs/{run}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    record["started_at"] = json!("2026-01-01T00:00:00Z");
+    record["heartbeat_at"] = json!("2026-01-01T00:00:00Z");
+    fs::write(&file, record.to_string()).unwrap();
+    let report = cycle.tick();
+    assert_eq!(report["taken_back"][0], id.as_str(), "{report}");
+    // Its old packet says nothing of a takeover: it cannot start again.
+    let refused = cycle.run(Some(seat), &["queue", "claim", &id]);
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        !refused.status.success() && why.contains("moved on"),
+        "{why}"
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    let again = cycle.open_item(seat);
+    assert_ne!(again["id"], id.as_str());
+    let packet = fs::read_to_string(again["body_file"].as_str().unwrap()).unwrap();
+    assert!(packet.contains("This is a takeover"), "{packet}");
+    assert!(cycle
+        .run(
+            Some(seat),
+            &["queue", "claim", again["id"].as_str().unwrap()]
+        )
+        .status
+        .success());
+}
+
+#[test]
+fn a_later_run_cannot_rewrite_the_judges_result() {
+    let cycle = Cycle::new("rewrite", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Rewrite");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let finding =
+        |open: bool| json!([{"id": "v1", "severity": "major", "title": "x", "open": open}]);
+    let verified = |open: bool| json!({"ticket": "t-1", "phase": "verify", "status": "pass", "next": "review", "findings": finding(open)});
+    cycle.seat_run("assurance-verify@demo", |work| status(work, verified(true)));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    // Review closes verify's finding inside verify's own result.
+    cycle.seat_run("assurance-review@demo", |work| {
+        status(work, verified(false))
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let why = routed(&cycle);
+    assert!(why.contains("reported a verify result"), "{why}");
+}
+
+#[test]
+fn a_review_that_leaves_its_finding_open_is_no_pass() {
+    let cycle = Cycle::new("open-pass", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Open pass");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    cycle.seat_run("assurance-review@demo", |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "review", "status": "pass", "next": "ship",
+                   "findings": [{"id": "r1", "severity": "major", "title": "x", "open": true}]}),
+        )
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let receipts = cycle.home().join("instances/demo/verdicts/t-1");
+    assert!(receipts.join("verify.json").exists());
+    assert!(!receipts.join("review.json").exists());
+}
+
+#[test]
+fn intake_and_queue_refuse_what_the_factory_cannot_trust() {
+    let cycle = Cycle::new("intake", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    // Triage leaves a source edit and no status.
+    cycle.ok(None, &["add", "Sneaky", "--repo", &repo]);
+    cycle.seat_run("intake-triage@demo", |work| {
+        write(work, "docs/sdlc/t-1/ticket.md", "brief\n");
+        write(work, "src/a.rs", "pub fn a() {}\n");
+    });
+    cycle.ok(None, &["ticket", "state", "T-1", "ready-for-agent"]);
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let brief = cycle.open_item("human@demo")["body_file"]
+        .as_str()
+        .map(|file| fs::read_to_string(file).unwrap())
+        .unwrap();
+    assert!(brief.contains("already changes src/a.rs"), "{brief}");
+
+    // Only the lead decides for the operator.
+    let own = cycle.run(
+        Some("intake-triage@demo"),
+        &["answer", "T-1", "--factory", "it is fine"],
+    );
+    assert!(!own.status.success());
+    // The person who was asked settles it.
+    let answered = cycle.json(None, &["answer", "T-1", "keep the edit"]);
+    assert_eq!(answered["advance"]["phase"], "define", "{answered}");
+
+    // A title is no reference, and a seat's words stay off the board.
+    let create = |extra: &[&str]| {
+        let mut args = vec!["--json", "queue", "create", "--destination", "human"];
+        args.extend(["--summary", "Zebra title leak"]);
+        args.extend(extra);
+        cycle.run(Some("control-lead@demo"), &args)
+    };
+    assert!(!create(&["--ticket", "Zebra title leak"]).status.success());
+    let made: Value = serde_json::from_slice(&create(&[]).stdout).unwrap();
+    assert_eq!(made["summary"], "work for human", "{made}");
+    assert_eq!(made["body"], "Zebra title leak");
+
+    // A base branch that is not on the remote cannot be pinned.
+    let policy = json!({"base_branch": "nope", "commands": {"test": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let add = cycle.run(None, &["add", "No base", "--repo", &repo]);
+    let why = String::from_utf8_lossy(&add.stderr).into_owned();
+    assert!(
+        !add.status.success() && why.contains("not a branch on origin"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_replaced_history_goes_to_a_person() {
+    let cycle = Cycle::new("replaced", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Replaced");
+    let work = cycle.work();
+    git(&work, &["checkout", "--quiet", "--orphan", "fresh"]);
+    git(&work, &["commit", "--quiet", "-m", "fresh start"]);
+    git(
+        &work,
+        &["push", "--quiet", "--force", "origin", "fresh:t-1"],
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let why = routed(&cycle);
+    assert!(why.contains("shares no history"), "{why}");
+}
+
+#[test]
+fn a_branch_deleted_at_its_merge_does_not_start_over() {
+    let cycle = Cycle::new("deleted", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Deleted", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    ship(
+        &cycle,
+        shipping(),
+        |_| {},
+        |work| merge_ticket(work, &[]),
+        shipped,
+    );
+    let work = cycle.work();
+    let delete = || git(&work, &["push", "--quiet", "origin", ":t-1"]);
+    git(&work, &["fetch", "--quiet", "origin"]);
+    let last = git(&work, &["rev-parse", "origin/t-1"]);
+    // Gone before the router saw the result: ship finishes it, not define.
+    delete();
+    let why = routed(&cycle);
+    assert!(why.contains("ship"), "{why}");
+    // Gone after the router saw it: the ticket closes.
+    git(
+        &work,
+        &[
+            "push",
+            "--quiet",
+            "origin",
+            &format!("{last}:refs/heads/t-1"),
+        ],
+    );
+    routed(&cycle);
+    delete();
+    cycle.tick();
+    let ticket = cycle.json(None, &["ticket", "show", "T-1"]);
+    assert_eq!(ticket["ticket"]["state"], "done", "{ticket}");
 }

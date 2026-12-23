@@ -275,20 +275,13 @@ pub fn ticket_add_with(
     let repo = crate::util::git_root(&repo)
         .and_then(|root| root.canonicalize().ok())
         .unwrap_or(repo);
-    // Another live instance owns that repository: its `t-<n>` branches
-    // would collide with this instance's.
-    if let Some(other) = crate::state::instance_owning(paths, &repo, instance) {
-        bail!(
-            "repository {} belongs to instance '{}'; file the ticket there (`--instance {}`)",
-            repo.display(),
-            other.name,
-            other.name
-        );
-    }
     let base_branch = match &parent {
         Some(parent) if parent.repo == repo.display().to_string() => parent.base_branch.clone(),
         _ => None,
     };
+    if let Some(parent) = parent.as_ref().filter(|_| base_branch.is_some()) {
+        crate::sdlc::ticket_base(parent)?;
+    }
     let base_branch = match base_branch {
         Some(base) => Some(base),
         None => Some(crate::sdlc::trusted_base(&repo)?),
@@ -308,6 +301,21 @@ pub fn ticket_add_with(
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "Untitled ticket".to_string());
 
+    // Another live instance owns that repository: its `t-<n>` branches
+    // would collide with this instance's.
+    // Held until the ticket is saved, which is what claims the repository.
+    let identity = crate::state::repo_identity(&repo);
+    // Many `add`s at once take turns; each holds the lock only for file writes.
+    let _repository =
+        crate::state::lock_repository(paths, &identity, std::time::Duration::from_secs(60))?;
+    if let Some(other) = crate::state::instance_owning(paths, &identity, instance) {
+        bail!(
+            "repository {} belongs to instance '{}'; file the ticket there (`--instance {}`)",
+            repo.display(),
+            other.name,
+            other.name
+        );
+    }
     fs::create_dir_all(paths.tickets_dir(instance))?;
     let number = next_ticket_number(paths, instance)?;
     let id = format!("t-{number}");
@@ -369,6 +377,7 @@ pub fn ticket_add_with(
             context: vec![md_path.display().to_string()],
             dedup_key: None,
             answers_delivered: Some(0),
+            basis: None,
         },
     )?;
     ticket.queue_item = Some(item.id.clone());
@@ -482,10 +491,14 @@ pub fn set_ticket_state(
     }
     let _lock = lock_ticket(paths, instance, reference)?;
     let mut ticket = load_ticket(paths, instance, reference)?;
+    let mut queue_lock = None;
     if let Some(seat) = std::env::var("FACTORY_SEAT")
         .ok()
         .filter(|seat| !seat.trim().is_empty())
     {
+        // The queue lock is held until the state is saved: a take-back cannot
+        // end the claim that allows this in between.
+        queue_lock = Some(queue::lock_queue(paths, instance)?);
         seat_may_set_state(paths, instance, &seat, &ticket, &normalized_state, note)?;
     }
     let now = now_iso();
@@ -499,6 +512,7 @@ pub fn set_ticket_state(
         note: note.map(str::to_string),
     });
     save_ticket(paths, instance, &ticket)?;
+    drop(queue_lock);
     emit_event(
         paths,
         NewEvent {
@@ -553,6 +567,18 @@ pub fn append_answer(
     if !factory_answer && std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty()) {
         bail!("a seat cannot record a person's answer; answer as the factory with `--factory`");
     }
+    if let Some(seat) = std::env::var("FACTORY_SEAT")
+        .ok()
+        .filter(|seat| !seat.trim().is_empty())
+    {
+        // Deciding for the operator is the lead's; any other seat would
+        // answer its own question.
+        let state = load_instance(paths, instance)?;
+        let caller = crate::state::resolve_destination(&state, &seat)?.address();
+        if seat_for_role(&state, "lead").map_or(true, |lead| lead.address != caller) {
+            bail!("only the lead seat answers for the operator; block with the question instead");
+        }
+    }
     let _lock = lock_ticket(paths, instance, ticket_ref)?;
     let mut ticket = load_ticket(paths, instance, ticket_ref)?;
     if text.trim().is_empty() {
@@ -560,19 +586,7 @@ pub fn append_answer(
     }
     // An answer file written before a crash that kept the count from being
     // saved is still an answer: count it, and never write over it.
-    let on_disk = fs::read_dir(answers_dir(paths, instance, &ticket.id))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.strip_suffix(".md"))
-                .and_then(|number| number.parse::<u32>().ok())
-        })
-        .max()
-        .unwrap_or(0);
+    let on_disk = answers_on_disk(paths, instance, &ticket.id);
     let number = ticket.answers_recorded.max(on_disk) + 1;
     let answer_path = answer_path_for(paths, instance, &ticket.id, number);
     let now = now_iso();
@@ -595,15 +609,79 @@ pub fn append_answer(
     {
         use std::io::Write as _;
         fs::create_dir_all(answers_dir(paths, instance, &ticket.id))?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&answer_path)
-            .with_context(|| format!("write answer {}", answer_path.display()))?;
+        // Complete under its final name, or not there at all.
+        let draft = answer_path.with_extension("draft");
+        let mut file = fs::File::create(&draft)?;
         file.write_all(existing.as_bytes())?;
         file.sync_all()?;
+        fs::hard_link(&draft, &answer_path)
+            .with_context(|| format!("write answer {}", answer_path.display()))?;
+        let _ = fs::remove_file(&draft);
     }
+    settle_answer(paths, instance, &mut ticket, number, factory_answer)?;
+    emit_event(
+        paths,
+        NewEvent {
+            event: "answer-recorded",
+            instance: Some(instance),
+            ticket: Some(&ticket.reference()),
+            detail: Some(if factory_answer { "factory" } else { "human" }),
+            message: &format!(
+                "{} answer recorded by {}",
+                ticket.reference(),
+                if factory_answer {
+                    "factory"
+                } else {
+                    "a person"
+                }
+            ),
+            ..NewEvent::default()
+        },
+    )?;
+    Ok(answer_path)
+}
 
+/// The newest complete answer file of a ticket.
+fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> u32 {
+    fs::read_dir(answers_dir(paths, instance, id))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".md"))
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Count an answer whose file was written before a crash that kept the
+/// ticket from being saved. The caller holds the ticket lock.
+pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket) -> Result<()> {
+    let number = answers_on_disk(paths, instance, &ticket.id);
+    if number <= ticket.answers_recorded {
+        return Ok(());
+    }
+    let factory_answer = fs::read_to_string(answer_path_for(paths, instance, &ticket.id, number))
+        .is_ok_and(|text| text.contains("<!-- factory:answered -->"));
+    settle_answer(paths, instance, ticket, number, factory_answer)
+}
+
+/// Make answer `number` count: the ticket moves on, and the question it
+/// answers is closed. One step under the ticket lock, so no question asked
+/// later is closed by it.
+fn settle_answer(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &mut Ticket,
+    number: u32,
+    factory_answer: bool,
+) -> Result<()> {
+    // The answer may have fixed what stopped the gate from running.
+    crate::gate::clear_errors(paths, instance, &ticket.id);
     ticket.answers_recorded = number;
     ticket.answer_pending = true;
     ticket.last_route_key = None;
@@ -639,27 +717,23 @@ pub fn append_answer(
             note: Some("answer recorded".to_string()),
         });
     }
-    save_ticket(paths, instance, &ticket)?;
-    emit_event(
+    save_ticket(paths, instance, ticket)?;
+    queue::resolve_human_items_for_ticket(
         paths,
-        NewEvent {
-            event: "answer-recorded",
-            instance: Some(instance),
-            ticket: Some(&ticket.reference()),
-            detail: Some(if factory_answer { "factory" } else { "human" }),
-            message: &format!(
-                "{} answer recorded by {}",
-                ticket.reference(),
-                if factory_answer {
-                    "factory"
-                } else {
-                    "a person"
-                }
-            ),
-            ..NewEvent::default()
+        instance,
+        &ticket.id,
+        if factory_answer {
+            "answered by factory"
+        } else {
+            "answered by person"
+        },
+        if factory_answer {
+            "factory"
+        } else {
+            "operator"
         },
     )?;
-    Ok(answer_path)
+    Ok(())
 }
 
 pub fn exists(paths: &FactoryPaths, instance: &str, reference: &str) -> bool {

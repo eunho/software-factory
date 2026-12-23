@@ -100,7 +100,11 @@ impl FactoryPaths {
 
     pub fn load_config(&self) -> Result<UserConfig> {
         let path = self.config_file();
-        if !path.exists() {
+        // An unreadable directory is an error, not a missing file.
+        if !path
+            .try_exists()
+            .with_context(|| format!("look for {}", path.display()))?
+        {
             return Ok(UserConfig::default());
         }
         read_json(&path)
@@ -429,10 +433,20 @@ pub fn lock_lifecycle(paths: &FactoryPaths, name: &str) -> Result<crate::util::F
     )
 }
 
-/// The canonical git root of `dir` (the directory itself when it is not in
-/// a repository): the identity one instance owns.
+/// The repository `dir` is in, as one identity (the directory itself when it
+/// is in none): the main checkout, also for its linked worktrees, which share
+/// its branches.
 pub fn repo_identity(dir: &Path) -> PathBuf {
-    crate::util::git_root(dir)
+    let common = crate::branch::git_output(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .map(|out| PathBuf::from(String::from_utf8_lossy(&out).trim()));
+    common
+        .map(|common| match common.parent() {
+            Some(checkout) if common.ends_with(".git") => checkout.to_path_buf(),
+            _ => common,
+        })
         .and_then(|root| root.canonicalize().ok())
         .or_else(|| dir.canonicalize().ok())
         .unwrap_or_else(|| dir.to_path_buf())
@@ -440,21 +454,26 @@ pub fn repo_identity(dir: &Path) -> PathBuf {
 
 /// A lock per repository, shared by every instance name, so two `up`s for
 /// one repository cannot both pass the "already running" check.
-pub fn lock_repository(paths: &FactoryPaths, repo: &Path) -> Result<crate::util::FileLock> {
+pub fn lock_repository(
+    paths: &FactoryPaths,
+    repo: &Path,
+    wait: std::time::Duration,
+) -> Result<crate::util::FileLock> {
     let dir = paths.state_dir().join("repos");
     fs::create_dir_all(&dir)?;
     let key = crate::util::hash_str(&repo.display().to_string());
     crate::util::FileLock::acquire(
         &dir.join(format!("{key}.lock")),
-        std::time::Duration::from_secs(2),
+        wait,
         &format!(
-            "repository {} (another `up` is starting there)",
+            "repository {} (another `up` or `add` is working there)",
             repo.display()
         ),
     )
 }
 
-/// A live instance other than `except` that owns `repo`.
+/// A live instance other than `except` that owns `repo` (a `repo_identity`):
+/// it runs there, or has an open ticket there.
 pub fn instance_owning(paths: &FactoryPaths, repo: &Path, except: &str) -> Option<InstanceState> {
     let (others, _) = list_instances_lenient(paths);
     others.into_iter().find(|other| {
@@ -463,8 +482,27 @@ pub fn instance_owning(paths: &FactoryPaths, repo: &Path, except: &str) -> Optio
                 other.status.as_str(),
                 "running" | "degraded" | "starting" | "stopping"
             )
-            && repo_identity(Path::new(&other.cwd)) == repo
+            && (repo_identity(Path::new(&other.cwd)) == repo
+                || open_ticket_repos(paths, &other.name).contains(repo))
     })
+}
+
+/// The repositories an instance has open tickets in.
+pub fn open_ticket_repos(
+    paths: &FactoryPaths,
+    instance: &str,
+) -> std::collections::BTreeSet<PathBuf> {
+    let checkouts: std::collections::BTreeSet<String> =
+        crate::tickets::list_tickets(paths, instance)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
+            .map(|ticket| ticket.repo)
+            .collect();
+    checkouts
+        .iter()
+        .map(|repo| repo_identity(Path::new(repo)))
+        .collect()
 }
 
 pub fn emit_event(paths: &FactoryPaths, new_event: NewEvent<'_>) -> Result<()> {

@@ -136,9 +136,14 @@ pub fn ticket_config(ticket: &Ticket) -> Result<ProjectConfig> {
     })
 }
 
-fn ticket_base(ticket: &Ticket) -> Result<String> {
+/// The ticket's base branch: the one pinned at intake (checked again, a pin
+/// can predate the rules or come from a parent), else the trusted one.
+pub(crate) fn ticket_base(ticket: &Ticket) -> Result<String> {
     match &ticket.base_branch {
-        Some(base) => Ok(base.clone()),
+        Some(base) => {
+            refuse_ticket_branch(base)?;
+            Ok(base.clone())
+        }
         None => trusted_base(Path::new(&ticket.repo)),
     }
 }
@@ -175,14 +180,24 @@ pub fn trusted_base(repo: &Path) -> Result<String> {
     } else {
         read_config(repo)?.base_branch
     };
-    // A ticket's own branch can never be the base that judges it.
+    refuse_ticket_branch(&base)?;
+    if branch::has_origin(repo)
+        && (!branch::refresh_base(repo, &base) || branch::base_head(repo, &base).is_none())
+    {
+        bail!("base_branch '{base}' in {CONFIG_RELATIVE} is not a branch on origin");
+    }
+    Ok(base)
+}
+
+/// A ticket's own branch can never be the base that judges it.
+fn refuse_ticket_branch(base: &str) -> Result<()> {
     if base
         .strip_prefix("t-")
         .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
     {
         bail!("base branch '{base}' is a ticket branch; fix base_branch in {CONFIG_RELATIVE}");
     }
-    Ok(base)
+    Ok(())
 }
 
 /// Read the ticket's base branch again before deciding from it. False: the
@@ -210,8 +225,22 @@ pub fn not_admitted(
     }
     let reference = item.ticket.as_deref().unwrap_or_default();
     let (ticket, route, _) = route_for_ticket(paths, instance, reference)?;
+    let head = ticket_head(paths, instance, &ticket);
+    let current = basis(&route, head.as_deref(), ticket.answers_recorded);
     Ok(match &route.kind {
-        RouteKind::Phase { phase, .. } if Some(phase.as_str()) == item.phase.as_deref() => None,
+        RouteKind::Phase { phase, .. }
+            if Some(phase.as_str()) == item.phase.as_deref()
+                && item.basis.as_ref().is_none_or(|basis| *basis == current) =>
+        {
+            None
+        }
+        RouteKind::Phase { phase, .. } if Some(phase.as_str()) == item.phase.as_deref() => {
+            Some(format!(
+                "{} is no longer due: {} moved on since its packet was written",
+                item.id,
+                ticket.reference()
+            ))
+        }
         _ => Some(format!(
             "{} is no longer due: {} routes to {}",
             item.id,
@@ -219,6 +248,102 @@ pub fn not_admitted(
             route.label()
         )),
     })
+}
+
+/// The ticket branch's head as the router sees it: a branch that is gone
+/// after its merge was cleared still has its last known head.
+pub fn ticket_head(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Option<String> {
+    let repo = Path::new(&ticket.repo);
+    branch::ticket_head(repo, &ticket.id).or_else(|| {
+        crate::proof::has_clearance(paths, instance, &ticket.id)
+            .then(|| branch::retained(repo, instance, &ticket.id))
+            .flatten()
+    })
+}
+
+/// `read_ticket_status`, with the head of a cleared ticket kept: merging may
+/// delete the branch before the router has seen the ticket finish, and that
+/// must not read as a ticket nobody started.
+fn read_status_kept(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    config: &ProjectConfig,
+    fetch: bool,
+) -> branch::TicketStatus {
+    let repo = Path::new(&ticket.repo);
+    let status = read_ticket_status(repo, &config.artifact_dir, &ticket.id, fetch);
+    if status.unavailable || !crate::proof::has_clearance(paths, instance, &ticket.id) {
+        return status;
+    }
+    match &status.head {
+        Some(head) => {
+            branch::retain(repo, instance, &ticket.id, head);
+            status
+        }
+        None => match branch::retained(repo, instance, &ticket.id) {
+            Some(head) => branch::git_status_at(
+                repo,
+                &head,
+                &format!(
+                    "{}/{}/status.json",
+                    config.artifact_dir.trim_matches('/'),
+                    ticket.id
+                ),
+            ),
+            None => status,
+        },
+    }
+}
+
+/// Hold `answers_consumed` to what the runs can have read: never more than a
+/// packet delivered (a reply that arrived while the run worked is unread,
+/// whatever it writes), and never less than its own starting point. A count
+/// above what was ever recorded is left for `proof::check` to refuse.
+fn settle_acknowledged(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    config: &ProjectConfig,
+    status: &mut Status,
+) {
+    if status.answers_consumed > ticket.answers_recorded {
+        return;
+    }
+    let runs: Vec<_> = crate::runs::list(paths, instance)
+        .into_iter()
+        .filter(|run| run.ticket.as_deref() == Some(ticket.id.as_str()))
+        .collect();
+    let (Some(latest), Some(delivered)) =
+        (runs.last(), runs.iter().map(|run| run.answers_seen).max())
+    else {
+        return;
+    };
+    let before = latest
+        .start_sha
+        .as_deref()
+        .and_then(|start| {
+            let file = format!(
+                "{}/{}/status.json",
+                config.artifact_dir.trim_matches('/'),
+                ticket.id
+            );
+            branch::show_at(Path::new(&ticket.repo), start, &file)
+        })
+        .and_then(|raw| serde_json::from_str::<Status>(&raw).ok())
+        .map_or(0, |status| status.answers_consumed);
+    status.answers_consumed = status.answers_consumed.max(before).min(delivered);
+}
+
+/// What a phase packet is written for: the branch head, the phase, whether it
+/// is a takeover, and the answers it lists.
+fn basis(route: &Route, head: Option<&str>, answers: u32) -> String {
+    let takeover = matches!(route.kind, RouteKind::Phase { takeover: true, .. });
+    hash_str(&format!(
+        "{}|{}|{takeover}|{answers}",
+        head.unwrap_or(""),
+        route.phase().unwrap_or("")
+    ))
 }
 
 /// Phase work the router created that a new run would start: queued, or
@@ -952,6 +1077,27 @@ pub fn escalate_ticket(
     advance_ticket_locked(paths, instance, reference, false, false, Some(reason))
 }
 
+/// `escalate_ticket` for a ticket seen without open work after the decision
+/// `seen_key`. Checked again under the ticket lock: when another dispatcher
+/// moved it on meanwhile, nothing happens (`None`).
+pub fn escalate_idle_ticket(
+    paths: &FactoryPaths,
+    instance: &str,
+    reference: &str,
+    seen_key: Option<&str>,
+    reason: &str,
+) -> Result<Option<AdvanceResult>> {
+    let _lock = tickets::lock_ticket(paths, instance, reference)?;
+    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    let busy = queue::load_all_items(paths, instance)?
+        .iter()
+        .any(|item| item.status.is_open() && item.ticket.as_deref() == Some(&ticket.id));
+    if busy || ticket.last_route_key.as_deref() != seen_key {
+        return Ok(None);
+    }
+    advance_ticket_locked(paths, instance, reference, false, false, Some(reason)).map(Some)
+}
+
 fn advance_ticket_locked(
     paths: &FactoryPaths,
     instance: &str,
@@ -962,6 +1108,7 @@ fn advance_ticket_locked(
 ) -> Result<AdvanceResult> {
     let instance_state: InstanceState = load_instance(paths, instance)?;
     let mut ticket = tickets::load_ticket(paths, instance, reference)?;
+    tickets::reconcile_answers(paths, instance, &mut ticket)?;
     let reference_display = ticket.reference();
     let repo = PathBuf::from(&ticket.repo);
     if fetch && !refresh_ticket_base(&ticket)? {
@@ -976,7 +1123,7 @@ fn advance_ticket_locked(
         });
     }
     let config = ticket_config(&ticket)?;
-    let ticket_status = read_ticket_status(&repo, &config.artifact_dir, &ticket.id, fetch);
+    let ticket_status = read_status_kept(paths, instance, &ticket, &config, fetch);
     if ticket_status.unavailable {
         // A failed read is not "no status yet": change nothing and let the
         // next tick try again.
@@ -1002,7 +1149,10 @@ fn advance_ticket_locked(
         None => Err(anyhow!("missing")),
     };
     let malformed = raw_status.is_some() && parsed_status.is_err();
-    let status = parsed_status.ok();
+    let mut status = parsed_status.ok();
+    if let Some(status) = &mut status {
+        settle_acknowledged(paths, instance, &ticket, &config, status);
+    }
     let answer_pending = answer_is_pending(&ticket, status.as_ref());
 
     let route = if malformed {
@@ -1055,6 +1205,19 @@ fn advance_ticket_locked(
     if ticket.hold != hold_before {
         tickets::save_ticket(paths, instance, &ticket)?;
     }
+    if hold_before.is_some()
+        && ticket.hold.is_none()
+        && !matches!(checked.route.kind, RouteKind::Human { .. })
+    {
+        // What the person was asked about is over.
+        let _ = queue::resolve_human_items_for_ticket(
+            paths,
+            instance,
+            &ticket.id,
+            "closed: the ticket moved on",
+            "factory",
+        );
+    }
     let route = match &ticket.hold {
         Some(hold) => Route {
             kind: RouteKind::Human {
@@ -1083,6 +1246,16 @@ fn advance_ticket_locked(
     };
     let route_key = key_for(&ticket.state);
     let route_changed = ticket.last_route_key.as_deref() != Some(route_key.as_str());
+
+    let basis_now = basis(
+        &route,
+        ticket_status.head.as_deref(),
+        ticket.answers_recorded,
+    );
+    // A queued item written for an earlier head or answer (one that waited,
+    // or came back from a dead run) is replaced even when the decision was
+    // already recorded.
+    let mut outdated = false;
 
     // Queued work the route no longer wants is withdrawn before anything new
     // is queued: an unclaimed item never runs on a decision that moved on.
@@ -1135,12 +1308,22 @@ fn advance_ticket_locked(
             // except the item already queued for exactly this decision (a
             // dispatch that crashed before the ticket was saved).
             let exact = format!("phase:{route_key}");
+            outdated = queue::open_item_for(paths, instance, Some(&ticket.id), Some(phase))?
+                .is_some_and(|item| {
+                    item.status == queue::QueueStatus::Queued
+                        && !item.destination.starts_with("human@")
+                        && item.basis.is_some_and(|basis| basis != basis_now)
+                });
             queue::withdraw_stale_for_ticket(
                 paths,
                 instance,
                 &ticket.id,
                 (!route_changed || !force).then_some(phase.as_str()),
-                (route_changed && !force).then_some(exact.as_str()),
+                if outdated {
+                    Some("outdated")
+                } else {
+                    (route_changed && !force).then_some(exact.as_str())
+                },
                 &format!("the route moved to {}", route.label()),
             )?;
         }
@@ -1282,6 +1465,7 @@ fn advance_ticket_locked(
                     context: vec![status_file.clone()],
                     dedup_key: (!force).then(|| format!("human:{route_key}")),
                     answers_delivered: None,
+                    basis: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -1341,11 +1525,13 @@ fn advance_ticket_locked(
             let mut open_triage =
                 queue::open_item_for(paths, instance, Some(&ticket.id), Some("triage"))?;
             // A reply to a triage question supersedes a triage item that was
-            // blocked on the reporter, as for phase items.
-            if let Some(blocked) = open_triage
-                .as_ref()
-                .filter(|item| item.status == queue::QueueStatus::Blocked && answer_pending)
-            {
+            // blocked on the reporter, as for phase items. One that carried
+            // the reply already and blocked again waits for the next.
+            if let Some(blocked) = open_triage.as_ref().filter(|item| {
+                item.status == queue::QueueStatus::Blocked
+                    && answer_pending
+                    && item.answers_delivered.unwrap_or(0) < ticket.answers_recorded
+            }) {
                 queue::complete_if_blocked(
                     paths,
                     instance,
@@ -1375,11 +1561,19 @@ fn advance_ticket_locked(
             let md_path = paths
                 .tickets_dir(instance)
                 .join(format!("{}.md", ticket.id));
-            // Replies triage has not seen: after the last triage dispatch,
-            // and after any a pushed status acknowledged.
-            let seen = ticket
-                .answers_triaged
-                .max(status.as_ref().map_or(0, |status| status.answers_consumed));
+            // Replies triage has not seen: after the last triage run that
+            // finished, and after any a pushed status acknowledged. A packet
+            // that was only sent may never have been read.
+            let seen = crate::runs::list(paths, instance)
+                .iter()
+                .filter(|run| {
+                    run.ticket.as_deref() == Some(ticket.id.as_str())
+                        && run.phase.as_deref() == Some("triage")
+                        && run.outcome.as_deref() == Some("done")
+                })
+                .map(|run| run.answers_seen)
+                .chain(status.as_ref().map(|status| status.answers_consumed))
+                .fold(ticket.answers_triaged, u32::max);
             let replies = tickets::unconsumed_answers(paths, instance, &ticket, seen);
             let packet_path = paths
                 .packets_dir(instance)
@@ -1398,6 +1592,10 @@ fn advance_ticket_locked(
                 for reply in &replies {
                     packet.push_str(&format!("- {}\n", reply.display()));
                 }
+                packet.push_str(&format!(
+                    "\nIf you write `status.json`, set `answers_consumed` to {}.\n",
+                    ticket.answers_recorded
+                ));
             }
             write_text(&packet_path, &packet)?;
             let mut context = vec![md_path.display().to_string()];
@@ -1416,6 +1614,7 @@ fn advance_ticket_locked(
                     context,
                     dedup_key: (!force).then(|| format!("triage:{route_key}")),
                     answers_delivered: Some(ticket.answers_recorded),
+                    basis: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -1438,7 +1637,7 @@ fn advance_ticket_locked(
             // Triage takes the reporter's reply; it must not carry over and
             // excuse a later phase from its attempt cap.
             ticket.answer_pending = false;
-            ticket.answers_triaged = ticket.answers_recorded;
+            ticket.answers_triaged = seen;
             tickets::save_ticket(paths, instance, &ticket)?;
             emit_event(
                 paths,
@@ -1475,7 +1674,7 @@ fn advance_ticket_locked(
             // its packet predates the answer: close it and queue a fresh one.
             // The close is conditional under the queue lock, so an item that
             // was reclaimed or handed off meanwhile is kept and reused.
-            let mut superseded = false;
+            let mut superseded = outdated;
             if let Some(blocked) = existing
                 .as_ref()
                 .filter(|item| item.status == queue::QueueStatus::Blocked && answer_pending)
@@ -1574,6 +1773,7 @@ fn advance_ticket_locked(
                     context: vec![packet_path.display().to_string(), status_file.clone()],
                     dedup_key: (!force).then(|| format!("phase:{route_key}")),
                     answers_delivered: Some(ticket.answers_recorded),
+                    basis: Some(basis_now),
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -1668,7 +1868,7 @@ pub fn route_for_ticket(
         ));
     }
     let config = ticket_config(&ticket)?;
-    let ticket_status = read_ticket_status(&repo, &config.artifact_dir, &ticket.id, true);
+    let ticket_status = read_status_kept(paths, instance, &ticket, &config, true);
     if ticket_status.unavailable {
         let reason = format!(
             "status unavailable: could not read {}",
@@ -1686,9 +1886,12 @@ pub fn route_for_ticket(
         ));
     }
     let raw = ticket_status.raw.clone();
-    let parsed = raw
+    let mut parsed = raw
         .as_deref()
         .and_then(|text| serde_json::from_str::<Status>(text).ok());
+    if let Some(status) = &mut parsed {
+        settle_acknowledged(paths, instance, &ticket, &config, status);
+    }
     if raw.is_some() && parsed.is_none() {
         return Ok((
             ticket.clone(),
@@ -1860,8 +2063,6 @@ pub fn answer_and_advance(
     factory_answer: bool,
 ) -> Result<(PathBuf, AdvanceResult)> {
     let ticket = tickets::load_ticket(paths, instance, reference)?;
-    // An answer may have fixed what stopped the gate from running.
-    crate::gate::clear_errors(paths, instance, &ticket.id);
     let answer_path = tickets::append_answer(
         paths,
         instance,
@@ -1869,21 +2070,6 @@ pub fn answer_and_advance(
         text,
         author,
         factory_answer,
-    )?;
-    let _ = queue::resolve_human_items_for_ticket(
-        paths,
-        instance,
-        &ticket.id,
-        if factory_answer {
-            "answered by factory"
-        } else {
-            "answered by person"
-        },
-        if factory_answer {
-            "factory"
-        } else {
-            "operator"
-        },
     )?;
     let result = advance_ticket(paths, instance, &ticket.reference(), false)?;
     Ok((answer_path, result))
@@ -2953,6 +3139,7 @@ mod tests {
         let reference = ticket.reference();
         let mut item = triage;
         for reply in 1..=2u32 {
+            queue::claim_item(&paths, &instance, &item.id, Some("intake-triage@demo")).unwrap();
             queue::complete_item(&paths, &instance, &item.id, Some("asked"), None).unwrap();
             tickets::set_ticket_state(&paths, &instance, &reference, "needs-info", None).unwrap();
             let waiting = advance_ticket(&paths, &instance, &reference, false).unwrap();
@@ -2969,7 +3156,8 @@ mod tests {
                 let first = tickets::answer_path_for(&paths, &instance, "t-1", 1);
                 assert!(!packet.contains(&first.display().to_string()), "{packet}");
             }
-            assert_eq!(current.answers_triaged, reply);
+            // Sent is not read: only the finished run before counts.
+            assert_eq!(current.answers_triaged, reply - 1);
         }
         // A pushed triage status that blocked on the reporter resumes triage,
         // not define, when the reply arrives.
@@ -3112,15 +3300,18 @@ mod tests {
             .unwrap();
         let leftover = paths.instance_dir(&instance).join("gate-worktrees/left");
         fs::create_dir_all(&leftover).unwrap();
-        write_json(
-            &paths
-                .instance_dir(&instance)
-                .join("gates")
-                .join(&ticket.id)
-                .join("job.json"),
-            &serde_json::json!({"pid": 999_999_999u32, "pgid": orphan.id(), "worktree": leftover.display().to_string()}),
-        )
-        .unwrap();
+        let job = |started: &str| {
+            write_json(
+                &paths
+                    .instance_dir(&instance)
+                    .join("gates")
+                    .join(&ticket.id)
+                    .join("job.json"),
+                &serde_json::json!({"pid": 999_999_999u32, "pgid": orphan.id(), "started": started,
+                                    "worktree": leftover.display().to_string()}),
+            )
+            .unwrap();
+        };
         let head = String::from_utf8(
             Command::new("git")
                 .arg("-C")
@@ -3131,6 +3322,22 @@ mod tests {
                 .stdout,
         )
         .unwrap();
+        // The id was reused: that process is not the gate's to stop.
+        job("Thu Jan 1 00:00:00 1970");
+        crate::gate::run_job(&paths, &instance, &ticket.id, head.trim()).unwrap();
+        let started = crate::supervise::process_started(orphan.id());
+        assert!(started.is_some(), "another process was killed");
+        fs::create_dir_all(&leftover).unwrap();
+        job(&started.unwrap());
+        write_json(
+            &config_path(&repo),
+            &ProjectConfig {
+                commands: BTreeMap::from([("test".to_string(), "true ".to_string())]),
+                ..ProjectConfig::default()
+            },
+        )
+        .unwrap();
+        git(&repo, &["commit", "--quiet", "-am", "another policy"]);
         crate::gate::run_job(&paths, &instance, &ticket.id, head.trim()).unwrap();
         let stopped = (0..50).any(|_| {
             std::thread::sleep(Duration::from_millis(100));
@@ -3138,6 +3345,143 @@ mod tests {
         });
         assert!(stopped, "the orphaned check was stopped");
         assert!(!leftover.exists(), "its worktree was removed");
+    }
+
+    #[test]
+    fn a_reply_counts_as_read_only_once_a_run_was_given_it() {
+        let (paths, instance, repo) = instance_fixture("ack-delivered");
+        let (ticket, triage) =
+            ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
+        let read = |consumed: u32, recorded: u32| {
+            let mut ticket = tickets::load_ticket(&paths, &instance, &ticket.id).unwrap();
+            ticket.answers_recorded = recorded;
+            let mut status = status("define", "blocked", "human");
+            status.answers_consumed = consumed;
+            let config = ProjectConfig::default();
+            settle_acknowledged(&paths, &instance, &ticket, &config, &mut status);
+            status.answers_consumed
+        };
+        assert_eq!(read(1, 1), 1, "no run on record: nothing to compare with");
+        // The packet delivered none; a reply came while the run worked.
+        queue::claim_item(&paths, &instance, &triage.id, Some("intake-triage@demo")).unwrap();
+        assert_eq!(read(1, 1), 0);
+        // More than was ever recorded is left for the proof check to refuse.
+        assert_eq!(read(3, 1), 3);
+    }
+
+    #[test]
+    fn a_triage_item_that_blocked_on_its_reply_is_not_superseded_by_it() {
+        let (paths, instance, repo) = instance_fixture("triage-twice");
+        let (_, first) = ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
+        let block = |id: &str| {
+            queue::claim_item(&paths, &instance, id, Some("intake-triage@demo")).unwrap();
+            queue::block_item(&paths, &instance, id, Some("asked"), None, None).unwrap();
+        };
+        block(&first.id);
+        fs::create_dir_all(repo.join("docs/sdlc/t-1")).unwrap();
+        write_json(
+            &status_path(&repo, "docs/sdlc", "t-1"),
+            &status("triage", "blocked", "human"),
+        )
+        .unwrap();
+        let (_, second) =
+            answer_and_advance(&paths, &instance, "T-1", "Detail", None, false).unwrap();
+        let second = second.queue_item.unwrap();
+        assert_ne!(second, first.id);
+        block(&second);
+        let again = advance_ticket(&paths, &instance, "T-1", true).unwrap();
+        assert_eq!(
+            again.queue_item.as_deref(),
+            Some(second.as_str()),
+            "{again:?}"
+        );
+        // The next reply starts triage again, with the unread one listed too.
+        let (_, third) = answer_and_advance(&paths, &instance, "T-1", "More", None, false).unwrap();
+        let third = third.queue_item.unwrap();
+        assert_ne!(third, second);
+        let packet = queue::load_all_items(&paths, &instance)
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == third)
+            .and_then(|item| item.body_file)
+            .map(|file| fs::read_to_string(file).unwrap())
+            .unwrap();
+        assert!(
+            packet.contains("001.md") && packet.contains("002.md"),
+            "{packet}"
+        );
+        assert!(packet.contains("`answers_consumed` to 2"), "{packet}");
+    }
+
+    #[test]
+    fn a_merge_nobody_could_do_plainly_is_someones_edit() {
+        let (_, _, repo) = instance_fixture("conflict");
+        git(&repo, &["init", "--quiet"]);
+        let commit = |text: &str| {
+            fs::write(repo.join("a.txt"), text).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "--quiet", "-m", "x"]);
+            branch::rev_parse(&repo, "HEAD").unwrap()
+        };
+        let base = commit("base\n");
+        let ours = commit("ours\n");
+        git(&repo, &["checkout", "--quiet", "--detach", &base]);
+        let theirs = commit("theirs\n");
+        // Even the markers git itself would leave are not a plain merge.
+        let marked = commit(&format!(
+            "<<<<<<< {ours}\nours\n=======\ntheirs\n>>>>>>> {theirs}\n"
+        ));
+        for result in [&marked, &ours] {
+            assert_eq!(
+                branch::changed_beyond_merge(&repo, &base, &ours, &theirs, result).unwrap(),
+                ["a.txt"]
+            );
+        }
+        assert!(
+            branch::changed_beyond_merge(&repo, &base, &base, &theirs, &theirs)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_lost_isolation_config_stops_launches() {
+        let (paths, _, _) = instance_fixture("isolation");
+        let file = paths.config_file();
+        let wrapper = || crate::supervise::isolation_wrapper(&paths);
+        assert!(wrapper().unwrap().is_empty());
+        fs::write(&file, r#"{"isolation":{"wrapper":["env"]}}"#).unwrap();
+        assert_eq!(wrapper().unwrap(), ["env"]);
+        fs::remove_file(&file).unwrap();
+        assert!(wrapper().is_err(), "ran without its wrapper");
+        // A config that says so turns it off.
+        fs::write(&file, "{}").unwrap();
+        assert!(wrapper().unwrap().is_empty());
+        fs::remove_file(&file).unwrap();
+        assert!(wrapper().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_answer_left_by_a_crash_counts() {
+        let (paths, instance, repo) = instance_fixture("answer-crash");
+        let (ticket, triage) =
+            ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
+        queue::complete_item(&paths, &instance, &triage.id, Some("ok"), None).unwrap();
+        tickets::set_ticket_state(&paths, &instance, "T-1", "ready-for-agent", None).unwrap();
+        escalate_ticket(&paths, &instance, "T-1", "stalled: test").unwrap();
+        // The answer file is complete; the ticket was never saved.
+        let dir = tickets::answers_dir(&paths, &instance, &ticket.id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("001.md"), "<!-- factory:human-answer -->\ngo\n").unwrap();
+        let result = advance_ticket(&paths, &instance, "T-1", false).unwrap();
+        assert_eq!(result.phase.as_deref(), Some("define"), "{result:?}");
+        let saved = tickets::load_ticket(&paths, &instance, "T-1").unwrap();
+        assert_eq!(saved.answers_recorded, 1);
+        assert!(
+            queue::open_human_item_for_ticket(&paths, &instance, &ticket.id)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

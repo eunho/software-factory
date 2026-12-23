@@ -1120,9 +1120,29 @@ fn run_queue(
             // only the claimant reads.
             let (summary, body) = match ticket.as_deref() {
                 Some(reference) => {
-                    let reference =
-                        crate::util::normalize_ticket_id(reference).to_ascii_uppercase();
+                    // A title in place of a reference would reach the board
+                    // as one: a reference is letters, a dash, and a number.
+                    let id = tickets::canonical_ticket_id(reference);
+                    if !id.split_once('-').is_some_and(|(kind, number)| {
+                        (1..=10).contains(&kind.len())
+                            && kind.bytes().all(|byte| byte.is_ascii_alphabetic())
+                            && !number.is_empty()
+                            && number.bytes().all(|byte| byte.is_ascii_digit())
+                    }) {
+                        bail!("--ticket takes a reference such as T-12");
+                    }
+                    let reference = id.to_ascii_uppercase();
                     let label = format!("{reference} {}", phase.as_deref().unwrap_or("work"));
+                    let body = match body {
+                        Some(body) => format!("{summary}\n\n{body}"),
+                        None => summary,
+                    };
+                    (label, Some(body))
+                }
+                // A seat's words can carry issue text too; the operator's
+                // summary is the operator's own.
+                None if std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty()) => {
+                    let label = format!("{} for {destination}", phase.as_deref().unwrap_or("work"));
                     let body = match body {
                         Some(body) => format!("{summary}\n\n{body}"),
                         None => summary,
@@ -1145,6 +1165,7 @@ fn run_queue(
                     context,
                     dedup_key: None,
                     answers_delivered: None,
+                    basis: None,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);

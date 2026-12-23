@@ -92,8 +92,13 @@ pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     Some((status.code()?, out))
 }
 
-pub(crate) fn git_ref_exists(repo: &Path, reference: &str) -> bool {
-    git_output(repo, &["rev-parse", "--verify", "--quiet", reference]).is_some()
+/// Whether a ref is there. `None`: git could not tell.
+fn ref_exists(repo: &Path, reference: &str) -> Option<bool> {
+    match git_run(repo, &["rev-parse", "--verify", "--quiet", reference]) {
+        Some((0, _)) => Some(true),
+        Some((1, _)) => Some(false),
+        _ => None,
+    }
 }
 
 /// Read `relative` at one commit of `reference`. The ref is resolved once, so
@@ -225,16 +230,17 @@ pub fn read_ticket_status(
                 head: None,
             };
         }
-        if git_ref_exists(repo, &remote_ref) {
-            return git_status_at(repo, &remote_ref, &relative);
-        }
-        return absent(format!("origin/{ticket_id}:{relative}"));
+        // `git_status_at` answers "unavailable" when the ref cannot be read.
+        return match ref_exists(repo, &remote_ref) {
+            Some(false) => absent(format!("origin/{ticket_id}:{relative}")),
+            _ => git_status_at(repo, &remote_ref, &relative),
+        };
     }
     let local_ref = format!("refs/heads/{ticket_id}");
-    if git_ref_exists(repo, &local_ref) {
-        return git_status_at(repo, &local_ref, &relative);
+    match ref_exists(repo, &local_ref) {
+        Some(false) => absent(format!("{ticket_id}:{relative}")),
+        _ => git_status_at(repo, &local_ref, &relative),
     }
-    absent(format!("{ticket_id}:{relative}"))
 }
 
 /// Fetch a ticket branch. True when it was fetched or the remote does not
@@ -254,8 +260,8 @@ fn fetch_branch_or_absent(repo: &Path, branch: &str) -> bool {
         return false;
     };
     if listed.iter().all(u8::is_ascii_whitespace) {
-        let _ = git_output(repo, &["update-ref", "-d", &remote_ref]);
-        return true;
+        // A stale ref that stays would be read as the branch.
+        return git_output(repo, &["update-ref", "-d", &remote_ref]).is_some();
     }
     let refspec = format!("+refs/heads/{branch}:{remote_ref}");
     git_output(repo, &["fetch", "--quiet", "--no-tags", "origin", &refspec]).is_some()
@@ -265,10 +271,27 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// The commit `reference` names, or `None` when it does not resolve.
-/// The repository has an `origin` remote.
+/// The repository has an `origin` remote. When git cannot tell, the answer is
+/// yes: the read that follows then fails, instead of falling back to local
+/// branches as if there were no remote.
 pub fn has_origin(repo: &Path) -> bool {
-    git_output(repo, &["remote", "get-url", "origin"]).is_some()
+    git_run(repo, &["remote", "get-url", "origin"]).is_none_or(|(code, _)| code == 0)
+}
+
+/// Where the last known head of a cleared ticket branch is kept, so a branch
+/// deleted at its merge can still be read.
+fn retained_ref(instance: &str, ticket_id: &str) -> String {
+    format!("refs/factory/{instance}/{ticket_id}")
+}
+
+pub fn retain(repo: &Path, instance: &str, ticket_id: &str, head: &str) -> bool {
+    let name = retained_ref(instance, ticket_id);
+    rev_parse(repo, &name).as_deref() == Some(head)
+        || git_output(repo, &["update-ref", &name, head]).is_some()
+}
+
+pub fn retained(repo: &Path, instance: &str, ticket_id: &str) -> Option<String> {
+    rev_parse(repo, &retained_ref(instance, ticket_id))
 }
 
 /// The remote answers (or there is none to ask).
@@ -276,6 +299,7 @@ pub fn readable(repo: &Path) -> bool {
     !has_origin(repo) || git_output(repo, &["ls-remote", "--heads", "origin", "HEAD"]).is_some()
 }
 
+/// The commit `reference` names, or `None` when it does not resolve.
 pub fn rev_parse(repo: &Path, reference: &str) -> Option<String> {
     git_output(
         repo,
@@ -320,10 +344,14 @@ pub fn fetch_all(repo: &Path) -> bool {
     .is_some()
 }
 
-/// The pushed head of a ticket branch, falling back to the local branch.
+/// The pushed head of a ticket branch; the local branch only in a repository
+/// without an `origin` (unpushed commits are not the ticket's state).
 pub fn ticket_head(repo: &Path, ticket_id: &str) -> Option<String> {
-    rev_parse(repo, &format!("refs/remotes/origin/{ticket_id}"))
-        .or_else(|| rev_parse(repo, &format!("refs/heads/{ticket_id}")))
+    rev_parse(repo, &format!("refs/remotes/origin/{ticket_id}")).or_else(|| {
+        (!has_origin(repo))
+            .then(|| rev_parse(repo, &format!("refs/heads/{ticket_id}")))
+            .flatten()
+    })
 }
 
 /// The base branch head: `origin/<base>`; the local `<base>` only in a
@@ -391,15 +419,24 @@ pub fn changed_paths(repo: &Path, from: &str, to: &str) -> Option<Vec<String>> {
     )
 }
 
-/// The tree a plain merge of `theirs` into `ours` (from `base`) produces,
-/// conflicts included (conflicted files hold markers). `None` when git
-/// fails.
-pub fn merge_tree(repo: &Path, base: &str, ours: &str, theirs: &str) -> Option<String> {
+/// Paths where `result` differs from a plain merge of `theirs` into `ours`
+/// (from `base`). A path that merge cannot settle counts as different,
+/// whatever `result` holds there: someone decided it. `None` when git fails.
+pub fn changed_beyond_merge(
+    repo: &Path,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+    result: &str,
+) -> Option<Vec<String>> {
     let (code, out) = git_run(
         repo,
         &[
             "merge-tree",
             "--write-tree",
+            "-z",
+            "--name-only",
+            "--no-messages",
             "--merge-base",
             base,
             ours,
@@ -409,13 +446,31 @@ pub fn merge_tree(repo: &Path, base: &str, ours: &str, theirs: &str) -> Option<S
     if code > 1 {
         return None;
     }
-    let tree = String::from_utf8_lossy(&out)
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    (!tree.is_empty()).then_some(tree)
+    let mut fields = out
+        .split(|byte| *byte == 0)
+        .map(|field| {
+            String::from_utf8_lossy(field)
+                .trim_end_matches('\n')
+                .to_string()
+        })
+        .filter(|field| !field.is_empty());
+    let tree = fields.next()?;
+    let mut changed = changed_paths(repo, &tree, result)?;
+    for conflicted in fields {
+        if !changed.contains(&conflicted) {
+            changed.push(conflicted);
+        }
+    }
+    Some(changed)
+}
+
+/// Whether two commits share any history; an error when git could not tell.
+pub fn related(repo: &Path, left: &str, right: &str) -> Result<bool, String> {
+    match git_run(repo, &["merge-base", left, right]) {
+        Some((0, _)) => Ok(true),
+        Some((1, _)) => Ok(false),
+        _ => Err("git could not read the history".to_string()),
+    }
 }
 
 /// Whether `ancestor` is reachable from `descendant`; an error when git
