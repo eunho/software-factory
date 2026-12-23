@@ -132,10 +132,33 @@ fn startup_dialog_key(pane: &str) -> Option<&'static str> {
 /// Accept the harness's first-run workspace trust prompt and wait until the
 /// initial prompt has reached the interactive screen. The startup prompt is
 /// passed as a command argument, so this only needs to clear the dialog.
-fn wait_for_seat_startup(session: &str, startup_path: &str) -> Result<bool> {
-    let deadline = Instant::now() + Duration::from_secs(20);
+///
+/// A harness can draw its prompt and cover it with a dialog a moment later
+/// (Codex 0.179 does), so the prompt counts only once it has stayed up for
+/// `settle` with no dialog in between.
+fn wait_for_seat_startup(session: &str, startup_path: &str, settle: Duration) -> Result<bool> {
+    watch_startup(
+        startup_path,
+        settle,
+        Duration::from_secs(20) + settle,
+        || tmux_has_session(session),
+        || tmux_capture(session).unwrap_or_default(),
+        |key| tmux_send_key(session, key),
+    )
+}
+
+fn watch_startup(
+    startup_path: &str,
+    settle: Duration,
+    limit: Duration,
+    alive: impl Fn() -> bool,
+    mut capture: impl FnMut() -> String,
+    mut send_key: impl FnMut(&str) -> Result<()>,
+) -> Result<bool> {
+    let deadline = Instant::now() + limit;
+    let mut ready_since: Option<Instant> = None;
     loop {
-        if !tmux_has_session(session) {
+        if !alive() {
             bail!("tmux session exited during startup");
         }
         if Instant::now() >= deadline {
@@ -144,9 +167,10 @@ fn wait_for_seat_startup(session: &str, startup_path: &str) -> Result<bool> {
             // but report it as unconfirmed rather than running.
             return Ok(false);
         }
-        let pane = tmux_capture(session).unwrap_or_default();
+        let pane = capture();
         if let Some(key) = startup_dialog_key(&pane) {
-            tmux_send_key(session, key)?;
+            ready_since = None;
+            send_key(key)?;
             // Let the dialog redraw before reading the pane again.
             thread::sleep(Duration::from_millis(if key == "Enter" {
                 700
@@ -156,7 +180,11 @@ fn wait_for_seat_startup(session: &str, startup_path: &str) -> Result<bool> {
             continue;
         }
         if pane_is_ready(&pane, startup_path) {
-            return Ok(true);
+            if ready_since.get_or_insert_with(Instant::now).elapsed() >= settle {
+                return Ok(true);
+            }
+        } else {
+            ready_since = None;
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -215,7 +243,7 @@ pub fn clear_startup_dialogs_async(
     session: String,
 ) {
     thread::spawn(move || {
-        let outcome = match wait_for_seat_startup(&session, "") {
+        let outcome = match wait_for_seat_startup(&session, "", Duration::from_secs(10)) {
             Ok(true) => "ready".to_string(),
             Ok(false) => "unconfirmed".to_string(),
             Err(error) => format!("failed: {error}"),
@@ -663,7 +691,11 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
     // and record whether its interactive prompt came up.
     for index in started {
         let (_, seat_state, _, _) = &plans[index];
-        let result = wait_for_seat_startup(&seat_state.session, &seat_state.startup_path);
+        let result = wait_for_seat_startup(
+            &seat_state.session,
+            &seat_state.startup_path,
+            Duration::from_secs(3),
+        );
         match result {
             Ok(true) => {
                 launched += 1;
@@ -1314,6 +1346,34 @@ mod tests {
         assert!(pane_is_ready(&format!("Read {path} and follow it"), path));
         assert!(!pane_is_ready("Trust this folder?\nNo, exit", path));
         assert!(!pane_is_ready("", path));
+    }
+
+    #[test]
+    fn a_prompt_covered_by_a_late_dialog_is_not_ready() {
+        // Codex 0.179: the prompt shows first, the trust dialog a second later.
+        let prompt = "\u{203a} Ask Codex to do anything\n";
+        let dialog = "  Trust this folder?\n\u{203a} 1. Trust and continue\n  2. Back\n";
+        let (mut frames, mut keys) = (0, Vec::new());
+        let sent = std::cell::Cell::new(false);
+        let ready = watch_startup(
+            "",
+            Duration::from_millis(600),
+            Duration::from_secs(10),
+            || true,
+            || {
+                frames += 1;
+                let covered = frames > 1 && !sent.get();
+                if covered { dialog } else { prompt }.to_string()
+            },
+            |key| {
+                sent.set(true);
+                keys.push(key.to_string());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(ready);
+        assert_eq!(keys, ["Enter"]);
     }
 
     #[test]

@@ -354,8 +354,10 @@ last positional argument for both harnesses.
    continue" (Codex), Down otherwise, so a "No, exit" option is never chosen.
    The dialog is only answered inside the repository the operator chose for
    this instance. A bypass-mode warning is accepted the same way ("Yes, I
-   accept"). Polling stops when the startup prompt path, the Claude bypass
-   footer, or the Codex prompt appears. A timeout does not fail a live
+   accept"). Polling stops once the startup prompt path, the Claude bypass
+   footer, or the Codex prompt has stayed up for 3 seconds (10 for a per-run
+   session, watched in the background) with no dialog: Codex draws its prompt
+   first and covers it with the trust dialog a moment later. A timeout does not fail a live
    session (the prompt is already on the command line), but marks the seat
    `unconfirmed`, reported as an error line: it may sit at an unknown dialog.
 10. Mark each seat `running`, `unconfirmed`, or `failed`; instance status is
