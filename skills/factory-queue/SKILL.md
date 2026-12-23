@@ -46,11 +46,16 @@ factory heartbeat --run <run>
 # Complete with a short outcome and artifact reference
 factory queue complete <id> --outcome "spec.md written; next: plan" --run <run>
 
-# Block on a real question or dependency
+# Wait for other tickets: --on holds only their references. The factory
+# queues the item again when they are all closed.
+factory queue block <id> --reason "needs T-12 on main" --on T-12 --run <run>
+
+# Block on a real question. Record the question first (see factory-human).
 factory queue block <id> --reason "needs product call" --on "q1" --run <run>
 
-# Hand off custody to another seat
-factory queue handoff <id> --to assurance-review@sdlc-factory --note "ready for review" --run <run>
+# Hand off custody to another seat. A phase item goes only to a seat of that
+# phase or to a person; `factory advance` starts the next phase.
+factory queue handoff <id> --to human@sdlc-factory --note "needs an operator" --run <run>
 
 # See history
 factory queue transitions <id>
@@ -87,7 +92,8 @@ the attention queue.
   run no longer holds an item, stop: it was taken back.
 - Complete with a short outcome and the artifact path; the artifact holds detail.
 - A block names the reason and what would unblock it. A blocked item frees the
-  seat; do not sit on it.
+  seat; do not sit on it. An item blocked on anything but tickets goes to a
+  person after a few minutes, and so do tickets that wait for each other.
 - A human attention item is complete when the person answers, or is replaced by
   a new item with a link to the old one. Never silently drop it.
 - Do not use direct `factory send` as custody. A message can be missed; a queue

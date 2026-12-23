@@ -89,6 +89,8 @@ fn stall_reason(
 #[derive(Debug, Default, serde::Serialize)]
 pub struct Sweep {
     pub taken_back: Vec<String>,
+    /// Blocked items queued again because what they waited for is over.
+    pub woken: Vec<String>,
     pub escalated: Vec<String>,
     pub errors: Vec<String>,
 }
@@ -102,6 +104,11 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
     let instance = state.name.as_str();
     let tmux = supervise::tmux_available();
     let now = Utc::now();
+    if let Err(error) = queue::close_orphan_runs(paths, instance) {
+        report
+            .errors
+            .push(format!("{instance}: closing orphan runs: {error}"));
+    }
     let items = queue::load_all_items(paths, instance)?;
     for item in items.iter().filter(|item| {
         item.status == QueueStatus::Claimed && !item.destination.starts_with("human@")
@@ -110,6 +117,23 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             continue;
         };
         let run = runs::load(paths, instance, run_id).ok();
+        if tmux && run.as_ref().is_some_and(never_started) {
+            // The agent never came up, so the phase loses no attempt.
+            match queue::release_launch(paths, instance, &item.id, run_id) {
+                Ok(true) => {
+                    report.errors.push(format!(
+                        "{}: the session of {run_id} exited during startup",
+                        item.id
+                    ));
+                    report
+                        .errors
+                        .extend(crate::runner::hold_if_unstartable(paths, instance, item));
+                }
+                Ok(false) => {}
+                Err(error) => report.errors.push(format!("{}: {error}", item.id)),
+            }
+            continue;
+        }
         let limits = limits_for(paths, instance, item);
         let Some((why, stale)) = stall_reason(item, run.as_ref(), state, &limits, tmux, now) else {
             continue;
@@ -156,6 +180,7 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             Err(error) => report.errors.push(format!("{}: {error}", item.id)),
         }
     }
+    wake_blocked(paths, instance, &items, now, &mut report);
     report.escalated.extend(itemless_stalls(
         paths,
         state,
@@ -164,6 +189,166 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
         &mut report.errors,
     ));
     Ok(report)
+}
+
+/// A per-run session that exited before its prompt came up.
+fn never_started(run: &runs::Run) -> bool {
+    run.per_run
+        && run
+            .startup
+            .as_deref()
+            .is_some_and(|startup| startup.starts_with("failed"))
+        && run
+            .session
+            .as_deref()
+            .is_some_and(|session| !supervise::tmux_has_session(session))
+}
+
+/// How long an item may stay blocked on something the factory cannot follow
+/// before a person is asked. Its seat needs a moment to record the question.
+const BLOCKED_GRACE_MINUTES: i64 = 5;
+
+/// The tickets a `blocked_on` names. Empty unless every word is one.
+fn tickets_named(all: &[tickets::Ticket], blocked_on: Option<&str>) -> Vec<String> {
+    let words: Vec<String> = blocked_on
+        .unwrap_or("")
+        .split(|ch: char| ch == ',' || ch == ';' || ch.is_whitespace())
+        .filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("and"))
+        .map(tickets::canonical_ticket_id)
+        .collect();
+    if words
+        .iter()
+        .all(|word| all.iter().any(|ticket| &ticket.id == word))
+    {
+        words
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether following blocked items from `from` leads back to `ticket`.
+fn waits_on(
+    all: &[tickets::Ticket],
+    items: &[QueueItem],
+    from: &[String],
+    ticket: Option<&str>,
+) -> bool {
+    let mut seen: Vec<String> = from.to_vec();
+    let mut next = 0;
+    while next < seen.len() {
+        let current = seen[next].clone();
+        if Some(current.as_str()) == ticket {
+            return true;
+        }
+        for item in items.iter().filter(|item| {
+            item.status == QueueStatus::Blocked && item.ticket.as_ref() == Some(&current)
+        }) {
+            for dependency in tickets_named(all, item.blocked_on.as_deref()) {
+                if !seen.contains(&dependency) {
+                    seen.push(dependency);
+                }
+            }
+        }
+        next += 1;
+    }
+    false
+}
+
+/// Blocked items: one that waits for tickets is queued again when they are
+/// all closed; one that waits for anything else, for itself, or again for
+/// what is already over, goes to a person. Nothing stays blocked unseen.
+fn wake_blocked(
+    paths: &FactoryPaths,
+    instance: &str,
+    items: &[QueueItem],
+    now: DateTime<Utc>,
+    report: &mut Sweep,
+) {
+    let blocked: Vec<&QueueItem> = items
+        .iter()
+        .filter(|item| {
+            item.status == QueueStatus::Blocked && !item.destination.starts_with("human@")
+        })
+        .collect();
+    if blocked.is_empty() {
+        return;
+    }
+    let all = match tickets::list_tickets(paths, instance) {
+        Ok(all) => all,
+        Err(error) => {
+            report.errors.push(format!("{instance}: {error}"));
+            return;
+        }
+    };
+    let closed = |id: &String| {
+        all.iter()
+            .any(|ticket| &ticket.id == id && matches!(ticket.state.as_str(), "done" | "wontfix"))
+    };
+    for item in blocked {
+        let wanted = tickets_named(&all, item.blocked_on.as_deref());
+        let note = format!("{}{} closed", queue::WOKEN, wanted.join(", "));
+        let woken = item
+            .history
+            .iter()
+            .any(|event| event.note.as_deref() == Some(note.as_str()));
+        let looped = waits_on(&all, items, &wanted, item.ticket.as_deref());
+        if !wanted.is_empty() && !looped && !woken {
+            if wanted.iter().all(closed) {
+                match queue::unblock(paths, instance, &item.id, &note, false) {
+                    Ok(Some(woken)) => {
+                        report.woken.push(woken.id.clone());
+                        let _ =
+                            supervise::nudge_item(paths, instance, &woken.destination, &woken.id);
+                    }
+                    Ok(None) => {}
+                    Err(error) => report.errors.push(format!("{}: {error}", item.id)),
+                }
+            }
+            continue;
+        }
+        if minutes_since(parse_time(&item.updated_at), now)
+            .is_none_or(|idle| idle < BLOCKED_GRACE_MINUTES)
+        {
+            continue;
+        }
+        let why = if looped {
+            "tickets wait for each other"
+        } else {
+            "it waits for something the factory cannot follow"
+        };
+        let result = match item.ticket.as_deref() {
+            // The ticket's own next step: ask through the ticket, so an
+            // answer resumes it. A route already with a person is asked.
+            Some(ticket) if sdlc::routed_phase(item) || item.phase.as_deref() == Some("triage") => {
+                match sdlc::route_for_ticket(paths, instance, ticket) {
+                    Ok((_, route, _)) if route.phase().is_some() => sdlc::escalate_ticket(
+                        paths,
+                        instance,
+                        ticket,
+                        &format!(
+                            "blocked: {why}; see `factory queue show {}`, then answer",
+                            item.id
+                        ),
+                    )
+                    .map(|result| result.queue_item),
+                    Ok(_) => Ok(None),
+                    Err(error) => Err(error),
+                }
+            }
+            _ => queue::unblock(
+                paths,
+                instance,
+                &item.id,
+                &format!("needs a person: {why}"),
+                true,
+            )
+            .map(|item| item.map(|item| item.id)),
+        };
+        match result {
+            Ok(id) => report.escalated.extend(id),
+            Err(error) => report.errors.push(format!("{}: {error}", item.id)),
+        }
+    }
 }
 
 /// In-progress tickets with no open item whose last item closed more than
@@ -281,6 +466,45 @@ mod tests {
         record.started_at = "2020-01-01T00:00:00Z".to_string();
         record.heartbeat_at = "2020-01-01T00:00:00Z".to_string();
         runs::save(paths, "demo", &record).unwrap();
+    }
+
+    #[test]
+    fn a_run_without_its_claim_is_closed() {
+        let (paths, state) = fixture("orphan");
+        let new_item = || NewQueueItem {
+            destination: "delivery-build@demo".to_string(),
+            summary: "work".to_string(),
+            ..NewQueueItem::default()
+        };
+        let seat = Some("delivery-build@demo");
+        // The factory died after saving the close, before ending the run.
+        let item = queue::create_item(&paths, "demo", new_item()).unwrap();
+        let run = queue::claim_item(&paths, "demo", &item.id, seat)
+            .unwrap()
+            .run
+            .unwrap();
+        let open = runs::load(&paths, "demo", &run).unwrap();
+        queue::complete_item(&paths, "demo", &item.id, None, None).unwrap();
+        runs::save(&paths, "demo", &open).unwrap();
+        // It died after writing the run, before saving the claim.
+        let unclaimed = queue::create_item(&paths, "demo", new_item()).unwrap();
+        let mut never = open.clone();
+        never.item = unclaimed.id.clone();
+        never.id = runs::next_run_id(&unclaimed);
+        runs::save(&paths, "demo", &never).unwrap();
+        // A held run stays open.
+        let held = queue::create_item(&paths, "demo", new_item()).unwrap();
+        let live = queue::claim_item(&paths, "demo", &held.id, seat)
+            .unwrap()
+            .run
+            .unwrap();
+
+        let closed = queue::close_orphan_runs(&paths, &state.name).unwrap();
+        assert_eq!(closed.len(), 2, "{closed:?}");
+        let outcome = |id: &str| runs::load(&paths, "demo", id).unwrap().outcome;
+        assert_eq!(outcome(&run).as_deref(), Some("done"));
+        assert_eq!(outcome(&never.id).as_deref(), Some("launch-failed"));
+        assert_eq!(outcome(&live), None);
     }
 
     #[test]

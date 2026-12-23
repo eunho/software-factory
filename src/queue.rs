@@ -1072,6 +1072,20 @@ pub fn handoff_item(
         checked,
         calling_seat(&instance_state)?.as_deref(),
     )?;
+    // Another role would work the phase without being its seat, and its
+    // result would not count.
+    if let Some(phase) = item
+        .phase
+        .clone()
+        .filter(|_| crate::sdlc::routed_phase(item) && !destination.starts_with("human@"))
+    {
+        let fits = instance_state.seats.iter().any(|seat| {
+            seat.address == destination && (seat.role == phase || seat.member == phase)
+        });
+        if !fits {
+            bail!("{destination} is not a {phase} seat; create a new item for other work");
+        }
+    }
     let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
@@ -1201,6 +1215,93 @@ pub fn take_back(
         },
     )?;
     Ok(Some(result))
+}
+
+/// Note prefix of an item queued again because what it waited for is over.
+pub const WOKEN: &str = "woken: ";
+
+/// Queue a blocked item again (`to_human`: for a person instead), only while
+/// it is still blocked.
+pub fn unblock(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    note: &str,
+    to_human: bool,
+) -> Result<Option<QueueItem>> {
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let Some(item) = queue
+        .items
+        .iter_mut()
+        .find(|item| item.id == id && item.status == QueueStatus::Blocked)
+    else {
+        return Ok(None);
+    };
+    let now = now_iso();
+    item.status = QueueStatus::Queued;
+    item.claimed_by = None;
+    if to_human {
+        item.destination = format!("human@{instance}");
+    } else {
+        item.blocked_reason = None;
+        item.blocked_on = None;
+    }
+    item.updated_at = now.clone();
+    item.history.push(QueueEvent {
+        at: now,
+        actor: "factory".to_string(),
+        from: "blocked".to_string(),
+        to: "queued".to_string(),
+        note: Some(note.to_string()),
+    });
+    let result = item.clone();
+    save_queue_unlocked(paths, instance, &queue)?;
+    drop(lock);
+    emit_event(
+        paths,
+        NewEvent {
+            event: if to_human { "needs-you" } else { "queue-woken" },
+            instance: Some(instance),
+            seat: Some(&result.destination),
+            ticket: result.ticket.as_deref(),
+            queue_item: Some(&result.id),
+            detail: result.phase.as_deref(),
+            message: &format!("{} {note}", result.id),
+        },
+    )?;
+    Ok(Some(result))
+}
+
+/// End open runs that hold no claim: the factory died between saving the
+/// queue and ending (or starting) the run. Left open, such a run looks alive
+/// to the router forever.
+pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<Vec<String>> {
+    let _lock = acquire_lock(paths, instance)?;
+    let queue = load_queue_unlocked(paths, instance)?;
+    let mut closed = Vec::new();
+    for run in crate::runs::list(paths, instance)
+        .into_iter()
+        .filter(crate::runs::Run::is_open)
+    {
+        let item = queue.items.iter().find(|item| item.id == run.item);
+        let outcome = match item {
+            Some(item) if item.run.as_deref() == Some(run.id.as_str()) => continue,
+            // Its claim was never saved: no session was started for it.
+            Some(item) if crate::runs::next_run_id(item) == run.id => "launch-failed",
+            Some(item) if item.status == QueueStatus::Queued => "stalled",
+            Some(item) if item.status == QueueStatus::Claimed => "stalled",
+            Some(item) => match item.status {
+                QueueStatus::Blocked => "blocked",
+                QueueStatus::Failed => "failed",
+                _ => "done",
+            },
+            None => "done",
+        };
+        crate::runs::end(paths, instance, &run.id, outcome)?;
+        closed.push(run.id);
+    }
+    Ok(closed)
 }
 
 /// Withdraw a ticket's queued (unclaimed) work items that the current route

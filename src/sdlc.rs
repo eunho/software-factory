@@ -221,10 +221,18 @@ pub fn not_admitted(
     })
 }
 
-/// Queued phase work the router created.
+/// Phase work the router created that a new run would start: queued, or
+/// blocked and about to be resumed.
 pub fn needs_admission(item: &queue::QueueItem) -> bool {
-    item.status == queue::QueueStatus::Queued
-        && item.source.as_deref() == Some(ROUTER_SOURCE)
+    matches!(
+        item.status,
+        queue::QueueStatus::Queued | queue::QueueStatus::Blocked
+    ) && routed_phase(item)
+}
+
+/// Phase work the router created.
+pub fn routed_phase(item: &queue::QueueItem) -> bool {
+    item.source.as_deref() == Some(ROUTER_SOURCE)
         && item.ticket.is_some()
         && item.phase.as_deref().is_some_and(valid_phase)
 }
@@ -1205,6 +1213,7 @@ fn advance_ticket_locked(
         }
         RouteKind::Human { reason } => {
             if let Some(existing) = queue::open_human_item_for_ticket(paths, instance, &ticket.id)?
+                .filter(|item| !unsaved_dispatch(&ticket, item, &format!("human:{route_key}")))
             {
                 ticket.last_route_key = Some(route_key);
                 tickets::save_ticket(paths, instance, &ticket)?;
@@ -1347,7 +1356,9 @@ fn advance_ticket_locked(
                 open_triage =
                     queue::open_item_for(paths, instance, Some(&ticket.id), Some("triage"))?;
             }
-            if let Some(existing) = open_triage {
+            if let Some(existing) = open_triage
+                .filter(|item| !unsaved_dispatch(&ticket, item, &format!("triage:{route_key}")))
+            {
                 ticket.last_route_key = Some(route_key);
                 tickets::save_ticket(paths, instance, &ticket)?;
                 return Ok(AdvanceResult {
@@ -1482,7 +1493,9 @@ fn advance_ticket_locked(
                 }
                 existing = queue::open_item_for(paths, instance, Some(&ticket.id), Some(phase))?;
             }
-            if let Some(existing) = existing {
+            if let Some(existing) = existing
+                .filter(|item| !unsaved_dispatch(&ticket, item, &format!("phase:{route_key}")))
+            {
                 ticket.last_route_key = Some(route_key);
                 tickets::save_ticket(paths, instance, &ticket)?;
                 return Ok(AdvanceResult {
@@ -1565,7 +1578,12 @@ fn advance_ticket_locked(
             )?;
             if !created && !item.status.is_open() {
                 // The same decision already ran to completion: nothing new.
-                ticket.last_route_key = Some(route_key);
+                // The ticket records the dispatch a crash kept it from
+                // saving, so the watchdog sees it when no status follows.
+                ticket.state = "in-progress".to_string();
+                ticket.queued_phase = Some(phase.clone());
+                ticket.queue_item = Some(item.id.clone());
+                ticket.last_route_key = Some(key_for(&ticket.state));
                 tickets::save_ticket(paths, instance, &ticket)?;
                 return Ok(AdvanceResult {
                     ticket: reference_display,
@@ -1620,6 +1638,13 @@ fn advance_ticket_locked(
             });
         }
     }
+}
+
+/// An open item this very decision created, which the ticket does not name:
+/// the factory died between the queue write and the ticket save. The
+/// dispatch is finished instead of taken for older work.
+fn unsaved_dispatch(ticket: &Ticket, item: &queue::QueueItem, key: &str) -> bool {
+    item.dedup_key.as_deref() == Some(key) && ticket.queue_item.as_deref() != Some(&item.id)
 }
 
 pub fn route_for_ticket(
@@ -2756,6 +2781,12 @@ mod tests {
         queue::complete_item(&paths, &instance, &item, Some("done"), None).unwrap();
         let replay = advance_ticket(&paths, &instance, &ticket.reference(), false).unwrap();
         assert_eq!(replay.action, "already-queued", "{replay:?}");
+        // The ticket says what was dispatched, so the watchdog can see it.
+        let saved = tickets::load_ticket(&paths, &instance, "T-1").unwrap();
+        assert_eq!(saved.state, "in-progress");
+        assert_eq!(saved.queue_item.as_deref(), Some(item.as_str()));
+        let again = advance_ticket(&paths, &instance, "T-1", false).unwrap();
+        assert_eq!(again.action, "already-queued", "{again:?}");
         let open = queue::list_items(&paths, &instance, None, None)
             .unwrap()
             .into_iter()
@@ -2785,6 +2816,11 @@ mod tests {
         fs::write(&json, before).unwrap();
         let replay = advance_ticket(&paths, &instance, &ticket.reference(), false).unwrap();
         assert_eq!(replay.queue_item, first.queue_item, "{replay:?}");
+        let saved = tickets::load_ticket(&paths, &instance, "T-1").unwrap();
+        assert_eq!(saved.state, "in-progress");
+        assert_eq!(saved.queue_item, first.queue_item);
+        let again = advance_ticket(&paths, &instance, "T-1", false).unwrap();
+        assert_eq!(again.action, "already-queued", "{again:?}");
         let open: Vec<_> = queue::list_items(&paths, &instance, None, None)
             .unwrap()
             .into_iter()

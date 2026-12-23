@@ -1830,3 +1830,145 @@ fn a_stopped_session_leaves_no_process_behind() {
     cycle.ok(None, &["down", "demo", "--force"]);
     assert!(!pids.split_whitespace().any(alive), "{pids}");
 }
+
+#[test]
+fn blocked_work_is_woken_or_shown_to_a_person() {
+    let cycle = Cycle::new("blocked", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    let seat = "intake-triage@demo";
+    for title in ["First", "Second", "Third"] {
+        cycle.ok(None, &["add", title, "--repo", &repo]);
+    }
+    let block = |id: &str, on: &str| {
+        let run = cycle.json(Some(seat), &["queue", "claim", id])["run"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        cycle.ok(
+            Some(seat),
+            &[
+                "queue", "block", id, "--reason", "waits", "--on", on, "--run", &run,
+            ],
+        );
+    };
+    // Blocked long enough for the grace period.
+    let age = || {
+        let file = cycle.home().join("instances/demo/queue.json");
+        let mut queue: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for item in queue["items"].as_array_mut().unwrap() {
+            if item["status"] == "blocked" {
+                item["updated_at"] = json!("2026-01-01T00:00:00Z");
+            }
+        }
+        fs::write(&file, queue.to_string()).unwrap();
+    };
+    // T-2 waits for T-1, which is open: nothing happens, however long.
+    block("q-0002", "T-1");
+    age();
+    let report = cycle.tick();
+    assert!(
+        report["escalated"].as_array().unwrap().is_empty(),
+        "{report}"
+    );
+    assert_eq!(cycle.item_status("q-0002"), "blocked");
+    // T-1 closes: the item comes back to its seat.
+    cycle.ok(None, &["queue", "complete", "q-0001"]);
+    cycle.ok(None, &["ticket", "state", "T-1", "wontfix"]);
+    cycle.tick();
+    let woken = cycle.json(None, &["queue", "show", "q-0002"]);
+    assert_eq!(woken["status"], "queued", "{woken}");
+    assert_eq!(woken["destination"], seat, "{woken}");
+    // Blocked again on what is already over: a person, not a loop.
+    block("q-0002", "T-1");
+    age();
+    cycle.tick();
+    let person = cycle.open_item("human@demo");
+    assert_eq!(person["ticket"], "t-2", "{person}");
+    // The answer brings triage back with a fresh item.
+    cycle.ok(None, &["answer", "T-2", "go on"]);
+    assert_eq!(cycle.open_item(seat)["ticket"], "t-3");
+    assert_eq!(cycle.item_status("q-0002"), "done");
+
+    // Something the factory cannot follow: a person, after a few minutes.
+    block("q-0003", "legal approval");
+    cycle.tick();
+    assert_eq!(cycle.item_status("q-0003"), "blocked");
+    age();
+    cycle.tick();
+    assert_eq!(cycle.open_item("human@demo")["ticket"], "t-3");
+}
+
+#[test]
+fn a_blocked_phase_resumes_only_while_it_is_due() {
+    let cycle = Cycle::new("resume", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Resume", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    let seat = "delivery-ship@demo";
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Another role cannot take the phase over.
+    let handed = cycle.run(
+        Some(seat),
+        &[
+            "queue",
+            "handoff",
+            &id,
+            "--to",
+            "delivery-build@demo",
+            "--run",
+            &run,
+        ],
+    );
+    assert!(!handed.status.success());
+    cycle.ok(
+        Some(seat),
+        &[
+            "queue", "block", &id, "--reason", "waits", "--on", "T-1", "--run", &run,
+        ],
+    );
+    // The policy changed meanwhile: the green gate no longer counts.
+    let policy = json!({"commands": {"test": "true", "lint": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let resumed = cycle.run(Some(seat), &["queue", "claim", &id]);
+    let why = String::from_utf8_lossy(&resumed.stderr).into_owned();
+    assert!(
+        !resumed.status.success() && why.contains("no longer due"),
+        "{why}"
+    );
+}
+
+#[test]
+fn an_agent_that_exits_at_startup_uses_no_attempt() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("exits", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    // A valid runtime whose program is missing.
+    fs::remove_file(cycle.tmux.clone().unwrap().join("fake-harness")).unwrap();
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Exits", "--repo", &repo]);
+    for attempt in 1..=6 {
+        cycle.tick();
+        let file = cycle
+            .home()
+            .join(format!("instances/demo/runs/q-0001-r{attempt}.json"));
+        let run: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(
+            run["startup"].as_str().unwrap().starts_with("failed"),
+            "{run}"
+        );
+        cycle.tick();
+        let mut run: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(run["outcome"], "launch-failed", "{run}");
+        run["ended_at"] = json!("2026-01-01T00:00:00Z"); // Skip the backoff.
+        fs::write(&file, run.to_string()).unwrap();
+    }
+    let person = cycle.open_item("human@demo");
+    assert_eq!(person["ticket"], "t-1", "{person}");
+}

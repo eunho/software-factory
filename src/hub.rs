@@ -219,6 +219,7 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
         runs_started: Vec::new(),
         errors,
     };
+    let mut watchers = Vec::new();
     // Per repository: fetched this tick (true) or unreadable (false).
     let mut fetched: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
     for instance in &instances {
@@ -333,6 +334,14 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
         let launches = crate::runner::dispatch(paths, instance);
         report.runs_started.extend(launches.started);
         report.errors.extend(launches.errors);
+        watchers.extend(launches.watchers);
+    }
+    if sync_gates {
+        // This process ends with the tick: see each new session past its
+        // first-run dialogs first.
+        for watcher in watchers {
+            let _ = watcher.join();
+        }
     }
     let now = now_iso();
     let previous = read_tick_health(paths);

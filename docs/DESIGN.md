@@ -485,7 +485,7 @@ Rules:
   was withdrawn never ran and does not count as one.
 - `claim` accepts `queued` or `blocked`, rejects closed items, rejects a second
   different claimant, and is idempotent for the same claimant; the claimant of
-  a `blocked` item resumes it with `claim`. Only the seat the item is
+  a `blocked` item resumes it with `claim`, as a new run under admission. Only the seat the item is
   addressed to claims it (a handoff moves the destination first), and a
   process that already names a run claims nothing but that run's item. Human
   attention items cannot be claimed, and no item is claimed while the
@@ -494,8 +494,8 @@ Rules:
   claim lands after its check. Every new claim starts a run (`run` =
   `<item>-r<n>`, see Runs); the run record is written before the claim is
   saved.
-- Admission (`sdlc::not_admitted`): a queued phase item the router created
-  starts, by claim or by dispatcher launch, only while the router's decision
+- Admission (`sdlc::not_admitted`): a queued or blocked phase item the router
+  created starts, by claim or by dispatcher launch, only while the router's decision
   still names its phase. The decision is made again from freshly fetched
   evidence under the ticket lock, which is held through the claim (ticket
   lock before queue lock, as in `advance`). New commits, a pending gate, a
@@ -529,6 +529,13 @@ Rules:
   `operator` (a person's answer) or `factory` (`--factory`).
 - `block` records reason and blocker without closing the item; it ends the
   run (`blocked`), and a resume is a new run.
+- `unblock` (the watchdog) queues a blocked item again, for its seat or for a
+  person, only while it is still blocked.
+- `close_orphan_runs` (the watchdog) ends open runs that hold no claim: the
+  factory died between a queue save and the run record. A run whose claim was
+  never saved ends `launch-failed`.
+- A phase item the router created is handed only to a seat of that role or to
+  a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
   block fields, ends the run (`handoff`), and appends history. Handoff can
   target another seat or `human`.
@@ -581,6 +588,8 @@ packet delivered, the item's `answers_delivered`, else the ticket's
 - `session_closed` marks a per-run run whose session the dispatcher stopped
   after it ended, so the stop happens once; a session that did not stop is a
   tick error and is tried again.
+- `startup: failed` with the session gone means the agent never came up: the
+  item is given back like a failed launch, without using an attempt.
 - `start_sha` scopes the lane check (see Router and advance).
 
 ## 9. Tickets and the SDLC contract
@@ -1133,6 +1142,11 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
      then a per-run session is killed. The run id is
      the fencing token, so the old process can no longer close the item. A
      per-run session gets 60 seconds to appear before its absence counts;
+   - an open run that holds no claim is ended (`close_orphan_runs`);
+   - a blocked item whose `blocked_on` names only tickets is queued again once
+     they are all `done` or `wontfix` (`queue-woken`). One that waits for
+     anything else, for a ticket that waits for it in turn, or again for
+     tickets that already woke it, goes to a person after 5 minutes;
    - an `in-progress` ticket with no open item, whose last item closed more
      than `stale_minutes` ago, while the router would only re-dispatch the
      same phase, goes to a person (`stalled`).
@@ -1156,8 +1170,10 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
    Six failed starts in a row hold the ticket for a person.
    First-run dialogs are cleared on a background thread, which records the
    run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
-   `run-startup` when it is not `ready`; the watchdog takes back a run whose
-   session is gone after its 60 second grace.
+   `run-startup` when it is not `ready`; `serve --once` waits for it. A
+   session that exited before its prompt settled (a missing or broken agent
+   program) counts as a failed start; the watchdog takes back any other run
+   whose session is gone after its 60 second grace.
 
 An instance whose record or tickets cannot be read is reported in `errors`
 and the tick moves on; the server writes every tick error to `hub.log`. Every

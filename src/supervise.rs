@@ -341,7 +341,7 @@ pub fn clear_startup_dialogs_async(
     instance: String,
     run: String,
     session: String,
-) {
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let outcome = match wait_for_seat_startup(&session, "", Duration::from_secs(10)) {
             Ok(true) => "ready".to_string(),
@@ -367,7 +367,7 @@ pub fn clear_startup_dialogs_async(
                 },
             );
         }
-    });
+    })
 }
 
 /// Stop one tmux session (exact name). True when a session was stopped.

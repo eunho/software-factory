@@ -24,6 +24,9 @@ pub struct Launches {
     pub started: Vec<String>,
     pub stopped: Vec<String>,
     pub errors: Vec<String>,
+    /// Threads that see each new session past its first-run dialogs.
+    #[serde(skip)]
+    pub watchers: Vec<std::thread::JoinHandle<()>>,
 }
 
 /// The tmux session of one run. Named by the run id, so every attempt of an
@@ -115,8 +118,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                 }
             };
             match launch(paths, state, seat, template, item) {
-                Ok(Some(session)) => {
+                Ok(Some((session, watcher))) => {
                     busy += 1;
+                    report.watchers.push(watcher);
                     report.started.push(session);
                 }
                 // Taken by another dispatcher, or the seat is full.
@@ -124,22 +128,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                 Err(error) => {
                     drop(_ticket);
                     report.errors.push(format!("{}: {error}", item.id));
-                    let failures = launch_failures(&item_runs(paths, instance, &item.id));
-                    if let Some(ticket) = item
-                        .ticket
-                        .as_deref()
-                        .filter(|_| failures >= MAX_LAUNCH_FAILURES)
-                    {
-                        // An answer or a new status clears the hold.
-                        if let Err(error) = crate::sdlc::escalate_ticket(
-                            paths,
-                            instance,
-                            ticket,
-                            &format!("the seat's session failed to start {failures} times in a row; see `factory ps` for the error"),
-                        ) {
-                            report.errors.push(format!("{ticket}: {error}"));
-                        }
-                    }
+                    report
+                        .errors
+                        .extend(hold_if_unstartable(paths, instance, item));
                 }
             }
         }
@@ -184,6 +175,28 @@ const LAUNCH_BACKOFF_SECONDS: i64 = 15;
 /// Consecutive failed starts of a ticket's item before a person is asked.
 const MAX_LAUNCH_FAILURES: u32 = 6;
 
+/// Ask a person once an item's sessions failed to start too often in a row.
+/// An answer or a new status clears the hold. Returns what went wrong.
+pub(crate) fn hold_if_unstartable(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+) -> Option<String> {
+    let failures = launch_failures(&item_runs(paths, instance, &item.id));
+    let ticket = item
+        .ticket
+        .as_deref()
+        .filter(|_| failures >= MAX_LAUNCH_FAILURES)?;
+    crate::sdlc::escalate_ticket(
+        paths,
+        instance,
+        ticket,
+        &format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
+    )
+    .err()
+    .map(|error| format!("{ticket}: {error}"))
+}
+
 fn item_runs(paths: &FactoryPaths, instance: &str, item: &str) -> Vec<runs::Run> {
     runs::list(paths, instance)
         .into_iter()
@@ -221,7 +234,7 @@ fn launch(
     seat: &crate::state::SeatState,
     template: &agent::RunTemplate,
     item: &queue::QueueItem,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Option<(String, std::thread::JoinHandle<()>)>> {
     let instance = state.name.as_str();
     let Some((claimed, session)) =
         queue::reserve_for_run(paths, instance, &item.id, &seat.address, template.capacity)?
@@ -285,11 +298,11 @@ fn launch(
             message: &format!("{} run {run} started in {session}", claimed.id),
         },
     );
-    supervise::clear_startup_dialogs_async(
+    let watcher = supervise::clear_startup_dialogs_async(
         paths.clone(),
         instance.to_string(),
         run.clone(),
         session.clone(),
     );
-    Ok(Some(session))
+    Ok(Some((session, watcher)))
 }
