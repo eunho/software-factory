@@ -1697,3 +1697,136 @@ fn the_checkout_never_names_the_base_branch() {
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("is a ticket branch"));
 }
+
+#[test]
+fn a_squash_that_adds_unjudged_code_closes_nothing() {
+    // Retained or recreated ticket branch, clean or with an extra file; the
+    // base moves between the clearance and the merge.
+    let cases = [
+        ("squash-clean", false, false),
+        ("squash-extra", true, false),
+        ("squash-again", true, true),
+    ];
+    std::thread::scope(|scope| {
+        for (tag, extra, recreated) in cases {
+            scope.spawn(move || {
+                let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}));
+                to_ship(&cycle, "Squash", |work| {
+                    write(work, "src/feature.rs", "pub fn feature() {}\n")
+                });
+                let merge = |work: &Path| {
+                    push_main(&cycle, "src/other.rs", "pub fn other() {}\n");
+                    git(work, &["fetch", "--quiet", "origin"]);
+                    git(work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+                    git(work, &["merge", "--quiet", "--squash", "origin/t-1"]);
+                    if extra {
+                        write(work, "src/extra.rs", "pub fn unjudged() {}\n");
+                        git(work, &["add", "-A"]);
+                    }
+                    git(work, &["commit", "--quiet", "-m", "squash t-1"]);
+                    git(work, &["push", "--quiet", "origin", "main"]);
+                    if recreated {
+                        git(work, &["push", "--quiet", "origin", "+main:t-1"]);
+                        git(work, &["checkout", "--quiet", "-B", "t-1", "main"]);
+                    }
+                    git(work, &["rev-parse", "main"])
+                };
+                ship(&cycle, shipping(), |_| {}, merge, shipped);
+                let report = cycle.tick();
+                if extra {
+                    assert_eq!(queued_phase(&report), ["human:answer"], "{tag}: {report}");
+                    let why = routed(&cycle);
+                    let wanted = if recreated {
+                        "never cleared for merging"
+                    } else {
+                        "changed src/extra.rs beyond"
+                    };
+                    assert!(why.contains(wanted), "{tag}: {why}");
+                } else {
+                    assert_eq!(queued_phase(&report), ["done:"], "{tag}: {report}");
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn only_the_assigned_judge_can_pass_a_ticket() {
+    // A build seat files its own verify item and passes itself.
+    let cycle = Cycle::new("self-judge", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Self judge");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let build_seat = "delivery-build@demo";
+    cycle.ok(
+        Some(build_seat),
+        &[
+            "queue",
+            "create",
+            "--destination",
+            build_seat,
+            "--summary",
+            "mine",
+            "--ticket",
+            "T-1",
+            "--phase",
+            "verify",
+        ],
+    );
+    pass(&cycle, build_seat, "verify", "review");
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let why = routed(&cycle);
+    assert!(why.contains("the router did not queue it"), "{why}");
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/verify.json");
+    assert!(!receipt.exists());
+
+    // The router's own verify item, run on the build's model family.
+    let cycle = Cycle::new("same-family", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Same family");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let file = cycle.home().join("instances/demo/instance.json");
+    let record = fs::read_to_string(&file).unwrap();
+    fs::write(&file, record.replace("\"codex\"", "\"claude-code\"")).unwrap();
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let why = routed(&cycle);
+    assert!(why.contains("same model family"), "{why}");
+}
+
+#[test]
+fn a_stopped_session_leaves_no_process_behind() {
+    let cycle = Cycle::new("stubborn", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let tmux = cycle.tmux.clone().unwrap();
+    // The harness and its child ignore the hangup tmux sends.
+    fs::write(
+        tmux.join("fake-harness"),
+        "#!/bin/sh\ntrap '' HUP TERM\nsleep 120 &\necho $$ $! > \"$(dirname \"$0\")/pids\"\necho 'bypass permissions on'\nwait\nsleep 120\n",
+    )
+    .unwrap();
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Stubborn", "--repo", &repo]);
+    cycle.tick();
+    let pids = (0..100)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            fs::read_to_string(tmux.join("pids"))
+                .ok()
+                .filter(|text| text.ends_with('\n'))
+        })
+        .expect("the harness never started");
+    let alive = |pid: &str| {
+        Command::new("kill")
+            .args(["-0", pid])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(pids.split_whitespace().all(alive), "{pids}");
+    cycle.ok(None, &["down", "demo", "--force"]);
+    assert!(!pids.split_whitespace().any(alive), "{pids}");
+}

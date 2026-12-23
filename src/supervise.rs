@@ -214,10 +214,95 @@ pub fn tmux_send(session: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// One process: its id and start time, so a reused id is never mistaken for
+/// it.
+type Process = (u32, String);
+
+/// Every live process: id, parent, start time.
+fn process_table() -> Vec<(u32, u32, String)> {
+    let Ok(output) = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,stat=,lstart="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let pid = words.next()?.parse().ok()?;
+            let parent = words.next()?.parse().ok()?;
+            let zombie = words.next()?.starts_with('Z');
+            (!zombie).then(|| (pid, parent, words.collect::<Vec<_>>().join(" ")))
+        })
+        .collect()
+}
+
+/// The processes of a session's panes and everything they started, except
+/// this process and its parents (a seat may run `factory down` itself).
+fn session_processes(session: &str) -> Vec<Process> {
+    let Ok(output) = Command::new("tmux")
+        .args(["list-panes", "-s", "-t", &exact_session(session)])
+        .args(["-F", "#{pane_pid}"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let table = process_table();
+    let mut found: Vec<u32> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect();
+    let mut next = 0;
+    while next < found.len() {
+        let parent = found[next];
+        for (pid, of, _) in &table {
+            if *of == parent && !found.contains(pid) {
+                found.push(*pid);
+            }
+        }
+        next += 1;
+    }
+    let mut ours = vec![std::process::id()];
+    while let Some((_, parent, _)) = table.iter().find(|entry| Some(&entry.0) == ours.last()) {
+        if ours.contains(parent) {
+            break;
+        }
+        ours.push(*parent);
+    }
+    table
+        .into_iter()
+        .filter(|(pid, _, _)| found.contains(pid) && !ours.contains(pid))
+        .map(|(pid, _, started)| (pid, started))
+        .collect()
+}
+
+/// Wait for processes to exit; those still there after `limit`.
+fn wait_for_exit(mut left: Vec<Process>, limit: Duration) -> Vec<Process> {
+    let deadline = Instant::now() + limit;
+    while !left.is_empty() {
+        let table = process_table();
+        left.retain(|(pid, started)| {
+            table
+                .iter()
+                .any(|(live, _, since)| live == pid && since == started)
+        });
+        if left.is_empty() || Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    left
+}
+
+/// Stop a session and everything it started. Returns once the processes are
+/// gone: an agent that outlives its session could still write or push. Those
+/// that ignore the hangup for 5 seconds are killed.
 fn tmux_kill_session(session: &str) -> Result<bool> {
     if !tmux_has_session(session) {
         return Ok(false);
     }
+    let processes = session_processes(session);
     let output = Command::new("tmux")
         .args(["kill-session", "-t", &exact_session(session)])
         .output()
@@ -227,6 +312,21 @@ fn tmux_kill_session(session: &str) -> Result<bool> {
             "tmux kill-session failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
+    }
+    let stubborn = wait_for_exit(processes, Duration::from_secs(5));
+    if !stubborn.is_empty() {
+        let _ = Command::new("kill")
+            .arg("-KILL")
+            .args(stubborn.iter().map(|(pid, _)| pid.to_string()))
+            .stderr(std::process::Stdio::null())
+            .status();
+        let left = wait_for_exit(stubborn, Duration::from_secs(2));
+        if !left.is_empty() {
+            bail!(
+                "session {session} is closed, but {} of its processes still run",
+                left.len()
+            );
+        }
     }
     Ok(true)
 }
@@ -1010,7 +1110,7 @@ pub fn format_ps(report: &PsReport, nodes: bool) -> String {
             health.last_success.as_deref().unwrap_or("never"),
             health.errors.len()
         )),
-        None => out.push_str("dispatcher: has not run; start it with `factory daemon start`\n"),
+        None => out.push_str("dispatcher: no tick recorded yet; one just started needs a few seconds, otherwise run `factory daemon start`\n"),
     }
     if !nodes {
         out.push_str(&format!(

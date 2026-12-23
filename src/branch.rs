@@ -463,6 +463,27 @@ pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Result<Option<St
     }
 }
 
+/// The oldest commit after `base` on `commit`'s first-parent line that
+/// changed one of `paths`. `Ok(None)`: none did.
+pub fn first_change(
+    repo: &Path,
+    base: &str,
+    commit: &str,
+    paths: &[String],
+) -> Result<Option<String>, String> {
+    let without = format!("^{base}");
+    let specs: Vec<String> = paths
+        .iter()
+        .map(|path| format!(":(top,literal){path}"))
+        .collect();
+    let mut args = vec!["rev-list", "--first-parent", commit, &without, "--"];
+    args.extend(specs.iter().map(String::as_str));
+    git_output(repo, &args)
+        .map(text)
+        .map(|listed| listed.lines().last().map(str::to_string))
+        .ok_or_else(|| "git could not list the base's history".to_string())
+}
+
 /// The base as it was before `commit` landed on it: `base_head` when it has
 /// not landed, `commit` itself when it lies on the base's own line.
 pub fn base_before(repo: &Path, commit: &str, base_head: &str) -> Result<String, String> {

@@ -224,7 +224,7 @@ pub fn not_admitted(
 /// Queued phase work the router created.
 pub fn needs_admission(item: &queue::QueueItem) -> bool {
     item.status == queue::QueueStatus::Queued
-        && item.source.as_deref() == Some("sdlc-router")
+        && item.source.as_deref() == Some(ROUTER_SOURCE)
         && item.ticket.is_some()
         && item.phase.as_deref().is_some_and(valid_phase)
 }
@@ -467,6 +467,9 @@ impl Status {
 pub fn status_path(repo: &Path, artifact_dir: &str, ticket_id: &str) -> PathBuf {
     repo.join(artifact_dir).join(ticket_id).join("status.json")
 }
+
+/// The `source` of items the router queued; the CLI cannot set it.
+pub const ROUTER_SOURCE: &str = "sdlc-router";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouteKind {
@@ -1264,7 +1267,7 @@ fn advance_ticket_locked(
                     summary: format!("{reference_display} needs a person"),
                     body: None,
                     body_file: Some(packet_path.display().to_string()),
-                    source: Some("sdlc-router".to_string()),
+                    source: Some(ROUTER_SOURCE.to_string()),
                     ticket: Some(ticket.id.clone()),
                     phase: Some("answer".to_string()),
                     context: vec![status_file.clone()],
@@ -1396,7 +1399,7 @@ fn advance_ticket_locked(
                     summary: format!("Triage {reference_display}"),
                     body: None,
                     body_file: Some(packet_path.display().to_string()),
-                    source: Some("sdlc-router".to_string()),
+                    source: Some(ROUTER_SOURCE.to_string()),
                     ticket: Some(ticket.id.clone()),
                     phase: Some("triage".to_string()),
                     context,
@@ -1552,7 +1555,7 @@ fn advance_ticket_locked(
                     summary: format!("{reference_display} {phase}"),
                     body: None,
                     body_file: Some(packet_path.display().to_string()),
-                    source: Some("sdlc-router".to_string()),
+                    source: Some(ROUTER_SOURCE.to_string()),
                     ticket: Some(ticket.id.clone()),
                     phase: Some(phase.clone()),
                     context: vec![packet_path.display().to_string(), status_file.clone()],

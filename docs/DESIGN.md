@@ -398,7 +398,10 @@ projection, never proof.
   `--force`;
 - first marks the instance `stopping`: from then on `queue claim` refuses new
   claims, so the release cannot miss a claim made after its snapshot;
-- kills each live seat session and every open per-run session;
+- stops each live seat session and every open per-run session, and returns
+  only when the processes they started are gone (killed after 5 seconds); the
+  watchdog and the dispatcher stop sessions the same way, so a retry never
+  starts beside an old writer;
 - `--force` then re-reads the queue and releases every claim still held by
   handing it back to the same destination as queued, naming `operator` and a
   note, so dropped custody is visible; it verifies none remain, and otherwise
@@ -800,6 +803,9 @@ routing table are bundled in the skills `factory-sdlc-contract` and
 - **Verdicts**, when the route is ship, and when ship closes. `advance`
   records each accepted verify or review pass in
   `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time); a fail removes it.
+  A pass counts only when the router queued the item (`source`
+  `sdlc-router`, which the CLI cannot set), a seat of that role ran it, and
+  the run's `runtime` differs from the build's; otherwise → human.
   Like a gate record it is evidence about one commit, not ticket state. A
   verdict covers the head when nothing outside the ticket's artifact
   directory differs from what it judged plus a clean merge of the base; a
@@ -825,7 +831,9 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   `merged_sha` is a base commit made after the branch forked whose content
   equals the head's on every path the branch changed outside its own artifact
   directory, or, for an artifact-only ticket, on its artifacts (a squash or
-  rebase merge). Define closes only with `split_into` listing ticket ids
+  rebase merge), and that holds nothing beyond a plain merge of the head into
+  the base from before the ticket's first change there, searched from the
+  base ship was cleared on. Define closes only with `split_into` listing ticket ids
   (strings) of tickets filed with `factory add --parent <this ticket>`.
   Otherwise → human (`closure unproven: ...`), or `waiting` while the ship run
   is still open. Git history that cannot be read is an error, never a "no".

@@ -310,6 +310,11 @@ fn check_inner(
                 Ok(None) => {
                     if matches!(phase.as_str(), "verify" | "review") {
                         let passed = status.status.trim().eq_ignore_ascii_case("pass");
+                        if passed {
+                            if let Err(reason) = authorized_judge(facts, &phase) {
+                                return human(reason, "judge");
+                            }
+                        }
                         *verdict = Some((phase.clone(), passed));
                     }
                 }
@@ -575,12 +580,9 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
         return Err("no pushed ticket branch to prove the merge from".to_string());
     };
     let base_head = facts_base(facts)?;
-    if cleared(facts, head).is_none() {
-        return Err(
-            "the code being closed was never cleared for merging (`factory ship-check`)"
-                .to_string(),
-        );
-    }
+    let clearance = cleared(facts, head).ok_or_else(|| {
+        "the code being closed was never cleared for merging (`factory ship-check`)".to_string()
+    })?;
     let own = own_dir(facts);
     let outside = |paths: Vec<String>| -> Vec<String> {
         paths
@@ -635,13 +637,49 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
         return Err("the ticket branch changed nothing that could have been merged".to_string());
     }
     match branch::same_paths(facts.repo, &merged, head, &compared) {
-        Some(true) => Ok(()),
+        Some(true) => faithful_squash(facts, &clearance.base, &merged, head, &compared, &own),
         Some(false) => Err(format!(
             "the code at merged_sha {} differs from the gated head {} on the ticket's paths",
             short(&merged),
             short(head)
         )),
         None => Err("could not compare merged_sha with the head".to_string()),
+    }
+}
+
+/// A squash or rebase merge brought in the ticket's change and nothing else.
+/// From the base just before the first commit that touches the ticket's
+/// paths, a plain merge of the head must give exactly what `merged` holds.
+/// The base ship was cleared on bounds the search, so the integration never
+/// vouches for itself. A commit that touches none of the ticket's paths and
+/// lands before that point looks like anyone else's push and is not judged.
+fn faithful_squash(
+    facts: &Facts<'_>,
+    cleared_base: &str,
+    merged: &str,
+    head: &str,
+    ticket_paths: &[String],
+    own: &str,
+) -> Result<(), String> {
+    let unreadable = || "could not read the merge on the base".to_string();
+    if !branch::ancestry(facts.repo, cleared_base, merged)? {
+        return Err(format!(
+            "merged_sha {} does not contain the base ship was cleared on",
+            short(merged)
+        ));
+    }
+    let first = branch::first_change(facts.repo, cleared_base, merged, ticket_paths)?
+        .ok_or_else(|| format!("merged_sha {} did not bring the change in", short(merged)))?;
+    let before = branch::rev_parse(facts.repo, &format!("{first}^1")).ok_or_else(unreadable)?;
+    let fork = branch::merge_base(facts.repo, &before, head).ok_or_else(unreadable)?;
+    let plain = branch::merge_tree(facts.repo, &fork, &before, head).ok_or_else(unreadable)?;
+    let edited = branch::changed_paths(facts.repo, &plain, merged).ok_or_else(unreadable)?;
+    match edited.iter().find(|path| !path.starts_with(own)) {
+        None => Ok(()),
+        Some(path) => Err(format!(
+            "merged_sha {} changed {path} beyond merging the ticket branch",
+            short(merged)
+        )),
     }
 }
 
@@ -726,6 +764,43 @@ fn matches_protected(pattern: &str, path: &str) -> bool {
     }
     let trimmed = pattern.trim_end_matches('/');
     path == trimmed || path.starts_with(&format!("{trimmed}/"))
+}
+
+/// A pass counts only from the judge the factory assigned: the router queued
+/// the item, a seat of that role ran it, and its model family is not the one
+/// that built the code. The phase label alone proves none of this: any seat
+/// can file an item with it.
+fn authorized_judge(facts: &Facts<'_>, phase: &str) -> Result<(), String> {
+    let run = run_series(facts, phase)
+        .pop()
+        .ok_or_else(|| format!("the factory has no {phase} run on record"))?;
+    let refused = |why: String| format!("the {phase} pass of {} does not count: {why}", run.id);
+    let item = crate::queue::get_item(facts.paths, facts.instance, &run.item)
+        .map_err(|_| refused("its queue item is gone".to_string()))?;
+    if item.source.as_deref() != Some(crate::sdlc::ROUTER_SOURCE) {
+        return Err(refused("the router did not queue it".to_string()));
+    }
+    let state = crate::state::load_instance(facts.paths, facts.instance)
+        .map_err(|_| refused("the instance record is unreadable".to_string()))?;
+    let seat = |address: &str| state.seats.iter().find(|seat| seat.address == address);
+    if !seat(&run.seat).is_some_and(|seat| seat.role == phase || seat.member == phase) {
+        return Err(refused(format!("{} is not a {phase} seat", run.seat)));
+    }
+    let family = |run: &runs::Run| {
+        run.runtime
+            .clone()
+            .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
+    };
+    let judge = family(&run);
+    if let Some(author) = run_series(facts, "build").pop() {
+        if judge.is_none() || family(&author) == judge {
+            return Err(refused(format!(
+                "it ran on the same model family as the build ({})",
+                judge.as_deref().unwrap_or("unknown")
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The latest unbroken series of `phase` runs for the ticket, oldest first.

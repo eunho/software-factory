@@ -49,8 +49,10 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             .filter(|run| run.per_run && !run.is_open() && !run.session_closed)
         {
             if let Some(session) = &run.session {
-                if supervise::kill_session(session).unwrap_or(false) {
-                    report.stopped.push(session.clone());
+                match supervise::kill_session(session) {
+                    Ok(true) => report.stopped.push(session.clone()),
+                    Ok(false) => {}
+                    Err(error) => report.errors.push(format!("{}: {error:#}", run.id)),
                 }
                 // A session that is still there is stopped again next tick.
                 if supervise::tmux_has_session(session) {

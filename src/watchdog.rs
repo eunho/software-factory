@@ -128,7 +128,9 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
                 // The run no longer holds the item; now stop its session.
                 if let Some(run) = run.as_ref().filter(|run| run.per_run) {
                     if let Some(session) = run.session.as_deref().filter(|_| tmux) {
-                        let _ = supervise::kill_session(session);
+                        if let Err(error) = supervise::kill_session(session) {
+                            report.errors.push(format!("{}: {error:#}", item.id));
+                        }
                         if supervise::tmux_has_session(session) {
                             // The run is fenced by its id either way; a
                             // process still alive is reported, not ignored.

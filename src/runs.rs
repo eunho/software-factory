@@ -28,6 +28,10 @@ pub struct Run {
     pub phase: Option<String>,
     /// The claimant (canonical seat address).
     pub seat: String,
+    /// The seat's runtime when the run started: the model family that did
+    /// the work, whatever the seat is configured with later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,12 +165,18 @@ pub fn begin(
     // A dispatcher launch passes the session it is about to start.
     let per_run = session.is_some();
     let now = now_iso();
+    let seat = item.claimed_by.clone().unwrap_or_default();
+    let runtime = crate::state::load_instance(paths, instance)
+        .ok()
+        .and_then(|state| state.seats.into_iter().find(|known| known.address == seat))
+        .map(|known| known.runtime);
     let run = Run {
         id,
         item: item.id.clone(),
         ticket: item.ticket.clone(),
         phase: item.phase.clone(),
-        seat: item.claimed_by.clone().unwrap_or_default(),
+        seat,
+        runtime,
         session,
         per_run,
         started_at: now.clone(),

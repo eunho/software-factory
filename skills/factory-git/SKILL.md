@@ -43,6 +43,10 @@ run claimed first.
 
 - Push the ticket branch as a normal fast-forward.
 - **Never push to the base branch.** Integrate through the pull request.
+  One exception: when the remote has no pull requests (a bare repository),
+  ship merges by pushing the commit `factory ship-check` cleared, as a plain
+  fast-forward (`git push origin <oid>:refs/heads/<base>`). Never force it; a
+  rejected push means the base moved, so sync and run ship-check again.
 - **Never force-push** a shared branch. If a push is rejected because another
   run took over, stop and report `superseded`; do not merge the two lines.
 - If the repo has a pre-push hook, respect it. Do not delete or rewrite hooks
@@ -61,7 +65,7 @@ run claimed first.
 
 ## Cleanup
 
-After the pull request merges:
+After the merge:
 
 ```bash
 git worktree remove ../repo.t-42      # no --force
