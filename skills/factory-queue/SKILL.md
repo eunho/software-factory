@@ -25,7 +25,8 @@ Every transition appends to the item's history with time, actor, and note.
 ## Commands
 
 ```bash
-# Create work for a seat, or for a person (attention item)
+# Create work for a seat, or for a person (attention item). With --ticket the
+# list shows only "T-42 <phase>"; the summary text moves into the item's body.
 factory queue create --destination delivery-build@sdlc-factory \
   --summary "T-42 slice 1" --body-file /tmp/packet.md --ticket T-42
 

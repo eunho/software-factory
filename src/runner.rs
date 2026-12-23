@@ -43,7 +43,7 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
     }
     let instance = state.name.as_str();
     if supervise::tmux_available() {
-        for mut run in runs::list(paths, instance)
+        for run in runs::list(paths, instance)
             .into_iter()
             .filter(|run| run.per_run && !run.is_open() && !run.session_closed)
         {
@@ -51,9 +51,17 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                 if supervise::kill_session(session).unwrap_or(false) {
                     report.stopped.push(session.clone());
                 }
+                // A session that is still there is stopped again next tick.
+                if supervise::tmux_has_session(session) {
+                    report
+                        .errors
+                        .push(format!("{}: session {session} did not stop", run.id));
+                    continue;
+                }
             }
-            run.session_closed = true;
-            if let Err(error) = runs::save(paths, instance, &run) {
+            if let Err(error) =
+                runs::update(paths, instance, &run.id, |run| run.session_closed = true)
+            {
                 report.errors.push(format!("{}: {error}", run.id));
             }
         }
@@ -85,7 +93,25 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                 Ok(Some(session)) => report.started.push(session),
                 // Taken by another dispatcher, or the seat is full.
                 Ok(None) => {}
-                Err(error) => report.errors.push(format!("{}: {error}", item.id)),
+                Err(error) => {
+                    report.errors.push(format!("{}: {error}", item.id));
+                    let failures = launch_failures(&item_runs(paths, instance, &item.id));
+                    if let Some(ticket) = item
+                        .ticket
+                        .as_deref()
+                        .filter(|_| failures >= MAX_LAUNCH_FAILURES)
+                    {
+                        // An answer or a new status clears the hold.
+                        if let Err(error) = crate::sdlc::escalate_ticket(
+                            paths,
+                            instance,
+                            ticket,
+                            &format!("the seat's session failed to start {failures} times in a row; see `factory ps` for the error"),
+                        ) {
+                            report.errors.push(format!("{ticket}: {error}"));
+                        }
+                    }
+                }
             }
         }
     }
@@ -96,16 +122,26 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
 /// to start, doubling per failure up to ten minutes.
 const LAUNCH_BACKOFF_SECONDS: i64 = 15;
 
-fn launch_backoff(paths: &FactoryPaths, instance: &str, item: &str) -> bool {
-    let failed: Vec<runs::Run> = runs::list(paths, instance)
+/// Consecutive failed starts of a ticket's item before a person is asked.
+const MAX_LAUNCH_FAILURES: u32 = 6;
+
+fn item_runs(paths: &FactoryPaths, instance: &str, item: &str) -> Vec<runs::Run> {
+    runs::list(paths, instance)
         .into_iter()
         .filter(|run| run.item == item)
-        .collect();
-    let streak = failed
-        .iter()
+        .collect()
+}
+
+fn launch_failures(runs: &[runs::Run]) -> u32 {
+    runs.iter()
         .rev()
         .take_while(|run| run.outcome.as_deref() == Some("launch-failed"))
-        .count() as u32;
+        .count() as u32
+}
+
+fn launch_backoff(paths: &FactoryPaths, instance: &str, item: &str) -> bool {
+    let failed = item_runs(paths, instance, item);
+    let streak = launch_failures(&failed);
     if streak == 0 {
         return false;
     }
@@ -151,7 +187,11 @@ fn launch(
             }
             _ => false,
         };
-    let packet = claimed.body_file.clone().unwrap_or_default();
+    // An item without a packet file carries its task in the item itself.
+    let packet = claimed
+        .body_file
+        .clone()
+        .unwrap_or_else(|| format!("printed by `factory queue show {}`", claimed.id));
     let started = agent::run_command(
         template,
         &seat.address,

@@ -779,7 +779,12 @@ fn packet_text(
         ));
     }
     for note in &extras.notes {
-        out.push_str(&format!("   - {note}\n"));
+        if note.starts_with("Factory route:") {
+            // A directive the due check reads literally: its own line.
+            out.push_str(&format!("\n{note}\n\n"));
+        } else {
+            out.push_str(&format!("   - {note}\n"));
+        }
     }
     out.push_str("4. Fetch the branch and work from its pushed head in its own worktree.\n");
     if takeover {
@@ -994,13 +999,16 @@ fn advance_ticket_locked(
                 });
             }
             // Same phase, same decision: the queued item stays. A new
-            // decision withdraws it so the next item carries a fresh packet.
+            // decision withdraws it so the next item carries a fresh packet,
+            // except the item already queued for exactly this decision (a
+            // dispatch that crashed before the ticket was saved).
+            let exact = format!("phase:{route_key}");
             queue::withdraw_stale_for_ticket(
                 paths,
                 instance,
                 &ticket.id,
-                (!route_changed).then_some(phase.as_str()),
-                None,
+                (!route_changed || !force).then_some(phase.as_str()),
+                (route_changed && !force).then_some(exact.as_str()),
                 &format!("the route moved to {}", route.label()),
             )?;
         }
@@ -1576,6 +1584,8 @@ pub fn answer_and_advance(
     factory_answer: bool,
 ) -> Result<(PathBuf, AdvanceResult)> {
     let ticket = tickets::load_ticket(paths, instance, reference)?;
+    // An answer may have fixed what stopped the gate from running.
+    crate::gate::clear_errors(paths, instance, &ticket.id);
     let answer_path = tickets::append_answer(
         paths,
         instance,
@@ -2504,6 +2514,36 @@ mod tests {
     }
 
     #[test]
+    fn a_replayed_dispatch_keeps_its_queued_item() {
+        let (paths, instance, repo) = instance_fixture("replay-queued");
+        let (ticket, _) =
+            ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
+        tickets::set_ticket_state(
+            &paths,
+            &instance,
+            &ticket.reference(),
+            "ready-for-agent",
+            None,
+        )
+        .unwrap();
+        let json = paths.tickets_dir(&instance).join("t-1.json");
+        let before = fs::read_to_string(&json).unwrap();
+        let first = advance_ticket(&paths, &instance, &ticket.reference(), false).unwrap();
+        // Crash after the queue write, before the ticket save; the item is
+        // still queued when the dispatch is replayed.
+        fs::write(&json, before).unwrap();
+        let replay = advance_ticket(&paths, &instance, &ticket.reference(), false).unwrap();
+        assert_eq!(replay.queue_item, first.queue_item, "{replay:?}");
+        let open: Vec<_> = queue::list_items(&paths, &instance, None, None)
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.phase.as_deref() == Some("define") && item.status.is_open())
+            .collect();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(Some(open[0].id.clone()), first.queue_item);
+    }
+
+    #[test]
     fn concurrent_advances_queue_one_item() {
         let (paths, instance, repo) = instance_fixture("race");
         let (ticket, _) =
@@ -2691,6 +2731,37 @@ mod tests {
                     .and_then(|record| record.log),
             }
         );
+        // A person's answer clears the infrastructure failure: the gate runs again.
+        let _ = answer_and_advance(
+            &paths,
+            &instance,
+            &ticket.id,
+            "fixed the runner",
+            None,
+            false,
+        );
+        assert_eq!(
+            crate::gate::job_errors(&paths, &instance, &ticket.id, head),
+            0
+        );
+        assert!(crate::gate::record_for(&paths, &instance, &ticket.id, head).is_none());
+        // Another process holding the gate lock is busy, not an error.
+        let lock = crate::util::FileLock::acquire(
+            &paths
+                .instance_dir(&instance)
+                .join("gates")
+                .join(&ticket.id)
+                .join(".lock"),
+            std::time::Duration::from_secs(1),
+            "test",
+        )
+        .unwrap();
+        assert!(crate::gate::run_job(&paths, &instance, &ticket.id, head).is_err());
+        assert_eq!(
+            crate::gate::job_errors(&paths, &instance, &ticket.id, head),
+            0
+        );
+        drop(lock);
     }
 
     #[cfg(unix)]

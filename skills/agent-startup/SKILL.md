@@ -28,6 +28,11 @@ identity, its role, its team contract, and where work lives.
    `factory advance <ticket>`.
 8. With no queued work, report idle and stop. Do not invent work.
 
+A per-run session skips steps 4 to 6 and 8: its launch prompt names the one
+item already claimed for its run (`FACTORY_RUN`). It never lists or claims
+other work and never reports idle; it works that item, completes, blocks, or
+hands it off, and stops.
+
 ## On restart
 
 Do not reconstruct state from the old conversation. Read the startup packet

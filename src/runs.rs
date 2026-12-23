@@ -183,6 +183,22 @@ pub fn begin(
     Ok(run)
 }
 
+/// Change one run record under the queue lock, which every run end and
+/// renewal also holds, so a late writer (the startup watcher, session
+/// cleanup) never saves an old snapshot over an end or a heartbeat.
+pub fn update(
+    paths: &FactoryPaths,
+    instance: &str,
+    id: &str,
+    change: impl FnOnce(&mut Run),
+) -> Result<Run> {
+    let _lock = crate::queue::lock_queue(paths, instance)?;
+    let mut run = load(paths, instance, id)?;
+    change(&mut run);
+    save(paths, instance, &run)?;
+    Ok(run)
+}
+
 /// Mark a run alive now.
 pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> {
     let mut run = load(paths, instance, id)?;
@@ -275,6 +291,13 @@ pub fn heartbeat_held(
     let own_run = std::env::var("FACTORY_RUN")
         .ok()
         .filter(|run| !run.trim().is_empty());
+    // A seat process renews the run it holds, by name: a task left over
+    // from an older claim must not keep a newer run alive.
+    if own_run.is_none()
+        && std::env::var("FACTORY_SEAT").is_ok_and(|value| !value.trim().is_empty())
+    {
+        bail!("a seat renews the run it holds: pass `--run <run>` with the run `factory queue claim` gave you");
+    }
     let _lock = crate::queue::lock_queue(paths, instance)?;
     let items = crate::queue::load_all_items(paths, instance)?;
     let mut renewed = Vec::new();

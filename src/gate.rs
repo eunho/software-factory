@@ -117,19 +117,8 @@ pub fn state_for(
         .unwrap_or(GateState::Pending)
 }
 
-/// The gate policy as the base branch holds it. The ticket branch's own copy
-/// is never used: a run could otherwise delete the checks that judge it.
-pub fn base_policy(repo: &Path, base: &str) -> Result<(ProjectConfig, String)> {
-    if !branch::fetch_branch(repo, base) && branch::has_origin(repo) {
-        bail!("could not fetch {base} from origin; the gate fails closed");
-    }
-    match policy_at_base(repo, base)? {
-        Some(found) => Ok(found),
-        None => bail!("{CONFIG_RELATIVE} is missing on {base}; the gate fails closed"),
-    }
-}
-
-/// The config at the base branch's current head, without fetching, and the
+/// The gate policy: the config at the base branch's current head, without
+/// fetching (the job fetches first), and the
 /// `<base>@<oid>` it came from. `None`: the base has no config file.
 pub fn policy_at_base(repo: &Path, base: &str) -> Result<Option<(ProjectConfig, String)>> {
     let Some(oid) = branch::base_head(repo, base) else {
@@ -245,6 +234,16 @@ pub fn run_job(
     ticket: &str,
     head: &str,
 ) -> Result<GateRecord> {
+    if !is_safe_name(ticket) || !is_safe_name(head) {
+        bail!("invalid gate job {ticket}@{head}");
+    }
+    let dir = gates_dir(paths, instance, ticket);
+    fs::create_dir_all(&dir)?;
+    // Another process running this ticket's gate is busy, not broken: the
+    // job is not counted and the next tick asks again. Counting and
+    // recording happen under the lock, so only the owner publishes.
+    let _lock = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate")
+        .context("the gate is busy in another process; retried next tick")?;
     match run_job_once(paths, instance, ticket, head) {
         Ok(record) => {
             let _ = fs::remove_file(errors_path(paths, instance, ticket, head));
@@ -255,7 +254,8 @@ pub fn run_job(
             let path = errors_path(paths, instance, ticket, head);
             let _ = fs::create_dir_all(gates_dir(paths, instance, ticket));
             let _ = write_text(&path, &format!("{count}\n{error:#}\n"));
-            if count >= MAX_JOB_ERRORS {
+            // A result recorded meanwhile stands.
+            if count >= MAX_JOB_ERRORS && record_for(paths, instance, ticket, head).is_none() {
                 let digest = crate::tickets::load_ticket(paths, instance, ticket)
                     .ok()
                     .and_then(|loaded| crate::sdlc::ticket_config(&loaded).ok())
@@ -290,8 +290,6 @@ fn run_job_once(
         bail!("invalid gate job {ticket}@{head}");
     }
     let dir = gates_dir(paths, instance, ticket);
-    fs::create_dir_all(&dir)?;
-    let _lock = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate")?;
     let loaded = crate::tickets::load_ticket(paths, instance, ticket)?;
     let repo = PathBuf::from(&loaded.repo);
     // The digest the router will look for: the ticket's policy as the base
@@ -313,7 +311,16 @@ fn run_job_once(
     {
         return Ok(record);
     }
-    let record = match base_policy(&repo, &base) {
+    // A fetch that fails is an error to retry, not a verdict on the policy.
+    if !branch::fetch_branch(&repo, &base) && branch::has_origin(&repo) {
+        bail!("could not fetch {base} from origin");
+    }
+    let found = policy_at_base(&repo, &base).and_then(|found| {
+        found.ok_or_else(|| {
+            anyhow::anyhow!("{CONFIG_RELATIVE} is missing on {base}; the gate fails closed")
+        })
+    });
+    let record = match found {
         Err(error) => {
             let log = dir.join(format!("{head}-policy.log"));
             write_text(&log, &format!("{error:#}\n"))?;
@@ -512,4 +519,32 @@ fn run_in_worktree(
     let _ = fs::remove_dir_all(&worktree);
     let _ = fs::remove_file(&job_file);
     Ok(record)
+}
+
+/// Forget the gate's infrastructure failures for a ticket (a person
+/// answered, so the cause may be fixed): the error counts and the
+/// `gate-error` records go, so the gate runs again.
+pub fn clear_errors(paths: &FactoryPaths, instance: &str, ticket: &str) {
+    if !is_safe_name(ticket) {
+        return;
+    }
+    let dir = gates_dir(paths, instance, ticket);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if name.ends_with(".errors") {
+            let _ = fs::remove_file(&path);
+        } else if name.ends_with(".json") && name != "job.json" {
+            let record: Option<GateRecord> = read_json(&path).ok();
+            if record.is_some_and(|record| record.failed_check.as_deref() == Some("gate-error")) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }

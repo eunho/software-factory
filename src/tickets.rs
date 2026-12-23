@@ -410,12 +410,21 @@ fn seat_may_set_state(
     // claim, before any delivery phase ran.
     let instance_state = load_instance(paths, instance)?;
     let seat = crate::state::resolve_destination(&instance_state, seat)?.address();
+    // The seat names the run it holds, so a task left from an older claim
+    // cannot act for a newer run of the same seat.
+    let Some(own_run) = std::env::var("FACTORY_RUN")
+        .ok()
+        .filter(|run| !run.trim().is_empty())
+    else {
+        bail!("a seat changes a ticket's state as the run it holds: pass `--run <run>`");
+    };
     let held: Vec<QueueItem> = queue::load_all_items(paths, instance)?
         .into_iter()
         .filter(|item| {
             item.status == queue::QueueStatus::Claimed
                 && item.ticket.as_deref() == Some(ticket.id.as_str())
                 && item.claimed_by.as_deref() == Some(seat.as_str())
+                && item.run.as_deref() == Some(own_run.as_str())
         })
         .collect();
     if held.is_empty() {
@@ -600,7 +609,17 @@ pub fn append_answer(
     ticket.answer_pending = true;
     ticket.last_route_key = None;
     let current_state = ticket.state.clone();
+    // The factory held the ticket while it was still being triaged (its
+    // triage never ran to an end): the answer resumes triage, not define.
+    let held_in_triage = ticket.hold.is_some()
+        && ticket
+            .history
+            .iter()
+            .rev()
+            .find(|event| event.state != "ready-for-human")
+            .is_none_or(|event| event.state == "needs-triage");
     let next_state = match current_state.as_str() {
+        "ready-for-human" if held_in_triage => "needs-triage".to_string(),
         "blocked" | "ready-for-human" => "in-progress".to_string(),
         // Triage asked the reporter; the reply goes back to triage, or the
         // router would keep waiting on the reporter forever.

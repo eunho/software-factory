@@ -5,7 +5,7 @@
 //! as `stalled` and the item is queued again for a takeover (a heartbeat
 //! that landed since the sweep looked keeps the run), then a per-run
 //! session is killed. The run id is the fencing token, so the old process
-//! can no longer close the item. After `max_attempts` takebacks the item
+//! can no longer close the item. Once `max_attempts` runs are used the item
 //! goes to a person. A per-run session gets `STARTUP_GRACE_SECONDS` to
 //! appear before its absence counts.
 //!
@@ -136,9 +136,10 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
                                 "{}: session {session} of taken-back run {run_id} is still running",
                                 item.id
                             ));
-                        } else if let Ok(mut ended) = runs::load(paths, instance, run_id) {
-                            ended.session_closed = true;
-                            let _ = runs::save(paths, instance, &ended);
+                        } else {
+                            let _ = runs::update(paths, instance, run_id, |ended| {
+                                ended.session_closed = true
+                            });
                         }
                     }
                 }
@@ -294,7 +295,7 @@ mod tests {
         )
         .unwrap();
         let cap = Limits::default().max_attempts;
-        for round in 1..=cap + 1 {
+        for round in 1..=cap {
             let claimed =
                 queue::claim_item(&paths, "demo", &item.id, Some("delivery-build@demo")).unwrap();
             let run = claimed.run.clone().unwrap();
@@ -314,7 +315,7 @@ mod tests {
                 runs::load(&paths, "demo", &run).unwrap().outcome.as_deref(),
                 Some("stalled")
             );
-            if round <= cap {
+            if round < cap {
                 assert_eq!(report.taken_back, vec![item.id.clone()]);
                 assert_eq!(after.destination, "delivery-build@demo");
             } else {

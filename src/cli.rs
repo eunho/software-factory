@@ -1096,6 +1096,22 @@ fn run_queue(
             let summary = summary
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| anyhow!("queue create needs --summary"))?;
+            // An item about a ticket is named by reference and phase only:
+            // free text can carry issue text, so it goes to the body, which
+            // only the claimant reads.
+            let (summary, body) = match ticket.as_deref() {
+                Some(reference) => {
+                    let reference =
+                        crate::util::normalize_ticket_id(reference).to_ascii_uppercase();
+                    let label = format!("{reference} {}", phase.as_deref().unwrap_or("work"));
+                    let body = match body {
+                        Some(body) => format!("{summary}\n\n{body}"),
+                        None => summary,
+                    };
+                    (label, Some(body))
+                }
+                None => (summary, body),
+            };
             let item = queue::create_item(
                 paths,
                 instance,
@@ -1203,10 +1219,16 @@ fn run_queue(
                 output_json(&item)?;
             } else {
                 println!(
-                    "claimed {} by {}",
+                    "claimed {} by {} as run {}",
                     item.id,
-                    item.claimed_by.as_deref().unwrap_or("?")
+                    item.claimed_by.as_deref().unwrap_or("?"),
+                    item.run.as_deref().unwrap_or("?")
                 );
+                if let Some(run) = item.run.as_deref() {
+                    println!(
+                        "pass --run {run} to heartbeat, complete, block, or hand off this item"
+                    );
+                }
             }
             Ok(0)
         }

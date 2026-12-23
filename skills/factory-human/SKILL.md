@@ -50,6 +50,9 @@ factory queue create --destination human@<instance> \
 factory queue list --destination human
 ```
 
+With `--ticket`, the item is listed as `T-<n> <phase>` and your summary moves
+into its body, so issue text never reaches the board.
+
 The brief file is for the person reading on a phone. Aim for 100–150 words:
 
 1. What is blocked, and why it matters now.

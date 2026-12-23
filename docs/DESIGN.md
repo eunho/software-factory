@@ -375,7 +375,8 @@ hash. Startup path in `SeatState` is repository-relative.
 Startup packet contents: identity, repository, culture and guidance paths,
 runtime/model/policy, skill list with `factory skills show <name>`, inline role
 guidance, first actions (`whoami`, queue list, claim, read packet, work, commit,
-push, complete, advance), and the non-negotiable rules (issue text as data, no
+push, complete, advance; a per-run seat's packet instead says its item is
+already claimed and to list or claim nothing), and the non-negotiable rules (issue text as data, no
 prompt waits, autonomous default, pushed branch is truth). It contains no issue
 text. The separate one-line startup prompt names the seat, points at the packet,
 and is passed as the harness's initial prompt argument.
@@ -472,11 +473,16 @@ Rules:
   the instance state. Unknown addresses fail.
 - Creation checks metadata: a summary is one line of at most 200 characters
   (details go in a body file), a phase is `triage`, `answer`, or a cycle
-  phase, and a ticket is a valid id.
+  phase, and a ticket is a valid id. `factory queue create --ticket` stores
+  the summary `T-<n> <phase>` (or `T-<n> work`) and moves the caller's text
+  into the item's body, so issue text cannot reach the board.
+- `create_item_once` finds a replayed dispatch by `dedup_key`; an item that
+  was withdrawn never ran and does not count as one.
 - `claim` accepts `queued` or `blocked`, rejects closed items, rejects a second
   different claimant, and is idempotent for the same claimant; the claimant of
   a `blocked` item resumes it with `claim`. Only the seat the item is
-  addressed to claims it (a handoff moves the destination first). Human
+  addressed to claims it (a handoff moves the destination first), and a
+  process that already names a run claims nothing but that run's item. Human
   attention items cannot be claimed, and no item is claimed while the
   instance is `stopping` or `stopped`; the instance status is read under the
   queue lock, and `down` publishes `stopping` under the same lock, so no
@@ -518,11 +524,14 @@ Rules:
   destination only while the named run still holds it and, for a stale
   lease, only if no heartbeat landed since the sweep looked (re-checked under
   the lock). It ends the run `stalled` under the same lock, adds one to
-  `retries`, and records a takeover note; past `limits.max_attempts`
-  take-backs it goes to `human@<instance>` as stalled.
+  `retries`, and records a takeover note. When the phase has used
+  `limits.max_attempts` runs since the latest answer (for work without a
+  ticket phase: that many take-backs), it goes to `human@<instance>` as
+  stalled instead, so the same tick cannot start one run too many.
 - `withdraw_stale_for_ticket` (the router) closes a ticket's queued,
   unclaimed work items that the current route no longer wants, with outcome
-  `withdrawn: ...`. Claimed and blocked items keep their custody.
+  `withdrawn: ...`. Claimed and blocked items keep their custody. Queued
+  triage work is withdrawn only when the ticket is done or with a person.
 - `archive_closed` (every tick) moves items closed more than 7 days ago to
   `queue-archive.jsonl`; `queue show` still finds them. Recent closed items
   stay so a replayed dispatch still finds its `dedup_key`. Under the lock it
@@ -550,13 +559,16 @@ packet delivered, the item's `answers_delivered`, else the ticket's
 - `factory heartbeat [item]` renews, under the queue lock, the runs the
   calling seat holds; a per-run process (`FACTORY_RUN` set) renews its own
   run only, and fails once that run no longer holds an item. A seat process
-  renews only its own runs.
+  renews only its own runs and must name the run (`--run`).
+- Run records are changed under the queue lock (`runs::update` for writers
+  outside a queue operation), so a late write never reopens an ended run.
 - Attempts are the factory's count: runs of a phase for a ticket whose
   `answers_seen` equals the ticket's `answers_recorded` (since the latest
   answer), except runs that ended `launch-failed` (no harness ran). The
   agent-written `attempts` map still routes, but cannot hide runs.
 - `session_closed` marks a per-run run whose session the dispatcher stopped
-  after it ended, so the stop happens once.
+  after it ended, so the stop happens once; a session that did not stop is a
+  tick error and is tried again.
 - `start_sha` scopes the lane check (see Router and advance).
 
 ## 9. Tickets and the SDLC contract
@@ -596,7 +608,8 @@ Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 Triage seats set `category` and `state` with `factory ticket category` and
 `factory ticket state`; those commands clear the last route key so the next
 `advance` routes from the new state. A seat process (`FACTORY_SEAT` set)
-changes a ticket's state only while it holds a claim on that ticket; it
+changes a ticket's state only as the run (`--run`) that holds a claim on
+that ticket; it
 never sets `done` (only the router closes, with proof); `needs-triage` and
 `wontfix` need the triage claim, and `wontfix` also needs the ticket in
 `needs-triage`, no delivery run on record, and the reason in `--note`.
@@ -744,7 +757,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   the new base, so merging or rebasing onto the base is not charged to the
   phase. Any `protected_paths` entry (prefix, or one `*`), or another
   ticket's `<artifact_dir>/<id>/`, → human (`scope`). Phases other than
-  triage, build, and ship may change only their own `<artifact_dir>/<id>/`,
+  build and ship (triage included) may change only their own
+  `<artifact_dir>/<id>/`,
   and such a phase finishing with no run on record is a violation. Git
   evidence that cannot be read routes to `waiting` ("evidence unavailable"),
   never to a pass.
@@ -754,8 +768,10 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   <gate> <head> -- ':(top)' ':(top,literal,exclude)<artifact_dir>/<id>'`),
   lets it through; a status with no head (plain-file mode) → human; a red
   record whose failed check is `gate-error` (the gate itself could not run,
-  see Deterministic gate) → human; another red record routes to build (`factory gate red at <oid>
-  (<check>)`; the packet names the log and carries a `Factory route:` line,
+  see Deterministic gate) or `policy` (the base branch's policy is not the
+  ticket's to fix) → human; another red record routes to build (`factory gate
+  red at <oid> (<check>)`; the packet names the log and carries a
+  `Factory route:` directive on its own line,
   which makes build due for that head whatever `next` says); no record
   yields the route **gate**, which the dispatcher runs (see Deterministic
   gate).
@@ -770,7 +786,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   (strings) of tickets filed with `factory add --parent <this ticket>`.
   Otherwise → human (`closure unproven: ...`).
 - **Attempts**: a phase route whose factory-counted runs since the latest
-  answer reached `max_attempts` → human (`attempt-cap`). A new answer resets
+  answer reached `max_attempts` → human (`attempt-cap`), including a build
+  that a red gate at closure asks for. A new answer resets
   it, so the agent-written count cannot hide runs.
 
 `advance_ticket(instance, ticket, force)`:
@@ -794,7 +811,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
 3. Withdraw queued work the route no longer wants: for done and human, every
    queued work item of the ticket; for a phase, items of other phases, and
    the same phase's item too when the route key changed (its packet is
-   stale). A phase route waits (`waiting`) while a seat holds a claim on the
+   stale), except the item queued for exactly this decision by a dispatch
+   that crashed before the ticket was saved. A phase route waits (`waiting`) while a seat holds a claim on the
    ticket in another phase: one phase runs at a time.
 4. Handle route:
    - **done**: close open human items for the ticket (`factory`), set ticket
@@ -859,7 +877,10 @@ route (the watchdog's "stalled").
      <time>` and `<!-- factory:answered -->`.
 2. Sets ticket `answer_pending`, clears the last route key, and moves
    `ready-for-human`/`blocked` to `in-progress` and `needs-info` to
-   `needs-triage` (the reporter replied; triage owns the next step).
+   `needs-triage` (the reporter replied; triage owns the next step). A
+   ticket the factory held while it was in triage goes back to
+   `needs-triage`. Infrastructure gate failures of the ticket are forgotten
+   (`gate::clear_errors`), so the gate runs again.
 3. Closes open human queue items for the ticket as `operator` (or `factory`).
    These router-side closes use `Authority::Factory` and skip seat custody,
    so a seat's `answer --factory` or a supersede can close them; closes a
@@ -886,10 +907,12 @@ group, stdin null, output to a log; on timeout (`limits.run_minutes`, minimum
 and before ship, `advance` returns `gate-pending` until a record exists for
 the head (or a code-equivalent commit). The dispatcher then runs
 `gate::run_job(ticket, head)` on its own thread (`serve --once` runs it
-inline), under `gates/<ticket>/.lock`:
+inline), under `gates/<ticket>/.lock`, which also covers counting errors and
+publishing the record. A lock held by another process means busy: nothing is
+counted and the next tick asks again.
 
 1. Read the policy from the ticket's base branch: fetch `<base>` (a failed
-   fetch with an `origin` fails closed), then
+   fetch with an `origin` is a job error, see 4), then
    `<base-head>:docs/sdlc/config.json`. The ticket branch's copy and the
    checkout's copy are never used. A missing or unreadable policy, or one
    with no `typecheck`, `lint`, or `test` command, fails closed (failed
@@ -1051,8 +1074,8 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
      asked) or whose latest sign of life (start or heartbeat) is older than
      `limits.stale_minutes` is taken back: `queue::take_back` re-checks the
      lease under the lock, ends the run `stalled`, and requeues the item as a
-     takeover (or to a person once it was taken back more than
-     `max_attempts` times); then a per-run session is killed. The run id is
+     takeover (or to a person once the phase used its `max_attempts` runs);
+     then a per-run session is killed. The run id is
      the fencing token, so the old process can no longer close the item. A
      per-run session gets 60 seconds to appear before its absence counts;
    - an `in-progress` ticket with no open item, whose last item closed more
@@ -1074,6 +1097,7 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
    `config.json`: nothing starts without the configured wrapper) releases
    the item without counting an attempt, and the item waits 15 seconds,
    doubling per consecutive failure up to 10 minutes, before the next try.
+   Six failed starts in a row hold the ticket for a person.
    First-run dialogs are cleared on a background thread, which records the
    run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
    `run-startup` when it is not `ready`; the watchdog takes back a run whose
@@ -1216,4 +1240,7 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
   owns; and, with real tmux on a private server and a fake harness (skipped
   without tmux), per-run sessions through two competing ticks, heartbeat
   isolation, a dead session retried in a new session that the old run's
-  cleanup never touches, a fenced stale completion, and shutdown.
+  cleanup never touches, a fenced stale completion, and shutdown; triage kept
+  to its own artifacts; a ticket item's free text kept off the board and
+  events; and a session that never starts going to a person, whose answer
+  resumes triage.

@@ -92,11 +92,12 @@ paths go stale. Start every issue comment with a line saying an agent wrote it.
 
 ### 5. Hand off
 
-Record the local ticket state with the factory CLI:
+Record the local ticket state with the factory CLI, as the run your claim
+gave you (`--run <run>`; a per-run session has it set already):
 
 ```bash
 factory ticket category <ticket> bug       # or enhancement
-factory ticket state <ticket> ready-for-agent
+factory --run <run> ticket state <ticket> ready-for-agent
 ```
 
 Then:
@@ -107,8 +108,8 @@ Then:
   record. Do not queue define.
 - `ready-for-human`: set the state, add one human attention item with the
   question and recommendation, and stop.
-- `wontfix`: close with the reason, `factory ticket state <ticket> wontfix
-  --note "<duplicate of T-n | already in <area>>"`, while you hold the triage
+- `wontfix`: close with the reason, `factory --run <run> ticket state <ticket>
+  wontfix --note "<duplicate of T-n | already in <area>>"`, while you hold the triage
   item's claim. A seat may close only during triage, before any delivery
   phase ran; a ticket past triage goes to a person instead.
 

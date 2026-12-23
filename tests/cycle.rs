@@ -365,12 +365,19 @@ fn a_ticket_runs_the_whole_cycle_through_the_factory_gate_and_closure() {
     // A seat may not close a ticket as done.
     let refused = cycle.run(
         Some("intake-triage@demo"),
-        &["ticket", "state", "T-1", "done"],
+        &["--run", &triage_run, "ticket", "state", "T-1", "done"],
     );
     assert!(!refused.status.success());
     cycle.ok(
         Some("intake-triage@demo"),
-        &["ticket", "state", "T-1", "ready-for-agent"],
+        &[
+            "--run",
+            &triage_run,
+            "ticket",
+            "state",
+            "T-1",
+            "ready-for-agent",
+        ],
     );
     cycle.ok(
         Some("intake-triage@demo"),
@@ -442,7 +449,12 @@ fn a_ticket_runs_the_whole_cycle_through_the_factory_gate_and_closure() {
     let rebuild = cycle.open_item("delivery-build@demo");
     let packet = fs::read_to_string(rebuild["body_file"].as_str().unwrap()).unwrap();
     assert!(packet.contains("Factory gate log:"), "{packet}");
-    assert!(packet.contains("Factory route:"), "{packet}");
+    assert!(
+        packet
+            .lines()
+            .any(|line| line.starts_with("Factory route:")),
+        "{packet}"
+    );
     assert!(packet.contains("gate red"), "{packet}");
 
     // A green build: the gate runs again on the new head, then verify.
@@ -531,6 +543,27 @@ fn a_ticket_runs_the_whole_cycle_through_the_factory_gate_and_closure() {
 }
 
 #[test]
+fn triage_writes_only_its_own_artifacts() {
+    let cycle = Cycle::new("triage-lane", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Triage lane", "--repo", &repo]);
+    cycle.seat_run("intake-triage@demo", |work| {
+        write(work, "src/early.rs", "fn main() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "triage", "status": "pass", "next": "define"}),
+        );
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let route = cycle.json(None, &["route", "T-1"]);
+    assert!(
+        route["route"].as_str().unwrap().contains("src/early.rs"),
+        "{route}"
+    );
+}
+
+#[test]
 fn a_phase_outside_its_lane_goes_to_a_person() {
     let cycle = Cycle::new(
         "scope",
@@ -593,11 +626,17 @@ fn the_gate_fails_closed_without_a_policy_on_the_base_branch() {
             json!({"ticket": "t-1", "phase": "build", "status": "pass", "next": "verify"}),
         );
     });
+    // The base policy is not the ticket's to fix: a person decides.
     let report = cycle.tick();
-    assert_eq!(queued_phase(&report), ["queued:build"], "{report}");
-    let rebuild = cycle.open_item("delivery-build@demo");
-    let packet = fs::read_to_string(rebuild["body_file"].as_str().unwrap()).unwrap();
-    assert!(packet.contains("(policy)"), "{packet}");
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let route = cycle.json(None, &["route", "T-1"]);
+    assert!(
+        route["route"]
+            .as_str()
+            .unwrap()
+            .contains("no usable policy"),
+        "{route}"
+    );
 }
 
 #[test]
@@ -798,11 +837,17 @@ fn a_policy_with_no_checks_fails_the_gate() {
             json!({"ticket": "t-1", "phase": "build", "status": "pass", "next": "verify"}),
         );
     });
+    // The base policy is not the ticket's to fix: a person decides.
     let report = cycle.tick();
-    assert_eq!(queued_phase(&report), ["queued:build"], "{report}");
-    let rebuild = cycle.open_item("delivery-build@demo");
-    let packet = fs::read_to_string(rebuild["body_file"].as_str().unwrap()).unwrap();
-    assert!(packet.contains("(policy)"), "{packet}");
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let route = cycle.json(None, &["route", "T-1"]);
+    assert!(
+        route["route"]
+            .as_str()
+            .unwrap()
+            .contains("no usable policy"),
+        "{route}"
+    );
 }
 
 #[test]
@@ -829,12 +874,27 @@ fn only_the_triage_claimant_closes_a_ticket_as_wontfix() {
         .run(Some("delivery-build@demo"), &wontfix)
         .status
         .success());
-    cycle.ok(Some("intake-triage@demo"), &["queue", "claim", id]);
+    let claimed = cycle.ok(Some("intake-triage@demo"), &["queue", "claim", id]);
+    let run = format!("{id}-r1");
+    assert!(claimed.contains(&format!("--run {run}")), "{claimed}");
     assert!(!cycle
         .run(Some("delivery-build@demo"), &wontfix)
         .status
         .success());
-    cycle.ok(Some("intake-triage@demo"), &wontfix);
+    // The claimant names its run; without it, or with another, it is refused.
+    assert!(!cycle
+        .run(Some("intake-triage@demo"), &wontfix)
+        .status
+        .success());
+    let mut stale = vec!["--run", "q-0001-r9"];
+    stale.extend_from_slice(&wontfix);
+    assert!(!cycle
+        .run(Some("intake-triage@demo"), &stale)
+        .status
+        .success());
+    let mut held = vec!["--run", run.as_str()];
+    held.extend_from_slice(&wontfix);
+    cycle.ok(Some("intake-triage@demo"), &held);
     let shown = cycle.json(None, &["ticket", "show", "T-1"]);
     assert_eq!(shown["ticket"]["state"], "wontfix");
 }
@@ -1112,4 +1172,80 @@ fn per_run_sessions_survive_races_retries_and_shutdown() {
     // Shutdown stops the live run's session.
     cycle.ok(None, &["down", "demo", "--force"]);
     assert!(!cycle.has_session(&r2));
+}
+
+#[test]
+fn a_ticket_item_never_shows_its_free_text_outside_the_item() {
+    let cycle = Cycle::new("summary", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Zebra title leak", "--repo", &repo]);
+    let item = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            "human",
+            "--summary",
+            "Zebra title leak",
+            "--ticket",
+            "T-1",
+        ],
+    );
+    assert_eq!(item["summary"], "T-1 work");
+    assert_eq!(item["body"], "Zebra title leak");
+    let board = cycle.ok(None, &["--json", "status"]);
+    assert!(!board.contains("Zebra"), "{board}");
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    assert!(!events.contains("Zebra"), "{events}");
+}
+
+#[test]
+fn a_session_that_never_starts_goes_to_a_person() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("launch", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Launch test", "--repo", &repo]);
+    // A runtime this host cannot start.
+    let file = cycle.home().join("instances/demo/instance.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let mut instance: Value = serde_json::from_str(&text).unwrap();
+    for seat in instance["seats"].as_array_mut().unwrap() {
+        if seat["address"] == "intake-triage@demo" {
+            seat["run_template"]["runtime"] = json!("no-such-runtime");
+        }
+    }
+    fs::write(&file, instance.to_string()).unwrap();
+    let id = cycle.open_item("intake-triage@demo")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for attempt in 1..=6 {
+        cycle.tick();
+        let file = cycle
+            .home()
+            .join(format!("instances/demo/runs/{id}-r{attempt}.json"));
+        let mut run: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(run["outcome"], "launch-failed", "{run}");
+        // Skip the backoff.
+        run["ended_at"] = json!("2026-01-01T00:00:00Z");
+        fs::write(&file, run.to_string()).unwrap();
+    }
+    let person = cycle.open_item("human@demo");
+    assert_eq!(person["ticket"], "t-1", "{person}");
+    // The hold stands, and the item no longer launches.
+    cycle.tick();
+    assert!(!cycle
+        .home()
+        .join(format!("instances/demo/runs/{id}-r7.json"))
+        .exists());
+    // The answer resumes triage with a fresh item; it never skips to define.
+    cycle.ok(None, &["answer", "T-1", "the runtime is installed now"]);
+    let again = cycle.open_item("intake-triage@demo");
+    assert_ne!(again["id"], id.as_str(), "{again}");
+    assert_eq!(again["phase"], "triage", "{again}");
 }

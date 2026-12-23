@@ -108,15 +108,20 @@ fn check_inner(facts: &Facts<'_>, route: Route, notes: &mut Vec<String>) -> Rout
         RouteKind::Done => match facts.status {
             Some(status) => {
                 // Ship closes only gated code: a pending gate runs first, a
-                // red one sends the ticket back to build.
-                if status.phase.trim() == "ship" {
-                    if let Some(changed) = gate_route(facts, &route, "close", notes) {
-                        return changed;
-                    }
-                }
-                match closure_proof(facts, status) {
-                    Ok(()) => route,
-                    Err(reason) => return human(format!("closure unproven: {reason}"), "closure"),
+                // red one sends the ticket back to build (within its cap).
+                let gated = if status.phase.trim() == "ship" {
+                    gate_route(facts, &route, "close", notes)
+                } else {
+                    None
+                };
+                match gated {
+                    Some(changed) => changed,
+                    None => match closure_proof(facts, status) {
+                        Ok(()) => route,
+                        Err(reason) => {
+                            return human(format!("closure unproven: {reason}"), "closure")
+                        }
+                    },
                 }
             }
             None => route,
@@ -193,6 +198,15 @@ fn gate_route(
             notes.push(format!("Factory gate: green at {oid}."));
             None
         }
+        // The base policy is not the ticket's to fix: a person decides.
+        GateState::Red { check, log } if check == "policy" => Some(human(
+            format!(
+                "the factory gate has no usable policy on the base branch at {}{}",
+                short(head),
+                log.map(|log| format!(" (log: {log})")).unwrap_or_default()
+            ),
+            "gate",
+        )),
         GateState::Red { check, log } if check == "gate-error" => Some(human(
             format!(
                 "the factory gate could not run at {} after {} tries{}",
@@ -432,7 +446,7 @@ fn phase_changes(facts: &Facts<'_>, from: &str, head: &str) -> Result<Vec<String
 ///
 /// - No phase may touch a `protected_paths` entry.
 /// - No phase may touch another ticket's artifact directory.
-/// - Phases other than triage, build, and ship write only their own artifact
+/// - Phases other than build and ship (triage included) write only their own artifact
 ///   directory, checked from the head their run started at. Their result
 ///   needs a run on record: without one there is no range to check.
 ///
@@ -442,7 +456,7 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
         return Ok(None);
     };
     let phase = status.phase.trim().to_ascii_lowercase();
-    let lane_phase = !matches!(phase.as_str(), "triage" | "build" | "ship");
+    let lane_phase = !matches!(phase.as_str(), "build" | "ship");
     let run = bound_run(facts, status, &phase);
     if run.is_none() && lane_phase {
         return Ok(Some(format!(

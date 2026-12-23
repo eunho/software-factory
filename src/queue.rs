@@ -238,10 +238,16 @@ pub fn create_item_once(
             .ticket
             .as_deref()
             .map(crate::util::normalize_ticket_id);
+        // A withdrawn item never ran: it is no replay of a finished
+        // dispatch, so the decision is queued again.
         if let Some(existing) = queue.items.iter().find(|item| {
             item.dedup_key.as_deref() == Some(key)
                 && item.ticket == wanted_ticket
                 && item.destination == destination
+                && !item
+                    .outcome
+                    .as_deref()
+                    .is_some_and(|outcome| outcome.starts_with("withdrawn:"))
         }) {
             return Ok((existing.clone(), false));
         }
@@ -594,12 +600,25 @@ fn claim_item_with(
         bail!("item '{id}' is already {}", item.status);
     }
     let calling = calling_seat(&instance_state)?;
+    // A per-run process works only on the item it was started for.
+    if per_run_session.is_none() {
+        if let Some(own) = std::env::var("FACTORY_RUN")
+            .ok()
+            .filter(|run| !run.trim().is_empty())
+        {
+            if item.status == QueueStatus::Claimed && item.run.as_deref() == Some(own.as_str()) {
+                return Ok(item.clone());
+            }
+            bail!("run '{own}' works only on the item it was started for; it claims nothing else");
+        }
+    }
     if let Some(existing) = &item.claimed_by {
         let requested = by.or(calling.as_deref()).unwrap_or(existing);
         let resolved = resolve_actor(&instance_state, requested)?;
         if &resolved != existing {
             bail!("item '{id}' is already claimed by {existing}");
         }
+        check_seat_actor(calling.as_deref(), &resolved)?;
         if item.status == QueueStatus::Claimed {
             return Ok(item.clone());
         }
@@ -1114,7 +1133,20 @@ pub fn take_back(
     item.retries += 1;
     item.run = None;
     item.claimed_by = None;
-    let to_human = item.retries > max_retries;
+    // The budget is checked here, under the lock, because the item would be
+    // reserved again before the router sees it: a phase of a ticket has the
+    // factory's count of its runs (this one included), other work its
+    // take-backs.
+    let attempts = match (item.ticket.as_deref(), item.phase.as_deref()) {
+        (Some(ticket), Some(phase)) => {
+            let answers = crate::tickets::load_ticket(paths, instance, ticket)
+                .map(|ticket| ticket.answers_recorded)
+                .unwrap_or(0);
+            crate::runs::attempts(paths, instance, ticket, phase, answers)
+        }
+        _ => item.retries,
+    };
+    let to_human = attempts >= max_retries.max(1);
     let note = if to_human {
         format!("stalled: taken back {} times ({why})", item.retries)
     } else {
@@ -1180,7 +1212,9 @@ pub fn withdraw_stale_for_ticket(
         item.status == QueueStatus::Queued
             && item.ticket.as_deref() == Some(wanted_ticket.as_str())
             && !item.destination.starts_with("human@")
-            && item.phase.as_deref() != Some("triage")
+            // A phase route leaves triage work alone; a ticket that is
+            // done or with a person has no runnable work at all.
+            && (keep_phase.is_none() || item.phase.as_deref() != Some("triage"))
     }) {
         let wanted = keep_phase.is_some()
             && item.phase.as_deref() == keep_phase
@@ -1638,6 +1672,55 @@ mod tests {
         assert_ne!(retry.run.as_deref(), Some(run.as_str()));
         let ended = crate::runs::load(&paths, &instance, &run).unwrap();
         assert_eq!(ended.outcome.as_deref(), Some("launch-failed"));
+    }
+
+    #[test]
+    fn the_last_allowed_run_of_a_phase_goes_to_a_person_when_taken_back() {
+        let (paths, instance, _) = fixture("last-run");
+        let cap = 2;
+        // Two items of one phase: the budget is the phase's, not the item's.
+        for (round, expected) in [(1, "delivery-build@demo"), (2, "human@demo")] {
+            let item = create_item(
+                &paths,
+                &instance,
+                NewQueueItem {
+                    destination: "delivery-build@demo".to_string(),
+                    summary: format!("T-1 build {round}"),
+                    ticket: Some("t-1".to_string()),
+                    phase: Some("build".to_string()),
+                    ..NewQueueItem::default()
+                },
+            )
+            .unwrap();
+            let run = claim_item(&paths, &instance, &item.id, Some("delivery-build"))
+                .unwrap()
+                .run
+                .unwrap();
+            let taken = take_back(&paths, &instance, &item.id, &run, "gone", cap, None)
+                .unwrap()
+                .unwrap();
+            assert_eq!(taken.destination, expected, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_late_run_update_never_reopens_an_ended_run() {
+        let (paths, instance, _) = fixture("late-update");
+        let item = build_item(&paths, &instance, "late");
+        let claimed = claim_item(&paths, &instance, &item.id, Some("delivery-build")).unwrap();
+        let run = claimed.run.unwrap();
+        // The startup watcher read the run while it was open ...
+        let stale = crate::runs::load(&paths, &instance, &run).unwrap();
+        assert!(stale.is_open());
+        complete_item(&paths, &instance, &item.id, Some("done"), None).unwrap();
+        // ... and records its result after the run ended.
+        crate::runs::update(&paths, &instance, &run, |record| {
+            record.startup = Some("ready".to_string())
+        })
+        .unwrap();
+        let after = crate::runs::load(&paths, &instance, &run).unwrap();
+        assert!(!after.is_open());
+        assert_eq!(after.startup.as_deref(), Some("ready"));
     }
 
     #[test]
