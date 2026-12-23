@@ -2,6 +2,8 @@
 name = "sdlc-factory"
 version = "0.1.0"
 edition = "2021"
+# std::fs::File::try_lock (OS-held locks) is stable from 1.89.
+rust-version = "1.89"
 description = "SDLC Software Factory: a persistent team of coding-agent seats for a git repository"
 license = "Apache-2.0"
 repository = "https://github.com/eunho/software-factory"
