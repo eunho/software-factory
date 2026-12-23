@@ -57,7 +57,13 @@ the truth.
 | `src/state.rs` | home paths, config, instances, seats, events |
 | `src/queue.rs` | queue lifecycle, locking, counts, human items |
 | `src/tickets.rs` | local tickets, ticket files, answers |
-| `src/sdlc.rs` | project config, `status.json`, routing, advance, gate |
+| `src/branch.rs` | prompt-free, bounded git reads; `status.json` from the pushed ticket branch |
+| `src/sdlc.rs` | project config, `status.json`, routing, advance, seat-run gate |
+| `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
+| `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
+| `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
+| `src/watchdog.rs` | custody recovery: take back silent or dead runs, escalate stalls |
+| `src/runner.rs` | per-run execution: one fresh session per queue item |
 | `src/agent.rs` | harness launch plans and startup prompts |
 | `src/supervise.rs` | `up`, `down`, `ps`, `send`, `whoami`, tmux, nudges |
 | `src/hub.rs` | board JSON, HTTP server, auth, artifact serving, dispatcher tick |
@@ -77,12 +83,19 @@ $FACTORY_HOME/                     # default ~/.factory
   instances/<name>/
     instance.json                  # InstanceState projection
     queue.json                     # durable queue + history
-    queue.json.lock                # short-lived lock file
-    tickets/                       # <id>.json, <id>.md, .next
+    queue.json.lock                # queue lock file
+    queue-archive.jsonl            # items closed more than 7 days ago
+    lifecycle.lock                 # held by `up` and `down`
+    tickets/                       # <id>.json, <id>.md, .next, .<id>.advance.lock
+    tickets/<id>.answers/<n>.md    # the answer inbox, one file per answer
     packets/                       # task and attention packets (paths only)
-  logs/                            # gate logs, hub.log
+    runs/<run-id>.json             # one record per claim
+    gates/<ticket>/<oid>.json      # factory gate result per commit (+ logs)
+    gate-worktrees/<ticket>/       # detached checkout while a gate runs
+  logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
-  events.jsonl                     # append-only event stream
+  state/tick.json                  # dispatcher health: last tick, errors
+  events.jsonl                     # append-only event stream (+ .lock)
 ```
 
 `UserConfig` (`config.json`):
@@ -94,9 +107,19 @@ $FACTORY_HOME/                     # default ~/.factory
     "port": 4790,
     "token": null,
     "poll_seconds": 15
+  },
+  "isolation": {
+    "wrapper": []
   }
 }
 ```
+
+`isolation.wrapper` is a command prefix (for example
+`["sudo", "-u", "factory-agent", "--"]`, a container runner, or a sandbox
+tool) put in front of every seat session, per-run session, and factory gate
+command. Empty: they run as the factory's own user, and `doctor` warns when
+YOLO is on. A `config.json` that cannot be read stops those launches: no
+agent or gate starts without the wrapper a person configured.
 
 Environment variables:
 
@@ -110,6 +133,10 @@ Environment variables:
 | `FACTORY_SKILLS_AUTO` | `0` disables first-run auto install |
 | `FACTORY_CLAUDE_SKILLS_DIR` | override the Claude Code skill target |
 | `FACTORY_AGENTS_SKILLS_DIR` | override the shared agents skill target |
+| `FACTORY_RUN` | set in a per-run session: the run it is; fences its queue calls |
+| `FACTORY_RUN_SESSION` | set in a per-run session: its tmux session |
+| `FACTORY_TMUX` | `0` runs as if tmux were absent (no session checks or starts) |
+| `FACTORY_CLAUDE_BIN` / `FACTORY_CODEX_BIN` | replace the harness program (tests) |
 
 Instance resolution order for commands that need one: `--instance`, then
 `FACTORY_INSTANCE`, then the only known instance. More than one without a
@@ -136,7 +163,10 @@ Install targets, in order:
 Each installed skill has `.factory-managed` containing its bundle version.
 Each target has `.factory-skills.json` with the version, installed names, and
 skipped conflicts. A target is current when its manifest matches the bundle
-version and covers every bundled skill.
+version and covers every bundled skill. The bundle version is the release
+plus a digest of every bundled skill file (`0.1.0+<digest>`), so any change
+to the bundled skills reaches existing installs; a skill a person edited is
+still kept.
 
 Install rules:
 
@@ -171,6 +201,11 @@ pods:
         policy: default                     # default | locked | full-bypass
         guidance: []                        # extra files relative to factory dir
         skills: []                          # extra skills beyond the profile
+        execution: per-run                  # seat (default) | per-run
+        capacity: 1                         # per-run: runs at once (default 1)
+        effort: medium                      # low | medium | high | xhigh | max
+        retry_model: optional-model         # per-run: model for a retry
+        retry_effort: high                  # per-run: effort for a retry
     edges:
       - kind: delegates_to
         from: define
@@ -198,7 +233,9 @@ Validation (`specs::validate_factory`):
 - `culture_file` exists when named;
 - every `agent_ref` resolves;
 - every edge kind and endpoint exists;
-- every seat policy parses;
+- every seat policy parses; `execution` is `seat` or `per-run`; `capacity`
+  is at least 1; `capacity`, `retry_model`, and `retry_effort` need
+  `per-run`; efforts are known levels;
 - every profile exists, every named skill exists, every guidance file exists
   and is non-empty;
 - when build and verify/review seats exist, their runtimes differ. The starter
@@ -238,7 +275,9 @@ depend on absolute local paths.
 
 `specs/factories/sdlc-factory/` defines eight seats in four pods: `control`
 (lead), `intake` (triage), `delivery` (define, plan, build, ship), and
-`assurance` (verify, review). `CULTURE.md` sets the team contract. Each agent's
+`assurance` (verify, review). Lead and triage are persistent seats; the
+delivery and assurance seats are `per-run` (build retries at high effort).
+`CULTURE.md` sets the team contract. Each agent's
 `guidance/role.md` states ownership, prohibitions, commands, done condition,
 and escalation. The factory never hardcodes seat guidance; it comes from specs.
 
@@ -261,32 +300,73 @@ Harness flags:
 
 | Runtime | YOLO on | YOLO off |
 | --- | --- | --- |
-| `claude-code` | `--dangerously-skip-permissions` | `--permission-mode acceptEdits` |
-| `codex` | `-s danger-full-access` | `-s workspace-write` |
+| `claude-code` | `--dangerously-skip-permissions` | `--permission-mode dontAsk` + allow list |
+| `codex` | `--dangerously-bypass-approvals-and-sandbox` | `-s workspace-write -a never` |
 
-Claude launches also set `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`. A model is
-passed only when configured (`--model` for Claude, `-m` for Codex). The binary
-program is `claude` or `codex`; missing binaries are reported by `doctor` and
-by a failed launch.
+When YOLO is on, Claude also receives
+`--settings '{"skipDangerousModePermissionPrompt":true}'` so a fresh harness
+profile does not stop at the bypass-mode warning. When YOLO is off, Claude
+receives `--settings` with `permissions.allow` = `Read`, `Edit`,
+`Bash(factory *)`, `Bash(git *)` (`CLAUDE_FLOOR_ALLOW`); `dontAsk` denies
+anything else without a prompt, and the denial goes back to the model. Neither
+posture can wait on a prompt. Claude launches also set
+`CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`. A model is passed only when
+configured (`--model` for Claude, `-m` for Codex), and so is an effort
+(`--effort <level>` for Claude, `-c model_reasoning_effort=<level>` for
+Codex). The binary program is `claude` or `codex` (`FACTORY_CLAUDE_BIN` /
+`FACTORY_CODEX_BIN` replace it); missing binaries are reported by `doctor` and by a failed
+launch. The launch plan puts the directory of the running `factory` binary
+first on `PATH` (moving it if it is already later), so seats always call the
+same CLI that launched them. Every seat also gets `FACTORY_SEAT=<address>` and
+`FACTORY_INSTANCE=<instance>`, so its first action, `factory whoami`, and every
+queue and event command name the seat without flags. The startup prompt is the
+last positional argument for both harnesses.
 
 ### `factory up`
 
 1. Resolve cwd, load and validate the factory spec.
-2. Check that an existing instance with the same name is not running.
+2. Check that an existing instance with the same name is not running, take
+   the instance's lifecycle lock (`lifecycle.lock`, shared with `down`), and
+   refuse when another live (or stopping) instance already runs in the same
+   repository, compared by canonical git root, not by directory: ticket
+   branches are `t-<n>` per instance and would collide. The check and the
+   instance save hold the repository lock (`state/repos/<hash>.lock`, keyed
+   by the git root), so two `up` calls cannot both pass it. `factory add
+   --repo` refuses a repository another live instance owns.
 3. Resolve every seat (runtime, skills, guidance).
 4. Build each launch plan and startup packet in memory.
-5. `--dry-run` returns the plan without writing files, installing state, or
-   starting tmux.
+5. `--dry-run` returns the plan without writing files (not even the home
+   directories), installing state, or starting tmux.
 6. Actual run: ensure skills, require tmux, and stage in the repository:
    - `.factory/instances/<instance>/CULTURE.md`;
    - `.factory/instances/<instance>/seats/<local>/startup.md`;
    - `.factory/guidance/<local>/<filename>` for each guidance file.
-7. Save `InstanceState` with seats `starting`.
-8. For each seat: `tmux new-session -d -s <session> -c <cwd> <command>`, wait
-   900 ms, then send the startup prompt with `tmux send-keys -l` and Enter.
-9. Mark each seat `running` or `failed`; instance status is `running` when all
-   succeed, `degraded` when some fail, `failed` when none start.
-10. Emit `up`.
+7. Save `InstanceState` with seats `starting`. A `per-run` seat records its
+   `run_template` (runtime, posture, model, effort, retry model and effort,
+   capacity), is marked `per-run`, and gets no persistent session.
+8. Start every other seat, behind `isolation.wrapper` when set, with
+   `tmux new-session -d -s <session> -c <cwd> <command>`. The startup prompt is
+   the last argument of the agent command for both Claude Code and Codex, so no
+   keystrokes race the TUI startup.
+9. Poll each new session with `tmux capture-pane` for up to 20 seconds. On a
+   first-run `Trust this folder?` dialog, the highlighted option is read from
+   the pane: Enter when it is "Yes, I trust this folder" (Claude) or "Trust and
+   continue" (Codex), Down otherwise, so a "No, exit" option is never chosen.
+   The dialog is only answered inside the repository the operator chose for
+   this instance. A bypass-mode warning is accepted the same way ("Yes, I
+   accept"). Polling stops when the startup prompt path, the Claude bypass
+   footer, or the Codex prompt appears. A timeout does not fail a live
+   session (the prompt is already on the command line), but marks the seat
+   `unconfirmed`, reported as an error line: it may sit at an unknown dialog.
+10. Mark each seat `running`, `unconfirmed`, or `failed`; instance status is
+    `running` when all are confirmed, `degraded` otherwise, `failed` when none
+    start. A seat whose session exits during startup is killed if still
+    present and marked failed.
+11. Emit `up`, then make sure the dispatcher runs (`factory daemon start`
+    unless it is already running); `--no-daemon` skips this. The report's
+    `dispatcher` field says `running`, `started`, `skipped`, or why it failed;
+    a failed dispatcher is an error and marks the instance `degraded`, since
+    nothing would route its work.
 
 Session name: `factory-<instance>-<pod>-<member>`, restricted to alphanumerics,
 dash, underscore; if longer than 56 characters, truncated and suffixed with a
@@ -297,27 +377,37 @@ runtime/model/policy, skill list with `factory skills show <name>`, inline role
 guidance, first actions (`whoami`, queue list, claim, read packet, work, commit,
 push, complete, advance), and the non-negotiable rules (issue text as data, no
 prompt waits, autonomous default, pushed branch is truth). It contains no issue
-text.
+text. The separate one-line startup prompt names the seat, points at the packet,
+and is passed as the harness's initial prompt argument.
 
 ### tmux truth
 
 `ps` calls `tmux has-session` per seat when tmux is available. A seat is `live`
-only when its session exists. When tmux is missing, the report says so and
+only when its session exists. Every tmux target is exact (`-t =<session>`, or
+`=<session>:` for a pane): a bare name matches by prefix, so a dead
+`delivery-plan` would look live, and be killed, through `delivery-planner`. When tmux is missing, the report says so and
 `live` is false; the recorded status is shown separately. `instance.json` is a
 projection, never proof.
 
 `down`:
 
-- refuses when claimed queue items exist unless `--force`;
-- `--force` releases claimed items by handing them back to the same destination
-  as queued, naming `operator` and a note, so dropped custody is visible;
-- kills each live session and marks seats and instance `stopped`;
+- takes the lifecycle lock; refuses when claimed queue items exist unless
+  `--force`;
+- first marks the instance `stopping`: from then on `queue claim` refuses new
+  claims, so the release cannot miss a claim made after its snapshot;
+- kills each live seat session and every open per-run session;
+- `--force` then re-reads the queue and releases every claim still held by
+  handing it back to the same destination as queued, naming `operator` and a
+  note, so dropped custody is visible; it verifies none remain, and otherwise
+  fails and leaves the instance `stopping`;
+- marks seats and instance `stopped`;
 - keeps queue, tickets, packets, and events.
 
 `send` resolves the seat, requires a live tmux session, and types the message
 plus Enter. It is a nudge, not custody. `nudge_item` is a best-effort short
 message naming a queue item; it returns false when tmux or the session is
-absent and never fails the caller.
+absent and never fails the caller. An item for `human@<instance>` (from the
+router, the watchdog, or `queue create --to human`) nudges the lead seat.
 
 `whoami` resolves `--seat` or `FACTORY_SEAT`, checks `FACTORY_INSTANCE` for a
 conflict, and reports address, instance, cwd, liveness, queue depth per status,
@@ -346,6 +436,9 @@ File: `$FACTORY_HOME/instances/<instance>/queue.json`:
       "blocked_reason": null,
       "blocked_on": null,
       "outcome": null,
+      "dedup_key": "phase:<route key>",
+      "run": "q-0001-r1",
+      "retries": 0,
       "created_at": "...",
       "updated_at": "...",
       "history": [
@@ -360,21 +453,82 @@ Statuses: `queued`, `claimed`, `blocked`, `done`, `failed`.
 
 Rules:
 
-- Mutations take a short exclusive lock (`queue.json.lock`, `create_new`, 5 s
-  wait) and write atomically through a temp file and rename.
+- Mutations take a short exclusive lock (`queue.json.lock`, 5 s wait) and
+  write atomically through a temp file and rename. A failed rename on Unix
+  keeps the old file; only Windows removes it first. Locks (`util::FileLock`)
+  are held by the OS on the lock file (`File::try_lock`: `flock` on Unix,
+  `LockFileEx` on Windows). The kernel releases a lock when its holder exits,
+  however it exits, so there is no stale-lock heuristic; the lock file stays
+  in place and a leftover file never blocks.
+- `create_item_once` makes creation replay-safe: an item carrying a
+  `dedup_key` that matches any existing item (open or closed) is returned
+  instead of a new one. The router keys its items `<kind>:<route key>`
+  (`human`, `triage`, `phase`), so a dispatch replayed after a crash between
+  item creation and ticket save reuses its item. `--force` dispatches carry
+  no key.
 - IDs are `q-0001`, `q-0002`, ...; `next_id` is recovered from existing items
   when missing.
 - Destinations resolve to `human@<instance>` or a canonical seat address using
   the instance state. Unknown addresses fail.
+- Creation checks metadata: a summary is one line of at most 200 characters
+  (details go in a body file), a phase is `triage`, `answer`, or a cycle
+  phase, and a ticket is a valid id.
 - `claim` accepts `queued` or `blocked`, rejects closed items, rejects a second
-  different claimant, and is idempotent for the same claimant. Human attention
-  items cannot be claimed.
-- `complete` / `fail` close any open item. For normal work the expected order
-  is claim then complete; for a human item, `answer` resolves it as `operator`.
-- `block` records reason and blocker without closing the item.
+  different claimant, and is idempotent for the same claimant; the claimant of
+  a `blocked` item resumes it with `claim`. Only the seat the item is
+  addressed to claims it (a handoff moves the destination first). Human
+  attention items cannot be claimed, and no item is claimed while the
+  instance is `stopping` or `stopped`; the instance status is read under the
+  queue lock, and `down` publishes `stopping` under the same lock, so no
+  claim lands after its check. Every new claim starts a run (`run` =
+  `<item>-r<n>`, see Runs); the run record is written before the claim is
+  saved.
+- `reserve_for_run` (the dispatcher) claims a queued item for one new per-run
+  session in one step under the lock: only while it is still `queued` for
+  that seat, the seat holds fewer than `capacity` claims, and the instance
+  admits work. It writes the run with its session name
+  (`factory-<instance>-run-<run-id>`, unique per attempt). Two dispatchers
+  cannot both reserve one item. `release_launch` gives back an item whose
+  session did not start, without a retry and with the run ended
+  `launch-failed`.
+- Custody (`check_custody`), for `complete`, `fail`, `block`, and `handoff`:
+  - a per-run process (`FACTORY_RUN` set) acts only while its run is the
+    item's `run`: a run the watchdog took back is fenced out (checked first,
+    for every item);
+  - a seat process (`FACTORY_SEAT` set) acts only as itself: never as
+    `factory`, `operator`, `human`, `system`, or another seat, and never
+    closes a person's attention item (it records a decision with
+    `factory answer --factory`);
+  - a seat acting on a work item must hold its claim, when the call comes
+    from a seat or names `--actor`; an unclaimed item must be claimed first;
+  - a seat process acting on a work item names the run it holds: per-run
+    sessions have `FACTORY_RUN`; a persistent seat passes the global
+    `--run <run>` flag with the run `queue claim` returned. Without it the
+    call is refused, so a seat cannot close an item a newer run of its own
+    took over.
+  An operator command with neither (no `FACTORY_SEAT`, no `--actor`) keeps
+  closing any open item. For a human item, `answer` resolves it as
+  `operator` (a person's answer) or `factory` (`--factory`).
+- `block` records reason and blocker without closing the item; it ends the
+  run (`blocked`), and a resume is a new run.
 - `handoff` changes destination, sets status `queued`, clears claimant and
-  block fields, and appends history. Handoff can target another seat or
-  `human`.
+  block fields, ends the run (`handoff`), and appends history. Handoff can
+  target another seat or `human`.
+- `take_back` (the watchdog) returns a claimed item to `queued` for the same
+  destination only while the named run still holds it and, for a stale
+  lease, only if no heartbeat landed since the sweep looked (re-checked under
+  the lock). It ends the run `stalled` under the same lock, adds one to
+  `retries`, and records a takeover note; past `limits.max_attempts`
+  take-backs it goes to `human@<instance>` as stalled.
+- `withdraw_stale_for_ticket` (the router) closes a ticket's queued,
+  unclaimed work items that the current route no longer wants, with outcome
+  `withdrawn: ...`. Claimed and blocked items keep their custody.
+- `archive_closed` (every tick) moves items closed more than 7 days ago to
+  `queue-archive.jsonl`; `queue show` still finds them. Recent closed items
+  stay so a replayed dispatch still finds its `dedup_key`. Under the lock it
+  first cuts a torn last line (an interrupted append), appends, and checks
+  every moved item is readable before dropping it from the queue; readers
+  keep the latest copy of each id.
 - Every create, claim, block, handoff, complete, and fail appends one event
   line. Events name item id, destination, ticket/phase reference, and actor;
   they never copy summary, body, or outcome text.
@@ -382,6 +536,28 @@ Rules:
 Human attention items use destination `human@<instance>`. `answer_and_advance`
 closes open human items for that ticket with outcome "answered by person" or
 "answered by factory".
+
+### Runs
+
+`runs.rs` keeps one record per claim, `instances/<i>/runs/<run-id>.json`:
+item, ticket, phase, seat, session (a per-run session), `started_at`,
+`heartbeat_at`, `ended_at`, `outcome` (`done`, `failed`, `blocked`,
+`handoff`, `stalled`, `launch-failed`), `start_sha` and `end_sha` (the
+ticket branch head at claim and at close), `answers_seen` (the answers its
+packet delivered, the item's `answers_delivered`, else the ticket's
+`answers_recorded` at claim), and `startup` for a per-run session.
+
+- `factory heartbeat [item]` renews, under the queue lock, the runs the
+  calling seat holds; a per-run process (`FACTORY_RUN` set) renews its own
+  run only, and fails once that run no longer holds an item. A seat process
+  renews only its own runs.
+- Attempts are the factory's count: runs of a phase for a ticket whose
+  `answers_seen` equals the ticket's `answers_recorded` (since the latest
+  answer), except runs that ended `launch-failed` (no harness ran). The
+  agent-written `attempts` map still routes, but cannot hide runs.
+- `session_closed` marks a per-run run whose session the dispatcher stopped
+  after it ended, so the stop happens once.
+- `start_sha` scopes the lane check (see Router and advance).
 
 ## 9. Tickets and the SDLC contract
 
@@ -391,17 +567,26 @@ Stored in `$FACTORY_HOME/instances/<instance>/tickets/`:
 
 - `<id>.md` — issue text, quoted as data; the only place agents read it;
 - `<id>.json` — metadata: id, title, state, category, repo path, timestamps,
-  queue item, queued phase, last route key, answer-pending flag, history.
+  queue item, queued phase, last route key, answer-pending flag,
+  `answers_recorded`, `parent` (the ticket it was split from),
+  `base_branch` (pinned at intake), history;
+- `<id>.answers/<n>.md` — the answer inbox (see Answers).
 
 IDs are `t-1`, `t-2`, ...; references are `T-1`, `T-2`, ...; `#1` and `1`
-normalize to `t-1`.
+normalize to `t-1`. The next number is reserved in `.next` under the lock
+`.next.lock` (an OS-held `FileLock`), so concurrent `factory add` calls never
+share an id.
 
 Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 `ready-for-human`, `blocked`, `done`, `wontfix`.
 
 `factory add`:
 
-1. Resolves the repository (git root or explicit `--repo`).
+1. Resolves the repository (the instance's directory, the parent's
+   repository for `--parent`, or `--repo`) to the canonical root of its git
+   repository: the dispatcher later uses it from another directory, and a
+   subdirectory would change what a diff covers. Pins `base_branch` (the
+   parent's, or the checkout config's) and records `parent`.
 2. Writes the title/body to `<id>.md` (never into queue or events).
 3. Creates the ticket JSON in `needs-triage`.
 4. Creates one triage queue item for the seat with member/role `triage`, with
@@ -410,7 +595,11 @@ Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 
 Triage seats set `category` and `state` with `factory ticket category` and
 `factory ticket state`; those commands clear the last route key so the next
-`advance` routes from the new state.
+`advance` routes from the new state. A seat process (`FACTORY_SEAT` set)
+changes a ticket's state only while it holds a claim on that ticket; it
+never sets `done` (only the router closes, with proof); `needs-triage` and
+`wontfix` need the triage claim, and `wontfix` also needs the ticket in
+`needs-triage`, no delivery run on record, and the reason in `--note`.
 
 ### Project config
 
@@ -434,6 +623,13 @@ Triage seats set `category` and `state` with `factory ticket category` and
 }
 ```
 
+The policy that judges a ticket is this file **as the ticket's base branch
+holds it** (`sdlc::ticket_config`): the base pinned at intake, read at the
+base head. A seat working in the checkout cannot loosen its own checks by
+editing the checkout's copy. A base without the file gets the defaults (and
+the gate fails closed); only a directory that is not a git repository
+(plain-file mode) uses the checkout's copy.
+
 `factory init` detects commands (package.json scripts with lockfile package
 manager, Cargo, Makefile targets, pyproject pytest), writes the file if absent,
 and never commits. If the file exists, it validates and leaves it unchanged.
@@ -443,7 +639,36 @@ a person. Routine human gates are answered by the factory under
 
 ### status.json
 
-Located at `<repo>/<artifact_dir>/<ticket-id>/status.json`. Fields:
+Path `<artifact_dir>/<ticket-id>/status.json` on the ticket branch. The router
+(`advance`, `route`, the hub tick) reads it with `read_ticket_status`. Only
+pushed work counts; an unpushed worktree is never read:
+
+1. With an `origin`: `git ls-remote` for `<ticket-id>`, then `git fetch
+   origin +refs/heads/<id>:refs/remotes/origin/<id>` with
+   `GIT_TERMINAL_PROMPT=0`, SSH batch mode, null stdin, and a 20 second limit.
+   A branch the remote no longer has deletes the stale remote ref and reads
+   as absent; a failed `ls-remote` or fetch is `unavailable` (never the last
+   fetched ref). With `fetch=false` (the dispatcher fetched this tick) the
+   remote ref is read as is.
+2. A git repository with no `origin`: the local branch `<ticket-id>`.
+3. A directory that is not a git repository: `<repo>/<artifact_dir>/<ticket-id>/status.json`
+   as a plain file. It has no head, so the factory gate cannot pass it
+   (verify, ship, and closing route to a person).
+4. A directory with `.git` whose probe fails is `unavailable`.
+
+A branch is resolved to one commit before reading, so the text and its time
+match. A path missing at that commit is "no status yet"; a read that fails
+(git error or timeout, unreadable file) is `unavailable`, and `advance` then
+returns `waiting` and changes nothing, so a transient failure never looks like
+a fresh ticket and re-queues define.
+
+The main checkout normally stays on the base branch, so its working tree alone
+never sees a phase finish. The read also returns the commit it read at
+(`head`), which the gate, scope, and closure checks key on. The dispatcher
+fetches each repository once per tick (`+refs/heads/*:refs/remotes/origin/*`)
+and then reads without fetching. Every git read is prompt-free, limited to
+20 seconds, and to 64 MiB of output.
+Fields:
 
 - `ticket`, `phase`, `status` (`running`, `pass`, `fail`, `blocked`), `next`
   (phase, `human`, `done`);
@@ -452,6 +677,9 @@ Located at `<repo>/<artifact_dir>/<ticket-id>/status.json`. Fields:
 - `run` (id, agent, model, host, timestamps, extra);
 - `findings` (id, severity, title, evidence, open);
 - `questions` (id, question, recommendation, why_human);
+- `answers_consumed`: how many inbox answers this status has read;
+- `merged_sha` (ship, closing): the merge commit on the base branch;
+- `split_into` (define, closing): the child ticket ids;
 - unknown fields are preserved through `extra`.
 
 The phase contract, claim/takeover rules, artifact directory contents, and
@@ -470,46 +698,146 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   - otherwise → define.
 - `running`: same phase with `takeover`, unless attempts reached the cap
   (then human, attempt-cap).
-- `next == done` → done.
 - `blocked` or `next == human`:
-  - if an answer is pending (flag set, or `answers.md` is newer than
-    `status.json`), resume the blocked phase;
+  - if an answer is pending (the router has not dispatched since it was
+    recorded, or the ticket's `answers_recorded` exceeds the status's
+    `answers_consumed`: counts, not file times), resume the blocked phase;
   - `needs-info` waits on the reporter;
   - otherwise human.
 - `pass` / `fail`: resolve `next` (or the default for that phase/status). The
-  next phase must be one of the six phases or triage. Attempts for the next
-  phase at or above `max_attempts` route to human with reason `attempt-cap`,
-  unless an answer is pending.
+  transition must be in the contract's routing table (`allowed_next`):
+
+  | phase | pass | fail |
+  | --- | --- | --- |
+  | triage | define | — |
+  | define | plan, done | — |
+  | plan | build | define |
+  | build | verify | build (the gate's red route), plan, define |
+  | verify | review | build |
+  | review | ship | build |
+  | ship | done | build, verify, plan |
+
+  Anything else (a skipped phase, `done` from a failed or unfinished phase)
+  routes to human with reason `invalid transition`; `human` is always allowed.
+  Attempts for the next phase at or above `max_attempts` route to human with
+  reason `attempt-cap`, unless an answer is pending.
 - Unknown status, unknown next, or invalid running phase routes to human with
   an explicit reason.
 
+`proof::check` then compares the route with what the factory can see itself
+(`advance` and `route` both apply it):
+
+- **Identity.** A status whose `ticket` names another ticket, or a finished
+  (`pass`/`fail`) status that names no ticket, → human. `status` is compared
+  lowercased. A status whose `answers_consumed` exceeds the ticket's
+  `answers_recorded` acknowledges answers that do not exist → human.
+- **Live runs.** A `running` status while the run it names (or the phase's
+  latest run) is still open is `waiting`; a phase route while that phase has
+  a live run is returned as is, without the attempt cap: live work is never
+  interrupted, and the cap is checked when a new run would be admitted.
+- **Scope**, when a phase finished (`pass`/`fail`) and the route is a phase or
+  `done`. The bound run is the one `status.run.id` names when the factory has
+  it, else the phase's latest run. The changed paths are a diff (`-z`,
+  NUL-delimited) from an expected tree to the head: the run's `start_sha`
+  (else the fork point with the base branch), and when the base moved since
+  that fork, the `git merge-tree --write-tree --merge-base` of the start with
+  the new base, so merging or rebasing onto the base is not charged to the
+  phase. Any `protected_paths` entry (prefix, or one `*`), or another
+  ticket's `<artifact_dir>/<id>/`, → human (`scope`). Phases other than
+  triage, build, and ship may change only their own `<artifact_dir>/<id>/`,
+  and such a phase finishing with no run on record is a violation. Git
+  evidence that cannot be read routes to `waiting` ("evidence unavailable"),
+  never to a pass.
+- **Factory gate**, when the route is verify, ship, or `done` from ship, and
+  the status came from a commit: a green gate record under the current
+  policy on the head, or on a commit with the same code (`git diff --quiet
+  <gate> <head> -- ':(top)' ':(top,literal,exclude)<artifact_dir>/<id>'`),
+  lets it through; a status with no head (plain-file mode) → human; a red
+  record whose failed check is `gate-error` (the gate itself could not run,
+  see Deterministic gate) → human; another red record routes to build (`factory gate red at <oid>
+  (<check>)`; the packet names the log and carries a `Factory route:` line,
+  which makes build due for that head whatever `next` says); no record
+  yields the route **gate**, which the dispatcher runs (see Deterministic
+  gate).
+- **Closure**, when the route is `done` from a status: `ticket` must match;
+  no open `blocker`/`major` finding; no unread answer (`answers_recorded`
+  greater than `answers_consumed`). Ship closes only the gated head's code
+  on the base branch: the head itself is on the base (after fetching it; a
+  failed fetch with an `origin` is no proof), or `merged_sha` is a base
+  commit made after the branch forked whose content equals the head's on
+  every path the branch changed outside its artifact directory (a squash or
+  rebase merge). Define closes only with `split_into` listing ticket ids
+  (strings) of tickets filed with `factory add --parent <this ticket>`.
+  Otherwise → human (`closure unproven: ...`).
+- **Attempts**: a phase route whose factory-counted runs since the latest
+  answer reached `max_attempts` → human (`attempt-cap`). A new answer resets
+  it, so the agent-written count cannot hide runs.
+
 `advance_ticket(instance, ticket, force)`:
 
-1. Load instance, ticket, project config, `status.json` raw text, and detect
-   malformed JSON.
+0. Take the ticket lock `tickets/.<id>.advance.lock` (`tickets::lock_ticket`,
+   an OS-held `FileLock`; 120 s wait). The hub tick and a seat's `factory advance`
+   may run together; the lock makes the open-item check, item creation, and
+   ticket save one step. `factory add` (ticket plus its triage item), ticket
+   state and category edits, and answer recording hold the same lock.
+1. Load instance, ticket, project config, `status.json` raw text (see
+   `read_ticket_status`), and detect malformed JSON.
 2. Compute the route and a route key from raw status, ticket state, pending
-   answer flag, and route identity.
-3. Handle route:
-   - **done**: set ticket state `done`, clear queued phase, emit `done` once;
+   answer flag, and route identity. An answer is pending when the status's
+   `answers_consumed` is below the ticket's `answers_recorded`; with no
+   status, the ticket's `answer_pending` flag decides. A `blocked` status of
+   phase `triage` with an answer pending routes to triage (the reporter
+   replied). A ticket `hold` (set by `escalate_ticket`, e.g. the watchdog's
+   "stalled") names a generation, a hash of the raw status, the branch head,
+   and `answers_recorded`; while the generation matches, the route stays
+   human, and any new status, push, or answer clears it.
+3. Withdraw queued work the route no longer wants: for done and human, every
+   queued work item of the ticket; for a phase, items of other phases, and
+   the same phase's item too when the route key changed (its packet is
+   stale). A phase route waits (`waiting`) while a seat holds a claim on the
+   ticket in another phase: one phase runs at a time.
+4. Handle route:
+   - **done**: close open human items for the ticket (`factory`), set ticket
+     state `done`, clear queued phase, emit `done` once;
    - **waiting**: return `waiting`, no queue change;
+   - **gate**: return `gate-pending` with the head; nothing is queued for a
+     seat;
    - **human**: reuse an open human item if present; otherwise write a brief
      packet with reason, repo, artifact/status paths, and questions with
      recommendations, create one `T-<n> needs a person` human item, set ticket
      `ready-for-human`, emit `needs-you`, and nudge the lead if live;
-   - **triage**: reuse an open triage item; otherwise create `Triage T-<n>`
-     pointing at the ticket file;
+   - **triage**: with an answer pending, supersede a `blocked` triage item;
+     reuse an open triage item; otherwise write `packets/<id>-triage.md`
+     listing the ticket file and the reporter replies triage has not seen
+     (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
+     with that packet, set `answers_triaged` to `answers_recorded`, and clear
+     answer-pending (triage takes the reply, one generation at a time);
    - **phase**:
+     - with an answer pending, close a `blocked` item for the same ticket and
+       phase as superseded (its packet predates the answer) and continue;
      - reuse an open item for the same ticket and phase;
-     - if `force` is false and the route key equals the last route key, return
-       `already-queued` with reason "no new status" (prevents loops when a seat
-       completes an item without updating status);
+     - if `force` is false, no blocked item was just superseded, and the route
+       key equals the last route key, return `already-queued` with reason "no
+       new status" (prevents loops when a seat completes an item without
+       updating status). The key stored on dispatch uses the ticket state after
+       dispatch (`in-progress`), so an unchanged status is recognised;
+     - an item with the same dedup key (`phase:<route key>`) already in the
+       queue is reused; when it is already closed, the route key is saved and
+       `already-queued` is returned (the dispatch was replayed);
      - otherwise write a task packet (paths, skill names, route, takeover and
-       answer notes, rules, done condition; no issue text), create the queue
-       item for the role's seat, set ticket state `in-progress`, store queue
+       answer notes, the unread answer files from the inbox with the
+       `answers_consumed` value to set, gate notes, the branch head it was
+       routed at, rules including
+       `factory heartbeat`, done condition; no issue text), create the queue
+       item for the role's seat (with `answers_delivered`, the answers its
+       packet listed, which the run records as `answers_seen`), set ticket
+       state `in-progress`, store queue
        item and route key, clear answer-pending, emit `step-queued`, and nudge
        the seat if live.
 
-Outcomes: `queued`, `already-queued`, `waiting`, `human`, `done`.
+Outcomes: `queued`, `already-queued`, `waiting`, `gate-pending`, `human`,
+`done`. `escalate_ticket(reason)` runs the same steps with a forced human
+route (the watchdog's "stalled").
 
 `route_for_ticket` performs the read-only version for `factory route`.
 
@@ -517,47 +845,98 @@ Outcomes: `queued`, `already-queued`, `waiting`, `human`, `done`.
 
 `factory answer <ticket> [--factory] [--author NAME] "<text>"`:
 
-1. Appends to `<repo>/<artifact_dir>/<ticket-id>/answers.md`:
-   - person: `## <author> at <time>` and `<!-- factory:human-answer -->`,
-     followed by the words verbatim;
-   - factory: `## The factory, for the operator (<author>) at <time>` and
-     `<!-- factory:answered -->`.
+0. A seat process (`FACTORY_SEAT` set) may record only a factory answer
+   (`--factory`); a person's answer comes from a person or the operator.
+1. Writes the next inbox file, `tickets/<id>.answers/<n>.md` under the
+   instance (never into a repository checkout), and sets the ticket's
+   `answers_recorded` to `n`. `n` is one more than the larger of
+   `answers_recorded` and the highest file present, and the file is created
+   with `create_new` and synced, so an answer left by a crash between the
+   file and the ticket save is counted and never overwritten:
+   - person: `## Answer <n>: <author> at <time>` and
+     `<!-- factory:human-answer -->`, followed by the words verbatim;
+   - factory: `## Answer <n>: The factory, for the operator (<author>) at
+     <time>` and `<!-- factory:answered -->`.
 2. Sets ticket `answer_pending`, clears the last route key, and moves
-   `ready-for-human`/`blocked` to `in-progress`.
-3. Closes open human queue items for the ticket as `operator`.
+   `ready-for-human`/`blocked` to `in-progress` and `needs-info` to
+   `needs-triage` (the reporter replied; triage owns the next step).
+3. Closes open human queue items for the ticket as `operator` (or `factory`).
+   These router-side closes use `Authority::Factory` and skip seat custody,
+   so a seat's `answer --factory` or a supersede can close them; closes a
+   caller asks for directly use `Authority::Caller`.
 4. Calls `advance_ticket` so the blocked phase is queued again.
 5. Emits `answer-recorded` with reference and author kind only.
 
-A newer answer resets the blocked phase in the phase contract and is relayed
-verbatim. The lead seat answers routine blocks from written authority and
+The next task packet lists the unread inbox files (`answers_consumed + 1
+..= answers_recorded`) by absolute path and the `answers_consumed` value to
+write. The phase copies what it uses into `answers.md` on the ticket branch.
+An answer is pending until a pushed status acknowledges it, so an answer
+that arrives while a phase runs is not lost. A newer answer resets the
+blocked phase in the phase contract and is relayed verbatim. The lead seat answers routine blocks from written authority and
 records them as the factory's; a person's answer always wins.
 
 ### Deterministic gate
 
-`run_gate(paths, repo, ticket)`:
+Two gates share the command runner (`sdlc::run_one_command`): each command
+runs as `sh -c` (behind `isolation.wrapper` when set) in its own process
+group, stdin null, output to a log; on timeout (`limits.run_minutes`, minimum
+1) the whole group is killed, and a failed kill is written to the log.
 
-1. Load `ProjectConfig` from `docs/sdlc/config.json`.
+**The factory gate** (`gate.rs`) is the one the router trusts. Before verify
+and before ship, `advance` returns `gate-pending` until a record exists for
+the head (or a code-equivalent commit). The dispatcher then runs
+`gate::run_job(ticket, head)` on its own thread (`serve --once` runs it
+inline), under `gates/<ticket>/.lock`:
+
+1. Read the policy from the ticket's base branch: fetch `<base>` (a failed
+   fetch with an `origin` fails closed), then
+   `<base-head>:docs/sdlc/config.json`. The ticket branch's copy and the
+   checkout's copy are never used. A missing or unreadable policy, or one
+   with no `typecheck`, `lint`, or `test` command, fails closed (failed
+   check `policy`).
+2. Reconcile a previous job: `gates/<ticket>/job.json` (`pid`, `pgid`,
+   `worktree`) left by a dispatcher that died names a check still running;
+   its process group is killed and its worktree removed. Then check out the
+   exact head as a detached worktree in a path unique to the job,
+   `gate-worktrees/<ticket>-<pid>-<head12>`, write `job.json` (updated with
+   the pgid once the command starts), run `typecheck`, `lint`, `test` (those
+   configured), stop at the first failure, then remove the worktree and
+   `job.json`.
+3. Write `gates/<ticket>/<oid>.json` (`passed`, `failed_check`, `log`,
+   `policy` source, `policy_digest` of the commands and limits, checks,
+   time) and emit `gate-green` or `gate-red`; then advance the ticket. A
+   record counts only under the policy it ran with, so a changed base
+   policy runs the gate again.
+4. A job that errors before it can judge (worktree, git, or I/O failure) is
+   counted in `gates/<ticket>/<oid>.errors`; the dispatcher retries it on
+   later ticks, and the third error writes a red record with failed check
+   `gate-error`, which goes to a person. A job that finishes clears the
+   count. The board reports pending gates with their earlier errors.
+
+**The seat gate**, `factory gate [ticket] [--dir DIR]` (`run_gate(paths,
+repo, ticket)`), is a tool for the build seat, run in its worktree (`--dir`,
+else the current directory):
+
+1. Load `ProjectConfig` from `docs/sdlc/config.json` in that tree.
 2. Run `typecheck`, `lint`, `test` in that order when configured, using
-   `sh -c <command>` in the repo, stdin null, stdout/stderr captured to a log
+   `sh -c <command>` in the tree, stdin null, stdout/stderr captured to a log
    under `$FACTORY_HOME/logs/`.
-3. Timeout per command is `limits.run_minutes` (minimum 1). On timeout kill
-   the child and mark the check failed.
+3. Timeout per command is `limits.run_minutes` (minimum 1). Each command runs
+   in its own process group; on timeout the whole group is killed (not only
+   `sh`) and the check is marked failed.
 4. Stop at the first failure. With a ticket id, copy the log to
-   `docs/sdlc/<id>/evidence/gate-<name>.log` and update `status.json`:
-   - `phase: build`, `status: fail`, `next: build`;
-   - `summary: "Deterministic gate failed: <command>"`;
-   - replace any finding with id `gate` by a blocker finding pointing at the
-     evidence path.
-5. A passing gate writes nothing to the repository. Without a ticket id, a
-   failed log stays under `$FACTORY_HOME/logs/`.
+   `docs/sdlc/<id>/evidence/gate-<name>.log`; without one, it stays under
+   `$FACTORY_HOME/logs/`.
 
-Exit code is 0 on pass and 1 on failure. `status.json` writes happen in the
-working tree; the build seat commits and pushes them per the phase contract.
+It is evidence only: it never writes `status.json`. The build seat routes on
+its own result, and only the factory gate counts for the router. Exit code is
+0 on pass and 1 on failure.
 
 ## 10. Events
 
 File: `$FACTORY_HOME/events.jsonl`. Rotated to `events.1.jsonl` once larger
-than 5 MB.
+than 5 MB. The size check, rename, and append happen under
+`events.jsonl.lock`, so two writers never rotate over each other.
 
 Record fields: `at`, `host`, `event`, optional `instance`, `seat`, `ticket`,
 `queue_item`, `detail`, and required `message`.
@@ -568,7 +947,8 @@ Tests enforce this for ticket creation and queue events. Events include
 `up`, `down`, `message`, `ticket-created`, `ticket-state`, `ticket-category`,
 `answer-recorded`, `queue-created`, `queue-claimed`, `queue-blocked`,
 `queue-handoff`, `queue-done`, `queue-failed`, `step-queued`, `needs-you`,
-and `done`.
+`run-started`, `run-taken-back`, `gate-green`, `gate-red`, `gate-error`, and
+`done`.
 
 ## 11. Hub and daemon
 
@@ -576,7 +956,12 @@ and `done`.
 
 `factory serve` binds `daemon.host:daemon.port` (default `127.0.0.1:4790`).
 Loopback hosts (`localhost`, loopback IPs) need no token. Any other host
-refuses to start unless `daemon.token` is set.
+refuses to start unless `daemon.token` is set. The server reads the complete
+request head (up to 16 KiB, 5 s) before deciding; an incomplete head is 400.
+More than one `Host` header is 400. A hub without a token answers only
+requests that carry a `Host` naming a loopback host (`localhost`,
+`*.localhost`, a loopback IP, or the bound host) and returns 403 otherwise, so
+a web page cannot read it through DNS rebinding.
 
 When a token is required, every `/api/` request must carry either
 `Authorization: Bearer <token>` or exactly one `token=` query parameter. Tokens
@@ -593,7 +978,7 @@ Endpoints (GET and HEAD only; other methods return 405 with `Allow: GET, HEAD`):
 | `/api/status`, `/api/board` | board JSON |
 | `/api/queue?instance=&status=` | queue items (optionally one instance/status) |
 | `/api/events?limit=` | last N events (max 500) |
-| `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB |
+| `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 
 Board JSON:
 
@@ -619,7 +1004,8 @@ Board JSON:
     }
   ],
   "attention": [{"id": "q-0009", "ticket": "t-1", "destination": "human@sdlc-factory", "summary": "...", "phase": "answer", "created_at": "..."}],
-  "events": []
+  "events": [],
+  "dispatcher": {"last_tick": "...", "last_success": "...", "duration_ms": 120, "pid": 1234, "tickets": 3, "advanced": 1, "errors": []}
 }
 ```
 
@@ -633,7 +1019,12 @@ Artifact rules:
 - `name` is a plain file name or `evidence/<file>`, matching
   `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` with no `..`, no leading dot, and no
   nested path;
-- the file is read only from `<ticket.repo>/<artifact_dir>/<ticket.id>/<name>`;
+- the artifact is read first from the ticket branch head (`origin/<id>`, else
+  the local branch): only a regular blob (mode `100…`), at most 2 MB. A blob
+  cannot be swapped between check and read;
+- without a branch, the file is read only from
+  `<ticket.repo>/<artifact_dir>/<ticket.id>/<name>`, through one open handle
+  that must be the checked file (same device and inode);
 - each query parameter must appear exactly once;
 - response is `text/plain; charset=utf-8` with
   `Content-Security-Policy: default-src 'none'; sandbox`, cut at 2 MB.
@@ -644,10 +1035,57 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
 
 ### Dispatcher loop
 
-`tick_all` lists every instance and every local ticket that is not `done` or
-`wontfix`, and calls `advance_ticket(force=false)`. Open items and unchanged
-route keys prevent duplicates. `factory serve --once` runs one tick and exits.
-The server runs one tick every `daemon.poll_seconds` while serving connections.
+`tick_with` (one tick), per instance that is not `stopping` or `stopped`:
+
+1. For every local ticket that is not `done` or `wontfix`: fetch its
+   repository once per tick. A failed fetch from an existing `origin` is a
+   tick error, and that repository's tickets are skipped this tick (never
+   routed from stale refs). Otherwise `advance_ticket_with(force=false,
+   fetch=false)`. Open items, unchanged route keys, dedup keys, and the
+   per-ticket advance lock prevent duplicates. A `gate-pending` result starts
+   a gate job for that head (once per process; `serve --once` runs it inline
+   and advances again).
+2. `queue::archive_closed(7 days)`.
+3. `watchdog::sweep` (skipped for a paused, stopping, or stopped instance):
+   - a claimed work item whose run's session is gone (when tmux can be
+     asked) or whose latest sign of life (start or heartbeat) is older than
+     `limits.stale_minutes` is taken back: `queue::take_back` re-checks the
+     lease under the lock, ends the run `stalled`, and requeues the item as a
+     takeover (or to a person once it was taken back more than
+     `max_attempts` times); then a per-run session is killed. The run id is
+     the fencing token, so the old process can no longer close the item. A
+     per-run session gets 60 seconds to appear before its absence counts;
+   - an `in-progress` ticket with no open item, whose last item closed more
+     than `stale_minutes` ago, while the router would only re-dispatch the
+     same phase, goes to a person (`stalled`).
+   The sweep runs before launches, so an item taken back from a dead run
+   starts again on the same tick.
+4. `runner::dispatch`: stop, once, the session of each per-run run that
+   ended (`session_closed`); for each per-run seat, start sessions for its
+   queued items. Each launch first reserves the item (`reserve_for_run`:
+   atomic, bounded by `capacity`; nothing starts when another dispatcher got
+   it), then starts `factory-<instance>-run-<run-id>` behind
+   `isolation.wrapper` with `FACTORY_SEAT`, `FACTORY_INSTANCE`,
+   `FACTORY_RUN`, and `FACTORY_RUN_SESSION`, and a prompt naming the item,
+   its packet, and the seat's startup file. Session names are per run, so
+   stopping an ended run's session never reaches its retry. A retry (a
+   take-back, or a phase already run since the latest answer) uses
+   `retry_model` / `retry_effort`. A failed start (including an unreadable
+   `config.json`: nothing starts without the configured wrapper) releases
+   the item without counting an attempt, and the item waits 15 seconds,
+   doubling per consecutive failure up to 10 minutes, before the next try.
+   First-run dialogs are cleared on a background thread, which records the
+   run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
+   `run-startup` when it is not `ready`; the watchdog takes back a run whose
+   session is gone after its 60 second grace.
+
+An instance whose record or tickets cannot be read is reported in `errors`
+and the tick moves on; the server writes every tick error to `hub.log`. Every
+tick writes `state/tick.json` (`TickHealth`: last tick, last clean tick, pid,
+duration, counts, errors), which `factory ps` and the board show, so a
+stopped or failing dispatcher is visible. `factory serve --once` runs one
+tick and exits. The server runs one tick every `daemon.poll_seconds` on its
+own thread, so a slow branch fetch never stalls the HTTP server.
 
 ### Daemon
 
@@ -655,25 +1093,34 @@ The server runs one tick every `daemon.poll_seconds` while serving connections.
 to `$FACTORY_HOME/logs/hub.log`, writes the child pid to
 `$FACTORY_HOME/state/hub.pid`, and waits up to 6 seconds for the hub port to
 accept a TCP connection. A child that exits early fails the command with the
-log tail. `status` reports running (pid alive), URL, reachability, and log path.
-`stop` sends SIGTERM (or `taskkill` on Windows), waits up to 3 seconds, then
-kills if needed, and removes the pid file.
+log tail. `status` reports running, URL, reachability, and log path. Running
+means the pid is alive and, where `ps` exists, its command line is
+`factory serve` (the program is `factory` and its subcommand, the first
+non-flag word, is `serve`): a pid file left by a crash can name a reused pid,
+which must neither block `start` nor be signalled. `stop` sends SIGTERM (or
+`taskkill` on Windows) only to that verified hub, re-verifies, waits up to 3
+seconds, then kills if
+needed, and removes the pid file.
 
 ## 12. CLI contract
 
-Global flags: `--json`, `--instance NAME`.
+Global flags: `--json`, `--instance NAME`, `--run RUN` (the run a seat
+holds; sets `FACTORY_RUN`, and is an error when `FACTORY_RUN` already names
+another run).
 
 - `setup [--dry-run]`: home, config, bundled specs/skills, tool checks. Exit 1
   on any `fail`; warnings do not fail.
-- `doctor [--strict]`: same checks without mutating; `--strict` makes warnings
-  fail.
+- `doctor [--strict]`: same checks without mutating (creates no directory,
+  installs no skill), plus the isolation check; `--strict` makes warnings
+  fail. `doctor`, `setup --dry-run`, `up --dry-run`, and `heartbeat` skip the
+  first-run skill install.
 - `skills list|show|install [--force]`
 - `context list|get <ref>`: skill index and body; `ref` may be a bare name or
   `skills/.../<name>`.
 - `specs list|show|preview|validate <path>`
 - `agents list|show|validate <path>`
-- `up [spec] [--cwd DIR] [--name NAME] [--dry-run]`: exit 1 when actual launch
-  ends `degraded` or `failed`.
+- `up [spec] [--cwd DIR] [--name NAME] [--dry-run] [--no-daemon]`: exit 1
+  when actual launch ends `degraded` or `failed`.
 - `down [NAME] [--force]`
 - `ps [--nodes]`
 - `send <address> <message...>`
@@ -684,7 +1131,7 @@ Global flags: `--json`, `--instance NAME`.
   `block <id> [--reason R] [--on X] [--actor A]`,
   `handoff <id> --to D [--note N] [--actor A]`, `transitions <id>`.
 - `ticket list|show <ref>|state <ref> <state> [--note N]|category <ref> bug|enhancement`
-- `add "<idea>" [--title T] [--repo DIR]`
+- `add "<idea>" [--title T] [--repo DIR] [--parent T]`
 - `advance <ticket> [--force]`, `route <ticket>`
 - `answer <ticket> [--factory] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
@@ -693,6 +1140,8 @@ Global flags: `--json`, `--instance NAME`.
 - `daemon start|stop|status`
 - `events [-n N] [--follow]`
 - `status`
+- `heartbeat [item] [--seat A]`: renew the runs the seat holds (a per-run
+  process: its own run only)
 
 Errors print one line to stderr, or `{"error": "..."}` on stdout with `--json`,
 and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
@@ -710,7 +1159,15 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
 - One writer per ticket; build and verify/review use different model families;
   verify and review never edit product code.
 - Skill installation is offline, versioned, idempotent, and never overwrites an
-  unmanaged skill without `--force`.
+  unmanaged skill without `--force`. A managed skill records the files it
+  wrote with their hashes (`.factory-managed`); an update keeps a managed
+  skill a person edited (changed or added files) and reports it skipped, and
+  removes only files the previous inventory listed.
+- Closing needs proof, moving to verify or ship needs a factory gate on the
+  current code, and a phase stays in its lane: the router checks evidence
+  the factory can see, not only what an agent wrote.
+- Custody is fenced: only the claimant closes a work item, and a run that was
+  taken back cannot.
 - The hub is read-only, binds loopback by default, requires a token beyond
   loopback, and never serves files outside a known ticket artifact directory.
 
@@ -722,13 +1179,41 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
 - `skills::tests` — frontmatter, index consistency, no old brand;
 - `specs::tests` — starter team validity, eight seats, edge errors, family
   split, user spec discovery;
-- `state`/`queue::tests` — queue lifecycle, human items, event redaction;
-- `tickets::tests` — ticket files, state changes, verbatim answers;
-- `sdlc::tests` — routing table, attempt cap, init detection, gate failure and
-  evidence, advance dedup, blocked/attention/answer flow;
-- `agent::tests` — launch plan and YOLO flags;
+- `state`/`queue::tests` — queue lifecycle, human items, event redaction,
+  concurrent reservations (one wins), capacity and destination, a failed
+  launch released without an attempt and retried under a new session, the
+  lease re-check on take-back, archive repair after a torn append;
+- `tickets::tests` — ticket files, state changes, the answer inbox;
+- `sdlc::tests` — routing table, attempt caps (agent-written and
+  factory-counted), init detection, gate failure and evidence, advance dedup,
+  replayed dispatch, blocked/attention/answer flow, withdrawal of queued
+  work when the route moves and waiting for another phase's claim, reporter replies through triage one generation at a time, a stalled hold
+  that stands until the status changes, answers a status cannot
+  acknowledge, a gate that cannot run going to a person after three errors,
+  and a restarted gate stopping a crashed owner's check;
+- `proof::tests` — protected path patterns;
+- `watchdog::tests` — take-back of a silent run, escalation past the cap,
+  fencing of a taken-back run;
+- `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
 - `supervise::tests` — session names, dry-run up, startup packet, ps projection;
 - `hub::tests` — endpoints, security headers, token checks, artifact path
   restrictions, queue API;
 - `tests/cli_flow.rs` — first-run skill install for both agent targets, conflict
-  preservation and `--force`, dry-run up JSON, doctor, branding, specs list.
+  preservation and `--force`, an edited managed skill kept on update, dry-run
+  up JSON, read-only doctor and its isolation warning, branding, specs list;
+- `tests/cycle.rs` — the whole cycle through the real CLI with a bare remote
+  and scripted seats: custody refusals, a person's answer through the inbox, a
+  red then green factory gate with policy from the base branch, a gate that
+  counts for artifact-only commits, closure refused without merge evidence and
+  granted with it; a phase outside its lane; a gate that fails closed without
+  a base policy; a seat acting only as itself on its own items; closure that
+  needs the gated code on the base (an old base commit or different code is
+  refused); a split only into children filed with `--parent`; the base
+  policy judging when the checkout copy is edited; a policy with no checks
+  failing the gate; wontfix only by the triage claimant; a judge charged with
+  its own edits but not with a base merge; a lead answer that supersedes a
+  blocked item and closes the person's item; a repository another instance
+  owns; and, with real tmux on a private server and a fake harness (skipped
+  without tmux), per-run sessions through two competing ticks, heartbeat
+  isolation, a dead session retried in a new session that the old run's
+  cleanup never touches, a fenced stale completion, and shutdown.
