@@ -16,8 +16,8 @@ them, and continue. This skill exists to keep the rare human question sharp.
 
 In order:
 
-1. A person's answer in `answers.md` or the ticket thread (verbatim, newest
-   wins).
+1. A person's answer: an answer file the task packet lists, `answers.md`, or
+   the ticket thread (verbatim, newest wins).
 2. The spec, an ADR, `GLOSSARY.md`, or repository instructions.
 3. `docs/sdlc/config.json` (gates, limits, commands).
 4. A safe, reversible default consistent with the spec. Record it as a factory
@@ -68,11 +68,13 @@ Rules:
 
 ## Recording the answer
 
-- Factory answer: append to `docs/sdlc/<id>/answers.md` under
-  `## The factory, for the operator (<agent> <model>) at <time>`, marked
-  `<!-- factory:answered <phase> <n> -->`. State what was decided and why.
-- Person answer: append verbatim under `## <author> at <time>` with a source
-  marker. Never paraphrase.
+- Factory answer: `factory answer <ticket> --factory --author "<agent> <model>"
+  "<what was decided and why>"`. The factory records it as the factory's, for
+  the operator, and the blocked phase reruns with it.
+- Person answer: the person (or the operator) runs `factory answer <ticket>
+  "<words>"`. A seat never records a person's answer. Never paraphrase.
+- The phase that reads an answer copies it into `docs/sdlc/<id>/answers.md`
+  with its source marker.
 - Add a row to `decisions.tsv`: `date`, `phase`, `decision`, `why`, `authority`.
 - A newer answer overrides an earlier assumption and resets the blocked phase's
   attempt counter.

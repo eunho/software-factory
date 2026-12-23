@@ -1,12 +1,10 @@
 use crate::state::{self, emit_event, load_instance, NewEvent, ResolvedDestination};
-use crate::util::{is_safe_name, now_iso, read_json, write_json};
+use crate::util::{is_safe_name, now_iso, read_json, write_json, FileLock};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::path::PathBuf;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::fs;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,6 +88,26 @@ pub struct QueueItem {
     pub updated_at: String,
     #[serde(default)]
     pub history: Vec<QueueEvent>,
+    /// The router decision that created this item. Replaying the same
+    /// decision (a crash between the queue write and the ticket save) finds
+    /// this item instead of creating a second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dedup_key: Option<String>,
+    /// The ticket's answer count the item's packet delivered. A run of this
+    /// item has seen those answers, not ones recorded after the packet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers_delivered: Option<u32>,
+    /// The run that holds the claim (`runs::Run`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// How many times the watchdog took this item back from a dead or silent
+    /// run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub retries: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -120,38 +138,17 @@ pub struct NewQueueItem {
     pub ticket: Option<String>,
     pub phase: Option<String>,
     pub context: Vec<String>,
+    pub dedup_key: Option<String>,
+    pub answers_delivered: Option<u32>,
 }
 
-struct QueueLock {
-    path: PathBuf,
-}
-
-impl Drop for QueueLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<QueueLock> {
+fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
     let path = paths.queue_file(instance).with_extension("json.lock");
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let start = Instant::now();
-    loop {
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => return Ok(QueueLock { path }),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                if start.elapsed() > Duration::from_secs(5) {
-                    bail!("queue for instance '{instance}' is locked by another process");
-                }
-                thread::sleep(Duration::from_millis(25));
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("lock {}", path.display()));
-            }
-        }
-    }
+    FileLock::acquire(
+        &path,
+        Duration::from_secs(5),
+        &format!("queue for instance '{instance}'"),
+    )
 }
 
 fn load_queue_unlocked(paths: &state::FactoryPaths, instance: &str) -> Result<QueueFile> {
@@ -193,10 +190,38 @@ pub fn create_item(
     instance: &str,
     new_item: NewQueueItem,
 ) -> Result<QueueItem> {
+    create_item_once(paths, instance, new_item).map(|(item, _)| item)
+}
+
+/// Create an item, or return the item an earlier identical decision created
+/// (same `dedup_key`, any status). The flag is true when the item is new.
+pub fn create_item_once(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    new_item: NewQueueItem,
+) -> Result<(QueueItem, bool)> {
     let instance_state = load_instance(paths, instance)?;
     let summary = new_item.summary.trim().to_string();
     if summary.is_empty() {
         bail!("queue item summary must not be empty");
+    }
+    // Metadata is typed: summaries are one short line (they reach the board
+    // and events), phases are the cycle's own, tickets are ids.
+    if summary.contains(['\n', '\r']) || summary.chars().count() > 200 {
+        bail!("queue item summary must be one line of at most 200 characters; put details in --body-file");
+    }
+    if let Some(phase) = new_item.phase.as_deref() {
+        if !(crate::sdlc::PHASES.contains(&phase) || matches!(phase, "triage" | "answer")) {
+            bail!(
+                "unknown phase '{phase}' (use triage, answer, or one of: {})",
+                crate::sdlc::PHASES.join(", ")
+            );
+        }
+    }
+    if let Some(ticket) = new_item.ticket.as_deref() {
+        if !crate::util::is_safe_name(&crate::util::normalize_ticket_id(ticket)) {
+            bail!("invalid ticket id '{ticket}'");
+        }
     }
     let destination = canonical_for(&instance_state, &new_item.destination)?;
     if let Some(file) = &new_item.body_file {
@@ -206,6 +231,21 @@ pub fn create_item(
     }
     let lock = acquire_lock(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
+    if let Some(key) = new_item.dedup_key.as_deref() {
+        // A key names one decision for one ticket and destination; an item
+        // for another ticket or seat is never a replay of this one.
+        let wanted_ticket = new_item
+            .ticket
+            .as_deref()
+            .map(crate::util::normalize_ticket_id);
+        if let Some(existing) = queue.items.iter().find(|item| {
+            item.dedup_key.as_deref() == Some(key)
+                && item.ticket == wanted_ticket
+                && item.destination == destination
+        }) {
+            return Ok((existing.clone(), false));
+        }
+    }
     let id = format!("q-{:04}", queue.next_id.max(1));
     queue.next_id = queue.next_id.max(1) + 1;
     let now = now_iso();
@@ -235,6 +275,10 @@ pub fn create_item(
             to: "queued".to_string(),
             note: None,
         }],
+        dedup_key: new_item.dedup_key,
+        answers_delivered: new_item.answers_delivered,
+        run: None,
+        retries: 0,
     };
     queue.items.push(item.clone());
     save_queue_unlocked(paths, instance, &queue)?;
@@ -255,7 +299,7 @@ pub fn create_item(
             message: &format!("{} -> {}", item.id, item.destination),
         },
     )?;
-    Ok(item)
+    Ok((item, true))
 }
 
 pub fn load_all_items(paths: &state::FactoryPaths, instance: &str) -> Result<Vec<QueueItem>> {
@@ -293,11 +337,107 @@ pub fn list_items(
 
 pub fn get_item(paths: &state::FactoryPaths, instance: &str, id: &str) -> Result<QueueItem> {
     let queue = load_queue_unlocked(paths, instance)?;
-    queue
-        .items
+    if let Some(item) = queue.items.into_iter().find(|item| item.id == id) {
+        return Ok(item);
+    }
+    archived_items(paths, instance)
         .into_iter()
+        .rev()
         .find(|item| item.id == id)
         .ok_or_else(|| anyhow::anyhow!("queue item '{id}' not found in instance '{instance}'"))
+}
+
+fn archive_file(paths: &state::FactoryPaths, instance: &str) -> std::path::PathBuf {
+    paths
+        .queue_file(instance)
+        .with_file_name("queue-archive.jsonl")
+}
+
+/// Items moved out of `queue.json` by `archive_closed`, oldest first.
+/// Archived items, latest copy per id (a retried archive may repeat one).
+pub fn archived_items(paths: &state::FactoryPaths, instance: &str) -> Vec<QueueItem> {
+    let mut items: Vec<QueueItem> = Vec::new();
+    for item in fs::read_to_string(archive_file(paths, instance))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<QueueItem>(line).ok())
+    {
+        match items.iter_mut().find(|known| known.id == item.id) {
+            Some(known) => *known = item,
+            None => items.push(item),
+        }
+    }
+    items
+}
+
+/// Cut an unterminated last line (a torn append) off the archive, so the
+/// next append starts on a line of its own. Caller holds the queue lock.
+fn repair_archive_tail(path: &std::path::Path) -> Result<()> {
+    let Ok(bytes) = fs::read(path) else {
+        return Ok(());
+    };
+    if bytes.is_empty() || bytes.ends_with(b"\n") {
+        return Ok(());
+    }
+    let keep = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let file = fs::OpenOptions::new().write(true).open(path)?;
+    file.set_len(keep as u64)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Move items closed more than `days` ago from `queue.json` to
+/// `queue-archive.jsonl`, so the live file stays small. Recent closed items
+/// stay: a replayed dispatch finds its item by `dedup_key` among them.
+/// Returns how many items moved.
+pub fn archive_closed(paths: &state::FactoryPaths, instance: &str, days: i64) -> Result<usize> {
+    let cutoff = chrono::Utc::now() - chrono::Duration::days(days);
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let (old, keep): (Vec<QueueItem>, Vec<QueueItem>) = queue.items.into_iter().partition(|item| {
+        !item.status.is_open()
+            && chrono::DateTime::parse_from_rfc3339(&item.updated_at)
+                .is_ok_and(|updated| updated < cutoff)
+    });
+    queue.items = keep;
+    if old.is_empty() {
+        return Ok(0);
+    }
+    // Append first: a crash before the queue write leaves a duplicate in the
+    // archive, never a lost item.
+    let mut lines = String::new();
+    for item in &old {
+        lines.push_str(&serde_json::to_string(item)?);
+        lines.push('\n');
+    }
+    let archive = archive_file(paths, instance);
+    repair_archive_tail(&archive)?;
+    {
+        use std::io::Write as _;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&archive)?;
+        file.write_all(lines.as_bytes())?;
+        file.sync_all()?;
+    }
+    // Verify the batch landed before dropping the items from the queue.
+    let archived = archived_items(paths, instance);
+    if let Some(missing) = old
+        .iter()
+        .find(|item| !archived.iter().any(|known| known.id == item.id))
+    {
+        bail!(
+            "archive write did not persist {}; the queue keeps it",
+            missing.id
+        );
+    }
+    save_queue_unlocked(paths, instance, &queue)?;
+    drop(lock);
+    Ok(old.len())
 }
 
 fn actor_or_destination(item: &QueueItem, actor: Option<&str>) -> Result<String> {
@@ -315,6 +455,96 @@ fn actor_or_destination(item: &QueueItem, actor: Option<&str>) -> Result<String>
     Ok(item.destination.clone())
 }
 
+fn seat_env() -> Option<String> {
+    std::env::var("FACTORY_SEAT")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn is_seat_actor(actor: &str) -> bool {
+    !matches!(actor, "factory" | "operator" | "human" | "system")
+}
+
+/// The calling seat's canonical address, when the call comes from a seat
+/// process (`FACTORY_SEAT` set).
+fn calling_seat(instance_state: &state::InstanceState) -> Result<Option<String>> {
+    match seat_env() {
+        Some(seat) => canonical_for(instance_state, &seat)
+            .map(Some)
+            .with_context(|| format!("FACTORY_SEAT '{seat}' is not a seat of this instance")),
+        None => Ok(None),
+    }
+}
+
+/// A seat process acts only as itself: never as the factory, the operator,
+/// a person, or another seat.
+fn check_seat_actor(calling: Option<&str>, actor: &str) -> Result<()> {
+    if let Some(seat) = calling {
+        if actor != seat {
+            bail!("seat {seat} cannot act as '{actor}'; a seat acts only as itself");
+        }
+    }
+    Ok(())
+}
+
+/// Custody rules for closing, blocking, or handing off an item.
+///
+/// - A per-run process (`FACTORY_RUN` set) may act only while its run is the
+///   item's current run: a run the watchdog took back is fenced out.
+/// - A seat process (`FACTORY_SEAT` set) acts only as itself and never
+///   closes a person's attention item.
+/// - A seat that acts on a work item must hold its claim. `checked` is true
+///   when the actor was named (`--actor`) or the call comes from a seat.
+fn check_custody(
+    item: &QueueItem,
+    actor: &str,
+    checked: bool,
+    calling: Option<&str>,
+) -> Result<()> {
+    if let Ok(run) = std::env::var("FACTORY_RUN") {
+        if !run.is_empty() && item.run.as_deref() != Some(run.as_str()) {
+            bail!(
+                "run '{run}' no longer holds item '{}'; it was taken back: stop work on it",
+                item.id
+            );
+        }
+    }
+    check_seat_actor(calling, actor)?;
+    // A seat closes a work item only by presenting the run it holds, so a
+    // task whose claim was taken back (even by the same seat, for a new run)
+    // cannot close the replacement's item.
+    if calling.is_some()
+        && !item.destination.starts_with("human@")
+        && std::env::var("FACTORY_RUN").map_or(true, |run| run.trim().is_empty())
+    {
+        bail!(
+            "a seat names the run it holds: pass `--run <run>` with the run `factory queue claim` gave you"
+        );
+    }
+    if item.destination.starts_with("human@") {
+        if calling.is_some() {
+            bail!(
+                "item '{}' waits on a person; a seat records the decision with `factory answer --factory` instead",
+                item.id
+            );
+        }
+        return Ok(());
+    }
+    if checked && is_seat_actor(actor) {
+        match item.claimed_by.as_deref() {
+            Some(holder) if holder == actor => {}
+            Some(holder) => bail!("item '{}' is held by {holder}, not {actor}", item.id),
+            None => bail!(
+                "item '{}' is not claimed; claim it with `factory queue claim {} --by {actor}` first",
+                item.id,
+                item.id
+            ),
+        }
+    }
+    Ok(())
+}
+
 fn resolve_actor(instance_state: &state::InstanceState, actor: &str) -> Result<String> {
     if actor == "factory" || actor == "operator" || actor == "human" || actor == "system" {
         return Ok(actor.to_string());
@@ -328,8 +558,23 @@ pub fn claim_item(
     id: &str,
     by: Option<&str>,
 ) -> Result<QueueItem> {
-    let instance_state = load_instance(paths, instance)?;
+    claim_item_with(paths, instance, id, by, None)
+}
+
+/// Claim for a per-run session the dispatcher is about to start: the run
+/// record names that session, so the watchdog can check and stop it.
+fn claim_item_with(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    by: Option<&str>,
+    per_run_session: Option<&str>,
+) -> Result<QueueItem> {
+    // The instance status is read under the queue lock: `down` publishes
+    // `stopping` and then checks claims under the same lock, so no claim
+    // lands after that check.
     let lock = acquire_lock(paths, instance)?;
+    let instance_state = load_instance(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
     let item = queue
         .items
@@ -339,27 +584,47 @@ pub fn claim_item(
     if item.destination.starts_with("human@") {
         bail!("item '{id}' is in the human attention queue; resolve it instead of claiming it");
     }
+    if matches!(instance_state.status.as_str(), "stopping" | "stopped") {
+        bail!(
+            "instance '{instance}' is {}; no new claims (run `factory up` to restart it)",
+            instance_state.status
+        );
+    }
     if !item.status.is_open() {
         bail!("item '{id}' is already {}", item.status);
     }
+    let calling = calling_seat(&instance_state)?;
     if let Some(existing) = &item.claimed_by {
-        let requested = by.unwrap_or(existing);
+        let requested = by.or(calling.as_deref()).unwrap_or(existing);
         let resolved = resolve_actor(&instance_state, requested)?;
-        if &resolved == existing && item.status == QueueStatus::Claimed {
+        if &resolved != existing {
+            bail!("item '{id}' is already claimed by {existing}");
+        }
+        if item.status == QueueStatus::Claimed {
             return Ok(item.clone());
         }
-        bail!("item '{id}' is already claimed by {existing}");
+        // The same claimant resumes its own blocked item.
     }
     let actor_raw = actor_or_destination(item, by)?;
     let actor = resolve_actor(&instance_state, &actor_raw)?;
+    check_seat_actor(calling.as_deref(), &actor)?;
     if actor_raw != "factory" && actor_raw != "operator" && actor_raw != "system" {
         match state::resolve_destination(&instance_state, &actor_raw)? {
             ResolvedDestination::Seat(_) => {}
             ResolvedDestination::Human => bail!("a human attention item is not claimed by a seat"),
         }
+        // Only the seat the item is addressed to claims it; a handoff moves
+        // the destination first.
+        if actor != item.destination {
+            bail!(
+                "item '{id}' is addressed to {}, not {actor}",
+                item.destination
+            );
+        }
     }
     let from = item.status.to_string();
     let now = now_iso();
+    item.run = Some(crate::runs::next_run_id(item));
     item.status = QueueStatus::Claimed;
     item.claimed_by = Some(actor.clone());
     item.blocked_reason = None;
@@ -373,6 +638,14 @@ pub fn claim_item(
         note: None,
     });
     let result = item.clone();
+    // The run record is written before the claim is visible, under the same
+    // lock: no finish can see a claim without its run.
+    crate::runs::begin(
+        paths,
+        instance,
+        &result,
+        per_run_session.map(str::to_string),
+    )?;
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
     emit_event(
@@ -388,6 +661,113 @@ pub fn claim_item(
         },
     )?;
     Ok(result)
+}
+
+/// The queue lock, for callers that must change a run record in step with
+/// the queue (heartbeats).
+pub(crate) fn lock_queue(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
+    acquire_lock(paths, instance)
+}
+
+/// Reserve a queued item for one new per-run session, atomically: only if
+/// it is still `queued` for `seat`, the seat holds fewer than `capacity`
+/// claims, and the instance admits work. The run and its session name are
+/// written under the queue lock. `None`: another dispatcher got it first or
+/// there is no room; the caller must not start anything.
+pub fn reserve_for_run(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    seat: &str,
+    capacity: u32,
+) -> Result<Option<(QueueItem, String)>> {
+    let lock = acquire_lock(paths, instance)?;
+    let instance_state = load_instance(paths, instance)?;
+    if matches!(instance_state.status.as_str(), "stopping" | "stopped") || instance_state.paused {
+        return Ok(None);
+    }
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let busy = queue
+        .items
+        .iter()
+        .filter(|item| {
+            item.status == QueueStatus::Claimed && item.claimed_by.as_deref() == Some(seat)
+        })
+        .count() as u32;
+    if busy >= capacity {
+        return Ok(None);
+    }
+    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+        return Ok(None);
+    };
+    if item.status != QueueStatus::Queued || item.destination != seat {
+        return Ok(None);
+    }
+    let run = crate::runs::next_run_id(item);
+    let session = crate::runner::run_session_name(instance, &run);
+    let now = now_iso();
+    item.run = Some(run.clone());
+    item.status = QueueStatus::Claimed;
+    item.claimed_by = Some(seat.to_string());
+    item.updated_at = now.clone();
+    item.history.push(QueueEvent {
+        at: now,
+        actor: "factory".to_string(),
+        from: "queued".to_string(),
+        to: "claimed".to_string(),
+        note: Some(format!("reserved for run {run}")),
+    });
+    let result = item.clone();
+    crate::runs::begin(paths, instance, &result, Some(session.clone()))?;
+    save_queue_unlocked(paths, instance, &queue)?;
+    drop(lock);
+    emit_event(
+        paths,
+        NewEvent {
+            event: "queue-claimed",
+            instance: Some(instance),
+            seat: Some(seat),
+            ticket: result.ticket.as_deref(),
+            queue_item: Some(&result.id),
+            detail: result.phase.as_deref(),
+            message: &format!("{} reserved for run {run}", result.id),
+        },
+    )?;
+    Ok(Some((result, session)))
+}
+
+/// Give back an item whose per-run session could not start. Only while
+/// `run` still holds it; does not count as a take-back.
+pub fn release_launch(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    run: &str,
+) -> Result<bool> {
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+        return Ok(false);
+    };
+    if item.status != QueueStatus::Claimed || item.run.as_deref() != Some(run) {
+        return Ok(false);
+    }
+    let now = now_iso();
+    item.status = QueueStatus::Queued;
+    item.claimed_by = None;
+    item.run = None;
+    item.updated_at = now.clone();
+    item.history.push(QueueEvent {
+        at: now,
+        actor: "factory".to_string(),
+        from: "claimed".to_string(),
+        to: "queued".to_string(),
+        note: Some(format!("run {run} did not start")),
+    });
+    save_queue_unlocked(paths, instance, &queue)?;
+    crate::runs::end(paths, instance, run, "launch-failed")?;
+    drop(lock);
+    Ok(true)
 }
 
 pub fn complete_item(
@@ -435,6 +815,66 @@ fn transition_finish(
     actor: Option<&str>,
     event_name: &str,
 ) -> Result<QueueItem> {
+    finish_if(
+        paths,
+        instance,
+        id,
+        None,
+        status,
+        outcome,
+        actor,
+        event_name,
+        Authority::Caller,
+    )?
+    .ok_or_else(|| anyhow::anyhow!("queue item '{id}' changed while closing"))
+}
+
+/// Close a blocked item, but only if it is still blocked when the queue lock
+/// is held. The router uses this to supersede a blocked phase item after an
+/// answer: a seat that reclaimed or handed the item off in the meantime keeps
+/// it. Returns `None` when the item is no longer blocked.
+pub fn complete_if_blocked(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    outcome: Option<&str>,
+    actor: Option<&str>,
+) -> Result<Option<QueueItem>> {
+    finish_if(
+        paths,
+        instance,
+        id,
+        Some(QueueStatus::Blocked),
+        QueueStatus::Done,
+        outcome,
+        actor.or(Some("factory")),
+        "queue-done",
+        Authority::Factory,
+    )
+}
+
+/// Who a close acts for. `Caller`: the process that ran the command, with
+/// every custody rule. `Factory`: the router or the answer flow closing an
+/// item on its own decision (a superseded block, a person's answer); that
+/// holds whichever seat's command triggered it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Authority {
+    Caller,
+    Factory,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_if(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    only_if: Option<QueueStatus>,
+    status: QueueStatus,
+    outcome: Option<&str>,
+    actor: Option<&str>,
+    event_name: &str,
+    authority: Authority,
+) -> Result<Option<QueueItem>> {
     let instance_state = load_instance(paths, instance)?;
     let lock = acquire_lock(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
@@ -443,13 +883,17 @@ fn transition_finish(
         .iter_mut()
         .find(|item| item.id == id)
         .ok_or_else(|| anyhow::anyhow!("queue item '{id}' not found in instance '{instance}'"))?;
+    if only_if.is_some_and(|wanted| item.status != wanted) {
+        return Ok(None);
+    }
     if !item.status.is_open() {
         bail!("item '{id}' is already {}", item.status);
     }
+    let checked = actor.is_some() || seat_env().is_some();
     let actor_raw = actor
         .map(str::to_string)
+        .or_else(seat_env)
         .or_else(|| item.claimed_by.clone())
-        .or_else(|| std::env::var("FACTORY_SEAT").ok())
         .or_else(|| {
             if item.destination.starts_with("human@") {
                 Some("operator".to_string())
@@ -459,6 +903,15 @@ fn transition_finish(
         })
         .ok_or_else(|| anyhow::anyhow!("no actor for queue item '{id}'"))?;
     let actor = resolve_actor(&instance_state, &actor_raw)?;
+    if authority == Authority::Caller {
+        check_custody(
+            item,
+            &actor,
+            checked,
+            calling_seat(&instance_state)?.as_deref(),
+        )?;
+    }
+    let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
     item.status = status;
@@ -473,6 +926,9 @@ fn transition_finish(
     });
     let result = item.clone();
     save_queue_unlocked(paths, instance, &queue)?;
+    if let Some(run) = ended_run {
+        crate::runs::end(paths, instance, &run, &status.to_string())?;
+    }
     drop(lock);
     emit_event(
         paths,
@@ -486,7 +942,7 @@ fn transition_finish(
             message: &format!("{} {} by {}", result.id, status, actor),
         },
     )?;
-    Ok(result)
+    Ok(Some(result))
 }
 
 pub fn block_item(
@@ -508,8 +964,16 @@ pub fn block_item(
     if !item.status.is_open() {
         bail!("item '{id}' is already {}", item.status);
     }
+    let checked = actor.is_some() || seat_env().is_some();
     let actor_raw = actor_or_destination(item, actor)?;
     let actor = resolve_actor(&instance_state, &actor_raw)?;
+    check_custody(
+        item,
+        &actor,
+        checked,
+        calling_seat(&instance_state)?.as_deref(),
+    )?;
+    let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
     item.status = QueueStatus::Blocked;
@@ -525,6 +989,9 @@ pub fn block_item(
     });
     let result = item.clone();
     save_queue_unlocked(paths, instance, &queue)?;
+    if let Some(run) = ended_run {
+        crate::runs::end(paths, instance, &run, "blocked")?;
+    }
     drop(lock);
     emit_event(
         paths,
@@ -561,12 +1028,20 @@ pub fn handoff_item(
     if !item.status.is_open() {
         bail!("item '{id}' is already {}", item.status);
     }
+    let checked = actor.is_some() || seat_env().is_some();
     let actor_raw = actor
         .map(str::to_string)
+        .or_else(seat_env)
         .or_else(|| item.claimed_by.clone())
-        .or_else(|| std::env::var("FACTORY_SEAT").ok())
         .unwrap_or_else(|| "factory".to_string());
     let actor = resolve_actor(&instance_state, &actor_raw)?;
+    check_custody(
+        item,
+        &actor,
+        checked,
+        calling_seat(&instance_state)?.as_deref(),
+    )?;
+    let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
     item.destination = destination.clone();
@@ -584,6 +1059,9 @@ pub fn handoff_item(
     });
     let result = item.clone();
     save_queue_unlocked(paths, instance, &queue)?;
+    if let Some(run) = ended_run {
+        crate::runs::end(paths, instance, &run, "handoff")?;
+    }
     drop(lock);
     emit_event(
         paths,
@@ -598,6 +1076,165 @@ pub fn handoff_item(
         },
     )?;
     Ok(result)
+}
+
+/// Take a claimed item back from a run that went silent or whose session
+/// died: back to `queued` for the same destination, or to the human queue
+/// once it was taken back `max_retries` times. Only when `run` still holds
+/// it under the queue lock, so a run that finished meanwhile keeps its result.
+pub fn take_back(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    run: &str,
+    why: &str,
+    max_retries: u32,
+    stale_minutes: Option<i64>,
+) -> Result<Option<QueueItem>> {
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+        return Ok(None);
+    };
+    if item.status != QueueStatus::Claimed || item.run.as_deref() != Some(run) {
+        return Ok(None);
+    }
+    // Re-check the lease under the lock: a heartbeat that landed after the
+    // watchdog's snapshot keeps the run.
+    if let Some(stale) = stale_minutes {
+        let fresh = crate::runs::load(paths, instance, run)
+            .ok()
+            .and_then(|record| record.last_seen())
+            .is_some_and(|seen| (chrono::Utc::now() - seen).num_minutes() < stale);
+        if fresh {
+            return Ok(None);
+        }
+    }
+    let now = now_iso();
+    item.retries += 1;
+    item.run = None;
+    item.claimed_by = None;
+    let to_human = item.retries > max_retries;
+    let note = if to_human {
+        format!("stalled: taken back {} times ({why})", item.retries)
+    } else {
+        format!("taken back from {run}: {why}; the next claim is a takeover")
+    };
+    if to_human {
+        item.destination = format!("human@{instance}");
+        item.blocked_reason = Some(note.clone());
+    }
+    item.status = QueueStatus::Queued;
+    item.updated_at = now.clone();
+    item.history.push(QueueEvent {
+        at: now,
+        actor: "factory".to_string(),
+        from: "claimed".to_string(),
+        to: "queued".to_string(),
+        note: Some(note),
+    });
+    let result = item.clone();
+    save_queue_unlocked(paths, instance, &queue)?;
+    crate::runs::end(paths, instance, run, "stalled")?;
+    drop(lock);
+    emit_event(
+        paths,
+        NewEvent {
+            event: if to_human {
+                "needs-you"
+            } else {
+                "run-taken-back"
+            },
+            instance: Some(instance),
+            seat: Some(&result.destination),
+            ticket: result.ticket.as_deref(),
+            queue_item: Some(&result.id),
+            detail: Some(if to_human { "stalled" } else { "takeover" }),
+            message: &format!(
+                "{} taken back from {run} ({} retries)",
+                result.id, result.retries
+            ),
+        },
+    )?;
+    Ok(Some(result))
+}
+
+/// Withdraw a ticket's queued (unclaimed) work items that the current route
+/// no longer wants: every item except one of `keep_phase` whose dedup key is
+/// `keep_key`. Claimed and blocked items keep their custody. Returns the
+/// withdrawn ids.
+pub fn withdraw_stale_for_ticket(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    keep_phase: Option<&str>,
+    keep_key: Option<&str>,
+    why: &str,
+) -> Result<Vec<String>> {
+    let wanted_ticket = crate::util::normalize_ticket_id(ticket);
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let now = now_iso();
+    let mut withdrawn = Vec::new();
+    for item in queue.items.iter_mut().filter(|item| {
+        item.status == QueueStatus::Queued
+            && item.ticket.as_deref() == Some(wanted_ticket.as_str())
+            && !item.destination.starts_with("human@")
+            && item.phase.as_deref() != Some("triage")
+    }) {
+        let wanted = keep_phase.is_some()
+            && item.phase.as_deref() == keep_phase
+            && (keep_key.is_none() || item.dedup_key.as_deref() == keep_key);
+        if wanted {
+            continue;
+        }
+        item.status = QueueStatus::Done;
+        item.outcome = Some(format!("withdrawn: {why}"));
+        item.updated_at = now.clone();
+        item.history.push(QueueEvent {
+            at: now.clone(),
+            actor: "factory".to_string(),
+            from: "queued".to_string(),
+            to: "done".to_string(),
+            note: Some(format!("withdrawn: {why}")),
+        });
+        withdrawn.push(item.id.clone());
+    }
+    if !withdrawn.is_empty() {
+        save_queue_unlocked(paths, instance, &queue)?;
+    }
+    drop(lock);
+    for id in &withdrawn {
+        let _ = emit_event(
+            paths,
+            NewEvent {
+                event: "queue-withdrawn",
+                instance: Some(instance),
+                ticket: Some(&wanted_ticket),
+                queue_item: Some(id),
+                message: &format!("{id} withdrawn: {why}"),
+                ..NewEvent::default()
+            },
+        );
+    }
+    Ok(withdrawn)
+}
+
+/// A work item of the ticket that a seat holds now, in a phase other than
+/// `phase`: the router waits for it rather than start a second phase.
+pub fn claimed_elsewhere(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+) -> Result<Option<QueueItem>> {
+    let wanted_ticket = crate::util::normalize_ticket_id(ticket);
+    Ok(load_all_items(paths, instance)?.into_iter().find(|item| {
+        item.status == QueueStatus::Claimed
+            && item.ticket.as_deref() == Some(wanted_ticket.as_str())
+            && !item.destination.starts_with("human@")
+            && item.phase.as_deref() != Some(phase)
+    }))
 }
 
 pub fn open_item_for(
@@ -639,6 +1276,7 @@ pub fn resolve_human_items_for_ticket(
     instance: &str,
     ticket: &str,
     outcome: &str,
+    actor: &str,
 ) -> Result<usize> {
     let wanted_ticket = crate::util::normalize_ticket_id(ticket);
     let mut resolved = 0;
@@ -651,8 +1289,25 @@ pub fn resolve_human_items_for_ticket(
         })
         .map(|item| item.id)
         .collect();
+    // The answer flow and the router close these on their own authority:
+    // a seat recording `factory answer --factory` does not need custody of
+    // the person's item.
     for id in ids {
-        if complete_item(paths, instance, &id, Some(outcome), Some("operator")).is_ok() {
+        if finish_if(
+            paths,
+            instance,
+            &id,
+            None,
+            QueueStatus::Done,
+            Some(outcome),
+            Some(actor),
+            "queue-done",
+            Authority::Factory,
+        )
+        .ok()
+        .flatten()
+        .is_some()
+        {
             resolved += 1;
         }
     }
@@ -696,6 +1351,7 @@ mod tests {
     use super::*;
     use crate::state::{FactoryPaths, InstanceState, SeatState};
     use std::fs;
+    use std::time::Instant;
 
     fn fixture(tag: &str) -> (FactoryPaths, String, String) {
         let home = std::env::temp_dir().join(format!(
@@ -740,6 +1396,7 @@ mod tests {
             startup_path: "startup.md".to_string(),
             skills: vec![],
             status: "running".to_string(),
+            run_template: None,
         }
     }
 
@@ -808,7 +1465,8 @@ mod tests {
         assert_eq!(item.destination, "human@demo");
         assert!(claim_item(&paths, &instance, &item.id, Some("delivery-build")).is_err());
         let resolved =
-            resolve_human_items_for_ticket(&paths, &instance, "T-2", "answered").unwrap();
+            resolve_human_items_for_ticket(&paths, &instance, "T-2", "answered", "operator")
+                .unwrap();
         assert_eq!(resolved, 1);
         assert_eq!(
             get_item(&paths, &instance, &item.id).unwrap().status,
@@ -843,6 +1501,41 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_file_left_by_a_dead_process_does_not_block() {
+        let (paths, instance, _) = fixture("stale-lock");
+        let lock = paths.queue_file(&instance).with_extension("json.lock");
+        fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        fs::write(&lock, "12345\n").unwrap();
+        let started = Instant::now();
+        drop(acquire_lock(&paths, &instance).unwrap());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_claimant_can_resume_its_blocked_item_and_others_cannot() {
+        let (paths, instance, _) = fixture("resume");
+        let destination = format!("delivery-build@{instance}");
+        let item = create_item(
+            &paths,
+            &instance,
+            NewQueueItem {
+                destination: destination.clone(),
+                summary: "Work".to_string(),
+                ..NewQueueItem::default()
+            },
+        )
+        .unwrap();
+        claim_item(&paths, &instance, &item.id, Some(&destination)).unwrap();
+        block_item(&paths, &instance, &item.id, Some("waiting"), None, None).unwrap();
+        let resumed = claim_item(&paths, &instance, &item.id, Some(&destination)).unwrap();
+        assert_eq!(resumed.status, QueueStatus::Claimed);
+        assert!(resumed.blocked_reason.is_none());
+        block_item(&paths, &instance, &item.id, Some("again"), None, None).unwrap();
+        let other = format!("assurance-review@{instance}");
+        assert!(claim_item(&paths, &instance, &item.id, Some(&other)).is_err());
+    }
+
+    #[test]
     fn unknown_destination_is_rejected() {
         let (paths, instance, _) = fixture("unknown");
         let error = create_item(
@@ -856,5 +1549,133 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("unknown seat"));
+    }
+
+    fn build_item(paths: &FactoryPaths, instance: &str, summary: &str) -> QueueItem {
+        create_item(
+            paths,
+            instance,
+            NewQueueItem {
+                destination: "delivery-build".to_string(),
+                summary: summary.to_string(),
+                phase: Some("build".to_string()),
+                ..NewQueueItem::default()
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn two_dispatchers_reserving_the_same_item_start_one_run() {
+        let (paths, instance, _) = fixture("reserve-race");
+        let item = build_item(&paths, &instance, "one item");
+        let winners: Vec<Option<(QueueItem, String)>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 4)
+                            .unwrap()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let won: Vec<_> = winners.into_iter().flatten().collect();
+        assert_eq!(won.len(), 1, "exactly one reservation wins");
+        let (claimed, session) = &won[0];
+        assert_eq!(claimed.run.as_deref(), Some("q-0001-r1"));
+        assert!(
+            session.ends_with("q-0001-r1"),
+            "session is named by the run"
+        );
+        assert_eq!(crate::runs::list(&paths, &instance).len(), 1);
+    }
+
+    #[test]
+    fn reservation_respects_capacity_and_destination() {
+        let (paths, instance, _) = fixture("reserve-cap");
+        let first = build_item(&paths, &instance, "first");
+        let second = build_item(&paths, &instance, "second");
+        assert!(
+            reserve_for_run(&paths, &instance, &first.id, "assurance-review@demo", 1)
+                .unwrap()
+                .is_none(),
+            "a seat cannot reserve another seat's item"
+        );
+        assert!(
+            reserve_for_run(&paths, &instance, &first.id, "delivery-build@demo", 1)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            reserve_for_run(&paths, &instance, &second.id, "delivery-build@demo", 1)
+                .unwrap()
+                .is_none(),
+            "capacity 1 is full"
+        );
+    }
+
+    #[test]
+    fn a_failed_launch_requeues_without_an_attempt_and_the_retry_gets_a_new_session() {
+        let (paths, instance, _) = fixture("release");
+        let item = build_item(&paths, &instance, "launch");
+        let (claimed, first_session) =
+            reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
+                .unwrap()
+                .unwrap();
+        let run = claimed.run.unwrap();
+        assert!(release_launch(&paths, &instance, &item.id, &run).unwrap());
+        // A second release of the same run changes nothing.
+        assert!(!release_launch(&paths, &instance, &item.id, &run).unwrap());
+        let items = load_all_items(&paths, &instance).unwrap();
+        assert_eq!(items[0].status, QueueStatus::Queued);
+        assert_eq!(items[0].retries, 0);
+        let (retry, second_session) =
+            reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
+                .unwrap()
+                .unwrap();
+        assert_ne!(first_session, second_session);
+        assert_ne!(retry.run.as_deref(), Some(run.as_str()));
+        let ended = crate::runs::load(&paths, &instance, &run).unwrap();
+        assert_eq!(ended.outcome.as_deref(), Some("launch-failed"));
+    }
+
+    #[test]
+    fn a_take_back_with_a_fresh_lease_keeps_the_run() {
+        let (paths, instance, _) = fixture("lease");
+        let item = build_item(&paths, &instance, "lease");
+        let claimed = claim_item(&paths, &instance, &item.id, Some("delivery-build")).unwrap();
+        let run = claimed.run.unwrap();
+        // The run just started: its lease is fresh.
+        assert!(
+            take_back(&paths, &instance, &item.id, &run, "stale", 3, Some(30))
+                .unwrap()
+                .is_none()
+        );
+        // Without a lease recheck (the session died) the take-back happens
+        // and the run ends under the same lock.
+        let taken = take_back(&paths, &instance, &item.id, &run, "gone", 3, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(taken.status, QueueStatus::Queued);
+        let ended = crate::runs::load(&paths, &instance, &run).unwrap();
+        assert_eq!(ended.outcome.as_deref(), Some("stalled"));
+    }
+
+    #[test]
+    fn an_archive_after_a_torn_append_keeps_every_record() {
+        let (paths, instance, _) = fixture("archive-tail");
+        let first = build_item(&paths, &instance, "first");
+        let second = build_item(&paths, &instance, "second");
+        for item in [&first, &second] {
+            complete_item(&paths, &instance, &item.id, None, Some("factory")).unwrap();
+        }
+        // A crash mid-append left half a record with no newline.
+        fs::write(archive_file(&paths, &instance), "{\"id\":\"q-9\",\"summ").unwrap();
+        assert_eq!(archive_closed(&paths, &instance, -1).unwrap(), 2);
+        let archived = archived_items(&paths, &instance);
+        let ids: Vec<&str> = archived.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, [first.id.as_str(), second.id.as_str()]);
+        assert!(load_all_items(&paths, &instance).unwrap().is_empty());
     }
 }

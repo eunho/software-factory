@@ -2,10 +2,15 @@
 //! repository, with a durable queue and an autonomous SDLC phase contract.
 
 pub mod agent;
+pub mod branch;
 pub mod checks;
 pub mod cli;
+pub mod gate;
 pub mod hub;
+pub mod proof;
 pub mod queue;
+pub mod runner;
+pub mod runs;
 pub mod sdlc;
 pub mod service;
 pub mod skills;
@@ -14,6 +19,7 @@ pub mod state;
 pub mod supervise;
 pub mod tickets;
 pub mod util;
+pub mod watchdog;
 pub mod yolo;
 pub mod bundled {
     include!(concat!(env!("OUT_DIR"), "/bundled.rs"));

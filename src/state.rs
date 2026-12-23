@@ -107,18 +107,22 @@ impl FactoryPaths {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
     pub daemon: DaemonConfig,
+    pub isolation: IsolationConfig,
 }
 
-impl Default for UserConfig {
-    fn default() -> Self {
-        Self {
-            daemon: DaemonConfig::default(),
-        }
-    }
+/// How agents and the gate are contained. `wrapper` is a command prefix
+/// (for example `["sudo", "-u", "factory-agent", "--"]`, a container runner,
+/// or a sandbox tool) put in front of every seat, per-run session, and gate
+/// command. Empty: they run as the factory's own user. `doctor` warns when
+/// YOLO is on with no wrapper.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IsolationConfig {
+    pub wrapper: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,6 +181,10 @@ pub struct SeatState {
     #[serde(default)]
     pub skills: Vec<String>,
     pub status: String,
+    /// Set for a `per-run` seat: the dispatcher starts one session per queue
+    /// item from it, and the seat has no persistent session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_template: Option<crate::agent::RunTemplate>,
 }
 
 pub fn load_instance(paths: &FactoryPaths, name: &str) -> Result<InstanceState> {
@@ -193,6 +201,29 @@ pub fn save_instance(paths: &FactoryPaths, state: &InstanceState) -> Result<()> 
     let mut copy = state.clone();
     copy.updated_at = now_iso();
     write_json(&paths.instance_file(&state.name), &copy)
+}
+
+/// Every readable instance, plus one error line per unreadable record. The
+/// dispatcher uses this so one damaged `instance.json` does not stop routing
+/// for every other instance; `list_instances` stays strict for commands.
+pub fn list_instances_lenient(paths: &FactoryPaths) -> (Vec<InstanceState>, Vec<String>) {
+    let dir = paths.instances_dir();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut states = Vec::new();
+    let mut errors = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path().join("instance.json");
+        if path.exists() {
+            match read_json::<InstanceState>(&path) {
+                Ok(state) => states.push(state),
+                Err(error) => errors.push(format!("{error:#}")),
+            }
+        }
+    }
+    states.sort_by(|left, right| left.name.cmp(&right.name));
+    (states, errors)
 }
 
 pub fn list_instances(paths: &FactoryPaths) -> Result<Vec<InstanceState>> {
@@ -386,9 +417,66 @@ pub struct NewEvent<'a> {
     pub message: &'a str,
 }
 
+/// Hold an instance's lifecycle lock: `up` and `down` read, change, and
+/// write `instance.json` across many steps, and must not interleave.
+pub fn lock_lifecycle(paths: &FactoryPaths, name: &str) -> Result<crate::util::FileLock> {
+    let dir = paths.instance_dir(name);
+    fs::create_dir_all(&dir)?;
+    crate::util::FileLock::acquire(
+        &dir.join("lifecycle.lock"),
+        std::time::Duration::from_secs(2),
+        &format!("instance '{name}' (another `up` or `down` is running)"),
+    )
+}
+
+/// The canonical git root of `dir` (the directory itself when it is not in
+/// a repository): the identity one instance owns.
+pub fn repo_identity(dir: &Path) -> PathBuf {
+    crate::util::git_root(dir)
+        .and_then(|root| root.canonicalize().ok())
+        .or_else(|| dir.canonicalize().ok())
+        .unwrap_or_else(|| dir.to_path_buf())
+}
+
+/// A lock per repository, shared by every instance name, so two `up`s for
+/// one repository cannot both pass the "already running" check.
+pub fn lock_repository(paths: &FactoryPaths, repo: &Path) -> Result<crate::util::FileLock> {
+    let dir = paths.state_dir().join("repos");
+    fs::create_dir_all(&dir)?;
+    let key = crate::util::hash_str(&repo.display().to_string());
+    crate::util::FileLock::acquire(
+        &dir.join(format!("{key}.lock")),
+        std::time::Duration::from_secs(2),
+        &format!(
+            "repository {} (another `up` is starting there)",
+            repo.display()
+        ),
+    )
+}
+
+/// A live instance other than `except` that owns `repo`.
+pub fn instance_owning(paths: &FactoryPaths, repo: &Path, except: &str) -> Option<InstanceState> {
+    let (others, _) = list_instances_lenient(paths);
+    others.into_iter().find(|other| {
+        other.name != except
+            && matches!(
+                other.status.as_str(),
+                "running" | "degraded" | "starting" | "stopping"
+            )
+            && repo_identity(Path::new(&other.cwd)) == repo
+    })
+}
+
 pub fn emit_event(paths: &FactoryPaths, new_event: NewEvent<'_>) -> Result<()> {
     fs::create_dir_all(paths.home())?;
     let path = paths.events_file();
+    // Rotation renames the file; two writers rotating at once would drop
+    // the other's lines. The lock covers the size check, rename, and append.
+    let _lock = crate::util::FileLock::acquire(
+        &paths.home.join("events.jsonl.lock"),
+        std::time::Duration::from_secs(5),
+        "event log",
+    )?;
     if let Ok(meta) = fs::metadata(&path) {
         if meta.len() > 5 * 1024 * 1024 {
             let rotated = paths.home.join("events.1.jsonl");

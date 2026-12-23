@@ -64,6 +64,30 @@ pub struct Member {
     pub guidance: Vec<String>,
     #[serde(default)]
     pub skills: Vec<String>,
+    /// `seat` (default): one persistent session. `per-run`: the dispatcher
+    /// starts a fresh session for each queue item and stops it afterwards.
+    #[serde(default)]
+    pub execution: Option<String>,
+    /// Per-run only: how many runs of this seat may work at once (default 1).
+    #[serde(default)]
+    pub capacity: Option<u32>,
+    /// Reasoning effort: low, medium, high, xhigh, or max.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// Per-run only: model and effort for a retry (a takeover, or a phase
+    /// that already ran since the latest answer).
+    #[serde(default)]
+    pub retry_model: Option<String>,
+    #[serde(default)]
+    pub retry_effort: Option<String>,
+}
+
+pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+impl Member {
+    pub fn per_run(&self) -> bool {
+        self.execution.as_deref().map(str::trim) == Some("per-run")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -642,6 +666,33 @@ pub fn validate_factory(factory: &LoadedFactory, paths: &FactoryPaths) -> Vec<St
             pod_members.insert((pod.id.clone(), member.id.clone()));
             if let Err(error) = LaunchPolicy::parse(member.policy.as_deref()) {
                 errors.push(format!("seat '{address}': {error}"));
+            }
+            if let Some(execution) = member.execution.as_deref() {
+                if !matches!(execution.trim(), "seat" | "per-run") {
+                    errors.push(format!(
+                        "seat '{address}': execution '{execution}' must be seat or per-run"
+                    ));
+                }
+            }
+            if member.capacity == Some(0) {
+                errors.push(format!("seat '{address}': capacity must be at least 1"));
+            }
+            if (member.capacity.is_some()
+                || member.retry_model.is_some()
+                || member.retry_effort.is_some())
+                && !member.per_run()
+            {
+                errors.push(format!(
+                    "seat '{address}': capacity, retry_model, and retry_effort need execution: per-run"
+                ));
+            }
+            for effort in [&member.effort, &member.retry_effort].into_iter().flatten() {
+                if !EFFORT_LEVELS.contains(&effort.trim()) {
+                    errors.push(format!(
+                        "seat '{address}': effort '{effort}' must be one of {}",
+                        EFFORT_LEVELS.join(", ")
+                    ));
+                }
             }
         }
         members_by_pod.insert(pod.id.clone(), local_members);

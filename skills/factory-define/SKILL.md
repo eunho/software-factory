@@ -43,8 +43,11 @@ A spec is the contract every later phase is judged by. Read
   and pass. A human answer overrides earlier assumptions.
 - When `gates.define` is `auto` (the factory default), pass as soon as the spec
   is complete and no question needs a person. Do not stop for routine approval.
-- A ticket too large for one cycle splits into child tickets. Keep this ticket
-  as the map and set `next: done` only when children are filed and linked.
+- A ticket too large for one cycle splits into child tickets. File each with
+  `factory add "<idea>" --parent <this ticket>`, keep this ticket as the map,
+  and set `next: done` with `split_into` listing the child ids (for example
+  `["t-7", "t-8"]`). The factory closes the ticket only when every id names a
+  ticket filed with `--parent` this ticket.
 
 ## Artifact
 

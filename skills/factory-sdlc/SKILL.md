@@ -51,8 +51,8 @@ The factory is built to run without a person. Clean work always continues.
   spec or merge approval. The starter config sets `gates.define: "auto"` and
   `gates.merge: "auto"`.
 - A phase answers reversible questions from the ticket, spec, ADR, glossary,
-  config, or a safe default. It records the choice in `decisions.tsv` or
-  `answers.md` and continues.
+  config, or a safe default. It records the choice in `decisions.tsv` and
+  continues.
 - A phase raises a block only when the answer is not written anywhere and the
   choice matters, or when it needs a credential, account, access, or a step only
   a person can do.
@@ -69,13 +69,15 @@ later answer starts a new run of the blocked phase.
 
 ## Human answers
 
-- Record the factory's answers in `answers.md` marked
-  `## The factory, for the operator ...`.
-- Record a person's words verbatim under `## <author> at <time>` with a comment
-  id or source marker. Never paraphrase.
+- Record every answer with `factory answer <ticket>`: `--factory` for the
+  factory's answer for the operator; without it only for a person's words,
+  verbatim. A seat cannot record a person's answer.
+- Answers live in the factory's inbox, numbered. The next task packet lists
+  the unread ones; the phase copies them into `answers.md` on the branch and
+  sets `answers_consumed`.
 - An answer newer than the block resets that phase's attempt counter.
-- Every answer is visible: in `answers.md`, on the queue item, and in the
-  event stream (reference and reason only, never issue text).
+- Every answer is visible: in the inbox and `answers.md`, on the queue item,
+  and in the event stream (reference and reason only, never issue text).
 
 ## Work handoff
 

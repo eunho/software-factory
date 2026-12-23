@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -81,6 +81,8 @@ pub struct Board {
     pub instances: Vec<InstanceBoard>,
     pub attention: Vec<AttentionItem>,
     pub events: Vec<state::EventRecord>,
+    /// The dispatcher's last tick, so a stopped dispatcher is visible.
+    pub dispatcher: Option<TickHealth>,
 }
 
 pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
@@ -154,6 +156,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
         instances,
         attention,
         events: read_events(paths, 30)?,
+        dispatcher: read_tick_health(paths),
     })
 }
 
@@ -162,27 +165,143 @@ pub struct TickReport {
     pub instances: usize,
     pub tickets: usize,
     pub queued: Vec<AdvanceResult>,
+    /// Gate jobs started (or, with `sync_gates`, run) this tick.
+    pub gates: Vec<String>,
+    /// Items the watchdog took back or sent to a person.
+    pub taken_back: Vec<String>,
+    pub escalated: Vec<String>,
+    /// Per-run sessions started this tick.
+    pub runs_started: Vec<String>,
     pub errors: Vec<String>,
 }
 
+/// The dispatcher's own health, written after every tick to
+/// `state/tick.json` and shown by `factory ps` and the board.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct TickHealth {
+    pub last_tick: String,
+    #[serde(default)]
+    pub last_success: Option<String>,
+    pub duration_ms: u128,
+    pub pid: u32,
+    pub tickets: usize,
+    pub advanced: usize,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+pub fn tick_health_path(paths: &FactoryPaths) -> PathBuf {
+    paths.state_dir().join("tick.json")
+}
+
+pub fn read_tick_health(paths: &FactoryPaths) -> Option<TickHealth> {
+    crate::util::read_json(&tick_health_path(paths)).ok()
+}
+
 pub fn tick_all(paths: &FactoryPaths) -> Result<TickReport> {
-    let instances = state::list_instances(paths)?;
+    tick_with(paths, false)
+}
+
+/// One dispatcher pass: fetch each repository once, advance every open
+/// ticket, start gate jobs, and sweep stalled runs. With `sync_gates` the
+/// gate runs before returning (`factory serve --once`); otherwise on its
+/// own thread, so a long test suite does not hold up dispatch.
+pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
+    let started = Instant::now();
+    let (instances, errors) = state::list_instances_lenient(paths);
     let mut report = TickReport {
         instances: instances.len(),
         tickets: 0,
         queued: Vec::new(),
-        errors: Vec::new(),
+        gates: Vec::new(),
+        taken_back: Vec::new(),
+        escalated: Vec::new(),
+        runs_started: Vec::new(),
+        errors,
     };
-    for instance in instances {
-        let tickets = tickets::list_tickets(paths, &instance.name)?;
+    // Per repository: fetched this tick (true) or unreadable (false).
+    let mut fetched: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    for instance in &instances {
+        // A stopped or stopping instance routes nothing and runs no gate.
+        if matches!(instance.status.as_str(), "stopping" | "stopped") {
+            continue;
+        }
+        let tickets = match tickets::list_tickets(paths, &instance.name) {
+            Ok(tickets) => tickets,
+            Err(error) => {
+                // One unreadable instance must not stop dispatch for the rest.
+                report.errors.push(format!("{}: {error}", instance.name));
+                continue;
+            }
+        };
         for ticket in tickets {
             report.tickets += 1;
             if matches!(ticket.state.as_str(), "done" | "wontfix") {
                 continue;
             }
-            match sdlc::advance_ticket(paths, &instance.name, &ticket.reference(), false) {
+            // One fetch per repository per tick, not one per ticket.
+            let readable = *fetched.entry(ticket.repo.clone()).or_insert_with(|| {
+                let repo = Path::new(&ticket.repo);
+                crate::branch::fetch_all(repo) || !crate::branch::has_origin(repo)
+            });
+            if !readable {
+                // An unreadable remote is not "nothing new": route nothing
+                // for this repository until it can be read.
+                report.errors.push(format!(
+                    "{}: could not fetch {}; {} not routed",
+                    instance.name,
+                    ticket.repo,
+                    ticket.reference()
+                ));
+                continue;
+            }
+            match sdlc::advance_ticket_with(
+                paths,
+                &instance.name,
+                &ticket.reference(),
+                false,
+                false,
+            ) {
                 Ok(result) => {
-                    if result.action == "queued"
+                    if result.action == "gate-pending" {
+                        if let Some(head) = result.queue_item.as_deref() {
+                            let job = format!("{}@{}", result.ticket, &head[..head.len().min(12)]);
+                            // Earlier tries that could not run count against
+                            // this tick, so a failing gate is visible.
+                            let failed =
+                                crate::gate::job_errors(paths, &instance.name, &ticket.id, head);
+                            if failed > 0 {
+                                report.errors.push(format!(
+                                    "{job}: gate could not run ({failed}/{} tries)",
+                                    crate::gate::MAX_JOB_ERRORS
+                                ));
+                            }
+                            if sync_gates {
+                                match crate::gate::run_job(paths, &instance.name, &ticket.id, head)
+                                {
+                                    Ok(_) => {
+                                        report.gates.push(job);
+                                        if let Ok(next) = sdlc::advance_ticket(
+                                            paths,
+                                            &instance.name,
+                                            &ticket.reference(),
+                                            false,
+                                        ) {
+                                            report.queued.push(next);
+                                        }
+                                    }
+                                    Err(error) => report.errors.push(format!("{job}: {error}")),
+                                }
+                            } else if crate::gate::spawn_job(
+                                paths,
+                                &instance.name,
+                                &ticket.id,
+                                head,
+                            ) {
+                                report.gates.push(job);
+                            }
+                        }
+                    } else if result.action == "queued"
                         || result.action == "human"
                         || result.action == "done"
                     {
@@ -194,7 +313,43 @@ pub fn tick_all(paths: &FactoryPaths) -> Result<TickReport> {
                     .push(format!("{}: {error}", ticket.reference())),
             }
         }
+        if let Err(error) = queue::archive_closed(paths, &instance.name, 7) {
+            report
+                .errors
+                .push(format!("{} archive: {error}", instance.name));
+        }
+        // Sweep before launching, so an item taken back from a dead run
+        // starts again on this same tick.
+        match crate::watchdog::sweep(paths, instance) {
+            Ok(sweep) => {
+                report.taken_back.extend(sweep.taken_back);
+                report.escalated.extend(sweep.escalated);
+                report.errors.extend(sweep.errors);
+            }
+            Err(error) => report
+                .errors
+                .push(format!("{} watchdog: {error}", instance.name)),
+        }
+        let launches = crate::runner::dispatch(paths, instance);
+        report.runs_started.extend(launches.started);
+        report.errors.extend(launches.errors);
     }
+    let now = now_iso();
+    let previous = read_tick_health(paths);
+    let health = TickHealth {
+        last_tick: now.clone(),
+        last_success: if report.errors.is_empty() {
+            Some(now)
+        } else {
+            previous.and_then(|health| health.last_success)
+        },
+        duration_ms: started.elapsed().as_millis(),
+        pid: std::process::id(),
+        tickets: report.tickets,
+        advanced: report.queued.len(),
+        errors: report.errors.clone(),
+    };
+    let _ = crate::util::write_json(&tick_health_path(paths), &health);
     Ok(report)
 }
 
@@ -206,6 +361,29 @@ fn is_loopback_host(host: &str) -> bool {
     host.parse::<IpAddr>()
         .map(|address| address.is_loopback())
         .unwrap_or(false)
+}
+
+/// Without a token, the hub trusts that only this machine can reach it. A web
+/// page can break that with DNS rebinding: its own name resolves to 127.0.0.1
+/// and the browser sends that name as `Host`. Browsers always send `Host`, so a
+/// tokenless hub answers only loopback names, and requires the header
+/// (HTTP/1.1 makes it mandatory). With a token, the token decides.
+fn host_header_allowed(host_header: Option<&str>, context: &HubContext) -> bool {
+    if context.require_token {
+        return true;
+    }
+    let Some(value) = host_header else {
+        return false;
+    };
+    let value = value.trim();
+    let name = if let Some(rest) = value.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        value.rsplit_once(':').map_or(value, |(name, _)| name)
+    };
+    is_loopback_host(name)
+        || name.eq_ignore_ascii_case(&context.host)
+        || name.to_ascii_lowercase().ends_with(".localhost")
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -236,14 +414,13 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         );
     }
     if options.once {
-        return Ok(Some(tick_all(paths)?));
+        return Ok(Some(tick_with(paths, true)?));
     }
     if let Err(error) = crate::skills::ensure_installed(paths, false) {
         eprintln!("warning: could not install bundled skills: {error}");
     }
     let listener = TcpListener::bind((host.as_str(), port))
         .with_context(|| format!("bind hub on {host}:{port}"))?;
-    listener.set_nonblocking(true)?;
     let context = Arc::new(HubContext {
         paths: paths.clone(),
         host: host.clone(),
@@ -257,58 +434,121 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         let _ = std::io::stdout().flush();
     }
     let poll = Duration::from_secs(config.daemon.poll_seconds.max(1));
-    let mut last_tick = Instant::now();
+    // The dispatcher fetches ticket branches, which can take seconds. It runs on
+    // its own thread so the board keeps answering while a tick is in progress.
+    {
+        let paths = paths.clone();
+        thread::spawn(move || loop {
+            thread::sleep(poll);
+            match tick_all(&paths) {
+                Ok(report) => {
+                    for error in &report.errors {
+                        eprintln!("hub tick error: {error}");
+                    }
+                }
+                Err(error) => eprintln!("hub tick error: {error}"),
+            }
+        });
+    }
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                let context = Arc::clone(&context);
+                thread::spawn(move || handle_connection(stream, context));
+            }
+            Err(error) => eprintln!("hub accept error: {error}"),
+        }
+    }
+    Ok(None)
+}
+
+const MAX_REQUEST_HEAD: usize = 16 * 1024;
+
+/// The parts of a request head the hub uses.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RequestHead {
+    method: String,
+    target: String,
+    authorization: Option<String>,
+    hosts: Vec<String>,
+}
+
+/// Parse a complete request head (through the blank line). `None` when the
+/// head is incomplete or has no request line.
+fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
+    let text = String::from_utf8_lossy(bytes);
+    let end = text.find("\r\n\r\n").or_else(|| text.find("\n\n"))?;
+    let mut lines = text[..end].lines();
+    let mut request_line = lines.next()?.split_whitespace();
+    let mut head = RequestHead {
+        method: request_line.next()?.to_string(),
+        target: request_line.next().unwrap_or("/").to_string(),
+        ..RequestHead::default()
+    };
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("authorization") {
+                head.authorization = Some(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case("host") {
+                head.hosts.push(value.trim().to_string());
+            }
+        }
+    }
+    Some(head)
+}
+
+/// Read until the request head is complete, within a size and time bound. A
+/// single read can return part of the head, which would hide later headers
+/// such as `Host` from the checks.
+fn read_request_head(stream: &mut TcpStream) -> Option<RequestHead> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut buffer = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
     loop {
-        loop {
-            match listener.accept() {
-                Ok((stream, _peer)) => {
-                    let context = Arc::clone(&context);
-                    thread::spawn(move || handle_connection(stream, context));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(error) => {
-                    eprintln!("hub accept error: {error}");
-                    break;
-                }
-            }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return parse_request_head(&buffer),
+            Ok(count) => buffer.extend_from_slice(&chunk[..count]),
         }
-        if last_tick.elapsed() >= poll {
-            if let Err(error) = tick_all(paths) {
-                eprintln!("hub tick error: {error}");
-            }
-            last_tick = Instant::now();
+        if let Some(head) = parse_request_head(&buffer) {
+            return Some(head);
         }
-        thread::sleep(Duration::from_millis(50));
+        if buffer.len() > MAX_REQUEST_HEAD || Instant::now() > deadline {
+            return None;
+        }
     }
 }
 
 fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let mut buffer = [0u8; 16384];
-    let read = match stream.read(&mut buffer) {
-        Ok(0) | Err(_) => return,
-        Ok(count) => count,
+    let Some(head) = read_request_head(&mut stream) else {
+        let response = HttpResponse::json(400, &json!({"error": "bad request"}));
+        let _ = stream.write_all(&render_http("GET", &base_response("/", response)));
+        return;
     };
-    let request = String::from_utf8_lossy(&buffer[..read]);
-    let mut lines = request.lines();
-    let first = lines.next().unwrap_or("");
-    let mut parts = first.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    let mut auth_header: Option<String> = None;
-    for line in lines {
-        if line.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("authorization") {
-                auth_header = Some(value.trim().to_string());
-            }
-        }
-    }
-    let response = respond(method, target, auth_header.as_deref(), &context);
-    let bytes = render_http(method, &response);
+    let path = head
+        .target
+        .split_once('?')
+        .map_or(head.target.as_str(), |(path, _)| path);
+    let response = if head.hosts.len() > 1 {
+        base_response(
+            path,
+            HttpResponse::json(400, &json!({"error": "more than one Host header"})),
+        )
+    } else if host_header_allowed(head.hosts.first().map(String::as_str), &context) {
+        respond(
+            &head.method,
+            &head.target,
+            head.authorization.as_deref(),
+            &context,
+        )
+    } else {
+        base_response(
+            path,
+            HttpResponse::json(403, &json!({"error": "host not allowed"})),
+        )
+    };
+    let bytes = render_http(&head.method, &response);
     let _ = stream.write_all(&bytes);
     let _ = stream.flush();
 }
@@ -360,6 +600,7 @@ fn status_text(status: u16) -> &'static str {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
@@ -686,21 +927,94 @@ fn artifact_response(context: &HubContext, params: &[(String, String)]) -> HttpR
         return HttpResponse::json(400, &json!({"error": "invalid artifact name"}));
     }
     let repo = PathBuf::from(&ticket.repo);
-    let artifact_dir = sdlc::read_config(&repo)
+    let artifact_dir = sdlc::ticket_config(&ticket)
         .map(|config| config.artifact_dir)
         .unwrap_or_else(|_| "docs/sdlc".to_string());
-    let path = repo.join(&artifact_dir).join(&ticket.id).join(name);
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(_) => return HttpResponse::json(404, &json!({"error": "artifact not found"})),
-    };
-    let bytes = if bytes.len() > 2 * 1024 * 1024 {
-        bytes[..2 * 1024 * 1024].to_vec()
-    } else {
-        bytes
+    // The pushed ticket branch is the truth, and a blob read from it cannot
+    // be swapped for a symlink between the check and the read.
+    if let Some(bytes) = branch_artifact(&repo, &artifact_dir, &ticket.id, name) {
+        return HttpResponse::text(200, "text/plain; charset=utf-8", bytes)
+            .header("Content-Security-Policy", "default-src 'none'; sandbox");
+    }
+    let base = repo.join(&artifact_dir).join(&ticket.id);
+    let path = base.join(name);
+    if !artifact_contained(&repo, &base, &path) {
+        return HttpResponse::json(404, &json!({"error": "artifact not found"}));
+    }
+    let Some(bytes) = read_same_file(&path) else {
+        return HttpResponse::json(404, &json!({"error": "artifact not found"}));
     };
     HttpResponse::text(200, "text/plain; charset=utf-8", bytes)
         .header("Content-Security-Policy", "default-src 'none'; sandbox")
+}
+
+const MAX_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// An artifact as committed on the ticket branch (`origin/<id>`, else the
+/// local branch): a regular blob, first 2 MiB. `None` when the branch or the
+/// path is absent.
+fn branch_artifact(repo: &Path, artifact_dir: &str, ticket: &str, name: &str) -> Option<Vec<u8>> {
+    let head = crate::branch::ticket_head(repo, ticket)?;
+    let relative = format!("{}/{ticket}/{name}", artifact_dir.trim_matches('/'));
+    let object = format!("{head}:{relative}");
+    let listing = crate::branch::git_output(repo, &["ls-tree", &head, "--", &relative])?;
+    let listing = String::from_utf8_lossy(&listing);
+    // Regular files only (mode 100644/100755), never a symlink or tree.
+    if !listing.starts_with("100") {
+        return None;
+    }
+    let size: u64 = crate::branch::git_output(repo, &["cat-file", "-s", &object])
+        .and_then(|bytes| String::from_utf8_lossy(&bytes).trim().parse().ok())?;
+    if size > MAX_ARTIFACT_BYTES {
+        let mut bytes = crate::branch::git_output(repo, &["cat-file", "blob", &object])?;
+        bytes.truncate(MAX_ARTIFACT_BYTES as usize);
+        return Some(bytes);
+    }
+    crate::branch::git_output(repo, &["cat-file", "blob", &object])
+}
+
+/// Read a checked path through one open handle, and only if that handle is
+/// still the file that was checked (same device and inode): a swap between
+/// check and read is refused. Reads at most 2 MiB.
+fn read_same_file(path: &Path) -> Option<Vec<u8>> {
+    let checked = fs::symlink_metadata(path).ok()?;
+    let file = fs::File::open(path).ok()?;
+    let opened = file.metadata().ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if checked.dev() != opened.dev() || checked.ino() != opened.ino() {
+            return None;
+        }
+    }
+    if !opened.is_file() {
+        return None;
+    }
+    let _ = checked;
+    let mut bytes = Vec::new();
+    file.take(MAX_ARTIFACT_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// Serve only a regular file that really lives under the ticket's artifact
+/// directory inside the repository. Agents write that directory, so a symlink
+/// there (or an `artifact_dir` like `../..` in the repo config) must not turn
+/// the hub into a reader for the rest of the disk.
+fn artifact_contained(repo: &Path, base: &Path, path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !meta.file_type().is_file() {
+        return false;
+    }
+    match (
+        repo.canonicalize(),
+        base.canonicalize(),
+        path.canonicalize(),
+    ) {
+        (Ok(repo), Ok(base), Ok(path)) => base.starts_with(&repo) && path.starts_with(&base),
+        _ => false,
+    }
 }
 
 pub const DASHBOARD: &str = include_str!("web/dashboard.html");
@@ -831,6 +1145,7 @@ mod tests {
                 startup_path: "startup.md".to_string(),
                 skills: vec![],
                 status: "running".to_string(),
+                run_template: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();
@@ -846,6 +1161,11 @@ mod tests {
             queued_phase: None,
             last_route_key: None,
             answer_pending: false,
+            answers_recorded: 0,
+            parent: None,
+            base_branch: None,
+            answers_triaged: 0,
+            hold: None,
             history: vec![],
         };
         write_json(&ctx.paths.tickets_dir(instance).join("t-1.json"), &ticket).unwrap();
@@ -873,6 +1193,21 @@ mod tests {
         );
         assert_eq!(root_file.status, 200);
 
+        #[cfg(unix)]
+        {
+            let secret = temp_home("artifact-secret").join("id_rsa");
+            fs::write(&secret, "private key").unwrap();
+            std::os::unix::fs::symlink(&secret, repo.join("docs/sdlc/t-1/leak.txt")).unwrap();
+            let leak = respond(
+                "GET",
+                "/api/artifact?instance=demo&ticket=t-1&name=leak.txt",
+                None,
+                &ctx,
+            );
+            assert_eq!(leak.status, 404);
+            assert!(!leak.body_text().contains("private key"));
+        }
+
         for bad in [
             "/api/artifact?instance=demo&ticket=t-1&name=../secret",
             "/api/artifact?instance=demo&ticket=t-1&name=evidence/../status.json",
@@ -896,6 +1231,46 @@ mod tests {
             &ctx,
         );
         assert_eq!(unknown.status, 404);
+    }
+
+    #[test]
+    fn tokenless_hub_answers_only_loopback_host_names() {
+        let open = context("host", false, None);
+        for allowed in [
+            Some("127.0.0.1:4790"),
+            Some("localhost:4790"),
+            Some("LOCALHOST"),
+            Some("[::1]:4790"),
+            Some("app.localhost:4790"),
+        ] {
+            assert!(host_header_allowed(allowed, &open), "{allowed:?}");
+        }
+        for refused in [
+            None,
+            Some("evil.example:4790"),
+            Some("127.0.0.1.evil.example"),
+            Some("localhost.evil.example:4790"),
+        ] {
+            assert!(!host_header_allowed(refused, &open), "{refused:?}");
+        }
+        let guarded = context("host-token", true, Some("secret-token"));
+        assert!(host_header_allowed(Some("factory.internal:4790"), &guarded));
+    }
+
+    #[test]
+    fn request_heads_are_parsed_only_when_complete() {
+        assert_eq!(
+            parse_request_head(b"GET /api/board HTTP/1.1\r\nHost: x"),
+            None
+        );
+        let head = parse_request_head(
+            b"GET /api/board?x=1 HTTP/1.1\r\nHost: localhost:4790\r\nAuthorization: Bearer t\r\nHost: evil\r\n\r\n",
+        )
+        .unwrap();
+        assert_eq!(head.method, "GET");
+        assert_eq!(head.target, "/api/board?x=1");
+        assert_eq!(head.authorization.as_deref(), Some("Bearer t"));
+        assert_eq!(head.hosts, ["localhost:4790", "evil"]);
     }
 
     #[test]
@@ -939,6 +1314,7 @@ mod tests {
                 startup_path: "startup.md".to_string(),
                 skills: vec![],
                 status: "running".to_string(),
+                run_template: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();

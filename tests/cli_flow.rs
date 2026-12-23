@@ -174,6 +174,47 @@ fn skill_install_preserves_unmanaged_conflicts_until_forced() {
 }
 
 #[test]
+fn an_update_keeps_a_managed_skill_a_person_edited() {
+    let sandbox = Sandbox::new("edited");
+    let output = sandbox.command(&["skills", "install", "--json"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let target = sandbox.claude_skills();
+    // The install an earlier build left: release 0.1.0 without a content
+    // digest, as after a factory upgrade.
+    let age = |path: PathBuf| {
+        let mut value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        value["version"] = Value::String("0.1.0".to_string());
+        fs::write(&path, value.to_string()).unwrap();
+    };
+    age(target.join(".factory-skills.json"));
+    age(target.join("factory-define/.factory-managed"));
+    age(target.join("factory-plan/.factory-managed"));
+    let edited = target.join("factory-define/SKILL.md");
+    fs::write(&edited, "---\nname: factory-define\n---\nMY LOCAL NOTES\n").unwrap();
+
+    let output = sandbox.command(&["skills", "install", "--json"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert!(report["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|value| value == "factory-define"));
+    assert!(fs::read_to_string(&edited)
+        .unwrap()
+        .contains("MY LOCAL NOTES"));
+    // The unedited managed skill was brought up to date.
+    let plan_marker = fs::read_to_string(target.join("factory-plan/.factory-managed")).unwrap();
+    assert!(plan_marker.contains("\"0.1.0+"), "{plan_marker}");
+
+    let forced = sandbox.command(&["skills", "install", "--force", "--json"]);
+    assert!(forced.status.success(), "stderr: {}", stderr(&forced));
+    assert!(!fs::read_to_string(&edited)
+        .unwrap()
+        .contains("MY LOCAL NOTES"));
+}
+
+#[test]
 fn dry_run_up_and_doctor_work_from_the_cli() {
     let sandbox = Sandbox::new("dry-up");
     fs::create_dir_all(sandbox.repo()).unwrap();
@@ -208,22 +249,37 @@ fn dry_run_up_and_doctor_work_from_the_cli() {
     assert!(review["command"]
         .as_str()
         .unwrap()
-        .contains("danger-full-access"));
-    assert!(!sandbox
-        .home()
-        .join("instances/sdlc-factory/instance.json")
-        .exists());
+        .contains("--dangerously-bypass-approvals-and-sandbox"));
+    assert!(
+        !sandbox.home().join("instances").exists(),
+        "a dry run creates nothing"
+    );
     assert!(!repo.join(".factory").exists());
 
+    // Doctor only reads: on a fresh machine it reports, and installs nothing.
     let doctor = sandbox.command(&["doctor", "--json"]);
     assert!(doctor.status.success(), "stderr: {}", stderr(&doctor));
     let report: Value = serde_json::from_str(&stdout(&doctor)).expect("doctor stdout is JSON");
     assert_eq!(report["ok"], true);
-    assert!(report["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|item| item["name"] == "skill install" && item["status"] == "ok"));
+    let item = |report: &Value, name: &str| {
+        report["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["name"] == name)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(item(&report, "skill install")["status"], "warn");
+    assert!(!has_skill(&sandbox.claude_skills(), "factory-skills"));
+    // YOLO on with no isolation wrapper is flagged.
+    assert_eq!(item(&report, "isolation")["status"], "warn");
+
+    let setup = sandbox.command(&["setup", "--json"]);
+    assert!(setup.status.success(), "stderr: {}", stderr(&setup));
+    let doctor = sandbox.command(&["doctor", "--json"]);
+    let report: Value = serde_json::from_str(&stdout(&doctor)).expect("doctor stdout is JSON");
+    assert_eq!(item(&report, "skill install")["status"], "ok");
 }
 
 #[test]

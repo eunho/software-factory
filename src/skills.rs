@@ -6,7 +6,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const BUNDLE_VERSION: &str = "0.1.0";
+/// The bundle's release number; installs are keyed by `bundle_version`.
+pub const BUNDLE_RELEASE: &str = "0.1.0";
+
+/// The release plus a digest of every bundled skill file, so any change to
+/// the bundled skills reaches existing installs (person-edited copies are
+/// still kept).
+pub fn bundle_version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        let mut all = String::new();
+        for file in bundled_files()
+            .iter()
+            .filter(|file| file.path.starts_with("skills/"))
+        {
+            all.push_str(file.path);
+            all.push('\0');
+            all.push_str(file.content);
+            all.push('\0');
+        }
+        format!("{BUNDLE_RELEASE}+{}", crate::util::hash_str(&all))
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct Skill {
@@ -199,6 +220,49 @@ struct TargetManifest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SkillMarker {
     version: String,
+    /// The files the factory wrote, with a hash of each. An update replaces
+    /// a managed folder only when every listed file is unchanged and no other
+    /// file was added; otherwise the person edited it and it is kept (until
+    /// `--force`). Older markers have no inventory and are replaced.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    files: std::collections::BTreeMap<String, String>,
+}
+
+/// Every file under `dir` except the marker, as relative paths.
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                stack.push(path);
+            } else if let Ok(relative) = path.strip_prefix(dir) {
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                if relative != ".factory-managed" {
+                    out.push(relative);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// True when a managed folder still holds exactly what the factory wrote.
+fn managed_unchanged(dest: &Path, marker: &SkillMarker) -> bool {
+    if marker.files.is_empty() {
+        return true;
+    }
+    let present = files_under(dest);
+    present.len() == marker.files.len()
+        && marker.files.iter().all(|(relative, hash)| {
+            fs::read_to_string(dest.join(relative))
+                .is_ok_and(|text| &crate::util::hash_str(&text) == hash)
+        })
 }
 
 pub fn skill_targets(paths: &FactoryPaths) -> Result<Vec<PathBuf>> {
@@ -229,7 +293,7 @@ fn manifest_current(target: &Path, wanted: usize) -> bool {
     let Ok(manifest) = serde_json::from_str::<TargetManifest>(&text) else {
         return false;
     };
-    manifest.version == BUNDLE_VERSION
+    manifest.version == bundle_version()
         && manifest.installed.len() + manifest.skipped.len() == wanted
 }
 
@@ -249,7 +313,7 @@ pub fn ensure_installed(paths: &FactoryPaths, force: bool) -> Result<InstallRepo
     let canonical_path = paths.skills_dir();
     if !force && installation_current(paths)? {
         return Ok(InstallReport {
-            version: BUNDLE_VERSION.to_string(),
+            version: bundle_version().to_string(),
             already_current: true,
             total: skills.len(),
             installed: skills.iter().map(|skill| skill.name.clone()).collect(),
@@ -297,7 +361,18 @@ pub fn ensure_installed(paths: &FactoryPaths, force: bool) -> Result<InstallRepo
             if owned && !force {
                 if let Ok(text) = fs::read_to_string(&marker_path) {
                     if let Ok(marker) = serde_json::from_str::<SkillMarker>(&text) {
-                        if marker.version == BUNDLE_VERSION {
+                        if !is_canonical
+                            && marker.version != bundle_version()
+                            && !managed_unchanged(&dest, &marker)
+                        {
+                            // Edited by a person since the last install.
+                            target_skipped.push(skill.name.clone());
+                            if !skipped.contains(&skill.name) {
+                                skipped.push(skill.name.clone());
+                            }
+                            continue;
+                        }
+                        if marker.version == bundle_version() {
                             // Still make sure files exist (partial install recovery).
                             let complete = skill
                                 .files
@@ -314,13 +389,32 @@ pub fn ensure_installed(paths: &FactoryPaths, force: bool) -> Result<InstallRepo
                     }
                 }
             }
+            // Files an older bundle wrote (its inventory) that this one no
+            // longer has. Files a person added are never in the inventory.
+            if let Some(previous) = fs::read_to_string(&marker_path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<SkillMarker>(&text).ok())
+            {
+                for stale in previous.files.keys() {
+                    if !skill.files.iter().any(|(relative, _)| relative == stale) {
+                        let _ = fs::remove_file(dest.join(stale));
+                    }
+                }
+            }
             for (relative, content) in &skill.files {
                 write_text(&dest.join(relative), content)?;
             }
             write_json(
                 &marker_path,
                 &SkillMarker {
-                    version: BUNDLE_VERSION.to_string(),
+                    version: bundle_version().to_string(),
+                    files: skill
+                        .files
+                        .iter()
+                        .map(|(relative, content)| {
+                            (relative.clone(), crate::util::hash_str(content))
+                        })
+                        .collect(),
                 },
             )?;
             target_installed.push(skill.name.clone());
@@ -345,7 +439,7 @@ pub fn ensure_installed(paths: &FactoryPaths, force: bool) -> Result<InstallRepo
         write_json(
             &target.join(".factory-skills.json"),
             &TargetManifest {
-                version: BUNDLE_VERSION.to_string(),
+                version: bundle_version().to_string(),
                 installed: target_installed,
                 skipped: target_skipped,
             },
@@ -356,7 +450,7 @@ pub fn ensure_installed(paths: &FactoryPaths, force: bool) -> Result<InstallRepo
     installed.sort();
     skipped.sort();
     Ok(InstallReport {
-        version: BUNDLE_VERSION.to_string(),
+        version: bundle_version().to_string(),
         already_current: false,
         total: skills.len(),
         installed,

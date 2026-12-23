@@ -20,7 +20,10 @@ identity, its role, its team contract, and where work lives.
    `factory queue list --destination <your-seat> --status queued`.
 5. Load the skill named by your role and the first queue item with
    `factory skills show <name>`.
-6. Claim the item with `factory queue claim <id> --by <your-seat>`.
+6. Claim the item with `factory queue claim <id> --by <your-seat>` and keep
+   the `run` it prints: pass `--run <run>` to `queue complete`, `fail`,
+   `block`, `handoff`, and `heartbeat` for that item. (A per-run session has
+   it in `FACTORY_RUN` already.)
 7. Do the work, commit and push its artifact, complete the item, and run
    `factory advance <ticket>`.
 8. With no queued work, report idle and stop. Do not invent work.

@@ -7,7 +7,50 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// An exclusive lock held by the operating system on a lock file (`flock` on
+/// Unix, `LockFileEx` on Windows). The kernel releases it when the holder
+/// exits, however it exits (Ctrl-C, a killed pane, SIGKILL), so no lock is
+/// ever left behind and none has to be guessed stale and broken. Separate
+/// acquisitions conflict even within one process. The file itself stays in
+/// place; only the lock on it matters.
+pub struct FileLock {
+    _file: fs::File,
+}
+
+impl FileLock {
+    pub fn acquire(path: &Path, wait: Duration, what: &str) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)
+            .with_context(|| format!("open lock {}", path.display()))?;
+        let start = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(fs::TryLockError::WouldBlock) => {
+                    if start.elapsed() > wait {
+                        return Err(anyhow!(
+                            "{what} is locked by another process ({})",
+                            path.display()
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(fs::TryLockError::Error(error)) => {
+                    return Err(error).with_context(|| format!("lock {}", path.display()));
+                }
+            }
+        }
+    }
+}
 
 pub fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
@@ -50,9 +93,18 @@ pub fn write_text(path: &Path, text: &str) -> Result<()> {
             .with_context(|| format!("write {}", tmp.display()))?;
         file.sync_all().ok();
     }
-    if fs::rename(&tmp, path).is_err() {
-        let _ = fs::remove_file(path);
-        fs::rename(&tmp, path).with_context(|| format!("replace {}", path.display()))?;
+    // On Unix, rename replaces the destination atomically; a failure is a real
+    // error, and the old record must stay. Only Windows refuses to rename over
+    // an existing file, so only there is the old file removed first.
+    if let Err(error) = fs::rename(&tmp, path) {
+        if cfg!(windows) && path.exists() {
+            let _ = fs::remove_file(path);
+            if fs::rename(&tmp, path).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = fs::remove_file(&tmp);
+        return Err(error).with_context(|| format!("replace {}", path.display()));
     }
     Ok(())
 }
@@ -201,5 +253,30 @@ pub fn truncate_chars(value: &str, max: usize) -> String {
         value.to_string()
     } else {
         value.chars().take(max).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_excludes_until_released_and_leftover_files_do_not_block() {
+        let dir = std::env::temp_dir().join(format!(
+            "sdlc-factory-util-lock-{}-{}",
+            std::process::id(),
+            now_iso().replace(':', "-")
+        ));
+        let path = dir.join("x.lock");
+        // A file left by a holder that died is not a lock.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "left behind").unwrap();
+        let held = FileLock::acquire(&path, Duration::from_secs(1), "x").unwrap();
+        let started = Instant::now();
+        let second = FileLock::acquire(&path, Duration::from_millis(200), "x");
+        assert!(second.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        drop(held);
+        assert!(FileLock::acquire(&path, Duration::from_millis(200), "x").is_ok());
     }
 }

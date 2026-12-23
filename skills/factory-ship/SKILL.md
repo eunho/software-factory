@@ -36,9 +36,13 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    at a prompt.
 6. **Record follow-ups.** File each follow-up as a new ticket or queue item.
    Put them in `ship.md`. Do not start them in this cycle.
-7. **Finish.** On a merged pull request set `status: pass`, `next: done`.
-   Clean up the worktree and local branch per `factory-git`. If the ticket was
-   split at define, `next: done` means the children are filed and linked.
+7. **Finish.** On a merged pull request set `status: pass`, `next: done`, and
+   `merged_sha` to the merge commit on the base branch. The factory closes the
+   ticket only when its gate is green on the head and the head's code is on
+   the base: the head itself was merged, or `merged_sha` is a base commit made
+   after the branch forked with the same content on every path the branch
+   changed. Merge the gated head; do not change code in the merge. Clean up the worktree and
+   local branch per `factory-git`. Never set the ticket state `done` yourself.
 
 ## Artifact
 

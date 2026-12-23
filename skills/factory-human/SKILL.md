@@ -63,9 +63,12 @@ for a remote person; give the issue or pull request reference.
 
 ## After the answer
 
-Record the person's words verbatim in `docs/sdlc/<id>/answers.md` with their
-author and time. Remove the blocked state, reset the blocked phase's attempts,
-and run `factory advance <ticket>`. An answer resumes the blocked phase; it does
+Record the person's words verbatim with `factory answer <ticket> "<words>"`
+(a person runs it, or the operator for them; a seat cannot record a person's
+answer). The factory keeps them in its answer inbox, numbered, and lists them
+in the next task packet; the phase copies them into `docs/sdlc/<id>/answers.md`
+and acknowledges them with `answers_consumed`. The blocked phase reruns
+without further steps. An answer resumes the blocked phase; it does
 not restart the whole cycle. If the person overrules the factory, their answer
 wins.
 

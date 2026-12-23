@@ -30,9 +30,11 @@ Build is the only phase that changes product code. Use
 4. **Keep the baseline.** Do not weaken, skip, or delete a test, add a
    suppression, or relax a criterion to reach green. A wrong criterion goes
    back to `define`; a slice that cannot be built goes back to `plan`.
-5. **Run the deterministic gate.** Run the repo's `typecheck`, `lint`, and
-   `test` commands. Red means keep working; a worker's claim of green is not
-   the gate. The factory runs the gate again after your pass.
+5. **Run the deterministic gate.** Run `factory gate <ticket>` in your
+   worktree (or the repo's `typecheck`, `lint`, and `test` commands). It
+   writes the failing log under `evidence/` and never touches `status.json`.
+   Red means keep working; a worker's claim of green is not the gate. The
+   factory runs its own gate on the pushed head after your pass.
 6. **Update heartbeats.** Push progress at least every `limits.stale_minutes`,
    updating `run.heartbeat_at`. Never leave finished work only in the worktree.
 

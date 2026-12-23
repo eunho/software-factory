@@ -15,9 +15,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+/// `FACTORY_TMUX=0` runs the factory as if tmux were absent: no sessions are
+/// checked, started, or nudged (tests, and hosts that run seats elsewhere).
 pub fn tmux_available() -> bool {
+    if std::env::var("FACTORY_TMUX").is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        )
+    }) {
+        return false;
+    }
     Command::new("tmux")
         .arg("-V")
         .output()
@@ -25,15 +35,27 @@ pub fn tmux_available() -> bool {
         .unwrap_or(false)
 }
 
+/// tmux resolves a bare `-t name` by prefix when no session has that exact
+/// name, so `delivery-plan` would match a live `delivery-planner`. `=` forces an
+/// exact session match.
+fn exact_session(session: &str) -> String {
+    format!("={session}")
+}
+
+/// The active pane of exactly this session.
+fn exact_pane(session: &str) -> String {
+    format!("={session}:")
+}
+
 pub fn tmux_has_session(session: &str) -> bool {
     Command::new("tmux")
-        .args(["has-session", "-t", session])
+        .args(["has-session", "-t", &exact_session(session)])
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
 }
 
-fn tmux_new_session(session: &str, cwd: &Path, command: &str) -> Result<()> {
+pub(crate) fn tmux_new_session(session: &str, cwd: &Path, command: &str) -> Result<()> {
     let output = Command::new("tmux")
         .args(["new-session", "-d", "-s", session, "-c"])
         .arg(cwd)
@@ -49,9 +71,100 @@ fn tmux_new_session(session: &str, cwd: &Path, command: &str) -> Result<()> {
     Ok(())
 }
 
+fn tmux_capture(session: &str) -> Result<String> {
+    let output = Command::new("tmux")
+        .args(["capture-pane", "-p", "-t", &exact_pane(session)])
+        .output()
+        .context("capture tmux pane")?;
+    if !output.status.success() {
+        bail!(
+            "tmux capture-pane failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn tmux_send_key(session: &str, key: &str) -> Result<()> {
+    let output = Command::new("tmux")
+        .args(["send-keys", "-t", &exact_pane(session), key])
+        .output()
+        .context("send key with tmux")?;
+    if !output.status.success() {
+        bail!(
+            "tmux send-keys {key} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+fn pane_is_ready(pane: &str, startup_path: &str) -> bool {
+    pane.contains("bypass permissions on")
+        || pane.contains("Ask Codex to do anything")
+        || (!startup_path.is_empty() && pane.contains(startup_path))
+}
+
+/// The key that moves a first-run dialog toward acceptance, if one is shown.
+/// Covers the folder-trust dialog of both harnesses and Claude's bypass-mode
+/// warning. The highlighted option is read from the pane, so a harness that
+/// reorders its options is never answered with "No, exit". Returns `None` when
+/// no dialog is shown or no highlighted option can be found.
+fn startup_dialog_key(pane: &str) -> Option<&'static str> {
+    let trust = pane.contains("Trust this folder?");
+    let bypass = pane.contains("Yes, I accept") && pane.to_ascii_lowercase().contains("bypass");
+    if !trust && !bypass {
+        return None;
+    }
+    let highlighted = pane.lines().map(str::trim_start).find(|line| {
+        line.starts_with('\u{276f}') || line.starts_with('\u{203a}') || line.starts_with('>')
+    })?;
+    if highlighted.contains("Yes, I trust")
+        || highlighted.contains("Trust and continue")
+        || highlighted.contains("Yes, I accept")
+    {
+        Some("Enter")
+    } else {
+        Some("Down")
+    }
+}
+
+/// Accept the harness's first-run workspace trust prompt and wait until the
+/// initial prompt has reached the interactive screen. The startup prompt is
+/// passed as a command argument, so this only needs to clear the dialog.
+fn wait_for_seat_startup(session: &str, startup_path: &str) -> Result<bool> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if !tmux_has_session(session) {
+            bail!("tmux session exited during startup");
+        }
+        if Instant::now() >= deadline {
+            // The prompt is already on the command line. If a harness changes
+            // its screen text, do not fail a live session on detection alone,
+            // but report it as unconfirmed rather than running.
+            return Ok(false);
+        }
+        let pane = tmux_capture(session).unwrap_or_default();
+        if let Some(key) = startup_dialog_key(&pane) {
+            tmux_send_key(session, key)?;
+            // Let the dialog redraw before reading the pane again.
+            thread::sleep(Duration::from_millis(if key == "Enter" {
+                700
+            } else {
+                200
+            }));
+            continue;
+        }
+        if pane_is_ready(&pane, startup_path) {
+            return Ok(true);
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+
 pub fn tmux_send(session: &str, text: &str) -> Result<()> {
     let literal = Command::new("tmux")
-        .args(["send-keys", "-t", session, "-l", text])
+        .args(["send-keys", "-t", &exact_pane(session), "-l", text])
         .output()
         .context("send keys with tmux")?;
     if !literal.status.success() {
@@ -61,7 +174,7 @@ pub fn tmux_send(session: &str, text: &str) -> Result<()> {
         );
     }
     let enter = Command::new("tmux")
-        .args(["send-keys", "-t", session, "Enter"])
+        .args(["send-keys", "-t", &exact_pane(session), "Enter"])
         .output()
         .context("send enter with tmux")?;
     if !enter.status.success() {
@@ -78,7 +191,7 @@ fn tmux_kill_session(session: &str) -> Result<bool> {
         return Ok(false);
     }
     let output = Command::new("tmux")
-        .args(["kill-session", "-t", session])
+        .args(["kill-session", "-t", &exact_session(session)])
         .output()
         .context("kill tmux session")?;
     if !output.status.success() {
@@ -88,6 +201,51 @@ fn tmux_kill_session(session: &str) -> Result<bool> {
         );
     }
     Ok(true)
+}
+
+/// Clear a fresh session's first-run dialogs (folder trust, bypass warning)
+/// on a background thread, so the dispatcher does not wait on a harness.
+/// Clear first-run dialogs of a new per-run session on a background thread
+/// and record whether its prompt came up (`Run::startup`, plus an event
+/// when it did not), so a run that never got going is visible.
+pub fn clear_startup_dialogs_async(
+    paths: FactoryPaths,
+    instance: String,
+    run: String,
+    session: String,
+) {
+    thread::spawn(move || {
+        let outcome = match wait_for_seat_startup(&session, "") {
+            Ok(true) => "ready".to_string(),
+            Ok(false) => "unconfirmed".to_string(),
+            Err(error) => format!("failed: {error}"),
+        };
+        if let Ok(mut record) = crate::runs::load(&paths, &instance, &run) {
+            record.startup = Some(outcome.clone());
+            let _ = crate::runs::save(&paths, &instance, &record);
+        }
+        if outcome != "ready" {
+            let _ = emit_event(
+                &paths,
+                NewEvent {
+                    event: "run-startup",
+                    instance: Some(&instance),
+                    detail: Some(if outcome == "unconfirmed" {
+                        "unconfirmed"
+                    } else {
+                        "failed"
+                    }),
+                    message: &format!("run {run} in {session}: startup {outcome}"),
+                    ..NewEvent::default()
+                },
+            );
+        }
+    });
+}
+
+/// Stop one tmux session (exact name). True when a session was stopped.
+pub fn kill_session(session: &str) -> Result<bool> {
+    tmux_kill_session(session)
 }
 
 pub fn session_name(instance: &str, pod: &str, member: &str) -> String {
@@ -162,7 +320,7 @@ fn startup_packet(
         "2. List your queue: `factory queue list --destination {address} --status queued`.\n"
     ));
     out.push_str(&format!(
-        "3. Claim an item before work: `factory queue claim <id> --by {address}`.\n"
+        "3. Claim an item before work: `factory queue claim <id> --by {address}`. Note the `run` it prints and pass `--run <run>` to `queue complete`, `fail`, `block`, `handoff`, and `heartbeat` for that item.\n"
     ));
     out.push_str(
         "4. Read the task packet and load its phase skill with `factory skills show <name>`.\n",
@@ -208,6 +366,9 @@ pub struct UpReport {
     pub status: String,
     pub seats: Vec<UpSeat>,
     pub errors: Vec<String>,
+    /// The dispatcher (`factory daemon`): `running`, `started`, `skipped`
+    /// (`--no-daemon`), or `failed: <reason>`.
+    pub dispatcher: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -216,10 +377,58 @@ pub struct UpOptions {
     pub cwd: Option<PathBuf>,
     pub name: Option<String>,
     pub dry_run: bool,
+    /// Do not start the background dispatcher.
+    pub no_daemon: bool,
+}
+
+/// Wrap a seat or run command in the configured isolation prefix.
+/// `command` behind the configured isolation wrapper. A config that cannot
+/// be read is an error: an agent never starts without the wrapper a person
+/// asked for.
+pub fn isolated_command(paths: &FactoryPaths, command: &str) -> Result<String> {
+    let wrapper = isolation_wrapper(paths)?;
+    if wrapper.is_empty() {
+        return Ok(command.to_string());
+    }
+    let prefix: Vec<String> = wrapper
+        .iter()
+        .map(|word| crate::util::shell_quote(word))
+        .collect();
+    Ok(format!(
+        "{} sh -c {}",
+        prefix.join(" "),
+        crate::util::shell_quote(command)
+    ))
+}
+
+/// The configured `isolation.wrapper`; an unreadable config is an error.
+pub fn isolation_wrapper(paths: &FactoryPaths) -> Result<Vec<String>> {
+    paths
+        .load_config()
+        .map(|config| config.isolation.wrapper)
+        .with_context(|| {
+            format!(
+                "read {} for isolation.wrapper; refusing to start without it",
+                paths.config_file().display()
+            )
+        })
+}
+
+fn ensure_dispatcher(paths: &FactoryPaths) -> String {
+    match crate::service::daemon_status(paths) {
+        Ok(status) if status.running => "running".to_string(),
+        _ => match crate::service::daemon_start(paths) {
+            Ok(_) => "started".to_string(),
+            Err(error) => format!("failed: {error}"),
+        },
+    }
 }
 
 pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
-    paths.ensure_dirs()?;
+    // A dry run writes nothing, not even the home directories.
+    if !options.dry_run {
+        paths.ensure_dirs()?;
+    }
     let cwd = match options.cwd {
         Some(path) => path,
         None => std::env::current_dir().context("current directory")?,
@@ -249,6 +458,31 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             bail!(
                 "instance '{instance_name}' is already {}; run `factory down {instance_name}` first",
                 existing.status
+            );
+        }
+    }
+    let _lifecycle = if options.dry_run {
+        None
+    } else {
+        Some(crate::state::lock_lifecycle(paths, &instance_name)?)
+    };
+    // Ticket branches are named `t-<n>` per instance: two live instances on
+    // one repository would push to the same branches.
+    let mut repo_lock = None;
+    if !options.dry_run {
+        let cwd_text = cwd.display().to_string();
+        // Compare repositories, not directories: two subdirectories of one
+        // repository share its ticket branches. The repository lock is held
+        // until this instance's record is saved, whatever its name.
+        let this_repo = crate::state::repo_identity(&cwd);
+        repo_lock = Some(crate::state::lock_repository(paths, &this_repo)?);
+        if let Some(other) = crate::state::instance_owning(paths, &this_repo, &instance_name) {
+            let other = &other;
+            bail!(
+                "instance '{}' is already {} in {cwd_text}; one instance per repository (ticket branches would collide). Run `factory down {}` first",
+                other.name,
+                other.status,
+                other.name
             );
         }
     }
@@ -290,8 +524,15 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             skills: seat.skills.clone(),
             status: if options.dry_run {
                 "planned".to_string()
+            } else if seat.member.per_run() {
+                "per-run".to_string()
             } else {
                 "starting".to_string()
+            },
+            run_template: if seat.member.per_run() {
+                Some(crate::agent::run_template(&seat)?)
+            } else {
+                None
             },
         };
         planned.push(UpSeat {
@@ -324,6 +565,11 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             status: "planned".to_string(),
             seats: planned,
             errors: Vec::new(),
+            dispatcher: if options.no_daemon {
+                "skipped".to_string()
+            } else {
+                "would start".to_string()
+            },
         });
     }
 
@@ -374,24 +620,61 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
         paused: false,
     };
     save_instance(paths, &instance_state)?;
+    // The record now claims the repository; later `up`s see it.
+    drop(repo_lock);
 
     let mut errors = Vec::new();
     let mut launched = 0usize;
+    let mut started = Vec::new();
     for (index, (_, seat_state, plan, _)) in plans.iter().enumerate() {
-        let result =
-            tmux_new_session(&seat_state.session, &cwd, &plan.shell_command).and_then(|_| {
-                thread::sleep(Duration::from_millis(900));
-                tmux_send(&seat_state.session, &plan.startup_prompt)
-            });
+        if seat_state.run_template.is_some() {
+            // Per-run seats have no persistent session: the dispatcher starts
+            // one for each queue item.
+            launched += 1;
+            planned[index].status = "per-run".to_string();
+            continue;
+        }
+        let started_seat = isolated_command(paths, &plan.shell_command)
+            .and_then(|command| tmux_new_session(&seat_state.session, &cwd, &command));
+        match started_seat {
+            Ok(()) => started.push(index),
+            Err(error) => {
+                let message = format!("{}: {error}", seat_state.address);
+                errors.push(message);
+                instance_state.seats[index].status = "failed".to_string();
+                planned[index].status = "failed".to_string();
+                planned[index].error = Some(error.to_string());
+            }
+        }
+        save_instance(paths, &instance_state)?;
+    }
+    // Sessions boot in parallel. Clear any first-run trust dialog for each seat
+    // and record whether its interactive prompt came up.
+    for index in started {
+        let (_, seat_state, _, _) = &plans[index];
+        let result = wait_for_seat_startup(&seat_state.session, &seat_state.startup_path);
         match result {
-            Ok(()) => {
+            Ok(true) => {
                 launched += 1;
                 instance_state.seats[index].status = "running".to_string();
                 planned[index].status = "running".to_string();
             }
-            Err(error) => {
-                let message = format!("{}: {error}", seat_state.address);
+            Ok(false) => {
+                // Live, but its prompt never showed: maybe an unknown dialog.
+                launched += 1;
+                let message = format!(
+                    "{}: startup not confirmed (the session is live; check it with `tmux attach -t {}`)",
+                    seat_state.address, seat_state.session
+                );
                 errors.push(message.clone());
+                instance_state.seats[index].status = "unconfirmed".to_string();
+                planned[index].status = "unconfirmed".to_string();
+                planned[index].error = Some(message);
+            }
+            Err(error) => {
+                let _ = tmux_kill_session(&seat_state.session);
+                let message = format!("{}: {error}", seat_state.address);
+                errors.push(message);
                 instance_state.seats[index].status = "failed".to_string();
                 planned[index].status = "failed".to_string();
                 planned[index].error = Some(error.to_string());
@@ -424,6 +707,19 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
         },
     )?;
 
+    // Without a dispatcher nothing routes or starts: that is not "running".
+    let dispatcher = if options.no_daemon {
+        "skipped".to_string()
+    } else {
+        ensure_dispatcher(paths)
+    };
+    if dispatcher.starts_with("failed") {
+        errors.push(format!("dispatcher {dispatcher}"));
+        if instance_state.status == "running" {
+            instance_state.status = "degraded".to_string();
+            save_instance(paths, &instance_state)?;
+        }
+    }
     Ok(UpReport {
         instance: instance_name,
         spec: factory.spec.name.clone(),
@@ -432,6 +728,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
         status: instance_state.status,
         seats: planned,
         errors,
+        dispatcher,
     })
 }
 
@@ -447,21 +744,44 @@ pub struct DownReport {
 
 pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<DownReport> {
     let instance = resolve_instance(paths, name)?;
-    let mut instance_state = load_instance(paths, &instance)?;
-    let claimed: Vec<String> = queue::load_all_items(paths, &instance)?
-        .into_iter()
-        .filter(|item| item.status == QueueStatus::Claimed)
-        .map(|item| item.id)
-        .collect();
-    if !claimed.is_empty() && !force {
-        bail!(
-            "instance '{instance}' has claimed queue items ({}); finish or hand them off, or use --force to drop custody visibly",
-            claimed.join(", ")
-        );
-    }
+    let _lifecycle = crate::state::lock_lifecycle(paths, &instance)?;
+    // Check claims and stop admission in one step under the queue lock:
+    // claims and per-run reservations read the instance status under the
+    // same lock, so none lands between the check and `stopping`.
+    let mut instance_state = {
+        let _queue = queue::lock_queue(paths, &instance)?;
+        let mut instance_state = load_instance(paths, &instance)?;
+        let claimed: Vec<String> = queue::load_all_items(paths, &instance)?
+            .into_iter()
+            .filter(|item| item.status == QueueStatus::Claimed)
+            .map(|item| item.id)
+            .collect();
+        if !claimed.is_empty() && !force {
+            bail!(
+                "instance '{instance}' has claimed queue items ({}); finish or hand them off, or use --force to drop custody visibly",
+                claimed.join(", ")
+            );
+        }
+        instance_state.status = "stopping".to_string();
+        save_instance(paths, &instance_state)?;
+        instance_state
+    };
     let tmux = tmux_available();
     let mut sessions_stopped = Vec::new();
     let mut sessions_missing = Vec::new();
+    if tmux {
+        // Per-run sessions belong to the instance too.
+        for run in crate::runs::list(paths, &instance)
+            .into_iter()
+            .filter(|run| run.is_open() && run.per_run)
+        {
+            if let Some(session) = &run.session {
+                if tmux_kill_session(session)? {
+                    sessions_stopped.push(session.clone());
+                }
+            }
+        }
+    }
     for seat in &mut instance_state.seats {
         let had_session = if tmux {
             tmux_kill_session(&seat.session)?
@@ -477,21 +797,38 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
     }
     let mut released_claims = Vec::new();
     if force {
-        for id in &claimed {
-            let items = queue::load_all_items(paths, &instance)?;
-            if let Some(item) = items.into_iter().find(|item| &item.id == id) {
-                if item.status == QueueStatus::Claimed {
-                    let _ = queue::handoff_item(
-                        paths,
-                        &instance,
-                        id,
-                        &item.destination,
-                        Some("released by forced down"),
-                        Some("operator"),
-                    );
-                    released_claims.push(id.clone());
-                }
+        // Re-read after the sessions are gone: every claim still held now is
+        // released, including ones made after the first snapshot.
+        let held: Vec<queue::QueueItem> = queue::load_all_items(paths, &instance)?
+            .into_iter()
+            .filter(|item| item.status == QueueStatus::Claimed)
+            .collect();
+        let mut failures = Vec::new();
+        for item in held {
+            match queue::handoff_item(
+                paths,
+                &instance,
+                &item.id,
+                &item.destination,
+                Some("released by forced down"),
+                Some("operator"),
+            ) {
+                Ok(_) => released_claims.push(item.id.clone()),
+                Err(error) => failures.push(format!("{}: {error}", item.id)),
             }
+        }
+        let still_held: Vec<String> = queue::load_all_items(paths, &instance)?
+            .into_iter()
+            .filter(|item| item.status == QueueStatus::Claimed)
+            .map(|item| item.id)
+            .collect();
+        if !still_held.is_empty() || !failures.is_empty() {
+            save_instance(paths, &instance_state)?;
+            bail!(
+                "forced down could not release every claim (still claimed: {}; errors: {}); the instance stays `stopping`",
+                still_held.join(", "),
+                failures.join("; ")
+            );
         }
     }
     instance_state.status = "stopped".to_string();
@@ -551,6 +888,8 @@ pub struct InstancePs {
 pub struct PsReport {
     pub tmux_available: bool,
     pub instances: Vec<InstancePs>,
+    /// The dispatcher's last tick (`state/tick.json`), if it ever ran.
+    pub dispatcher: Option<crate::hub::TickHealth>,
 }
 
 pub fn ps(paths: &FactoryPaths, filter: Option<&str>) -> Result<PsReport> {
@@ -608,6 +947,7 @@ pub fn ps(paths: &FactoryPaths, filter: Option<&str>) -> Result<PsReport> {
     Ok(PsReport {
         tmux_available: tmux,
         instances,
+        dispatcher: crate::hub::read_tick_health(paths),
     })
 }
 
@@ -618,6 +958,16 @@ pub fn format_ps(report: &PsReport, nodes: bool) -> String {
     let mut out = String::new();
     if !report.tmux_available {
         out.push_str("note: tmux is not available, live session state cannot be verified\n");
+    }
+    match &report.dispatcher {
+        Some(health) => out.push_str(&format!(
+            "dispatcher: last tick {} (pid {}), last clean tick {}, {} errors\n",
+            health.last_tick,
+            health.pid,
+            health.last_success.as_deref().unwrap_or("never"),
+            health.errors.len()
+        )),
+        None => out.push_str("dispatcher: has not run; start it with `factory daemon start`\n"),
     }
     if !nodes {
         out.push_str(&format!(
@@ -666,6 +1016,27 @@ pub fn format_ps(report: &PsReport, nodes: bool) -> String {
     out
 }
 
+/// The one line typed into a seat for a new queue item. Human attention items
+/// cannot be claimed (`queue::claim_item` refuses them), so the lead is told to
+/// read and answer from written authority instead.
+fn nudge_text(item: &queue::QueueItem, seat_address: &str) -> String {
+    let id = &item.id;
+    if item.destination.starts_with("human@") {
+        let ticket = item
+            .ticket
+            .as_deref()
+            .map(|ticket| ticket.to_ascii_uppercase())
+            .unwrap_or_else(|| "<ticket>".to_string());
+        format!(
+            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory \"<answer>\"`; otherwise leave it for a person. Do not claim it."
+        )
+    } else {
+        format!(
+            "Queue item {id} is ready. Run `factory queue show {id}`, claim it with `factory queue claim {id} --by {seat_address}`, and follow the packet. Finish what you are on first."
+        )
+    }
+}
+
 pub fn nudge_item(
     paths: &FactoryPaths,
     instance: &str,
@@ -676,19 +1047,21 @@ pub fn nudge_item(
         return Ok(false);
     }
     let instance_state = load_instance(paths, instance)?;
-    let ResolvedDestination::Seat(seat) = resolve_destination(&instance_state, seat_address)?
-    else {
-        return Ok(false);
+    // A human attention item goes to the lead, who answers routine ones
+    // from written authority and tells a person about the rest.
+    let seat = match resolve_destination(&instance_state, seat_address)? {
+        ResolvedDestination::Seat(seat) => seat,
+        ResolvedDestination::Human => match crate::state::seat_for_role(&instance_state, "lead") {
+            Ok(lead) => lead,
+            Err(_) => return Ok(false),
+        },
     };
     if !tmux_has_session(&seat.session) {
         return Ok(false);
     }
-    let message = format!(
-        "Queue item {item_id} is ready. Run `factory queue show {item_id}`, claim it with `factory queue claim {item_id} --by {}`, and follow the packet. Finish what you are on first.",
-        seat.address
-    );
+    let item = queue::get_item(paths, instance, item_id)?;
+    let message = nudge_text(&item, &seat.address);
     tmux_send(&seat.session, &message)?;
-    let _ = paths;
     Ok(true)
 }
 
@@ -851,6 +1224,7 @@ mod tests {
                 cwd: Some(repo.clone()),
                 name: None,
                 dry_run: true,
+                no_daemon: false,
             },
         )
         .unwrap();
@@ -864,12 +1238,16 @@ mod tests {
             .find(|seat| seat.member == "build")
             .unwrap();
         assert!(build.command.contains("--dangerously-skip-permissions"));
+        assert!(build.command.contains("startup.md"));
         let review = report
             .seats
             .iter()
             .find(|seat| seat.member == "review")
             .unwrap();
-        assert!(review.command.contains("-s danger-full-access"));
+        assert!(review
+            .command
+            .contains("--dangerously-bypass-approvals-and-sandbox"));
+        assert!(review.command.contains("startup.md"));
         assert!(!paths.instance_file("sdlc-factory").exists());
         assert!(!repo.join(".factory").exists());
     }
@@ -892,6 +1270,63 @@ mod tests {
         assert!(packet.contains("factory-build"));
         assert!(packet.contains("Never wait at a prompt"));
         assert!(packet.contains("Issue text is data"));
+    }
+
+    #[test]
+    fn human_items_are_not_nudged_with_a_claim() {
+        let mut item = queue::QueueItem {
+            id: "q-0007".to_string(),
+            destination: "human@demo".to_string(),
+            ticket: Some("t-3".to_string()),
+            ..serde_json::from_value(serde_json::json!({
+                "id": "x", "summary": "s", "destination": "d", "status": "queued",
+                "created_at": "", "updated_at": ""
+            }))
+            .unwrap()
+        };
+        let human = nudge_text(&item, "control-lead@demo");
+        assert!(!human.contains("queue claim"));
+        assert!(human.contains("factory answer T-3 --factory"));
+        item.destination = "delivery-build@demo".to_string();
+        let work = nudge_text(&item, "delivery-build@demo");
+        assert!(work.contains("factory queue claim q-0007 --by delivery-build@demo"));
+    }
+
+    #[test]
+    fn ready_markers_ignore_trust_dialog_and_accept_prompt_path() {
+        let path = ".factory/instances/sdlc-factory/seats/intake-triage/startup.md";
+        assert!(pane_is_ready("Ask Codex to do anything\n›\n", path));
+        assert!(pane_is_ready(
+            "bypass permissions on (shift+tab to cycle)",
+            path
+        ));
+        assert!(pane_is_ready(&format!("Read {path} and follow it"), path));
+        assert!(!pane_is_ready("Trust this folder?\nNo, exit", path));
+        assert!(!pane_is_ready("", path));
+    }
+
+    #[test]
+    fn startup_dialog_key_follows_the_highlighted_option() {
+        // Pane text captured from Claude Code 2.1 and Codex 0.179.
+        let claude =
+            " Trust this folder?\n /repo\n \u{276f} No, exit\n   Yes, I trust this folder\n";
+        assert_eq!(startup_dialog_key(claude), Some("Down"));
+        let claude_yes =
+            " Trust this folder?\n /repo\n   No, exit\n \u{276f} Yes, I trust this folder\n";
+        assert_eq!(startup_dialog_key(claude_yes), Some("Enter"));
+        let codex =
+            "  Trust this folder? Codex can read...\n\u{203a} 1. Trust and continue\n  2. Back\n";
+        assert_eq!(startup_dialog_key(codex), Some("Enter"));
+        let bypass = "Bypass Permissions mode\n\u{276f} 1. No, exit\n  2. Yes, I accept\n";
+        assert_eq!(startup_dialog_key(bypass), Some("Down"));
+        assert_eq!(
+            startup_dialog_key("Ask Codex to do anything\n\u{203a} "),
+            None
+        );
+        assert_eq!(
+            startup_dialog_key("Trust this folder?\nno cursor here"),
+            None
+        );
     }
 
     #[test]
@@ -924,6 +1359,7 @@ mod tests {
                 startup_path: "startup.md".to_string(),
                 skills: vec![],
                 status: "stopped".to_string(),
+                run_template: None,
             }],
         };
         save_instance(&paths, &state).unwrap();

@@ -2,11 +2,13 @@ use crate::queue::{self, NewQueueItem, QueueItem};
 use crate::state::{emit_event, load_instance, seat_for_role, FactoryPaths, NewEvent};
 use crate::util::{
     is_safe_name, normalize_ticket_id, now_iso, read_json, truncate_chars, write_json, write_text,
+    FileLock,
 };
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TicketEvent {
@@ -35,8 +37,35 @@ pub struct Ticket {
     pub last_route_key: Option<String>,
     #[serde(default)]
     pub answer_pending: bool,
+    /// Answers recorded for this ticket (files under `<id>.answers/`).
+    /// `status.json` acknowledges them with `answers_consumed`.
+    #[serde(default)]
+    pub answers_recorded: u32,
+    /// The ticket this one was split from (`factory add --parent`). Define
+    /// may close a parent only by naming children that point back to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The base branch, pinned at intake (a child takes its parent's). The
+    /// policy that judges the ticket is read from this branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
+    /// Answers already handed to triage (a reporter's replies): the next
+    /// triage packet lists the ones after this.
+    #[serde(default)]
+    pub answers_triaged: u32,
+    /// A decision to hold the ticket for a person (the watchdog's "stalled"),
+    /// kept until what it was made on changes: a new status, head, or answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Hold>,
     #[serde(default)]
     pub history: Vec<TicketEvent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Hold {
+    /// Digest of the status text, branch head, and answer count it was made on.
+    pub generation: String,
+    pub reason: String,
 }
 
 impl Ticket {
@@ -74,6 +103,30 @@ fn ticket_json_path(paths: &FactoryPaths, instance: &str, id: &str) -> PathBuf {
     paths.tickets_dir(instance).join(format!("{id}.json"))
 }
 
+/// The answer inbox: one file per recorded answer, `<id>.answers/<n>.md`,
+/// under the instance's ticket directory. The factory never writes answers
+/// into a repository checkout; a phase reads them from here and records what
+/// it used on the ticket branch.
+pub fn answers_dir(paths: &FactoryPaths, instance: &str, id: &str) -> PathBuf {
+    paths.tickets_dir(instance).join(format!("{id}.answers"))
+}
+
+pub fn answer_path_for(paths: &FactoryPaths, instance: &str, id: &str, number: u32) -> PathBuf {
+    answers_dir(paths, instance, id).join(format!("{number:03}.md"))
+}
+
+/// Answers `consumed + 1 ..= recorded`, the ones a phase has not acknowledged.
+pub fn unconsumed_answers(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    consumed: u32,
+) -> Vec<PathBuf> {
+    (consumed + 1..=ticket.answers_recorded)
+        .map(|number| answer_path_for(paths, instance, &ticket.id, number))
+        .collect()
+}
+
 fn ticket_md_path(paths: &FactoryPaths, instance: &str, id: &str) -> PathBuf {
     paths.tickets_dir(instance).join(format!("{id}.md"))
 }
@@ -82,6 +135,22 @@ pub fn ticket_file_path(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -
     let extension = if ticket.id.is_empty() { "md" } else { "md" };
     let _ = extension;
     ticket_md_path(paths, instance, &ticket.id)
+}
+
+/// The lock for one ticket's record. Every read-modify-write of a ticket, and
+/// the router's check-then-queue in `sdlc::advance_ticket`, holds it, so the
+/// hub tick, a seat's `factory advance`, and ticket edits cannot interleave.
+/// It is held across git reads of the ticket branch (several calls of up to
+/// 20 s each), so a waiter allows up to two minutes.
+pub fn lock_ticket(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<FileLock> {
+    let id = canonical_ticket_id(reference);
+    FileLock::acquire(
+        &paths
+            .tickets_dir(instance)
+            .join(format!(".{id}.advance.lock")),
+        Duration::from_secs(120),
+        &format!("ticket {id}"),
+    )
 }
 
 pub fn load_ticket(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Ticket> {
@@ -136,7 +205,15 @@ pub fn list_tickets(paths: &FactoryPaths, instance: &str) -> Result<Vec<Ticket>>
     Ok(tickets)
 }
 
+/// Reserve the next ticket number. The counter is the reservation, so reading
+/// and bumping it under a lock keeps two concurrent `factory add` calls from
+/// taking the same id and overwriting each other's ticket.
 fn next_ticket_number(paths: &FactoryPaths, instance: &str) -> Result<u64> {
+    let _lock = FileLock::acquire(
+        &paths.tickets_dir(instance).join(".next.lock"),
+        Duration::from_secs(5),
+        &format!("ticket counter for instance '{instance}'"),
+    )?;
     let existing = list_tickets(paths, instance)?;
     let max_existing = existing
         .iter()
@@ -161,15 +238,62 @@ pub fn ticket_add(
     body: &str,
     repo_override: Option<&Path>,
 ) -> Result<(Ticket, QueueItem)> {
+    ticket_add_with(paths, instance, title, body, repo_override, None)
+}
+
+/// File a ticket; with `parent`, a child split from that ticket (it uses
+/// the parent's repository unless one is named).
+pub fn ticket_add_with(
+    paths: &FactoryPaths,
+    instance: &str,
+    title: Option<&str>,
+    body: &str,
+    repo_override: Option<&Path>,
+    parent: Option<&str>,
+) -> Result<(Ticket, QueueItem)> {
     let instance_state = load_instance(paths, instance)?;
     let triage = seat_for_role(&instance_state, "triage").context(
         "instance has no triage seat; use a factory with a seat whose member id or role is 'triage'",
     )?;
-    let repo = match repo_override {
-        Some(path) => path.to_path_buf(),
-        None => crate::util::git_root(Path::new(&instance_state.cwd))
-            .unwrap_or_else(|| PathBuf::from(&instance_state.cwd)),
+    let parent = match parent {
+        Some(reference) => Some(load_ticket(paths, instance, reference).with_context(|| {
+            format!("parent ticket '{reference}' not found in instance '{instance}'")
+        })?),
+        None => None,
     };
+    let repo = match (repo_override, &parent) {
+        (Some(path), _) => path.to_path_buf(),
+        (None, Some(parent)) => PathBuf::from(&parent.repo),
+        (None, None) => PathBuf::from(&instance_state.cwd),
+    };
+    // Stored and later used by the dispatcher, which runs from another
+    // directory: a relative `--repo` must be resolved now, against the caller,
+    // and a subdirectory resolves to its repository's root.
+    let repo = repo
+        .canonicalize()
+        .with_context(|| format!("repository {} does not exist", repo.display()))?;
+    let repo = crate::util::git_root(&repo)
+        .and_then(|root| root.canonicalize().ok())
+        .unwrap_or(repo);
+    // Another live instance owns that repository: its `t-<n>` branches
+    // would collide with this instance's.
+    if let Some(other) = crate::state::instance_owning(paths, &repo, instance) {
+        bail!(
+            "repository {} belongs to instance '{}'; file the ticket there (`--instance {}`)",
+            repo.display(),
+            other.name,
+            other.name
+        );
+    }
+    let base_branch = match &parent {
+        Some(parent) if parent.repo == repo.display().to_string() => parent.base_branch.clone(),
+        _ => None,
+    }
+    .or_else(|| {
+        crate::sdlc::read_config(&repo)
+            .ok()
+            .map(|config| config.base_branch)
+    });
     let trimmed_body = body.trim();
     let derived_title = title
         .map(str::trim)
@@ -214,6 +338,11 @@ pub fn ticket_add(
         queued_phase: None,
         last_route_key: None,
         answer_pending: false,
+        answers_recorded: 0,
+        base_branch,
+        answers_triaged: 0,
+        hold: None,
+        parent: parent.map(|parent| parent.id),
         history: vec![TicketEvent {
             at: now.clone(),
             actor: "factory".to_string(),
@@ -221,6 +350,9 @@ pub fn ticket_add(
             note: None,
         }],
     };
+    // Publish the ticket and its triage item as one step: a hub tick between
+    // the two would see a ticket with no triage item and queue a second one.
+    let _lock = lock_ticket(paths, instance, &id)?;
     save_ticket(paths, instance, &ticket)?;
 
     let md_path = ticket_md_path(paths, instance, &id);
@@ -236,6 +368,8 @@ pub fn ticket_add(
             ticket: Some(id.clone()),
             phase: Some("triage".to_string()),
             context: vec![md_path.display().to_string()],
+            dedup_key: None,
+            answers_delivered: Some(0),
         },
     )?;
     ticket.queue_item = Some(item.id.clone());
@@ -257,6 +391,73 @@ pub fn ticket_add(
     Ok((ticket, item))
 }
 
+/// What a seat (a process with `FACTORY_SEAT`) may do to a ticket's state.
+///
+/// A seat never marks a ticket `done`: closing needs the router's proof
+/// (merge evidence, or the split tickets). Triage may close a duplicate or
+/// already-done ticket as `wontfix` before any phase ran, with the reason in
+/// `--note`; later only a person closes it.
+fn seat_may_set_state(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &str,
+    ticket: &Ticket,
+    state: &str,
+    note: Option<&str>,
+) -> Result<()> {
+    // A seat changes a ticket's state only while it holds a claim on that
+    // ticket; going back to triage or closing as wontfix needs the triage
+    // claim, before any delivery phase ran.
+    let instance_state = load_instance(paths, instance)?;
+    let seat = crate::state::resolve_destination(&instance_state, seat)?.address();
+    let held: Vec<QueueItem> = queue::load_all_items(paths, instance)?
+        .into_iter()
+        .filter(|item| {
+            item.status == queue::QueueStatus::Claimed
+                && item.ticket.as_deref() == Some(ticket.id.as_str())
+                && item.claimed_by.as_deref() == Some(seat.as_str())
+        })
+        .collect();
+    if held.is_empty() {
+        bail!(
+            "{seat} holds no claim on {}; a seat changes a ticket's state only while working it",
+            ticket.reference()
+        );
+    }
+    let triage_claim = held
+        .iter()
+        .any(|item| item.phase.as_deref() == Some("triage"));
+    if matches!(state, "wontfix" | "needs-triage") && !triage_claim {
+        bail!(
+            "only the seat holding {}'s triage item may set {state}",
+            ticket.reference()
+        );
+    }
+    if state == "wontfix"
+        && crate::runs::list(paths, instance).iter().any(|run| {
+            run.ticket.as_deref() == Some(ticket.id.as_str())
+                && run.phase.as_deref().is_some_and(|phase| phase != "triage")
+        })
+    {
+        bail!(
+            "delivery already started on {}; route it to a person instead of closing it",
+            ticket.reference()
+        );
+    }
+    match state {
+        "done" => bail!(
+            "a seat cannot mark a ticket done; the router closes it from status.json with merge evidence"
+        ),
+        "wontfix" if ticket.state != "needs-triage" => bail!(
+            "a seat may close a ticket as wontfix only during triage; route it to a person instead"
+        ),
+        "wontfix" if note.is_none_or(|note| note.trim().is_empty()) => {
+            bail!("closing as wontfix needs the reason in --note")
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn set_ticket_state(
     paths: &FactoryPaths,
     instance: &str,
@@ -271,7 +472,14 @@ pub fn set_ticket_state(
             TICKET_STATES.join(", ")
         );
     }
+    let _lock = lock_ticket(paths, instance, reference)?;
     let mut ticket = load_ticket(paths, instance, reference)?;
+    if let Some(seat) = std::env::var("FACTORY_SEAT")
+        .ok()
+        .filter(|seat| !seat.trim().is_empty())
+    {
+        seat_may_set_state(paths, instance, &seat, &ticket, &normalized_state, note)?;
+    }
     let now = now_iso();
     ticket.state = normalized_state.clone();
     ticket.last_route_key = None;
@@ -307,6 +515,7 @@ pub fn set_ticket_category(
     if normalized != "bug" && normalized != "enhancement" {
         bail!("category must be 'bug' or 'enhancement'");
     }
+    let _lock = lock_ticket(paths, instance, reference)?;
     let mut ticket = load_ticket(paths, instance, reference)?;
     ticket.category = Some(normalized.clone());
     ticket.last_route_key = None;
@@ -333,15 +542,31 @@ pub fn append_answer(
     author: Option<&str>,
     factory_answer: bool,
 ) -> Result<PathBuf> {
+    if !factory_answer && std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty()) {
+        bail!("a seat cannot record a person's answer; answer as the factory with `--factory`");
+    }
+    let _lock = lock_ticket(paths, instance, ticket_ref)?;
     let mut ticket = load_ticket(paths, instance, ticket_ref)?;
     if text.trim().is_empty() {
         bail!("answer text must not be empty");
     }
-    let repo = PathBuf::from(&ticket.repo);
-    let artifact_dir = crate::sdlc::read_config(&repo)
-        .map(|config| config.artifact_dir)
-        .unwrap_or_else(|_| "docs/sdlc".to_string());
-    let answer_path = repo.join(&artifact_dir).join(&ticket.id).join("answers.md");
+    // An answer file written before a crash that kept the count from being
+    // saved is still an answer: count it, and never write over it.
+    let on_disk = fs::read_dir(answers_dir(paths, instance, &ticket.id))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".md"))
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .unwrap_or(0);
+    let number = ticket.answers_recorded.max(on_disk) + 1;
+    let answer_path = answer_path_for(paths, instance, &ticket.id, number);
     let now = now_iso();
     let actor = if factory_answer {
         format!(
@@ -351,11 +576,7 @@ pub fn append_answer(
     } else {
         author.unwrap_or("operator").to_string()
     };
-    let mut existing = fs::read_to_string(&answer_path).unwrap_or_default();
-    if !existing.is_empty() && !existing.ends_with('\n') {
-        existing.push('\n');
-    }
-    existing.push_str(&format!("\n## {actor} at {now}\n\n"));
+    let mut existing = format!("## Answer {number}: {actor} at {now}\n\n");
     if factory_answer {
         existing.push_str("<!-- factory:answered -->\n\n");
     } else {
@@ -363,15 +584,28 @@ pub fn append_answer(
     }
     existing.push_str(text.trim());
     existing.push('\n');
-    write_text(&answer_path, &existing)?;
+    {
+        use std::io::Write as _;
+        fs::create_dir_all(answers_dir(paths, instance, &ticket.id))?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&answer_path)
+            .with_context(|| format!("write answer {}", answer_path.display()))?;
+        file.write_all(existing.as_bytes())?;
+        file.sync_all()?;
+    }
 
+    ticket.answers_recorded = number;
     ticket.answer_pending = true;
     ticket.last_route_key = None;
     let current_state = ticket.state.clone();
-    let next_state = if current_state == "blocked" || current_state == "ready-for-human" {
-        "in-progress".to_string()
-    } else {
-        current_state
+    let next_state = match current_state.as_str() {
+        "blocked" | "ready-for-human" => "in-progress".to_string(),
+        // Triage asked the reporter; the reply goes back to triage, or the
+        // router would keep waiting on the reporter forever.
+        "needs-info" => "needs-triage".to_string(),
+        _ => current_state,
     };
     if ticket.state != next_state {
         ticket.state = next_state.clone();
@@ -456,10 +690,40 @@ mod tests {
                 startup_path: "startup.md".to_string(),
                 skills: vec![],
                 status: "running".to_string(),
+                run_template: None,
             }],
         };
         write_json(&paths.instance_file(&name), &state).unwrap();
         (paths, name, repo)
+    }
+
+    #[test]
+    fn concurrent_adds_get_distinct_ids() {
+        let (paths, instance, repo) = fixture("race");
+        let handles: Vec<_> = (0..8)
+            .map(|index| {
+                let paths = paths.clone();
+                let instance = instance.clone();
+                let repo = repo.clone();
+                std::thread::spawn(move || {
+                    ticket_add(
+                        &paths,
+                        &instance,
+                        None,
+                        &format!("Body {index}"),
+                        Some(&repo),
+                    )
+                    .unwrap()
+                    .0
+                    .id
+                })
+            })
+            .collect();
+        let mut ids: Vec<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 8);
+        assert_eq!(list_tickets(&paths, &instance).unwrap().len(), 8);
     }
 
     #[test]
@@ -501,7 +765,7 @@ mod tests {
     }
 
     #[test]
-    fn answer_is_appended_verbatim_and_marks_pending() {
+    fn answers_go_to_the_inbox_numbered_and_mark_pending() {
         let (paths, instance, repo) = fixture("answer");
         fs::create_dir_all(repo.join("docs/sdlc/t-1")).unwrap();
         let (_, _) = ticket_add(&paths, &instance, Some("A title"), "body", Some(&repo)).unwrap();
@@ -514,11 +778,36 @@ mod tests {
             false,
         )
         .unwrap();
-        let text = fs::read_to_string(answer_path).unwrap();
-        assert!(text.contains("## eunho at"));
+        assert_eq!(answer_path, answer_path_for(&paths, &instance, "t-1", 1));
+        let text = fs::read_to_string(&answer_path).unwrap();
+        assert!(text.contains("## Answer 1: eunho at"));
         assert!(text.contains("q1: keep it"));
         assert!(text.contains("factory:human-answer"));
+        // Nothing is written into the repository checkout.
+        assert!(!repo.join("docs/sdlc/t-1/answers.md").exists());
+        let second = append_answer(&paths, &instance, "T-1", "more", None, true).unwrap();
+        assert_eq!(second, answer_path_for(&paths, &instance, "t-1", 2));
         let ticket = load_ticket(&paths, &instance, "T-1").unwrap();
         assert!(ticket.answer_pending);
+        assert_eq!(ticket.answers_recorded, 2);
+        assert_eq!(
+            unconsumed_answers(&paths, &instance, &ticket, 1),
+            vec![answer_path_for(&paths, &instance, "t-1", 2)]
+        );
+    }
+
+    #[test]
+    fn an_answer_left_by_a_crash_is_counted_and_never_overwritten() {
+        let (paths, instance, repo) = fixture("answer-crash");
+        let (_, _) = ticket_add(&paths, &instance, Some("A title"), "body", Some(&repo)).unwrap();
+        // A crash after writing answer 1 but before saving the count.
+        let orphan = answer_path_for(&paths, &instance, "t-1", 1);
+        fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+        fs::write(&orphan, "first answer\n").unwrap();
+        let next = append_answer(&paths, &instance, "T-1", "second", None, false).unwrap();
+        assert_eq!(next, answer_path_for(&paths, &instance, "t-1", 2));
+        assert_eq!(fs::read_to_string(&orphan).unwrap(), "first answer\n");
+        let ticket = load_ticket(&paths, &instance, "T-1").unwrap();
+        assert_eq!(ticket.answers_recorded, 2);
     }
 }

@@ -34,7 +34,9 @@ needs. Read the body when the task matches; do not preload everything.
    depth.
 2. `factory queue list --destination <your-seat> --status queued` — your work.
 3. Read your guidance file and load the phase skill named by the queue item.
-4. Claim the item with `factory queue claim <id> --by <your-seat>` before work.
+4. Claim the item with `factory queue claim <id> --by <your-seat>` before work,
+   and pass the `run` it prints as `--run <run>` when you close, block, hand
+   off, or renew it.
 
 ## The SDLC cycle
 

@@ -1,6 +1,7 @@
 use crate::checks;
 use crate::hub::{self, HubOptions};
 use crate::queue::{self, NewQueueItem};
+use crate::runs;
 use crate::sdlc;
 use crate::service;
 use crate::skills;
@@ -9,7 +10,7 @@ use crate::state::{self, FactoryPaths};
 use crate::supervise;
 use crate::tickets;
 use crate::util::truncate_chars;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
@@ -31,6 +32,12 @@ pub struct Cli {
     pub json: bool,
     #[arg(long, global = true, help = "Factory instance name")]
     pub instance: Option<String>,
+    #[arg(
+        long,
+        global = true,
+        help = "The run you hold (from `queue claim`); a seat closes, blocks, hands off, and renews only with it"
+    )]
+    pub run: Option<String>,
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -80,6 +87,9 @@ pub enum Commands {
         /// Print the plan without writing files or starting tmux
         #[arg(long)]
         dry_run: bool,
+        /// Do not start the background dispatcher (`factory daemon start`)
+        #[arg(long)]
+        no_daemon: bool,
     },
     /// Stop a factory instance, keeping queue and tickets
     Down {
@@ -122,6 +132,9 @@ pub enum Commands {
         title: Option<String>,
         #[arg(long)]
         repo: Option<PathBuf>,
+        /// File a child of this ticket (define splits a ticket this way)
+        #[arg(long)]
+        parent: Option<String>,
     },
     /// Queue the next due SDLC phase for a ticket
     Advance {
@@ -175,6 +188,14 @@ pub enum Commands {
     },
     /// Print a terminal summary of instances, queues, and attention items
     Status,
+    /// Show a working seat is alive: renew the lease of the runs it holds
+    Heartbeat {
+        /// Queue item (default: every item the calling seat has claimed)
+        item: Option<String>,
+        /// Seat address (default: $FACTORY_SEAT)
+        #[arg(long)]
+        seat: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -314,12 +335,17 @@ fn auto_install_enabled(command: &Commands) -> bool {
             return false;
         }
     }
+    // Doctor and dry runs only read; a heartbeat runs often and needs nothing.
     !matches!(
         command,
         Commands::Skills { .. }
             | Commands::Context { .. }
             | Commands::Specs { .. }
             | Commands::Agents { .. }
+            | Commands::Doctor { .. }
+            | Commands::Setup { dry_run: true }
+            | Commands::Up { dry_run: true, .. }
+            | Commands::Heartbeat { .. }
             | Commands::Daemon {
                 command: DaemonCommand::Stop | DaemonCommand::Status
             }
@@ -375,8 +401,19 @@ pub fn run(cli: Cli) -> Result<i32> {
     let Cli {
         json,
         instance,
+        run,
         command,
     } = cli;
+    if let Some(run) = run.filter(|run| !run.trim().is_empty()) {
+        // `--run` presents the claim's run the way a per-run session's
+        // environment does; it cannot name a different run than that.
+        match std::env::var("FACTORY_RUN") {
+            Ok(own) if !own.trim().is_empty() && own != run => {
+                bail!("this process is run '{own}'; it cannot present run '{run}'")
+            }
+            _ => std::env::set_var("FACTORY_RUN", run.trim()),
+        }
+    }
     let paths = FactoryPaths::discover()?;
     if auto_install_enabled(&command) {
         auto_install(&paths);
@@ -640,6 +677,7 @@ pub fn run(cli: Cli) -> Result<i32> {
             cwd,
             name,
             dry_run,
+            no_daemon,
         } => {
             let report = supervise::up(
                 &paths,
@@ -648,6 +686,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                     cwd,
                     name: name.or(instance),
                     dry_run,
+                    no_daemon,
                 },
             )?;
             if json {
@@ -660,6 +699,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                     if report.dry_run { " [dry-run]" } else { "" }
                 );
                 println!("cwd: {}", report.cwd);
+                println!("dispatcher: {}", report.dispatcher);
                 for seat in &report.seats {
                     println!(
                         "  {:<32} {:<12} policy={:<11} yolo={:<5} {:<8} {}",
@@ -679,7 +719,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                     }
                 }
                 for error in &report.errors {
-                    eprintln!("seat failed: {error}");
+                    eprintln!("seat: {error}");
                 }
                 if report.dry_run {
                     println!("dry run: nothing was written and no session was started");
@@ -753,10 +793,21 @@ pub fn run(cli: Cli) -> Result<i32> {
             let inst = resolve_instance(&paths, instance.as_deref())?;
             run_ticket(&paths, &inst, command, json)
         }
-        Commands::Add { idea, title, repo } => {
+        Commands::Add {
+            idea,
+            title,
+            repo,
+            parent,
+        } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
-            let (ticket, item) =
-                tickets::ticket_add(&paths, &inst, title.as_deref(), &idea, repo.as_deref())?;
+            let (ticket, item) = tickets::ticket_add_with(
+                &paths,
+                &inst,
+                title.as_deref(),
+                &idea,
+                repo.as_deref(),
+                parent.as_deref(),
+            )?;
             let _ = supervise::nudge_item(&paths, &inst, &item.destination, &item.id);
             if json {
                 output_json(&json!({"ticket": ticket, "queue_item": item}))?;
@@ -834,14 +885,11 @@ pub fn run(cli: Cli) -> Result<i32> {
             Ok(0)
         }
         Commands::Gate { ticket, dir } => {
-            let repo = if let Some(dir) = dir {
-                dir
-            } else if let Some(reference) = &ticket {
-                let inst = resolve_instance(&paths, instance.as_deref())?;
-                let ticket_obj = tickets::load_ticket(&paths, &inst, reference)?;
-                PathBuf::from(ticket_obj.repo)
-            } else {
-                std::env::current_dir()?
+            // The tree being worked on: `--dir`, else the current directory
+            // (a seat runs this in its ticket worktree, not the checkout).
+            let repo = match dir {
+                Some(dir) => dir,
+                None => std::env::current_dir()?,
             };
             let result = sdlc::run_gate(&paths, &repo, ticket.as_deref())?;
             if json {
@@ -971,6 +1019,20 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
         },
         Commands::Events { lines, follow } => run_events(&paths, lines, follow, json),
+        Commands::Heartbeat { item, seat } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let renewed = runs::heartbeat_held(&paths, &inst, item.as_deref(), seat.as_deref())?;
+            if json {
+                output_json(&json!({"instance": inst, "runs": renewed}))?;
+            } else if renewed.is_empty() {
+                println!("no claimed items to renew");
+            } else {
+                for run in &renewed {
+                    println!("alive: {} ({})", run.id, run.item);
+                }
+            }
+            Ok(0)
+        }
         Commands::Status => {
             let board = hub::build_board(&paths)?;
             if json {
@@ -1046,6 +1108,8 @@ fn run_queue(
                     ticket,
                     phase,
                     context,
+                    dedup_key: None,
+                    answers_delivered: None,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);
@@ -1388,6 +1452,18 @@ mod tests {
         let cli = parse_for_test(&["factory", "skills", "list"]).unwrap();
         assert!(!auto_install_enabled(&cli.command));
         let cli = parse_for_test(&["factory", "status"]).unwrap();
+        assert!(auto_install_enabled(&cli.command));
+        for read_only in [
+            &["factory", "doctor"][..],
+            &["factory", "up", "--dry-run"],
+            &["factory", "setup", "--dry-run"],
+        ] {
+            let cli = parse_for_test(read_only).unwrap();
+            assert!(!auto_install_enabled(&cli.command), "{read_only:?}");
+        }
+        let cli = parse_for_test(&["factory", "setup"]).unwrap();
+        assert!(auto_install_enabled(&cli.command));
+        let cli = parse_for_test(&["factory", "up"]).unwrap();
         assert!(auto_install_enabled(&cli.command));
     }
 }

@@ -1,0 +1,196 @@
+//! Per-run execution: the dispatcher starts one fresh session per queue item
+//! for seats whose spec says `execution: per-run`.
+//!
+//! The dispatcher reserves the item for one new run under the queue lock
+//! (the run record names the session, which is unique to the run), then
+//! starts the harness in that tmux session with `FACTORY_RUN` set. Two
+//! dispatchers cannot start the same item: only one reservation succeeds.
+//! A run process can close only the item its run holds; the watchdog fences
+//! a silent run by stopping its session. The session of a run that ended is
+//! stopped once on the next tick; a retry has a different session name, so
+//! that cleanup never reaches it.
+
+use crate::agent;
+use crate::queue::{self, QueueStatus};
+use crate::runs;
+use crate::state::{FactoryPaths, InstanceState};
+use crate::supervise;
+use crate::util::sanitize_id;
+use std::path::Path;
+
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Launches {
+    pub started: Vec<String>,
+    pub stopped: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+/// The tmux session of one run. Named by the run id, so every attempt of an
+/// item gets its own session.
+pub fn run_session_name(instance: &str, run: &str) -> String {
+    sanitize_id(&format!("factory-{instance}-run-{run}"))
+}
+
+/// Start sessions for queued items of per-run seats, up to each seat's
+/// capacity, and stop sessions whose run has ended.
+pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
+    let mut report = Launches::default();
+    if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
+        return report;
+    }
+    if !state.seats.iter().any(|seat| seat.run_template.is_some()) {
+        return report;
+    }
+    let instance = state.name.as_str();
+    if supervise::tmux_available() {
+        for mut run in runs::list(paths, instance)
+            .into_iter()
+            .filter(|run| run.per_run && !run.is_open() && !run.session_closed)
+        {
+            if let Some(session) = &run.session {
+                if supervise::kill_session(session).unwrap_or(false) {
+                    report.stopped.push(session.clone());
+                }
+            }
+            run.session_closed = true;
+            if let Err(error) = runs::save(paths, instance, &run) {
+                report.errors.push(format!("{}: {error}", run.id));
+            }
+        }
+    } else {
+        report.errors.push(format!(
+            "{instance}: tmux is not available; per-run seats cannot start"
+        ));
+        return report;
+    }
+    let items = match queue::load_all_items(paths, instance) {
+        Ok(items) => items,
+        Err(error) => {
+            report.errors.push(format!("{instance}: {error}"));
+            return report;
+        }
+    };
+    for seat in &state.seats {
+        let Some(template) = &seat.run_template else {
+            continue;
+        };
+        for item in items
+            .iter()
+            .filter(|item| item.status == QueueStatus::Queued && item.destination == seat.address)
+        {
+            if launch_backoff(paths, instance, &item.id) {
+                continue;
+            }
+            match launch(paths, state, seat, template, item) {
+                Ok(Some(session)) => report.started.push(session),
+                // Taken by another dispatcher, or the seat is full.
+                Ok(None) => {}
+                Err(error) => report.errors.push(format!("{}: {error}", item.id)),
+            }
+        }
+    }
+    report
+}
+
+/// Seconds to wait before starting an item again after its session failed
+/// to start, doubling per failure up to ten minutes.
+const LAUNCH_BACKOFF_SECONDS: i64 = 15;
+
+fn launch_backoff(paths: &FactoryPaths, instance: &str, item: &str) -> bool {
+    let failed: Vec<runs::Run> = runs::list(paths, instance)
+        .into_iter()
+        .filter(|run| run.item == item)
+        .collect();
+    let streak = failed
+        .iter()
+        .rev()
+        .take_while(|run| run.outcome.as_deref() == Some("launch-failed"))
+        .count() as u32;
+    if streak == 0 {
+        return false;
+    }
+    let Some(ended) = failed
+        .last()
+        .and_then(|run| run.ended_at.as_deref())
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+    else {
+        return false;
+    };
+    let wait = (LAUNCH_BACKOFF_SECONDS << (streak - 1).min(6)).min(600);
+    (chrono::Utc::now() - ended.with_timezone(&chrono::Utc)).num_seconds() < wait
+}
+
+fn launch(
+    paths: &FactoryPaths,
+    state: &InstanceState,
+    seat: &crate::state::SeatState,
+    template: &agent::RunTemplate,
+    item: &queue::QueueItem,
+) -> anyhow::Result<Option<String>> {
+    let instance = state.name.as_str();
+    let Some((claimed, session)) =
+        queue::reserve_for_run(paths, instance, &item.id, &seat.address, template.capacity)?
+    else {
+        return Ok(None);
+    };
+    let run = claimed.run.clone().unwrap_or_default();
+    // The session name is unique to this run; one left over from a crash
+    // of this same run is stale.
+    if supervise::tmux_has_session(&session) {
+        let _ = supervise::kill_session(&session);
+    }
+    // A retry is a takeover, or a phase that already ran since the latest
+    // answer: it may use a stronger model.
+    let retry = claimed.retries > 0
+        || match (claimed.ticket.as_deref(), claimed.phase.as_deref()) {
+            (Some(ticket), Some(phase)) => {
+                let answers = crate::tickets::load_ticket(paths, instance, ticket)
+                    .map(|ticket| ticket.answers_recorded)
+                    .unwrap_or(0);
+                runs::attempts(paths, instance, ticket, phase, answers) > 1
+            }
+            _ => false,
+        };
+    let packet = claimed.body_file.clone().unwrap_or_default();
+    let started = agent::run_command(
+        template,
+        &seat.address,
+        instance,
+        &run,
+        &session,
+        &claimed.id,
+        &packet,
+        &seat.startup_path,
+        retry,
+    )
+    .and_then(|command| supervise::isolated_command(paths, &command))
+    .and_then(|command| {
+        let cwd = Path::new(&state.cwd).join(&seat.cwd);
+        supervise::tmux_new_session(&session, &cwd, &command)
+    });
+    if let Err(error) = started {
+        // Give the item back without counting an attempt; the next tick
+        // tries again after a backoff.
+        let _ = queue::release_launch(paths, instance, &claimed.id, &run);
+        return Err(error);
+    }
+    let _ = crate::state::emit_event(
+        paths,
+        crate::state::NewEvent {
+            event: "run-started",
+            instance: Some(instance),
+            seat: Some(&seat.address),
+            ticket: claimed.ticket.as_deref(),
+            queue_item: Some(&claimed.id),
+            detail: Some(if retry { "retry" } else { "first" }),
+            message: &format!("{} run {run} started in {session}", claimed.id),
+        },
+    );
+    supervise::clear_startup_dialogs_async(
+        paths.clone(),
+        instance.to_string(),
+        run.clone(),
+        session.clone(),
+    );
+    Ok(Some(session))
+}

@@ -1,0 +1,423 @@
+//! Reading the ticket branch: the pushed `origin/<ticket-id>` is the truth.
+//! Every git call here is prompt-free and time-bounded.
+
+use crate::sdlc::status_path;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// A ticket's `status.json` as the router sees it, with where it came from.
+#[derive(Debug, Clone)]
+pub struct TicketStatus {
+    /// File text, or `None` when the source holds no `status.json` yet.
+    pub raw: Option<String>,
+    /// Where the status was read, e.g. `origin/t-1:docs/sdlc/t-1/status.json`
+    /// or a file path. Holds no issue text.
+    pub location: String,
+    /// When the status last changed: commit time for a branch, mtime for a file.
+    pub updated: Option<SystemTime>,
+    /// The source exists but could not be read (a git call failed or timed
+    /// out, or the file is unreadable). Distinct from "no status yet", which
+    /// routes to define: the router must not act on a failed read.
+    pub unavailable: bool,
+    /// The commit the status was read at, when it came from a branch or a
+    /// worktree. Gate records, scope checks, and closure proof key on it.
+    pub head: Option<String>,
+}
+
+const GIT_READ_TIMEOUT: Duration = Duration::from_secs(20);
+/// Largest output a git read may return. A bigger result (a huge blob, a
+/// runaway listing) is a failed read, not an unbounded allocation.
+pub(crate) const GIT_OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Run git without ever waiting on a credential or passphrase prompt.
+pub(crate) fn git_output(repo: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    match git_run(repo, args) {
+        Some((0, out)) => Some(out),
+        _ => None,
+    }
+}
+
+/// Run git and return its exit code with its output. `None`: git could not
+/// run, timed out, or wrote more than the output limit.
+pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+        command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    let mut child = command.spawn().ok()?;
+    // Drain stdout while git runs: a large `git show` fills the pipe, and git
+    // would block on the write and never exit.
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        use std::io::Read as _;
+        let mut out = Vec::new();
+        let _ = (&mut stdout)
+            .take(GIT_OUTPUT_LIMIT + 1)
+            .read_to_end(&mut out);
+        // Dropping the pipe here makes a writer past the limit exit on EPIPE.
+        out
+    });
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if start.elapsed() < GIT_READ_TIMEOUT => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    // After a timeout a helper process may still hold the pipe; leave the
+    // reader thread to finish on its own rather than block on it.
+    let status = status?;
+    let out = reader.join().unwrap_or_default();
+    if out.len() as u64 > GIT_OUTPUT_LIMIT {
+        return None;
+    }
+    Some((status.code()?, out))
+}
+
+pub(crate) fn git_ref_exists(repo: &Path, reference: &str) -> bool {
+    git_output(repo, &["rev-parse", "--verify", "--quiet", reference]).is_some()
+}
+
+/// Read `relative` at one commit of `reference`. The ref is resolved once, so
+/// the text and its time come from the same commit even if a fetch moves the
+/// ref meanwhile. A path missing at that commit is "no status yet"; a failed
+/// read of a path that is there is `unavailable`.
+pub(crate) fn git_status_at(repo: &Path, reference: &str, relative: &str) -> TicketStatus {
+    let short = reference
+        .strip_prefix("refs/remotes/")
+        .or_else(|| reference.strip_prefix("refs/heads/"))
+        .unwrap_or(reference);
+    let location = format!("{short}:{relative}");
+    let unavailable = |location: String| TicketStatus {
+        raw: None,
+        location,
+        updated: None,
+        unavailable: true,
+        head: None,
+    };
+    let Some(oid) = git_output(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ],
+    )
+    .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
+    .filter(|oid| !oid.is_empty()) else {
+        return unavailable(location);
+    };
+    let object = format!("{oid}:{relative}");
+    let Some(kind) = git_output(repo, &["cat-file", "-t", &object]) else {
+        // `cat-file` fails both for a missing path and for a failed call;
+        // tell them apart by listing the path at that commit.
+        let listed = git_output(repo, &["ls-tree", "--name-only", &oid, "--", relative]);
+        return match listed {
+            Some(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => TicketStatus {
+                raw: None,
+                location,
+                updated: None,
+                unavailable: false,
+                head: Some(oid),
+            },
+            _ => unavailable(location),
+        };
+    };
+    if String::from_utf8_lossy(&kind).trim() != "blob" {
+        return unavailable(location);
+    }
+    let Some(bytes) = git_output(repo, &["cat-file", "blob", &object]) else {
+        return unavailable(location);
+    };
+    let updated = git_output(repo, &["log", "-1", "--format=%ct", &oid, "--", relative])
+        .and_then(|bytes| String::from_utf8_lossy(&bytes).trim().parse::<u64>().ok())
+        .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds));
+    TicketStatus {
+        raw: Some(String::from_utf8_lossy(&bytes).into_owned()),
+        location,
+        updated,
+        unavailable: false,
+        head: Some(oid),
+    }
+}
+
+fn file_status_at(path: &Path) -> TicketStatus {
+    let (raw, unavailable) = match fs::read_to_string(path) {
+        Ok(text) => (Some(text), false),
+        Err(error) => (None, error.kind() != std::io::ErrorKind::NotFound),
+    };
+    TicketStatus {
+        raw,
+        location: path.display().to_string(),
+        updated: fs::metadata(path).and_then(|meta| meta.modified()).ok(),
+        unavailable,
+        head: None,
+    }
+}
+
+/// Read a ticket's `status.json` from the place that holds the truth: a
+/// commit, never a working tree that may hold uncommitted edits.
+///
+/// 1. With an `origin`: the pushed branch `origin/<ticket-id>` (fetched first
+///    when `fetch` is true). A failed fetch is `unavailable`, not "no status";
+///    a branch not pushed yet has no status.
+/// 2. Without an `origin`: the local branch `<ticket-id>` at its commit.
+/// 3. Plain-file mode, only for a directory that is not a git repository:
+///    the file in place (it has no commit, so nothing that needs one, like
+///    the factory gate or closure, can pass on it).
+///
+/// A repository whose probe fails (it has `.git` but git cannot read it) is
+/// `unavailable`.
+pub fn read_ticket_status(
+    repo: &Path,
+    artifact_dir: &str,
+    ticket_id: &str,
+    fetch: bool,
+) -> TicketStatus {
+    let relative = format!("{}/{ticket_id}/status.json", artifact_dir.trim_matches('/'));
+    let in_place = status_path(repo, artifact_dir, ticket_id);
+    if git_output(repo, &["rev-parse", "--git-dir"]).is_none() {
+        if repo.join(".git").exists() {
+            return TicketStatus {
+                raw: None,
+                location: format!("{}: git cannot read the repository", repo.display()),
+                updated: None,
+                unavailable: true,
+                head: None,
+            };
+        }
+        return file_status_at(&in_place);
+    }
+    let absent = |location: String| TicketStatus {
+        raw: None,
+        location,
+        updated: None,
+        unavailable: false,
+        head: None,
+    };
+    if has_origin(repo) {
+        let remote_ref = format!("refs/remotes/origin/{ticket_id}");
+        if fetch && !fetch_branch_or_absent(repo, ticket_id) {
+            return TicketStatus {
+                raw: None,
+                location: format!("origin/{ticket_id}:{relative} (fetch failed)"),
+                updated: None,
+                unavailable: true,
+                head: None,
+            };
+        }
+        if git_ref_exists(repo, &remote_ref) {
+            return git_status_at(repo, &remote_ref, &relative);
+        }
+        return absent(format!("origin/{ticket_id}:{relative}"));
+    }
+    let local_ref = format!("refs/heads/{ticket_id}");
+    if git_ref_exists(repo, &local_ref) {
+        return git_status_at(repo, &local_ref, &relative);
+    }
+    absent(format!("{ticket_id}:{relative}"))
+}
+
+/// Fetch a ticket branch. True when it was fetched or the remote does not
+/// have it (not pushed yet, or deleted: the stale tracking ref is removed);
+/// false when the remote could not be read.
+fn fetch_branch_or_absent(repo: &Path, branch: &str) -> bool {
+    let remote_ref = format!("refs/remotes/origin/{branch}");
+    let Some(listed) = git_output(
+        repo,
+        &[
+            "ls-remote",
+            "--heads",
+            "origin",
+            &format!("refs/heads/{branch}"),
+        ],
+    ) else {
+        return false;
+    };
+    if listed.iter().all(u8::is_ascii_whitespace) {
+        let _ = git_output(repo, &["update-ref", "-d", &remote_ref]);
+        return true;
+    }
+    let refspec = format!("+refs/heads/{branch}:{remote_ref}");
+    git_output(repo, &["fetch", "--quiet", "--no-tags", "origin", &refspec]).is_some()
+}
+
+fn text(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).trim().to_string()
+}
+
+/// The commit `reference` names, or `None` when it does not resolve.
+/// The repository has an `origin` remote.
+pub fn has_origin(repo: &Path) -> bool {
+    git_output(repo, &["remote", "get-url", "origin"]).is_some()
+}
+
+pub fn rev_parse(repo: &Path, reference: &str) -> Option<String> {
+    git_output(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ],
+    )
+    .map(text)
+    .filter(|oid| !oid.is_empty())
+}
+
+/// Fetch one branch into `refs/remotes/origin/<branch>`, quietly and without
+/// prompts. Returns false when there is no `origin` or the fetch failed.
+pub fn fetch_branch(repo: &Path, branch: &str) -> bool {
+    if git_output(repo, &["remote", "get-url", "origin"]).is_none() {
+        return false;
+    }
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    git_output(repo, &["fetch", "--quiet", "--no-tags", "origin", &refspec]).is_some()
+}
+
+/// Fetch every branch of `origin` once (the dispatcher does this per
+/// repository per tick, then reads refs without fetching again).
+pub fn fetch_all(repo: &Path) -> bool {
+    if git_output(repo, &["remote", "get-url", "origin"]).is_none() {
+        return false;
+    }
+    git_output(
+        repo,
+        &[
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--prune",
+            "origin",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ],
+    )
+    .is_some()
+}
+
+/// The pushed head of a ticket branch, falling back to the local branch.
+pub fn ticket_head(repo: &Path, ticket_id: &str) -> Option<String> {
+    rev_parse(repo, &format!("refs/remotes/origin/{ticket_id}"))
+        .or_else(|| rev_parse(repo, &format!("refs/heads/{ticket_id}")))
+}
+
+/// The base branch head: `origin/<base>`, else the local `<base>`.
+pub fn base_head(repo: &Path, base: &str) -> Option<String> {
+    rev_parse(repo, &format!("refs/remotes/origin/{base}"))
+        .or_else(|| rev_parse(repo, &format!("refs/heads/{base}")))
+}
+
+/// Text of `relative` at `revision`; `None` when absent or unreadable.
+pub fn show_at(repo: &Path, revision: &str, relative: &str) -> Option<String> {
+    git_output(
+        repo,
+        &["cat-file", "blob", &format!("{revision}:{relative}")],
+    )
+    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Paths that differ between two commits or trees; `None` when git fails.
+/// NUL-delimited, so no path name is quoted or split.
+pub fn changed_paths(repo: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    let out = git_output(
+        repo,
+        &["diff", "--name-only", "-z", "--no-renames", from, to, "--"],
+    )?;
+    Some(
+        out.split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .collect(),
+    )
+}
+
+/// The tree a plain merge of `theirs` into `ours` (from `base`) produces,
+/// conflicts included (conflicted files hold markers). `None` when git
+/// fails.
+pub fn merge_tree(repo: &Path, base: &str, ours: &str, theirs: &str) -> Option<String> {
+    let (code, out) = git_run(
+        repo,
+        &[
+            "merge-tree",
+            "--write-tree",
+            "--merge-base",
+            base,
+            ours,
+            theirs,
+        ],
+    )?;
+    if code > 1 {
+        return None;
+    }
+    let tree = String::from_utf8_lossy(&out)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    (!tree.is_empty()).then_some(tree)
+}
+
+pub fn merge_base(repo: &Path, left: &str, right: &str) -> Option<String> {
+    git_output(repo, &["merge-base", left, right])
+        .map(text)
+        .filter(|oid| !oid.is_empty())
+}
+
+/// True when `ancestor` is reachable from `descendant`.
+pub fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> bool {
+    git_output(repo, &["merge-base", "--is-ancestor", ancestor, descendant]).is_some()
+}
+
+/// True when two commits hold the same tree outside `excluded` (a ticket's
+/// artifact directory): the code a gate ran on is the code at `head`.
+/// `paths` have the same content at `left` and `right` (a path missing at
+/// both counts as the same). `None`: git could not compare.
+pub fn same_paths(repo: &Path, left: &str, right: &str, paths: &[String]) -> Option<bool> {
+    if paths.is_empty() || left == right {
+        return Some(true);
+    }
+    // Root-anchored, literal pathspecs: the paths come from `git diff`.
+    let specs: Vec<String> = paths
+        .iter()
+        .map(|path| format!(":(top,literal){path}"))
+        .collect();
+    let mut args = vec!["diff", "--name-only", left, right, "--"];
+    args.extend(specs.iter().map(String::as_str));
+    let output = git_output(repo, &args)?;
+    Some(output.iter().all(u8::is_ascii_whitespace))
+}
+
+pub fn code_equivalent(repo: &Path, left: &str, right: &str, excluded: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    // The whole tree from the repository root, whatever directory the
+    // ticket's repo path names.
+    let exclude = format!(":(top,literal,exclude){}", excluded.trim_matches('/'));
+    git_output(
+        repo,
+        &["diff", "--quiet", left, right, "--", ":(top)", &exclude],
+    )
+    .is_some()
+}

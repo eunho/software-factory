@@ -1,10 +1,10 @@
 version: "0.2"
 name: sdlc-factory
 summary: >
-  The starter Software Factory team. Persistent seats own intake, define, plan,
-  build, independent verification, independent review, ship, and coordination.
-  Each phase uses a fresh task packet, the phase guidance, and the bundled
-  skills. Clean work continues without a human; a person is reached only when
+  The starter Software Factory team. Persistent seats own coordination and
+  intake; define, plan, build, independent verification, independent review,
+  and ship run per item, each in a fresh session the dispatcher starts, with a
+  fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when
   the factory is stuck or a decision truly needs one.
 
 culture_file: CULTURE.md
@@ -38,21 +38,26 @@ pods:
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: per-run
       - id: plan
         agent_ref: "builtin:agents/plan"
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: per-run
       - id: build
         agent_ref: "builtin:agents/build"
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: per-run
+        retry_effort: high
       - id: ship
         agent_ref: "builtin:agents/ship"
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: per-run
     edges:
       - kind: delegates_to
         from: define
@@ -69,11 +74,13 @@ pods:
         runtime: codex
         profile: default
         cwd: "."
+        execution: per-run
       - id: review
         agent_ref: "builtin:agents/review"
         runtime: codex
         profile: default
         cwd: "."
+        execution: per-run
     edges:
       - kind: delegates_to
         from: verify

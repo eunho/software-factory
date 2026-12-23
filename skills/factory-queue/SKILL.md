@@ -34,17 +34,22 @@ factory queue list
 factory queue list --destination delivery-build@sdlc-factory --status queued --json
 factory queue show <id>
 
-# Claim before work; only one claimed owner
+# Claim before work; only one claimed owner. It prints the run you hold.
 factory queue claim <id> --by delivery-build@sdlc-factory
 
+# A seat presents that run on every later command for the item. A per-run
+# session has it in FACTORY_RUN already and can leave --run out.
+# Show you are alive during long work (renews that run only)
+factory heartbeat --run <run>
+
 # Complete with a short outcome and artifact reference
-factory queue complete <id> --outcome "spec.md written; next: plan"
+factory queue complete <id> --outcome "spec.md written; next: plan" --run <run>
 
 # Block on a real question or dependency
-factory queue block <id> --reason "needs product call" --on "q1"
+factory queue block <id> --reason "needs product call" --on "q1" --run <run>
 
 # Hand off custody to another seat
-factory queue handoff <id> --to assurance-review@sdlc-factory --note "ready for review"
+factory queue handoff <id> --to assurance-review@sdlc-factory --note "ready for review" --run <run>
 
 # See history
 factory queue transitions <id>
@@ -58,10 +63,24 @@ the attention queue.
 ## Rules
 
 - Write a body that points to files and artifacts. **Never put issue text or
-  question text in a summary, body, or event line.**
+  question text in a summary, body, or event line.** A summary is one short
+  line; a phase is `triage`, `answer`, or a cycle phase.
 - One open item per unit of work. Before creating, search for an existing open
   item for the same ticket and phase.
 - Claim only what you will work now. Do not hold a claimed item while idle.
+- A seat acts only as itself: `--by` and `--actor` name your own address or
+  are left out. You claim only items addressed to you, and a person's
+  attention item is answered with `factory answer --factory`, not closed.
+- A close, block, or handoff without the run you hold is refused. If the
+  factory says the run no longer holds the item, it was taken back: stop
+  work on it, even if you claimed it again since.
+- Only the claimant completes, fails, blocks, or hands off a work item. Each
+  claim is a run on record; a run silent for `limits.stale_minutes` is taken
+  back and queued again as a takeover, and a run that was taken back can no
+  longer close the item.
+- A per-run seat's item is claimed for it before its session starts; do not
+  claim anything else from that session. When `factory heartbeat` says the
+  run no longer holds an item, stop: it was taken back.
 - Complete with a short outcome and the artifact path; the artifact holds detail.
 - A block names the reason and what would unblock it. A blocked item frees the
   seat; do not sit on it.

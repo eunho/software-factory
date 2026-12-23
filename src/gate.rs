@@ -1,0 +1,515 @@
+//! The factory's own deterministic gate.
+//!
+//! A seat can run `factory gate` as a tool, but the router does not trust a
+//! seat's word that the gate passed. Before verify or ship, the dispatcher
+//! runs the gate itself, on the exact pushed commit of the ticket branch, in
+//! a detached worktree the factory owns, with the gate policy (commands and
+//! limits) read from `origin/<base>:docs/sdlc/config.json` so a ticket branch
+//! cannot weaken its own checks. A missing policy fails closed. Results are
+//! recorded per commit: `instances/<i>/gates/<ticket>/<oid>.json`.
+
+use crate::branch;
+use crate::sdlc::{run_one_command_with, ProjectConfig, CONFIG_RELATIVE};
+use crate::state::FactoryPaths;
+use crate::util::{is_safe_name, now_iso, read_json, write_json, write_text, FileLock};
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GateRecord {
+    pub ticket: String,
+    pub oid: String,
+    pub passed: bool,
+    /// The first failing check (`typecheck`, `lint`, `test`), or `policy`
+    /// when no gate policy could be read from the base branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_check: Option<String>,
+    /// Log of the failing check, under the instance directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    /// Where the policy came from, e.g. `origin/main@<oid>`.
+    pub policy: String,
+    /// `policy_digest` of the commands the gate ran with. A record made
+    /// under other commands does not count.
+    #[serde(default)]
+    pub policy_digest: String,
+    pub checks: Vec<String>,
+    pub at: String,
+}
+
+fn gates_dir(paths: &FactoryPaths, instance: &str, ticket: &str) -> PathBuf {
+    paths.instance_dir(instance).join("gates").join(ticket)
+}
+
+fn record_path(paths: &FactoryPaths, instance: &str, ticket: &str, oid: &str) -> PathBuf {
+    gates_dir(paths, instance, ticket).join(format!("{oid}.json"))
+}
+
+pub fn record_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    oid: &str,
+) -> Option<GateRecord> {
+    if !is_safe_name(ticket) || !is_safe_name(oid) {
+        return None;
+    }
+    read_json(&record_path(paths, instance, ticket, oid)).ok()
+}
+
+fn records(paths: &FactoryPaths, instance: &str, ticket: &str) -> Vec<GateRecord> {
+    fs::read_dir(gates_dir(paths, instance, ticket))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| read_json::<GateRecord>(&entry.path()).ok())
+        .collect()
+}
+
+/// What the router needs to know about the gate for one ticket head.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateState {
+    /// A passing gate ran on this head, or on one with the same code (only
+    /// the ticket's artifact directory differs).
+    Green { oid: String },
+    /// The gate failed on this head.
+    Red { check: String, log: Option<String> },
+    /// No gate has run on this head yet.
+    Pending,
+}
+
+pub fn state_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    repo: &Path,
+    ticket: &str,
+    head: &str,
+    policy: &ProjectConfig,
+) -> GateState {
+    let digest = policy_digest(policy);
+    let artifact_dir = policy.artifact_dir.as_str();
+    if let Some(record) =
+        record_for(paths, instance, ticket, head).filter(|record| record.policy_digest == digest)
+    {
+        return if record.passed {
+            GateState::Green { oid: record.oid }
+        } else {
+            GateState::Red {
+                check: record.failed_check.unwrap_or_else(|| "gate".to_string()),
+                log: record.log,
+            }
+        };
+    }
+    // Phases after build push artifacts only (verify notes, review findings).
+    // A gate that passed on an earlier commit with the same code still holds.
+    let artifacts = format!("{}/{ticket}", artifact_dir.trim_matches('/'));
+    records(paths, instance, ticket)
+        .into_iter()
+        .filter(|record| record.passed && record.policy_digest == digest)
+        .find(|record| branch::code_equivalent(repo, &record.oid, head, &artifacts))
+        .map(|record| GateState::Green { oid: record.oid })
+        .unwrap_or(GateState::Pending)
+}
+
+/// The gate policy as the base branch holds it. The ticket branch's own copy
+/// is never used: a run could otherwise delete the checks that judge it.
+pub fn base_policy(repo: &Path, base: &str) -> Result<(ProjectConfig, String)> {
+    if !branch::fetch_branch(repo, base) && branch::has_origin(repo) {
+        bail!("could not fetch {base} from origin; the gate fails closed");
+    }
+    match policy_at_base(repo, base)? {
+        Some(found) => Ok(found),
+        None => bail!("{CONFIG_RELATIVE} is missing on {base}; the gate fails closed"),
+    }
+}
+
+/// The config at the base branch's current head, without fetching, and the
+/// `<base>@<oid>` it came from. `None`: the base has no config file.
+pub fn policy_at_base(repo: &Path, base: &str) -> Result<Option<(ProjectConfig, String)>> {
+    let Some(oid) = branch::base_head(repo, base) else {
+        bail!("base branch '{base}' not found");
+    };
+    let Some(text) = branch::show_at(repo, &oid, CONFIG_RELATIVE) else {
+        return Ok(None);
+    };
+    let config: ProjectConfig = serde_json::from_str(&text)
+        .with_context(|| format!("parse {CONFIG_RELATIVE} on {base}"))?;
+    Ok(Some((config, format!("{base}@{oid}"))))
+}
+
+/// A short digest of the gate commands and limits a policy runs with, so a
+/// record made under another policy is not reused.
+pub fn policy_digest(policy: &ProjectConfig) -> String {
+    crate::util::hash_str(&format!(
+        "{:?}|{}",
+        policy.commands, policy.limits.run_minutes
+    ))
+}
+
+/// Gate jobs this process is running, so a tick does not start a second one.
+static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn mark_running(key: &str) -> bool {
+    let mut guard = RUNNING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .get_or_insert_with(HashSet::new)
+        .insert(key.to_string())
+}
+
+fn clear_running(key: &str) {
+    let mut guard = RUNNING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(set) = guard.as_mut() {
+        set.remove(key);
+    }
+}
+
+/// Start a gate job on a background thread unless one is already running for
+/// this ticket head. The thread advances the ticket when it finishes.
+pub fn spawn_job(paths: &FactoryPaths, instance: &str, ticket: &str, head: &str) -> bool {
+    let key = format!("{instance}/{ticket}/{head}");
+    if !mark_running(&key) {
+        return false;
+    }
+    let paths = paths.clone();
+    let instance = instance.to_string();
+    let ticket = ticket.to_string();
+    let head = head.to_string();
+    std::thread::spawn(move || {
+        let result = run_job(&paths, &instance, &ticket, &head);
+        if let Err(error) = &result {
+            let _ = crate::state::emit_event(
+                &paths,
+                crate::state::NewEvent {
+                    event: "gate-error",
+                    instance: Some(&instance),
+                    ticket: Some(&ticket.to_ascii_uppercase()),
+                    message: &format!(
+                        "{} gate could not run: {error}",
+                        ticket.to_ascii_uppercase()
+                    ),
+                    ..crate::state::NewEvent::default()
+                },
+            );
+        }
+        clear_running(&key);
+        // A recorded result, or a failure recorded after the retries, moves
+        // the ticket on.
+        if result.is_ok() || job_errors(&paths, &instance, &ticket, &head) >= MAX_JOB_ERRORS {
+            let _ = crate::sdlc::advance_ticket(&paths, &instance, &ticket, false);
+        }
+    });
+    true
+}
+
+/// How many times the gate may fail to run on one head (a checkout error, a
+/// missing tool) before the failure is recorded and a person is asked.
+pub const MAX_JOB_ERRORS: u32 = 3;
+
+fn errors_path(paths: &FactoryPaths, instance: &str, ticket: &str, head: &str) -> PathBuf {
+    gates_dir(paths, instance, ticket).join(format!("{head}.errors"))
+}
+
+/// Times the gate failed to run on `head` so far.
+pub fn job_errors(paths: &FactoryPaths, instance: &str, ticket: &str, head: &str) -> u32 {
+    if !is_safe_name(ticket) || !is_safe_name(head) {
+        return 0;
+    }
+    fs::read_to_string(errors_path(paths, instance, ticket, head))
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .next()
+                .and_then(|line| line.trim().parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+/// Run the gate on `head` and record the result. Holds a per-ticket lock so
+/// two processes never share the gate worktree. A job that cannot run is
+/// counted; after `MAX_JOB_ERRORS` the failure is recorded (failed check
+/// `gate-error`), which the router sends to a person instead of retrying
+/// every tick.
+pub fn run_job(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    head: &str,
+) -> Result<GateRecord> {
+    match run_job_once(paths, instance, ticket, head) {
+        Ok(record) => {
+            let _ = fs::remove_file(errors_path(paths, instance, ticket, head));
+            Ok(record)
+        }
+        Err(error) if is_safe_name(ticket) && is_safe_name(head) => {
+            let count = job_errors(paths, instance, ticket, head) + 1;
+            let path = errors_path(paths, instance, ticket, head);
+            let _ = fs::create_dir_all(gates_dir(paths, instance, ticket));
+            let _ = write_text(&path, &format!("{count}\n{error:#}\n"));
+            if count >= MAX_JOB_ERRORS {
+                let digest = crate::tickets::load_ticket(paths, instance, ticket)
+                    .ok()
+                    .and_then(|loaded| crate::sdlc::ticket_config(&loaded).ok())
+                    .map(|config| policy_digest(&config))
+                    .unwrap_or_default();
+                let record = GateRecord {
+                    ticket: ticket.to_string(),
+                    oid: head.to_string(),
+                    passed: false,
+                    failed_check: Some("gate-error".to_string()),
+                    log: Some(path.display().to_string()),
+                    policy: "unrun".to_string(),
+                    policy_digest: digest,
+                    checks: Vec::new(),
+                    at: now_iso(),
+                };
+                write_json(&record_path(paths, instance, ticket, head), &record)?;
+            }
+            Err(error)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn run_job_once(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    head: &str,
+) -> Result<GateRecord> {
+    if !is_safe_name(ticket) || !is_safe_name(head) {
+        bail!("invalid gate job {ticket}@{head}");
+    }
+    let dir = gates_dir(paths, instance, ticket);
+    fs::create_dir_all(&dir)?;
+    let _lock = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate")?;
+    let loaded = crate::tickets::load_ticket(paths, instance, ticket)?;
+    let repo = PathBuf::from(&loaded.repo);
+    // The digest the router will look for: the ticket's policy as the base
+    // branch holds it now.
+    let digest = crate::sdlc::ticket_config(&loaded)
+        .map(|config| policy_digest(&config))
+        .unwrap_or_default();
+    let base = loaded
+        .base_branch
+        .clone()
+        .or_else(|| {
+            crate::sdlc::read_config(&repo)
+                .ok()
+                .map(|config| config.base_branch)
+        })
+        .unwrap_or_else(|| "main".to_string());
+    if let Some(record) =
+        record_for(paths, instance, ticket, head).filter(|record| record.policy_digest == digest)
+    {
+        return Ok(record);
+    }
+    let record = match base_policy(&repo, &base) {
+        Err(error) => {
+            let log = dir.join(format!("{head}-policy.log"));
+            write_text(&log, &format!("{error:#}\n"))?;
+            GateRecord {
+                ticket: ticket.to_string(),
+                oid: head.to_string(),
+                passed: false,
+                failed_check: Some("policy".to_string()),
+                log: Some(log.display().to_string()),
+                policy: format!("{base} (unreadable)"),
+                policy_digest: digest.clone(),
+                checks: Vec::new(),
+                at: now_iso(),
+            }
+        }
+        Ok((policy, source)) => {
+            let mut record =
+                run_in_worktree(paths, instance, &repo, ticket, head, &policy, source)?;
+            record.policy_digest = policy_digest(&policy);
+            record
+        }
+    };
+    write_json(&record_path(paths, instance, ticket, head), &record)?;
+    let reference = ticket.to_ascii_uppercase();
+    crate::state::emit_event(
+        paths,
+        crate::state::NewEvent {
+            event: if record.passed {
+                "gate-green"
+            } else {
+                "gate-red"
+            },
+            instance: Some(instance),
+            ticket: Some(&reference),
+            detail: record.failed_check.as_deref(),
+            message: &format!(
+                "{reference} gate {} at {}",
+                if record.passed { "green" } else { "red" },
+                &head[..head.len().min(12)]
+            ),
+            ..crate::state::NewEvent::default()
+        },
+    )?;
+    Ok(record)
+}
+
+/// The running gate job of a ticket, persisted so a restart can find what a
+/// crashed owner left: its process group and its worktree.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct JobFile {
+    pid: u32,
+    #[serde(default)]
+    pgid: Option<u32>,
+    worktree: String,
+}
+
+fn job_path(paths: &FactoryPaths, instance: &str, ticket: &str) -> PathBuf {
+    gates_dir(paths, instance, ticket).join("job.json")
+}
+
+/// Under the ticket's gate lock: stop what a dead owner's job left running
+/// (its check's process group) and remove its worktree.
+fn reconcile_previous_job(paths: &FactoryPaths, instance: &str, ticket: &str, repo: &Path) {
+    let path = job_path(paths, instance, ticket);
+    let Ok(job) = read_json::<JobFile>(&path) else {
+        return;
+    };
+    if job.pid != std::process::id() && crate::service::pid_alive(job.pid) {
+        // Cannot happen while the lock is held by this process, unless the
+        // owner is another live process; leave its files alone.
+        return;
+    }
+    #[cfg(unix)]
+    if let Some(pgid) = job.pgid {
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", &format!("-{pgid}")])
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    if !job.worktree.is_empty() {
+        let _ = branch::git_output(repo, &["worktree", "remove", "--force", &job.worktree]);
+        let _ = fs::remove_dir_all(&job.worktree);
+    }
+    let _ = branch::git_output(repo, &["worktree", "prune"]);
+    let _ = fs::remove_file(&path);
+}
+
+fn run_in_worktree(
+    paths: &FactoryPaths,
+    instance: &str,
+    repo: &Path,
+    ticket: &str,
+    head: &str,
+    policy: &ProjectConfig,
+    source: String,
+) -> Result<GateRecord> {
+    reconcile_previous_job(paths, instance, ticket, repo);
+    // A worktree of its own per job: a check a crashed owner left running
+    // never shares a directory with this one.
+    let worktree = paths
+        .instance_dir(instance)
+        .join("gate-worktrees")
+        .join(format!(
+            "{ticket}-{}-{}",
+            std::process::id(),
+            &head[..head.len().min(12)]
+        ));
+    let worktree_arg = worktree.display().to_string();
+    if worktree.exists() {
+        let _ = branch::git_output(repo, &["worktree", "remove", "--force", &worktree_arg]);
+        let _ = fs::remove_dir_all(&worktree);
+    }
+    let _ = branch::git_output(repo, &["worktree", "prune"]);
+    let job_file = job_path(paths, instance, ticket);
+    let mut job = JobFile {
+        pid: std::process::id(),
+        pgid: None,
+        worktree: worktree_arg.clone(),
+    };
+    write_json(&job_file, &job)?;
+    if let Some(parent) = worktree.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if branch::git_output(
+        repo,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            "--force",
+            &worktree_arg,
+            head,
+        ],
+    )
+    .is_none()
+    {
+        bail!("could not check out {head} for the gate");
+    }
+    let timeout = Duration::from_secs(policy.limits.run_minutes.max(1) * 60);
+    let mut record = GateRecord {
+        ticket: ticket.to_string(),
+        oid: head.to_string(),
+        passed: true,
+        failed_check: None,
+        log: None,
+        policy: source,
+        policy_digest: String::new(),
+        checks: Vec::new(),
+        at: String::new(),
+    };
+    if !["typecheck", "lint", "test"].iter().any(|name| {
+        policy
+            .commands
+            .get(*name)
+            .is_some_and(|c| !c.trim().is_empty())
+    }) {
+        // A policy with no checks proves nothing: fail closed.
+        let log_path = gates_dir(paths, instance, ticket).join(format!("{head}-policy.log"));
+        write_text(
+            &log_path,
+            "the base branch's policy names no typecheck, lint, or test command; the gate fails closed\n",
+        )?;
+        record.passed = false;
+        record.failed_check = Some("policy".to_string());
+        record.log = Some(log_path.display().to_string());
+        record.at = now_iso();
+        let _ = branch::git_output(repo, &["worktree", "remove", "--force", &worktree_arg]);
+        let _ = fs::remove_dir_all(&worktree);
+        let _ = fs::remove_file(&job_file);
+        return Ok(record);
+    }
+    for name in ["typecheck", "lint", "test"] {
+        let Some(command) = policy.commands.get(name) else {
+            continue;
+        };
+        record.checks.push(name.to_string());
+        let outcome = run_one_command_with(&worktree, name, command, timeout, paths, |pgid| {
+            job.pgid = Some(pgid);
+            let _ = write_json(&job_file, &job);
+        });
+        let (passed, log) = match outcome {
+            Ok((passed, _, _, log)) => (passed, log),
+            Err(error) => (false, format!("{error:#}\n")),
+        };
+        if !passed {
+            let log_path = gates_dir(paths, instance, ticket).join(format!("{head}-{name}.log"));
+            write_text(&log_path, &log)?;
+            record.passed = false;
+            record.failed_check = Some(name.to_string());
+            record.log = Some(log_path.display().to_string());
+            break;
+        }
+    }
+    record.at = now_iso();
+    let _ = branch::git_output(repo, &["worktree", "remove", "--force", &worktree_arg]);
+    let _ = fs::remove_dir_all(&worktree);
+    let _ = fs::remove_file(&job_file);
+    Ok(record)
+}

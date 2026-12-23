@@ -1,0 +1,322 @@
+//! Run records: one file per claim of a queue item.
+//!
+//! A run is the factory's own account of an attempt: who claimed which item,
+//! at which branch head, when it last showed life, and how it ended. The
+//! queue item names its current run (`QueueItem::run`); that name is the
+//! fencing token, so a run the watchdog took back cannot close the item that
+//! a newer run now holds. Attempt caps count runs, not the `attempts` map an
+//! agent writes into `status.json`.
+
+use crate::branch;
+use crate::queue::QueueItem;
+use crate::state::FactoryPaths;
+use crate::tickets;
+use crate::util::{is_safe_name, now_iso, read_json, write_json};
+use anyhow::{bail, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Run {
+    pub id: String,
+    pub item: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The claimant (canonical seat address).
+    pub seat: String,
+    /// The tmux session doing the work: the seat's own session, or a per-run
+    /// session the dispatcher started for this run alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub per_run: bool,
+    pub started_at: String,
+    pub heartbeat_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// Ticket branch head when the run started (`None`: no branch yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_sha: Option<String>,
+    /// The ticket's `answers_recorded` when the run started. Attempts count
+    /// only runs that saw the latest answer: a new answer resets the count.
+    #[serde(default)]
+    pub answers_seen: u32,
+    /// The dispatcher stopped this run's per-run session after it ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub session_closed: bool,
+    /// For a per-run session: `ready` once its prompt came up, `unconfirmed`,
+    /// or `failed: <why>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup: Option<String>,
+}
+
+impl Run {
+    pub fn is_open(&self) -> bool {
+        self.ended_at.is_none()
+    }
+
+    /// The latest sign of life: start or heartbeat.
+    pub fn last_seen(&self) -> Option<DateTime<Utc>> {
+        [&self.started_at, &self.heartbeat_at]
+            .into_iter()
+            .filter_map(|value| DateTime::parse_from_rfc3339(value).ok())
+            .map(|time| time.with_timezone(&Utc))
+            .max()
+    }
+}
+
+pub fn runs_dir(paths: &FactoryPaths, instance: &str) -> PathBuf {
+    paths.instance_dir(instance).join("runs")
+}
+
+fn run_path(paths: &FactoryPaths, instance: &str, id: &str) -> Result<PathBuf> {
+    if !is_safe_name(id) {
+        bail!("invalid run id '{id}'");
+    }
+    Ok(runs_dir(paths, instance).join(format!("{id}.json")))
+}
+
+/// The id a claim of `item` gets: the item id and the claim count, so every
+/// claim (including a resume after a block) is its own run.
+pub fn next_run_id(item: &QueueItem) -> String {
+    let claims = item
+        .history
+        .iter()
+        .filter(|event| event.to == "claimed")
+        .count();
+    format!("{}-r{}", item.id, claims + 1)
+}
+
+pub fn load(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> {
+    read_json(&run_path(paths, instance, id)?)
+}
+
+pub fn save(paths: &FactoryPaths, instance: &str, run: &Run) -> Result<()> {
+    write_json(&run_path(paths, instance, &run.id)?, run)
+}
+
+pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
+    let mut runs: Vec<Run> = fs::read_dir(runs_dir(paths, instance))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| read_json::<Run>(&entry.path()).ok())
+        .collect();
+    let claim_number = |run: &Run| {
+        run.id
+            .rsplit_once("-r")
+            .and_then(|(_, n)| n.parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+    runs.sort_by(|left, right| {
+        (&left.started_at, &left.item, claim_number(left)).cmp(&(
+            &right.started_at,
+            &right.item,
+            claim_number(right),
+        ))
+    });
+    runs
+}
+
+fn ticket_repo(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<(PathBuf, u32)> {
+    let ticket = tickets::load_ticket(paths, instance, ticket).ok()?;
+    Some((PathBuf::from(&ticket.repo), ticket.answers_recorded))
+}
+
+fn head_of(repo: &Path, ticket: &str) -> Option<String> {
+    branch::ticket_head(repo, ticket)
+}
+
+/// Record the start of the run a claim just created (`item.run`).
+pub fn begin(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    session: Option<String>,
+) -> Result<Run> {
+    let Some(id) = item.run.clone() else {
+        bail!("queue item '{}' has no run", item.id);
+    };
+    let (start_sha, answers_seen) = match item
+        .ticket
+        .as_deref()
+        .and_then(|ticket| ticket_repo(paths, instance, ticket).map(|found| (ticket, found)))
+    {
+        // What the packet delivered, not what has been recorded since.
+        Some((ticket, (repo, answers))) => (
+            head_of(&repo, ticket),
+            item.answers_delivered.unwrap_or(answers),
+        ),
+        None => (None, 0),
+    };
+    // A dispatcher launch passes the session it is about to start.
+    let per_run = session.is_some();
+    let now = now_iso();
+    let run = Run {
+        id,
+        item: item.id.clone(),
+        ticket: item.ticket.clone(),
+        phase: item.phase.clone(),
+        seat: item.claimed_by.clone().unwrap_or_default(),
+        session,
+        per_run,
+        started_at: now.clone(),
+        heartbeat_at: now,
+        ended_at: None,
+        outcome: None,
+        start_sha,
+        end_sha: None,
+        answers_seen,
+        session_closed: false,
+        startup: None,
+    };
+    save(paths, instance, &run)?;
+    Ok(run)
+}
+
+/// Mark a run alive now.
+pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> {
+    let mut run = load(paths, instance, id)?;
+    if !run.is_open() {
+        bail!(
+            "run '{id}' already ended ({})",
+            run.outcome.as_deref().unwrap_or("closed")
+        );
+    }
+    run.heartbeat_at = now_iso();
+    save(paths, instance, &run)?;
+    Ok(run)
+}
+
+/// Close a run with an outcome word (`done`, `failed`, `blocked`, `handoff`,
+/// `stalled`). The branch head at the end is recorded for scope checks.
+pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Result<()> {
+    let Ok(mut run) = load(paths, instance, id) else {
+        return Ok(());
+    };
+    if !run.is_open() {
+        return Ok(());
+    }
+    run.ended_at = Some(now_iso());
+    run.outcome = Some(outcome.to_string());
+    if let Some(ticket) = run.ticket.as_deref() {
+        if let Some((repo, _)) = ticket_repo(paths, instance, ticket) {
+            run.end_sha = head_of(&repo, ticket);
+        }
+    }
+    save(paths, instance, &run)
+}
+
+/// Supervised starts of `phase` for `ticket` since the latest answer. A run
+/// whose session never started is not an attempt.
+pub fn attempts(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers_recorded: u32,
+) -> u32 {
+    list(paths, instance)
+        .iter()
+        .filter(|run| {
+            run.ticket.as_deref() == Some(ticket)
+                && run.phase.as_deref() == Some(phase)
+                && run.answers_seen >= answers_recorded
+                && run.outcome.as_deref() != Some("launch-failed")
+        })
+        .count() as u32
+}
+
+/// The most recent run of `phase` for `ticket`, open or closed.
+pub fn latest(paths: &FactoryPaths, instance: &str, ticket: &str, phase: &str) -> Option<Run> {
+    list(paths, instance)
+        .into_iter()
+        .rfind(|run| run.ticket.as_deref() == Some(ticket) && run.phase.as_deref() == Some(phase))
+}
+
+/// Renew the runs a seat holds: the run of `item`, or of every item the
+/// seat has claimed. A seat may renew only its own claims. A per-run
+/// process (`FACTORY_RUN` set) renews its own run and nothing else. The
+/// queue lock is held so a take-back cannot interleave with the renewal.
+pub fn heartbeat_held(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: Option<&str>,
+    seat: Option<&str>,
+) -> Result<Vec<Run>> {
+    let seat = seat
+        .map(str::to_string)
+        .or_else(|| std::env::var("FACTORY_SEAT").ok())
+        .filter(|seat| !seat.trim().is_empty());
+    let state = crate::state::load_instance(paths, instance)?;
+    let seat = match seat {
+        Some(seat) => Some(crate::state::resolve_destination(&state, &seat)?.address()),
+        None => None,
+    };
+    // A seat process renews only its own claims.
+    if let Some(caller) = std::env::var("FACTORY_SEAT")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
+        let caller = crate::state::resolve_destination(&state, &caller)?.address();
+        if seat.as_deref() != Some(caller.as_str()) {
+            bail!("seat {caller} can renew only its own runs");
+        }
+    }
+    let own_run = std::env::var("FACTORY_RUN")
+        .ok()
+        .filter(|run| !run.trim().is_empty());
+    let _lock = crate::queue::lock_queue(paths, instance)?;
+    let items = crate::queue::load_all_items(paths, instance)?;
+    let mut renewed = Vec::new();
+    if let Some(own) = own_run.as_deref() {
+        let Some(held) = items.iter().find(|queued| {
+            queued.status == crate::queue::QueueStatus::Claimed
+                && queued.run.as_deref() == Some(own)
+                && item.is_none_or(|wanted| queued.id == wanted)
+        }) else {
+            bail!("run '{own}' no longer holds an item; stop work");
+        };
+        if seat.is_some() && held.claimed_by != seat {
+            bail!("run '{own}' belongs to another seat");
+        }
+        renewed.push(heartbeat(paths, instance, own)?);
+        return Ok(renewed);
+    }
+    for queued in items.iter().filter(|queued| {
+        queued.status == crate::queue::QueueStatus::Claimed
+            && item.is_none_or(|wanted| queued.id == wanted)
+    }) {
+        if seat.is_some() && queued.claimed_by != seat {
+            if item.is_some() {
+                bail!(
+                    "item '{}' is held by {}, not the calling seat",
+                    queued.id,
+                    queued.claimed_by.as_deref().unwrap_or("nobody")
+                );
+            }
+            continue;
+        }
+        if seat.is_none() && item.is_none() {
+            bail!("name an item or a seat (FACTORY_SEAT is not set)");
+        }
+        if let Some(run) = &queued.run {
+            renewed.push(heartbeat(paths, instance, run)?);
+        }
+    }
+    if let Some(wanted) = item {
+        if renewed.is_empty() && !items.iter().any(|queued| queued.id == wanted) {
+            bail!("queue item '{wanted}' not found");
+        }
+    }
+    Ok(renewed)
+}

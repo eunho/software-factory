@@ -63,6 +63,37 @@ fn tool_version(program: &str, args: &[&str]) -> Option<String> {
     }
 }
 
+/// YOLO seats and the factory gate run with the factory user's authority
+/// unless `isolation.wrapper` puts them behind a separate user, container,
+/// or sandbox.
+fn check_isolation(paths: &FactoryPaths, report: &mut CheckReport) {
+    let wrapper = paths
+        .load_config()
+        .map(|config| config.isolation.wrapper)
+        .unwrap_or_default();
+    if !wrapper.is_empty() {
+        report.push(
+            "isolation",
+            "ok",
+            format!(
+                "seats, runs, and the gate run under `{}`",
+                wrapper.join(" ")
+            ),
+        );
+    } else if crate::yolo::yolo_enabled() {
+        report.push(
+            "isolation",
+            "warn",
+            format!(
+                "YOLO is on and no isolation.wrapper is set in {}: agents and the gate run with your user's full authority",
+                paths.config_file().display()
+            ),
+        );
+    } else {
+        report.push("isolation", "ok", "YOLO is off; no wrapper set");
+    }
+}
+
 fn check_tools(report: &mut CheckReport) {
     match tool_version("git", &["--version"]) {
         Some(version) => report.push("git", "ok", version),
@@ -103,6 +134,11 @@ fn check_tools(report: &mut CheckReport) {
 }
 
 fn check_home(paths: &FactoryPaths, report: &mut CheckReport, dry_run: bool) {
+    check_home_with(paths, report, dry_run, false)
+}
+
+/// `read_only`: inspect the home without creating anything (`doctor`).
+fn check_home_with(paths: &FactoryPaths, report: &mut CheckReport, dry_run: bool, read_only: bool) {
     if dry_run {
         report.push(
             "home",
@@ -111,13 +147,28 @@ fn check_home(paths: &FactoryPaths, report: &mut CheckReport, dry_run: bool) {
         );
         return;
     }
-    match paths.ensure_dirs() {
-        Ok(()) => report.push(
-            "home",
-            "ok",
-            format!("{} is writable", paths.home.display()),
-        ),
-        Err(error) => report.push("home", "fail", format!("cannot use home: {error}")),
+    if read_only {
+        if paths.home.is_dir() {
+            report.push("home", "ok", format!("{} exists", paths.home.display()));
+        } else {
+            report.push(
+                "home",
+                "warn",
+                format!(
+                    "{} does not exist yet; run `factory setup`",
+                    paths.home.display()
+                ),
+            );
+        }
+    } else {
+        match paths.ensure_dirs() {
+            Ok(()) => report.push(
+                "home",
+                "ok",
+                format!("{} is writable", paths.home.display()),
+            ),
+            Err(error) => report.push("home", "fail", format!("cannot use home: {error}")),
+        }
     }
     if paths.config_file().exists() {
         match paths.load_config() {
@@ -256,11 +307,13 @@ pub fn setup(paths: &FactoryPaths, dry_run: bool) -> Result<CheckReport> {
 }
 
 pub fn doctor(paths: &FactoryPaths, strict: bool) -> Result<CheckReport> {
+    // Doctor only reads: it creates no directories and installs no skills.
     let mut report = CheckReport::new("doctor");
-    check_home(paths, &mut report, false);
+    check_home_with(paths, &mut report, false, true);
     check_bundled_specs(paths, &mut report);
     check_skills_installed(paths, &mut report);
     check_tools(&mut report);
+    check_isolation(paths, &mut report);
     let has_warning = report.items.iter().any(|item| item.status == "warn");
     if strict && has_warning {
         report.ok = false;
