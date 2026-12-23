@@ -1709,6 +1709,120 @@ pub fn route_for_ticket(
     Ok((ticket, route, parsed))
 }
 
+/// `factory ship-check`: gate the pushed head as the factory does and, when
+/// everything holds, clear it for merging. Ship runs it after syncing and
+/// before merging, inside its own run.
+pub fn ship_check(
+    paths: &FactoryPaths,
+    instance: &str,
+    reference: &str,
+) -> Result<crate::proof::Clearance> {
+    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    let set = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
+    if set("FACTORY_SEAT").is_some() {
+        let holds = set("FACTORY_RUN")
+            .and_then(|run| crate::runs::load(paths, instance, &run).ok())
+            .is_some_and(|run| {
+                run.is_open()
+                    && run.ticket.as_deref() == Some(ticket.id.as_str())
+                    && run.phase.as_deref() == Some("ship")
+            });
+        if !holds {
+            bail!(
+                "only the ship run of {} may clear it; pass `--run <run>`",
+                ticket.reference()
+            );
+        }
+    }
+    let head = pushed_head(&ticket)?;
+    let repo = PathBuf::from(&ticket.repo);
+    let config = ticket_config(&ticket)?;
+    if crate::gate::state_for(paths, instance, &repo, &ticket.id, &head, &config)
+        == crate::gate::GateState::Pending
+    {
+        // The gate can outlast the lease; this process is the sign of life.
+        let (done, stop) = std::sync::mpsc::channel::<()>();
+        let result = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                while stop.recv_timeout(std::time::Duration::from_secs(60))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                {
+                    let _ = crate::runs::heartbeat_held(paths, instance, None, None);
+                }
+            });
+            let result = crate::gate::run_job(paths, instance, &ticket.id, &head);
+            drop(done);
+            result
+        });
+        result?;
+    }
+    // Decide from what is pushed now, not from before the gate ran.
+    let _lock = tickets::lock_ticket(paths, instance, reference)?;
+    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    let head = pushed_head(&ticket)?;
+    let config = ticket_config(&ticket)?;
+    let status = read_ticket_status(&repo, &config.artifact_dir, &ticket.id, false)
+        .raw
+        .and_then(|raw| serde_json::from_str::<Status>(&raw).ok());
+    crate::proof::clear_for_merge(&crate::proof::Facts {
+        paths,
+        instance,
+        ticket: &ticket,
+        repo: &repo,
+        config: &config,
+        status: status.as_ref(),
+        head: Some(&head),
+    })
+}
+
+/// The ticket branch's head on the remote, with its base refreshed.
+fn pushed_head(ticket: &Ticket) -> Result<String> {
+    if !refresh_ticket_base(ticket)? {
+        bail!("the base branch could not be fetched");
+    }
+    let config = ticket_config(ticket)?;
+    let status = read_ticket_status(
+        Path::new(&ticket.repo),
+        &config.artifact_dir,
+        &ticket.id,
+        true,
+    );
+    if status.unavailable {
+        bail!("could not read {}", status.location);
+    }
+    status
+        .head
+        .with_context(|| format!("{} has no pushed branch", ticket.reference()))
+}
+
+/// Why the factory gate could not pass a ticket of `repo`, whatever its code:
+/// the policy the base branch holds is missing, unreadable, or empty.
+pub fn policy_problem(ticket: &Ticket) -> Option<String> {
+    let repo = Path::new(&ticket.repo);
+    crate::util::git_root(repo)?;
+    let base = ticket_base(ticket).ok()?;
+    let fix = format!("commit {CONFIG_RELATIVE} (`factory init` writes it) and push it to {base}");
+    match crate::gate::policy_at_base(repo, &base) {
+        Err(error) => Some(format!("{error:#}; {fix}")),
+        Ok(None) => Some(format!("{base} has no {CONFIG_RELATIVE}; {fix}")),
+        Ok(Some((policy, _))) => (!["typecheck", "lint", "test"].iter().any(|name| {
+            policy
+                .commands
+                .get(*name)
+                .is_some_and(|command| !command.trim().is_empty())
+        }))
+        .then(|| {
+            format!(
+                "{CONFIG_RELATIVE} on {base} names no typecheck, lint, or test command; add one and push it"
+            )
+        }),
+    }
+}
+
 pub fn answer_and_advance(
     paths: &FactoryPaths,
     instance: &str,
@@ -2832,6 +2946,29 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_history_is_never_an_answer() {
+        let (_paths, _instance, repo) = instance_fixture("history");
+        git(&repo, &["init", "--quiet"]);
+        for name in ["one", "two"] {
+            fs::write(repo.join(name), name).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "--quiet", "-m", name]);
+        }
+        let tip = branch::rev_parse(&repo, "HEAD").unwrap();
+        let first = branch::rev_parse(&repo, "HEAD^1").unwrap();
+        let gone = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(branch::landed_by(&repo, &tip, &tip), Ok(None));
+        assert_eq!(
+            branch::landed_by(&repo, &first, &tip),
+            Ok(Some(tip.clone()))
+        );
+        assert_eq!(branch::base_before(&repo, &first, &tip), Ok(first));
+        assert!(branch::ancestry(&repo, gone, &tip).is_err());
+        assert!(branch::landed_by(&repo, gone, &tip).is_err());
+        assert!(branch::base_before(&repo, gone, &tip).is_err());
+    }
+
+    #[test]
     fn a_gate_that_cannot_run_is_retried_a_few_times_then_goes_to_a_person() {
         let (paths, instance, repo) = instance_fixture("gate-errors");
         git(&repo, &["init", "--quiet"]);
@@ -2879,6 +3016,21 @@ mod tests {
             0
         );
         assert!(crate::gate::record_for(&paths, &instance, &ticket.id, head).is_none());
+        // A result under another policy does not hide this policy's errors.
+        let path = paths
+            .instance_dir(&instance)
+            .join("gates")
+            .join(&ticket.id)
+            .join(format!("{head}.json"));
+        let other = serde_json::json!({"ticket": ticket.id, "oid": head, "passed": true,
+                           "policy": "old", "policy_digest": "other", "checks": [], "at": ""});
+        write_json(&path, &other).unwrap();
+        for _ in 0..crate::gate::MAX_JOB_ERRORS {
+            assert!(crate::gate::run_job(&paths, &instance, &ticket.id, head).is_err());
+        }
+        let record = crate::gate::record_for(&paths, &instance, &ticket.id, head).unwrap();
+        assert_eq!(record.failed_check.as_deref(), Some("gate-error"));
+        crate::gate::clear_errors(&paths, &instance, &ticket.id);
         // Another process holding the gate lock is busy, not an error.
         let lock = crate::util::FileLock::acquire(
             &paths

@@ -23,16 +23,20 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    - verification and review verdicts, and the model families;
    - rollback plan;
    - follow-ups and "left for a person" (usually none).
-3. **Sync with the base branch.** Resolve conflicts without weakening earlier
-   criteria. Run the gate again after a sync. If the base moved enough to
-   change the plan, route to `plan`; if the failure is in the diff, route to
-   `build`. The verify and review verdicts cover the judged code plus a clean
-   merge of the base. After a conflict resolution or any other code edit they
-   do not: push, set `status: fail`, `next: verify`, and stop. Do not merge
-   first; the factory does not close merged code that was not judged.
-4. **Merge when authorized.** With `gates.merge: "auto"` (the factory default)
-   and every required check, verdict, and gate green, merge. Do not ask a
-   person to approve a clean merge.
+3. **Sync with the base branch.** Keep `status: running` until the merge is
+   done. Merge the base into the ticket branch, resolve conflicts without
+   weakening earlier criteria, and push. If the base moved enough to change
+   the plan, route to `plan`. The verify and review verdicts cover the judged
+   code plus a clean merge of the base. After a conflict resolution or any
+   other code edit they do not: set `status: fail`, `next: verify`, and stop.
+4. **Get the commit cleared, then merge it.** Run
+   `factory ship-check <ticket>` (with `--run <run>` unless `FACTORY_RUN` is
+   set). It gates the pushed head as the factory does and can take as long as
+   the checks; if your tool stops waiting, run it again. When it refuses, do
+   what it says: merge the base again, or push `status: fail` with the `next`
+   it names and stop. Never merge without the clearance. With
+   `gates.merge: "auto"` (the factory default) merge the cleared commit right
+   away; do not ask a person to approve a clean merge.
 5. **Hold only for a real reason.** Missing approval, required check that cannot
    run, unresolved risk, or a merge only a person can perform: set `blocked`,
    `next: human`, and write the exact question and recommendation. Never wait
@@ -41,24 +45,25 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    Put them in `ship.md`. Do not start them in this cycle.
 7. **Finish.** On a merged pull request set `status: pass`, `next: done`, and
    `merged_sha` to the merge commit on the base branch. The factory closes the
-   ticket only when its gate is green on the head, both verdicts cover it, and
+   ticket only when its gate is green on the head, ship-check cleared it, and
    its code is on the base: the branch was merged as it is, or `merged_sha` is
    a base commit made after the branch forked with the same content on every
    path the branch changed. Merge the gated head; do not change code in the
-   merge. Clean up the worktree and
-   local branch per `factory-git`. Never set the ticket state `done` yourself.
+   merge. Keep the remote ticket branch until the factory closes the ticket: it
+   holds the final status. Clean up the worktree and local branch per
+   `factory-git`. Never set the ticket state `done` yourself.
 
 ## Artifact
 
 Write `docs/sdlc/<ticket-id>/ship.md`: pull request URL, checks, merge result,
 rollback plan, follow-ups, and what remains for a person. Set `status.json`.
-Commit and push `ship.md` and `status.json` before the merge when possible;
-after merge, complete the queue item and run `factory advance <ticket>` so the
+Push `ship.md` as you go, but push the final `status.json` only after the
+merge. Then complete the queue item and run `factory advance <ticket>` so the
 factory can close it.
 
 ## Red flags
 
-- Merging with an open blocker or a red gate.
+- Merging with an open blocker or a red gate, or without a clearance.
 - A conflict resolved by dropping the other side without a check.
 - A follow-up hidden in prose instead of filed.
 - A human gate invented for a clean merge.

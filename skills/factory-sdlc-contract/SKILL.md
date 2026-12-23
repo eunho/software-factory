@@ -29,9 +29,10 @@ not prose.
 
 1. **Resolve the ticket and branch.** Fetch first and bring the local branch
    level with `origin/<ticket-id>`. Use a worktree per `factory-git`.
-2. **Read config** at `docs/sdlc/config.json` on the base branch. A missing
-   config is written on the ticket branch from detection and listed as a
-   follow-up. A run never changes `gates` or `limits`.
+2. **Read config** at `docs/sdlc/config.json` on the base branch. The factory
+   gate reads it only there, so a missing config blocks the ticket: ask for it
+   to be committed to the base branch instead of writing one on the ticket
+   branch. A run never changes `gates` or `limits`.
 3. **Read state.** `status.json`, phase artifacts, `answers.md`, comments
    newer than the last run, and every answer file the task packet lists (the
    factory's answer inbox, outside the repository). Copy the answers you use
@@ -59,8 +60,9 @@ not prose.
 7. **Write outputs.** Artifact, `decisions.tsv` rows, and final `status.json`.
    Commit as `chore(sdlc): <phase> <ticket-id>` and push. The run is not done
    until the push succeeds. No remote: the single worktree is the truth.
-8. **Hand off.** Complete the queue item (you must hold its claim), update the
-   ticket label or local state, and run `factory advance <ticket>`. End with
+8. **Hand off.** While you still hold the claim, set the tracker label or, in
+   triage, the local ticket state. Then complete the queue item and run
+   `factory advance <ticket>`, which sets every other local state. End with
    one line: `<phase> <status> - <artifact path>`. A per-run session ends
    here.
 
@@ -162,7 +164,10 @@ The router also checks evidence before it moves a ticket:
 - **Verdicts.** Ship starts, and closes, only on code that a verify and a
   review pass cover: what they judged plus at most a clean merge of the base.
   Otherwise the ticket goes back to verify.
-- **Closure.** `done` from ship needs a green factory gate and both verdicts
+- **Clearance.** Ship merges only a commit `factory ship-check <ticket>`
+  cleared: synced with the base, gated by the factory, covered by both
+  verdicts. Code that was merged without it does not close the ticket.
+- **Closure.** `done` from ship needs a green factory gate and the clearance
   on the head, and the head's code on the base branch: the head merged as it
   is, or `merged_sha` a base
   commit after the fork with the same content on the branch's changed paths.

@@ -250,17 +250,25 @@ pub fn run_job(
             Ok(record)
         }
         Err(error) if is_safe_name(ticket) && is_safe_name(head) => {
-            let count = job_errors(paths, instance, ticket, head) + 1;
+            let digest = crate::tickets::load_ticket(paths, instance, ticket)
+                .ok()
+                .and_then(|loaded| crate::sdlc::ticket_config(&loaded).ok())
+                .map(|config| policy_digest(&config))
+                .unwrap_or_default();
+            // Tries count per policy: another policy is another job.
             let path = errors_path(paths, instance, ticket, head);
-            let _ = fs::create_dir_all(gates_dir(paths, instance, ticket));
-            let _ = write_text(&path, &format!("{count}\n{error:#}\n"));
-            // A result recorded meanwhile stands.
-            if count >= MAX_JOB_ERRORS && record_for(paths, instance, ticket, head).is_none() {
-                let digest = crate::tickets::load_ticket(paths, instance, ticket)
-                    .ok()
-                    .and_then(|loaded| crate::sdlc::ticket_config(&loaded).ok())
-                    .map(|config| policy_digest(&config))
-                    .unwrap_or_default();
+            let earlier = fs::read_to_string(&path)
+                .is_ok_and(|text| text.lines().nth(1) == Some(digest.as_str()));
+            let count = if earlier {
+                job_errors(paths, instance, ticket, head) + 1
+            } else {
+                1
+            };
+            let _ = write_text(&path, &format!("{count}\n{digest}\n{error:#}\n"));
+            // A result under this policy stands; one under another does not.
+            let settled = record_for(paths, instance, ticket, head)
+                .is_some_and(|record| record.policy_digest == digest);
+            if count >= MAX_JOB_ERRORS && !settled {
                 let record = GateRecord {
                     ticket: ticket.to_string(),
                     oid: head.to_string(),
@@ -498,7 +506,13 @@ fn run_in_worktree(
         });
         let (passed, log) = match outcome {
             Ok((passed, _, _, log)) => (passed, log),
-            Err(error) => (false, format!("{error:#}\n")),
+            Err(error) => {
+                // The check never ran: an error to retry, not a red result.
+                let _ = branch::git_output(repo, &["worktree", "remove", "--force", &worktree_arg]);
+                let _ = fs::remove_dir_all(&worktree);
+                let _ = fs::remove_file(&job_file);
+                return Err(error.context(format!("could not run {name}")));
+            }
         };
         if !passed {
             let log_path = gates_dir(paths, instance, ticket).join(format!("{head}-{name}.log"));

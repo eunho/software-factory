@@ -19,6 +19,8 @@ contract in `factory-sdlc-contract`.
 
 Write `docs/sdlc/<id>/ticket.md` (the quoted ticket and triage brief). Set the
 state and category with `factory ticket category <ticket> bug|enhancement` and
-`factory ticket state <ticket> ready-for-agent` (or `needs-info`,
-`ready-for-human`, `wontfix`). Complete your queue item, then run
+`factory --run <run> ticket state <ticket> ready-for-agent` (or `needs-info`,
+`ready-for-human`, `wontfix`), where `<run>` is what `factory queue claim`
+printed. Do this before completing the item: the claim is what allows it.
+Then complete it with `factory queue complete <id> --run <run>` and run
 `factory advance <ticket>`.

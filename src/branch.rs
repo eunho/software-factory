@@ -418,9 +418,23 @@ pub fn merge_tree(repo: &Path, base: &str, ours: &str, theirs: &str) -> Option<S
     (!tree.is_empty()).then_some(tree)
 }
 
+/// Whether `ancestor` is reachable from `descendant`; an error when git
+/// could not tell, which is not a "no".
+pub fn ancestry(repo: &Path, ancestor: &str, descendant: &str) -> Result<bool, String> {
+    match git_run(repo, &["merge-base", "--is-ancestor", ancestor, descendant]) {
+        Some((0, _)) => Ok(true),
+        Some((1, _)) => Ok(false),
+        _ => Err("git could not read the history".to_string()),
+    }
+}
+
 /// The commit that brought `commit` onto the base's first-parent line (its
-/// merge, or its direct child there). `None`: nothing after it contains it.
-pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Option<String> {
+/// merge, or its direct child there). `None`: `commit` is the base head.
+/// The base must contain `commit`; anything unreadable is an error.
+pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Result<Option<String>, String> {
+    if commit == base_head {
+        return Ok(None);
+    }
     let listed = git_output(
         repo,
         &[
@@ -430,22 +444,35 @@ pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Option<String> {
             &format!("^{commit}"),
         ],
     )
-    .map(text)?;
-    let line: Vec<&str> = listed.lines().collect();
+    .map(text)
+    .ok_or_else(|| "git could not list the base's history".to_string())?;
     // Newest first: every commit from the landing on contains `commit`.
-    let landed = line.partition_point(|newer| is_ancestor(repo, commit, newer));
-    landed.checked_sub(1).map(|index| line[index].to_string())
+    let line: Vec<&str> = listed.lines().collect();
+    let (mut contains, mut lacks) = (0, line.len());
+    while contains < lacks {
+        let middle = (contains + lacks) / 2;
+        if ancestry(repo, commit, line[middle])? {
+            contains = middle + 1;
+        } else {
+            lacks = middle;
+        }
+    }
+    match contains.checked_sub(1) {
+        Some(index) => Ok(Some(line[index].to_string())),
+        None => Err("the base does not contain the commit".to_string()),
+    }
 }
 
 /// The base as it was before `commit` landed on it: `base_head` when it has
 /// not landed, `commit` itself when it lies on the base's own line.
-pub fn base_before(repo: &Path, commit: &str, base_head: &str) -> Option<String> {
-    if !is_ancestor(repo, commit, base_head) {
-        return Some(base_head.to_string());
+pub fn base_before(repo: &Path, commit: &str, base_head: &str) -> Result<String, String> {
+    if !ancestry(repo, commit, base_head)? {
+        return Ok(base_head.to_string());
     }
-    match landed_by(repo, commit, base_head) {
-        Some(landing) => rev_parse(repo, &format!("{landing}^1")),
-        None => Some(commit.to_string()),
+    match landed_by(repo, commit, base_head)? {
+        Some(landing) => rev_parse(repo, &format!("{landing}^1"))
+            .ok_or_else(|| "git could not read the landing's parent".to_string()),
+        None => Ok(commit.to_string()),
     }
 }
 
@@ -453,11 +480,6 @@ pub fn merge_base(repo: &Path, left: &str, right: &str) -> Option<String> {
     git_output(repo, &["merge-base", left, right])
         .map(text)
         .filter(|oid| !oid.is_empty())
-}
-
-/// True when `ancestor` is reachable from `descendant`.
-pub fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> bool {
-    git_output(repo, &["merge-base", "--is-ancestor", ancestor, descendant]).is_some()
 }
 
 /// True when two commits hold the same tree outside `excluded` (a ticket's

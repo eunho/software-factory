@@ -483,13 +483,15 @@ fn a_ticket_runs_the_whole_cycle_through_the_factory_gate_and_closure() {
     });
     assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
 
-    // ship claims done without merging: no closure proof, a person is asked.
-    cycle.seat_run("delivery-ship@demo", |work| {
-        status(
-            work,
-            json!({"ticket": "t-1", "answers_consumed": 1, "phase": "ship", "status": "pass", "next": "done"}),
-        );
-    });
+    // ship is cleared but claims done without merging: no closure proof, a
+    // person is asked.
+    ship(
+        &cycle,
+        json!({"ticket": "t-1", "answers_consumed": 1, "phase": "ship", "status": "running"}),
+        |_| {},
+        |_| String::new(),
+        |_| json!({"ticket": "t-1", "answers_consumed": 1, "phase": "ship", "status": "pass", "next": "done"}),
+    );
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     let shown = cycle.json(None, &["ticket", "show", "T-1"]);
@@ -757,6 +759,46 @@ fn merge_ticket(work: &Path, extra: &[&str]) -> String {
     git(work, &["rev-parse", "HEAD"])
 }
 
+/// Ship's run as the skill describes it: publish running, `prepare` (sync),
+/// push, ship-check, `merge`, then the final status naming the merge.
+fn ship(
+    cycle: &Cycle,
+    running: Value,
+    prepare: impl FnOnce(&Path),
+    merge: impl FnOnce(&Path) -> String,
+    done: impl FnOnce(&str) -> Value,
+) {
+    let seat = "delivery-ship@demo";
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/t-1"]);
+    prepare(&work);
+    status(&work, running);
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "start ship"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    cycle.ok(Some(seat), &["--run", &run, "ship-check", "T-1"]);
+    let merged = merge(&work);
+    // A tick between the merge and the final status asks nobody.
+    let report = cycle.tick();
+    assert!(queued_phase(&report).is_empty(), "{report}");
+    git(&work, &["checkout", "--quiet", "t-1"]);
+    status(&work, done(&merged));
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "ship"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+}
+
+fn shipping() -> Value {
+    json!({"ticket": "t-1", "phase": "ship", "status": "running"})
+}
+
 fn shipped(merged: &str) -> Value {
     json!({"ticket": "t-1", "phase": "ship", "status": "pass", "next": "done", "merged_sha": merged})
 }
@@ -788,7 +830,7 @@ fn closing_needs_the_gated_code_on_the_base_branch() {
     let seed = git(&cycle.work(), &["rev-parse", "origin/main"]);
     // A status that claims a finished ship, naming a base commit from
     // before the branch existed as the merge.
-    cycle.seat_run("delivery-ship@demo", |work| status(work, shipped(&seed)));
+    ship(&cycle, shipping(), |_| {}, |_| seed.clone(), shipped);
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     let route = cycle.json(None, &["route", "T-1"]);
@@ -1406,7 +1448,7 @@ fn unjudged_code_cannot_close_even_when_it_was_merged() {
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     assert!(
-        routed(&cycle).contains("no verify pass covers"),
+        routed(&cycle).contains("never cleared for merging"),
         "{}",
         routed(&cycle)
     );
@@ -1419,15 +1461,96 @@ fn a_clean_base_sync_ships_without_a_second_verdict() {
         write(work, "src/feature.rs", "pub fn feature() {}\n")
     });
     push_main(&cycle, "src/other.rs", "pub fn other() {}\n");
-    cycle.seat_run("delivery-ship@demo", |work| {
+    let sync = |work: &Path| {
         git(work, &["merge", "--quiet", "--no-edit", "origin/main"]);
-        git(work, &["push", "--quiet", "origin", "t-1"]);
-        let merged = merge_ticket(work, &[]);
-        git(work, &["checkout", "--quiet", "t-1"]);
-        status(work, shipped(&merged));
-    });
+    };
+    ship(
+        &cycle,
+        shipping(),
+        sync,
+        |work| merge_ticket(work, &[]),
+        shipped,
+    );
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["done:"], "{report}");
+
+    // The same when main is fast-forwarded to the synced branch.
+    let cycle = Cycle::new("sync-ff", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Sync ff", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    push_main(&cycle, "src/other.rs", "pub fn other() {}\n");
+    let forward = |work: &Path| {
+        git(work, &["push", "--quiet", "origin", "t-1:main"]);
+        git(work, &["rev-parse", "HEAD"])
+    };
+    ship(&cycle, shipping(), sync, forward, shipped);
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["done:"], "{report}");
+}
+
+#[test]
+fn ship_merges_only_what_the_factory_gate_cleared() {
+    let cycle = Cycle::new("clear", json!({"commands": {"test": "! test -f BROKEN"}}));
+    to_ship(&cycle, "Clear", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    push_main(&cycle, "BROKEN", "the base breaks the checks\n");
+    let seat = "delivery-ship@demo";
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let check = |seat: &str, run: &str| {
+        let output = cycle.run(Some(seat), &["--run", run, "ship-check", "T-1"]);
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let work = cycle.work();
+    let push = || {
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "--quiet", "--allow-empty", "-m", "ship"]);
+        git(&work, &["push", "--quiet", "origin", "t-1"]);
+    };
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/t-1"]);
+    status(&work, shipping());
+    push();
+    // Only the ship run may ask, and only once the base is merged in.
+    assert!(check("delivery-build@demo", &run.replace("r1", "r9"))
+        .1
+        .contains("only the ship run"));
+    let (ok, why) = check(seat, &run);
+    assert!(!ok && why.contains("main moved"), "{why}");
+    // The synced code fails the factory gate before anything is merged.
+    git(&work, &["merge", "--quiet", "--no-edit", "origin/main"]);
+    push();
+    let (ok, why) = check(seat, &run);
+    assert!(!ok && why.contains("gate is red"), "{why}");
+    // Fixing it in ship is new code: green, but nobody judged it.
+    git(&work, &["rm", "--quiet", "BROKEN"]);
+    push();
+    let (ok, why) = check(seat, &run);
+    assert!(!ok && why.contains("no verify pass covers"), "{why}");
+}
+
+#[test]
+fn intake_warns_when_the_base_has_no_usable_policy() {
+    let cycle = Cycle::new("warn", json!({"commands": {}}));
+    let repo = cycle.repo().display().to_string();
+    let filed = cycle.json(None, &["add", "Warn", "--repo", &repo]);
+    let warning = filed["warning"].as_str().unwrap();
+    assert!(
+        warning.contains("names no typecheck, lint, or test"),
+        "{warning}"
+    );
+    let policy = json!({"commands": {"test": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let filed = cycle.json(None, &["add", "Fine", "--repo", &repo]);
+    assert!(filed["warning"].is_null(), "{filed}");
 }
 
 #[test]
@@ -1436,11 +1559,13 @@ fn a_merge_that_drops_the_ticket_closes_nothing() {
     to_ship(&cycle, "Dropped", |work| {
         write(work, "src/feature.rs", "pub fn feature() {}\n")
     });
-    cycle.seat_run("delivery-ship@demo", |work| {
-        let merged = merge_ticket(work, &["-s", "ours"]);
-        git(work, &["checkout", "--quiet", "t-1"]);
-        status(work, shipped(&merged));
-    });
+    ship(
+        &cycle,
+        shipping(),
+        |_| {},
+        |work| merge_ticket(work, &["-s", "ours"]),
+        shipped,
+    );
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     assert!(
@@ -1455,7 +1580,7 @@ fn an_artifact_only_ticket_still_needs_its_merge() {
     let cycle = Cycle::new("artifacts", json!({"commands": {"test": "true"}}));
     to_ship(&cycle, "Artifacts", |_| {});
     let seed = git(&cycle.work(), &["rev-parse", "origin/main"]);
-    cycle.seat_run("delivery-ship@demo", |work| status(work, shipped(&seed)));
+    ship(&cycle, shipping(), |_| {}, |_| seed.clone(), shipped);
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     assert!(routed(&cycle).contains("predates"), "{}", routed(&cycle));

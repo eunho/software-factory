@@ -615,6 +615,8 @@ Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 4. Creates one triage queue item for the seat with member/role `triage`, with
    summary `Triage T-1` and `body_file` pointing at the ticket file.
 5. Emits `ticket-created` with reference only.
+6. Warns (stderr, `warning` in JSON) when the base branch's gate policy is
+   missing, unreadable, or names no check.
 
 Triage seats set `category` and `state` with `factory ticket category` and
 `factory ticket state`; those commands clear the last route key so the next
@@ -802,10 +804,19 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   conflict resolution or a later edit is not covered. A missing verdict
   before ship routes to verify, with a `Factory route:` directive that makes
   verify due. Open `blocker`/`major` findings before ship → human.
+- **Clearance** (`factory ship-check <ticket>`, `sdlc::ship_check`). Ship asks
+  before it merges, inside its own run. The pushed head must contain the
+  current base head, keep ship's scope, have no open blocker or major
+  finding, pass the factory gate (run now, holding the lease with
+  heartbeats), and be covered by both verdicts. Everything is read again
+  under the ticket lock after the gate. The commit is then recorded in
+  `verdicts/<ticket>/cleared.json` (`oid`, `base`); a judge's fail removes it.
+  It is decided while the ticket is not yet on the base; a branch that
+  already landed is never cleared afterwards.
 - **Closure**, when the route is `done` from a status: `ticket` must match;
   no open `blocker`/`major` finding; no unread answer (`answers_recorded`
-  greater than `answers_consumed`). Ship closes only gated code that both
-  verdicts cover, once it is on the base branch (after fetching it; a failed
+  greater than `answers_consumed`). Ship closes only gated code that was
+  cleared, once it is on the base branch (after fetching it; a failed
   fetch with an `origin` is no proof). Either the ticket's commits landed
   there, nothing but its own artifacts came after, and the merge is the plain
   merge of them (one that drops or edits the change proves nothing); or
@@ -814,7 +825,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   directory, or, for an artifact-only ticket, on its artifacts (a squash or
   rebase merge). Define closes only with `split_into` listing ticket ids
   (strings) of tickets filed with `factory add --parent <this ticket>`.
-  Otherwise → human (`closure unproven: ...`).
+  Otherwise → human (`closure unproven: ...`), or `waiting` while the ship run
+  is still open. Git history that cannot be read is an error, never a "no".
 - **Attempts**: a phase route whose factory-counted runs since the latest
   answer reached `max_attempts` → human (`attempt-cap`), including a build
   that a red gate at closure asks for. A new answer resets
@@ -963,7 +975,8 @@ counted and the next tick asks again.
    record counts only under the policy it ran with, so a changed base
    policy runs the gate again.
 4. A job that errors before it can judge (worktree, git, or I/O failure) is
-   counted in `gates/<ticket>/<oid>.errors`; the dispatcher retries it on
+   counted in `gates/<ticket>/<oid>.errors`, per policy; a check
+   that could not be started is such an error too; the dispatcher retries it on
    later ticks, and the third error writes a red record with failed check
    `gate-error`, which goes to a person. A job that finishes clears the
    count. The board reports pending gates with their earlier errors.
@@ -1192,6 +1205,8 @@ another run).
 - `advance <ticket> [--force]`, `route <ticket>`
 - `answer <ticket> [--factory] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
+- `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
+  missing)
 - `init [path]`
 - `serve [--host H] [--port P] [--once]`
 - `daemon start|stop|status`
@@ -1278,7 +1293,8 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
   events; a session that never starts going to a person, whose answer
   resumes triage; queued work refused once its proof is gone or the remote
   cannot be read; a judge's edit found behind its retry; a base branch the
-  checkout cannot name; a run reporting only its own phase; ship refused without
+  checkout cannot name; ship cleared only when synced, green, and judged, for
+  merge commits and fast-forwards; a run reporting only its own phase; ship refused without
   verdicts on its code; merged but unjudged code, a merge that drops the
   change, and an unmerged artifact-only ticket all refused closure; and a
   clean base sync shipping without a second verdict.

@@ -120,6 +120,8 @@ once to check tools and install the bundled skills.
 cd /path/to/your/repository
 factory setup                        # tools, home, bundled skills
 factory init                         # writes docs/sdlc/config.json (never commits)
+git add docs/sdlc/config.json && git commit -m "Add factory policy" && git push
+                                     # the gate reads it on the base branch
 factory up --dry-run                 # inspect seats, commands, startup paths
 factory up                           # launch the team in tmux and start the dispatcher
 factory add "Export orders as CSV"   # file a local ticket, queue triage
@@ -217,7 +219,8 @@ a question and stops.
 5. Verify and review run fresh and on a different model family. They never edit
    product code; a phase that changes files outside its lane, or any
    `protected_paths` entry, goes to a person.
-6. Ship merges when `gates.merge` is `auto` (the default) and every check and
+6. Ship syncs with the base and runs `factory ship-check`: the factory gates
+   that exact commit and clears it, or says what is missing. It then merges when `gates.merge` is `auto` (the default) and every check and
    verdict is green, and records `merged_sha`. The factory closes the ticket
    only when the gated head's code is on the base branch. Define may instead
    split a ticket into children filed with `factory add --parent`.
@@ -267,6 +270,7 @@ The factory is built so a person mostly does not need to be there.
 | `factory advance <ticket> [--force]` | queue the next due seat |
 | `factory answer <ticket> "<text>"` | record an answer and resume |
 | `factory gate [ticket] [--dir DIR]` | run the deterministic gate |
+| `factory ship-check <ticket>` | gate the pushed branch and clear it for merging |
 | `factory init [path]` | write `docs/sdlc/config.json` |
 | `factory queue create\|list\|show\|claim\|complete\|block\|handoff\|transitions` | durable queue |
 | `factory serve [--once]` | read-only hub and dispatcher loop |

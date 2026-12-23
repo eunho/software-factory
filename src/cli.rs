@@ -162,6 +162,9 @@ pub enum Commands {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    /// Gate the pushed ticket branch and clear it for merging (ship runs this
+    /// after syncing with the base and before merging)
+    ShipCheck { ticket: String },
     /// Write docs/sdlc/config.json from detected repo commands (never commits)
     Init { path: Option<PathBuf> },
     /// Run the read-only hub and the ticket dispatcher loop
@@ -809,8 +812,13 @@ pub fn run(cli: Cli) -> Result<i32> {
                 parent.as_deref(),
             )?;
             let _ = supervise::nudge_item(&paths, &inst, &item.destination, &item.id);
+            // Say it now, not after the first build.
+            let warning = sdlc::policy_problem(&ticket);
+            if let Some(warning) = &warning {
+                eprintln!("warning: the factory gate cannot pass this ticket yet: {warning}");
+            }
             if json {
-                output_json(&json!({"ticket": ticket, "queue_item": item}))?;
+                output_json(&json!({"ticket": ticket, "queue_item": item, "warning": warning}))?;
             } else {
                 println!(
                     "filed {} -> {} for triage ({})",
@@ -924,6 +932,16 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
             Ok(if result.passed { 0 } else { 1 })
         }
+        Commands::ShipCheck { ticket } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            let clearance = sdlc::ship_check(&paths, &inst, &ticket)?;
+            if json {
+                output_json(&clearance)?;
+            } else {
+                println!("cleared {}: merge exactly this commit", clearance.oid);
+            }
+            Ok(0)
+        }
         Commands::Init { path } => {
             let repo = path.unwrap_or(std::env::current_dir()?);
             let result = sdlc::init_project(&repo)?;
@@ -942,6 +960,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                 for note in &result.notes {
                     println!("- {note}");
                 }
+                println!("- commit and push this file to the base branch: the factory gate reads it there, not from the checkout");
                 if !result.config.commands.is_empty() {
                     println!("commands:");
                     for (name, command) in &result.config.commands {
