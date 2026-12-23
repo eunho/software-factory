@@ -1,3 +1,4 @@
+use crate::branch;
 use crate::branch::read_ticket_status;
 #[cfg(test)]
 use crate::branch::{git_output, git_status_at};
@@ -121,14 +122,10 @@ pub fn read_config(repo: &Path) -> Result<ProjectConfig> {
 /// config gets the defaults; the gate fails closed on that.
 pub fn ticket_config(ticket: &Ticket) -> Result<ProjectConfig> {
     let repo = Path::new(&ticket.repo);
-    let checkout = read_config(repo)?;
     if crate::util::git_root(repo).is_none() {
-        return Ok(checkout);
+        return read_config(repo);
     }
-    let base = ticket
-        .base_branch
-        .clone()
-        .unwrap_or_else(|| checkout.base_branch.clone());
+    let base = ticket_base(ticket)?;
     let config = match crate::gate::policy_at_base(repo, &base)? {
         Some((config, _)) => config,
         None => ProjectConfig::default(),
@@ -137,6 +134,99 @@ pub fn ticket_config(ticket: &Ticket) -> Result<ProjectConfig> {
         base_branch: base,
         ..config
     })
+}
+
+fn ticket_base(ticket: &Ticket) -> Result<String> {
+    match &ticket.base_branch {
+        Some(base) => Ok(base.clone()),
+        None => trusted_base(Path::new(&ticket.repo)),
+    }
+}
+
+/// The base branch of a repository, from a source a seat working in the
+/// checkout does not control: the remote's default branch, or the
+/// `base_branch` its own config names. Without an `origin` (or without git)
+/// the checkout's config is all there is.
+pub fn trusted_base(repo: &Path) -> Result<String> {
+    let base = if crate::util::git_root(repo).is_some() && branch::has_origin(repo) {
+        let default = branch::default_branch(repo).with_context(|| {
+            format!(
+                "cannot tell the default branch of origin in {}; run `git remote set-head origin --auto` there",
+                repo.display()
+            )
+        })?;
+        if !branch::refresh_base(repo, &default) {
+            bail!(
+                "could not fetch {default} from origin in {}",
+                repo.display()
+            );
+        }
+        let head = branch::base_head(repo, &default)
+            .with_context(|| format!("origin has no branch '{default}'"))?;
+        match branch::show_at(repo, &head, CONFIG_RELATIVE) {
+            None => default,
+            Some(text) => serde_json::from_str::<serde_json::Value>(&text)
+                .with_context(|| format!("parse {CONFIG_RELATIVE} on {default}"))?
+                .get("base_branch")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or(default),
+        }
+    } else {
+        read_config(repo)?.base_branch
+    };
+    // A ticket's own branch can never be the base that judges it.
+    if base
+        .strip_prefix("t-")
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        bail!("base branch '{base}' is a ticket branch; fix base_branch in {CONFIG_RELATIVE}");
+    }
+    Ok(base)
+}
+
+/// Read the ticket's base branch again before deciding from it. False: the
+/// remote could not be read.
+fn refresh_ticket_base(ticket: &Ticket) -> Result<bool> {
+    let repo = Path::new(&ticket.repo);
+    if crate::util::git_root(repo).is_none() {
+        return Ok(true);
+    }
+    Ok(branch::refresh_base(repo, &ticket_base(ticket)?))
+}
+
+/// Whether a queued item may start now. The router's decision is made again
+/// from freshly fetched evidence: an item queued on proof that no longer
+/// holds (new commits, a pending gate, an unreadable remote) stays queued,
+/// and the next advance withdraws or replaces it. `Some`: why not. The
+/// caller holds the ticket lock through the claim.
+pub fn not_admitted(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+) -> Result<Option<String>> {
+    if !needs_admission(item) {
+        return Ok(None);
+    }
+    let reference = item.ticket.as_deref().unwrap_or_default();
+    let (ticket, route, _) = route_for_ticket(paths, instance, reference)?;
+    Ok(match &route.kind {
+        RouteKind::Phase { phase, .. } if Some(phase.as_str()) == item.phase.as_deref() => None,
+        _ => Some(format!(
+            "{} is no longer due: {} routes to {}",
+            item.id,
+            ticket.reference(),
+            route.label()
+        )),
+    })
+}
+
+/// Queued phase work the router created.
+pub fn needs_admission(item: &queue::QueueItem) -> bool {
+    item.status == queue::QueueStatus::Queued
+        && item.source.as_deref() == Some("sdlc-router")
+        && item.ticket.is_some()
+        && item.phase.as_deref().is_some_and(valid_phase)
 }
 
 pub fn load_config_if_exists(repo: &Path) -> Result<Option<ProjectConfig>> {
@@ -863,6 +953,17 @@ fn advance_ticket_locked(
     let mut ticket = tickets::load_ticket(paths, instance, reference)?;
     let reference_display = ticket.reference();
     let repo = PathBuf::from(&ticket.repo);
+    if fetch && !refresh_ticket_base(&ticket)? {
+        return Ok(AdvanceResult {
+            ticket: reference_display,
+            action: "waiting".to_string(),
+            phase: None,
+            seat: None,
+            queue_item: None,
+            reason: "the base branch could not be fetched".to_string(),
+            ticket_state: ticket.state,
+        });
+    }
     let config = ticket_config(&ticket)?;
     let ticket_status = read_ticket_status(&repo, &config.artifact_dir, &ticket.id, fetch);
     if ticket_status.unavailable {
@@ -984,6 +1085,22 @@ fn advance_ticket_locked(
                 None,
                 &format!("the route moved to {}", route.label()),
             )?;
+        }
+        RouteKind::Gate { .. } => {
+            // What was queued rested on a gate that no longer covers the
+            // head. Forget the dispatch, so a green gate queues it again.
+            let withdrawn = queue::withdraw_stale_for_ticket(
+                paths,
+                instance,
+                &ticket.id,
+                None,
+                None,
+                &format!("the route moved to {}", route.label()),
+            )?;
+            if !withdrawn.is_empty() {
+                ticket.last_route_key = None;
+                tickets::save_ticket(paths, instance, &ticket)?;
+            }
         }
         RouteKind::Phase { phase, .. } => {
             // A seat working another phase of this ticket finishes first.
@@ -1509,6 +1626,19 @@ pub fn route_for_ticket(
 ) -> Result<(Ticket, Route, Option<Status>)> {
     let ticket = tickets::load_ticket(paths, instance, reference)?;
     let repo = PathBuf::from(&ticket.repo);
+    if !refresh_ticket_base(&ticket)? {
+        let reason = "the base branch could not be fetched".to_string();
+        return Ok((
+            ticket,
+            Route {
+                kind: RouteKind::Waiting {
+                    reason: reason.clone(),
+                },
+                reason,
+            },
+            None,
+        ));
+    }
     let config = ticket_config(&ticket)?;
     let ticket_status = read_ticket_status(&repo, &config.artifact_dir, &ticket.id, true);
     if ticket_status.unavailable {

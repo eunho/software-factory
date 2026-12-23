@@ -67,9 +67,7 @@ fn verdict_path(facts: &Facts<'_>, phase: &str) -> PathBuf {
 
 /// Keep a judge's pass; a fail withdraws the earlier pass.
 pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::Result<()> {
-    let (Some(head), Some(status), true) =
-        (facts.head, facts.status, is_safe_name(&facts.ticket.id))
-    else {
+    let (Some(head), true) = (facts.head, is_safe_name(&facts.ticket.id)) else {
         return Ok(());
     };
     let path = verdict_path(facts, phase);
@@ -88,7 +86,7 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
             ticket: facts.ticket.id.clone(),
             phase: phase.to_string(),
             oid: head.to_string(),
-            run: bound_run(facts, status, phase).map(|run| run.id),
+            run: run_series(facts, phase).pop().map(|run| run.id),
             at: now_iso(),
         },
     )
@@ -226,6 +224,11 @@ fn check_inner(
             Some(status) => {
                 // Ship closes only gated code: a pending gate runs first, a
                 // red one sends the ticket back to build (within its cap).
+                if status.phase.trim() == "ship" {
+                    if let Err(reason) = current_policy(facts) {
+                        return waiting(reason);
+                    }
+                }
                 let gated = if status.phase.trim() == "ship" {
                     gate_route(facts, &route, "close", notes)
                 } else {
@@ -276,6 +279,26 @@ fn check_inner(
         }
     }
     route
+}
+
+/// Closing reads the base as it is now, and only under the policy the gate
+/// is asked about: a base that moved to another policy is decided afresh.
+fn current_policy(facts: &Facts<'_>) -> Result<(), String> {
+    let base = &facts.config.base_branch;
+    if facts.head.is_none() {
+        return Ok(());
+    }
+    if !branch::refresh_base(facts.repo, base) {
+        return Err(format!("could not fetch {base} from origin"));
+    }
+    let now = gate::policy_at_base(facts.repo, base)
+        .map_err(|error| format!("{error:#}"))?
+        .map(|(policy, _)| policy)
+        .unwrap_or_default();
+    if gate::policy_digest(&now) != gate::policy_digest(facts.config) {
+        return Err(format!("the gate policy on {base} just changed"));
+    }
+    Ok(())
 }
 
 /// An open run of `phase` for this ticket.
@@ -451,9 +474,6 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
     let Some(head) = facts.head else {
         return Err("no pushed ticket branch to prove the merge from".to_string());
     };
-    if !branch::fetch_branch(facts.repo, base) && branch::has_origin(facts.repo) {
-        return Err(format!("could not fetch {base} from origin"));
-    }
     let base_head = facts_base(facts)?;
     if let Some(phase) = missing_verdict(facts, head, &None)? {
         return Err(format!("no {phase} pass covers the code being closed"));
@@ -553,6 +573,9 @@ fn faithful_merge(
 }
 
 fn split_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
+    if run_series(facts, "define").is_empty() {
+        return Err("the factory has no define run on record".to_string());
+    }
     let Some(split) = status
         .extra
         .get("split_into")
@@ -604,20 +627,25 @@ fn matches_protected(pattern: &str, path: &str) -> bool {
     path == trimmed || path.starts_with(&format!("{trimmed}/"))
 }
 
-/// The run whose result `status` reports: the run named in `status.run.id`
-/// when the factory has it, else the latest run of that phase.
-fn bound_run(facts: &Facts<'_>, status: &Status, phase: &str) -> Option<runs::Run> {
-    let named = status
-        .run
-        .as_ref()
-        .map(|run| run.id.trim())
-        .filter(|id| !id.is_empty())
-        .and_then(|id| runs::load(facts.paths, facts.instance, id).ok())
+/// The latest unbroken series of `phase` runs for the ticket, oldest first.
+/// Runs that follow each other without another phase between them are one
+/// piece of work: no result was accepted in between, so what an earlier one
+/// pushed (then blocked, stalled, or died) is still unchecked. A run whose
+/// session never started did nothing.
+fn run_series(facts: &Facts<'_>, phase: &str) -> Vec<runs::Run> {
+    let mut series: Vec<runs::Run> = runs::list(facts.paths, facts.instance)
+        .into_iter()
         .filter(|run| {
             run.ticket.as_deref() == Some(facts.ticket.id.as_str())
-                && run.phase.as_deref() == Some(phase)
-        });
-    named.or_else(|| runs::latest(facts.paths, facts.instance, &facts.ticket.id, phase))
+                && run.phase.is_some()
+                && run.outcome.as_deref() != Some("launch-failed")
+        })
+        .rev()
+        .skip_while(|run| run.phase.as_deref() != Some(phase))
+        .take_while(|run| run.phase.as_deref() == Some(phase))
+        .collect();
+    series.reverse();
+    series
 }
 
 /// What the finished phase itself changed: the paths where the head differs
@@ -708,8 +736,8 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
     };
     let phase = status.phase.trim().to_ascii_lowercase();
     let lane_phase = !matches!(phase.as_str(), "build" | "ship");
-    let run = bound_run(facts, status, &phase);
-    if run.is_none() {
+    let series = run_series(facts, &phase);
+    if series.is_empty() {
         return Ok(Some(format!(
             "{phase} reported a result but the factory has no run of it on record"
         )));
@@ -717,8 +745,10 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
     if let Some(reason) = misreported(facts, status, &phase)? {
         return Ok(Some(reason));
     }
-    // A run that started before the branch existed owns the whole branch.
-    let from = match run.as_ref().and_then(|run| run.start_sha.clone()) {
+    // Checked from where the series began, so a retry never hides what the
+    // run before it pushed. One that began before the branch existed owns the
+    // whole branch.
+    let from = match series.first().and_then(|run| run.start_sha.clone()) {
         Some(start) => start,
         None => {
             let base = facts_base(facts)?;

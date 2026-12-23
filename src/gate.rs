@@ -297,22 +297,17 @@ fn run_job_once(
     let digest = crate::sdlc::ticket_config(&loaded)
         .map(|config| policy_digest(&config))
         .unwrap_or_default();
-    let base = loaded
-        .base_branch
-        .clone()
-        .or_else(|| {
-            crate::sdlc::read_config(&repo)
-                .ok()
-                .map(|config| config.base_branch)
-        })
-        .unwrap_or_else(|| "main".to_string());
+    let base = match &loaded.base_branch {
+        Some(base) => base.clone(),
+        None => crate::sdlc::trusted_base(&repo)?,
+    };
     if let Some(record) =
         record_for(paths, instance, ticket, head).filter(|record| record.policy_digest == digest)
     {
         return Ok(record);
     }
     // A fetch that fails is an error to retry, not a verdict on the policy.
-    if !branch::fetch_branch(&repo, &base) && branch::has_origin(&repo) {
+    if !branch::refresh_base(&repo, &base) {
         bail!("could not fetch {base} from origin");
     }
     let found = policy_at_base(&repo, &base).and_then(|found| {

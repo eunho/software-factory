@@ -271,6 +271,11 @@ pub fn has_origin(repo: &Path) -> bool {
     git_output(repo, &["remote", "get-url", "origin"]).is_some()
 }
 
+/// The remote answers (or there is none to ask).
+pub fn readable(repo: &Path) -> bool {
+    !has_origin(repo) || git_output(repo, &["ls-remote", "--heads", "origin", "HEAD"]).is_some()
+}
+
 pub fn rev_parse(repo: &Path, reference: &str) -> Option<String> {
     git_output(
         repo,
@@ -321,10 +326,45 @@ pub fn ticket_head(repo: &Path, ticket_id: &str) -> Option<String> {
         .or_else(|| rev_parse(repo, &format!("refs/heads/{ticket_id}")))
 }
 
-/// The base branch head: `origin/<base>`, else the local `<base>`.
+/// The base branch head: `origin/<base>`; the local `<base>` only in a
+/// repository without an `origin`.
 pub fn base_head(repo: &Path, base: &str) -> Option<String> {
-    rev_parse(repo, &format!("refs/remotes/origin/{base}"))
-        .or_else(|| rev_parse(repo, &format!("refs/heads/{base}")))
+    rev_parse(repo, &format!("refs/remotes/origin/{base}")).or_else(|| {
+        (!has_origin(repo))
+            .then(|| rev_parse(repo, &format!("refs/heads/{base}")))
+            .flatten()
+    })
+}
+
+/// Refresh the base branch. False: there is an `origin` and it could not be
+/// read, so nothing may be decided from the last fetched ref.
+pub fn refresh_base(repo: &Path, base: &str) -> bool {
+    !has_origin(repo) || fetch_branch(repo, base)
+}
+
+/// The default branch of `origin`, as the remote names it now, else as it
+/// was recorded at clone time.
+pub fn default_branch(repo: &Path) -> Option<String> {
+    let remote = git_output(repo, &["ls-remote", "--symref", "origin", "HEAD"])
+        .map(text)
+        .and_then(|listed| {
+            listed
+                .lines()
+                .find_map(|line| line.strip_prefix("ref: refs/heads/"))
+                .and_then(|rest| rest.split_whitespace().next())
+                .map(str::to_string)
+        });
+    remote.or_else(|| {
+        git_output(
+            repo,
+            &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+        )
+        .map(text)
+        .and_then(|name| {
+            name.strip_prefix("refs/remotes/origin/")
+                .map(str::to_string)
+        })
+    })
 }
 
 /// Text of `relative` at `revision`; `None` when absent or unreadable.

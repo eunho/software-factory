@@ -288,12 +288,11 @@ pub fn ticket_add_with(
     let base_branch = match &parent {
         Some(parent) if parent.repo == repo.display().to_string() => parent.base_branch.clone(),
         _ => None,
-    }
-    .or_else(|| {
-        crate::sdlc::read_config(&repo)
-            .ok()
-            .map(|config| config.base_branch)
-    });
+    };
+    let base_branch = match base_branch {
+        Some(base) => Some(base),
+        None => Some(crate::sdlc::trusted_base(&repo)?),
+    };
     let trimmed_body = body.trim();
     let derived_title = title
         .map(str::trim)

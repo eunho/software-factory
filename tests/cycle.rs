@@ -1470,3 +1470,105 @@ fn an_artifact_only_ticket_still_needs_its_merge() {
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["done:"], "{report}");
 }
+
+#[test]
+fn queued_work_starts_only_while_its_proof_holds() {
+    let cycle = Cycle::new("admission", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Admission", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    let ship = cycle.open_item("delivery-ship@demo");
+    let id = ship["id"].as_str().unwrap().to_string();
+    let seat = "delivery-ship@demo";
+    let claim = |id: &str| cycle.run(Some(seat), &["queue", "claim", id]);
+
+    // The base policy changes: the green gate no longer counts, so the item
+    // queued on it cannot start, even before the next tick.
+    let policy = json!({"commands": {"test": "true", "lint": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let refused = claim(&id);
+    assert!(!refused.status.success());
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(why.contains("no longer due"), "{why}");
+    assert_eq!(cycle.item_status(&id), "queued");
+
+    // The tick withdraws it, runs the gate, and queues ship again.
+    let report = cycle.tick();
+    assert_eq!(report["gates"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(queued_phase(&report), ["queued:ship"], "{report}");
+    assert_eq!(cycle.item_status(&id), "done");
+    let again = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    assert_ne!(again, id);
+
+    // An unreadable remote starts nothing; the item waits for it.
+    let remote = cycle.root.join("remote.git");
+    let away = cycle.root.join("away.git");
+    fs::rename(&remote, &away).unwrap();
+    assert!(!claim(&again).status.success());
+    assert_eq!(cycle.item_status(&again), "queued");
+    fs::rename(&away, &remote).unwrap();
+    assert!(claim(&again).status.success());
+}
+
+#[test]
+fn a_retry_never_hides_what_the_run_before_it_pushed() {
+    let cycle = Cycle::new("retry-scope", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Retry scope");
+    build(&cycle, |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    // Verify edits product code, then blocks.
+    cycle.seat_run("assurance-verify@demo", |work| {
+        write(work, "src/feature.rs", "pub fn patched() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "verify", "status": "blocked", "next": "human",
+                   "questions": [{"id": "q1", "question": "which", "recommendation": "a", "why_human": "product"}]}),
+        );
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    cycle.ok(None, &["answer", "T-1", "a"]);
+    // The edit changed the code, so the gate runs again first.
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    // The next verify is clean on its own, but the edit is still verify's.
+    cycle.seat_run("assurance-verify@demo", |work| {
+        write(work, "docs/sdlc/t-1/verify.md", "verified\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "verify", "status": "pass", "next": "review", "answers_consumed": 1}),
+        );
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    assert!(
+        routed(&cycle).contains("changed src/feature.rs"),
+        "{}",
+        routed(&cycle)
+    );
+}
+
+#[test]
+fn the_checkout_never_names_the_base_branch() {
+    let cycle = Cycle::new("base", json!({"commands": {"test": "true"}}));
+    write(
+        &cycle.repo(),
+        "docs/sdlc/config.json",
+        &json!({"base_branch": "candidate", "commands": {}}).to_string(),
+    );
+    triaged(&cycle, "Base");
+    let shown = cycle.json(None, &["ticket", "show", "T-1"]);
+    assert_eq!(shown["ticket"]["base_branch"], "main", "{shown}");
+    // A broken checkout copy does not stop a ticket either.
+    write(&cycle.repo(), "docs/sdlc/config.json", "{ not json");
+    pass(&cycle, "delivery-define@demo", "define", "plan");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:plan"]);
+
+    // A base config that names a ticket branch is refused at intake.
+    let bad = json!({"base_branch": "t-1", "commands": {"test": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &bad.to_string());
+    let repo = cycle.repo().display().to_string();
+    let refused = cycle.run(None, &["add", "Second", "--repo", &repo]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("is a ticket branch"));
+}

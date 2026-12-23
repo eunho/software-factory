@@ -489,6 +489,13 @@ Rules:
   claim lands after its check. Every new claim starts a run (`run` =
   `<item>-r<n>`, see Runs); the run record is written before the claim is
   saved.
+- Admission (`sdlc::not_admitted`): a queued phase item the router created
+  starts, by claim or by dispatcher launch, only while the router's decision
+  still names its phase. The decision is made again from freshly fetched
+  evidence under the ticket lock, which is held through the claim (ticket
+  lock before queue lock, as in `advance`). New commits, a pending gate, a
+  changed policy, or an unreadable remote keep the item queued; the next
+  advance withdraws or replaces it.
 - `reserve_for_run` (the dispatcher) claims a queued item for one new per-run
   session in one step under the lock: only while it is still `queued` for
   that seat, the seat holds fewer than `capacity` claims, and the instance
@@ -597,8 +604,12 @@ Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 1. Resolves the repository (the instance's directory, the parent's
    repository for `--parent`, or `--repo`) to the canonical root of its git
    repository: the dispatcher later uses it from another directory, and a
-   subdirectory would change what a diff covers. Pins `base_branch` (the
-   parent's, or the checkout config's) and records `parent`.
+   subdirectory would change what a diff covers. Pins `base_branch` and
+   records `parent`. The base is the parent's, or `trusted_base`: the
+   remote's default branch, or the `base_branch` that branch's own config
+   names. The checkout's config is used only without an `origin`. A ticket
+   branch (`t-<n>`) is never accepted as a base; a remote that cannot be read
+   fails the command.
 2. Writes the title/body to `<id>.md` (never into queue or events).
 3. Creates the ticket JSON in `needs-triage`.
 4. Creates one triage queue item for the seat with member/role `triage`, with
@@ -749,8 +760,11 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   a live run is returned as is, without the attempt cap: live work is never
   interrupted, and the cap is checked when a new run would be admitted.
 - **Scope**, when a phase finished (`pass`/`fail`) and the route is a phase or
-  `done`. The bound run is the one `status.run.id` names when the factory has
-  it, else the phase's latest run. The changed paths are a diff (`-z`,
+  `done`. The range starts where the phase's latest unbroken series of runs
+  started (runs with no other phase between them, launch failures aside), so
+  a retry cannot hide what a blocked or dead run before it pushed; an
+  agent-written run id is not used.
+  The changed paths are a diff (`-z`,
   NUL-delimited) from an expected tree to the head: the run's `start_sha`
   (else the fork point with the base branch), and when the base moved since
   that fork, the `git merge-tree --write-tree --merge-base` of the start with
@@ -813,7 +827,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
    may run together; the lock makes the open-item check, item creation, and
    ticket save one step. `factory add` (ticket plus its triage item), ticket
    state and category edits, and answer recording hold the same lock.
-1. Load instance, ticket, project config, `status.json` raw text (see
+1. Load instance and ticket, refresh the base branch (a failed fetch is
+   `waiting`; the dispatcher fetched it this tick), then load project config, `status.json` raw text (see
    `read_ticket_status`), and detect malformed JSON.
 2. Compute the route and a route key from raw status, ticket state, pending
    answer flag, and route identity. An answer is pending when the status's
@@ -834,7 +849,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
    - **done**: close open human items for the ticket (`factory`), set ticket
      state `done`, clear queued phase, emit `done` once;
    - **waiting**: return `waiting`, no queue change;
-   - **gate**: return `gate-pending` with the head; nothing is queued for a
+   - **gate**: withdraw the ticket's queued work (it rested on a gate that
+     no longer covers the head) and return `gate-pending` with the head; nothing is queued for a
      seat;
    - **human**: reuse an open human item if present; otherwise write a brief
      packet with reason, repo, artifact/status paths, and questions with
@@ -1101,7 +1117,8 @@ The page adds a same-origin CSP and `X-Frame-Options: DENY`.
    starts again on the same tick.
 4. `runner::dispatch`: stop, once, the session of each per-run run that
    ended (`session_closed`); for each per-run seat, start sessions for its
-   queued items. Each launch first reserves the item (`reserve_for_run`:
+   queued items. Each launch first passes admission (see Queue; an unreadable
+   repository is asked once per tick), then reserves the item (`reserve_for_run`:
    atomic, bounded by `capacity`; nothing starts when another dispatcher got
    it), then starts `factory-<instance>-run-<run-id>` behind
    `isolation.wrapper` with `FACTORY_SEAT`, `FACTORY_INSTANCE`,
@@ -1259,7 +1276,9 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
   cleanup never touches, a fenced stale completion, and shutdown; triage kept
   to its own artifacts; a ticket item's free text kept off the board and
   events; a session that never starts going to a person, whose answer
-  resumes triage; a run reporting only its own phase; ship refused without
+  resumes triage; queued work refused once its proof is gone or the remote
+  cannot be read; a judge's edit found behind its retry; a base branch the
+  checkout cannot name; a run reporting only its own phase; ship refused without
   verdicts on its code; merged but unjudged code, a merge that drops the
   change, and an unmerged artifact-only ticket all refused closure; and a
   clean base sync shipping without a second verdict.

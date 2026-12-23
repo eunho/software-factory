@@ -15,7 +15,8 @@ use crate::queue::{self, QueueStatus};
 use crate::runs;
 use crate::state::{FactoryPaths, InstanceState};
 use crate::supervise;
-use crate::util::sanitize_id;
+use crate::util::{sanitize_id, FileLock};
+use std::collections::HashSet;
 use std::path::Path;
 
 #[derive(Debug, Default, serde::Serialize)]
@@ -78,22 +79,48 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             return report;
         }
     };
+    // Repositories whose evidence could not be read: asked once per tick.
+    let mut unreadable: HashSet<String> = HashSet::new();
     for seat in &state.seats {
         let Some(template) = &seat.run_template else {
             continue;
         };
+        let mut busy = items
+            .iter()
+            .filter(|item| {
+                item.status == QueueStatus::Claimed
+                    && item.claimed_by.as_deref() == Some(seat.address.as_str())
+            })
+            .count() as u32;
         for item in items
             .iter()
             .filter(|item| item.status == QueueStatus::Queued && item.destination == seat.address)
         {
+            // `reserve_for_run` decides; this only spares the git reads.
+            if busy >= template.capacity {
+                break;
+            }
             if launch_backoff(paths, instance, &item.id) {
                 continue;
             }
+            // The ticket lock is held from the decision to the reservation.
+            let _ticket = match admitted(paths, instance, item, &mut unreadable) {
+                Ok(Some(lock)) => lock,
+                Ok(None) => continue,
+                Err(error) => {
+                    report.errors.push(format!("{}: {error}", item.id));
+                    continue;
+                }
+            };
             match launch(paths, state, seat, template, item) {
-                Ok(Some(session)) => report.started.push(session),
+                Ok(Some(session)) => {
+                    busy += 1;
+                    report.started.push(session);
+                }
                 // Taken by another dispatcher, or the seat is full.
                 Ok(None) => {}
                 Err(error) => {
+                    drop(_ticket);
                     report.errors.push(format!("{}: {error}", item.id));
                     let failures = launch_failures(&item_runs(paths, instance, &item.id));
                     if let Some(ticket) = item
@@ -116,6 +143,36 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
         }
     }
     report
+}
+
+/// `Some`: the item may start, under the returned ticket lock (none for work
+/// that is not a ticket's phase). `None`: its decision no longer holds; the
+/// next advance replaces it.
+fn admitted(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+    unreadable: &mut HashSet<String>,
+) -> anyhow::Result<Option<Option<FileLock>>> {
+    let Some(ticket) = item
+        .ticket
+        .as_deref()
+        .filter(|_| crate::sdlc::needs_admission(item))
+    else {
+        return Ok(Some(None));
+    };
+    let repo = crate::tickets::load_ticket(paths, instance, ticket)?.repo;
+    if unreadable.contains(&repo) {
+        return Ok(None);
+    }
+    if !crate::branch::readable(Path::new(&repo)) {
+        unreadable.insert(repo.clone());
+        anyhow::bail!("could not read {repo}; nothing starts from it this tick");
+    }
+    let lock = crate::tickets::lock_ticket(paths, instance, ticket)?;
+    Ok(crate::sdlc::not_admitted(paths, instance, item)?
+        .is_none()
+        .then_some(Some(lock)))
 }
 
 /// Seconds to wait before starting an item again after its session failed

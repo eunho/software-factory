@@ -72,6 +72,9 @@ the attention queue.
 - A seat acts only as itself: `--by` and `--actor` name your own address or
   are left out. You claim only items addressed to you, and a person's
   attention item is answered with `factory answer --factory`, not closed.
+- A claim is refused when the item is no longer due (the branch, the gate, or
+  the policy moved on, or the remote cannot be read). Do not work around it:
+  run `factory advance <ticket>` and claim what it queues.
 - A close, block, or handoff without the run you hold is refused. If the
   factory says the run no longer holds the item, it was taken back: stop
   work on it, even if you claimed it again since.

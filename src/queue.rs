@@ -564,6 +564,18 @@ pub fn claim_item(
     id: &str,
     by: Option<&str>,
 ) -> Result<QueueItem> {
+    // Ticket lock before queue lock, as in `advance`.
+    let item = get_item(paths, instance, id)?;
+    let _ticket = match item.ticket.as_deref() {
+        Some(ticket) if crate::sdlc::needs_admission(&item) => {
+            let lock = crate::tickets::lock_ticket(paths, instance, ticket)?;
+            if let Some(why) = crate::sdlc::not_admitted(paths, instance, &item)? {
+                bail!("{why}; run `factory advance {ticket}` and claim what it queues");
+            }
+            Some(lock)
+        }
+        _ => None,
+    };
     claim_item_with(paths, instance, id, by, None)
 }
 
