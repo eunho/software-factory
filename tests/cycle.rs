@@ -703,6 +703,71 @@ fn triaged(cycle: &Cycle, policy_title: &str) {
     assert_eq!(queued_phase(&cycle.tick()), ["queued:define"]);
 }
 
+/// `seat` passes `phase` with an artifact and nothing else.
+fn pass(cycle: &Cycle, seat: &str, phase: &str, next: &str) {
+    cycle.seat_run(seat, |work| {
+        write(work, &format!("docs/sdlc/t-1/{phase}.md"), "done\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": phase, "status": "pass", "next": next}),
+        );
+    });
+}
+
+/// From a triaged ticket to a queued build.
+fn to_build(cycle: &Cycle, title: &str) {
+    triaged(cycle, title);
+    pass(cycle, "delivery-define@demo", "define", "plan");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:plan"]);
+    pass(cycle, "delivery-plan@demo", "plan", "build");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+}
+
+fn build(cycle: &Cycle, change: impl FnOnce(&Path)) {
+    cycle.seat_run("delivery-build@demo", |work| {
+        change(work);
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "build", "status": "pass", "next": "verify"}),
+        );
+    });
+}
+
+/// From a triaged ticket to a queued ship, with verdicts on `change`.
+fn to_ship(cycle: &Cycle, title: &str, change: impl FnOnce(&Path)) {
+    to_build(cycle, title);
+    build(cycle, change);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    pass(cycle, "assurance-verify@demo", "verify", "review");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    pass(cycle, "assurance-review@demo", "review", "ship");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+/// Merge the pushed ticket branch into main with extra `git merge`
+/// arguments; the merge commit.
+fn merge_ticket(work: &Path, extra: &[&str]) -> String {
+    git(work, &["fetch", "--quiet", "origin"]);
+    git(work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    let mut args = vec!["merge", "--quiet", "--no-ff", "-m", "merge t-1"];
+    args.extend_from_slice(extra);
+    args.push("origin/t-1");
+    git(work, &args);
+    git(work, &["push", "--quiet", "origin", "main"]);
+    git(work, &["rev-parse", "HEAD"])
+}
+
+fn shipped(merged: &str) -> Value {
+    json!({"ticket": "t-1", "phase": "ship", "status": "pass", "next": "done", "merged_sha": merged})
+}
+
+fn routed(cycle: &Cycle) -> String {
+    cycle.json(None, &["route", "T-1"])["route"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
 fn push_status(cycle: &Cycle, value: Value) {
     let work = cycle.work();
     git(&work, &["fetch", "--quiet", "origin"]);
@@ -716,18 +781,14 @@ fn push_status(cycle: &Cycle, value: Value) {
 #[test]
 fn closing_needs_the_gated_code_on_the_base_branch() {
     let cycle = Cycle::new("closure", json!({"commands": {"test": "test -f GATE_OK"}}));
-    triaged(&cycle, "Closure test");
+    to_ship(&cycle, "Closure test", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n");
+        write(work, "GATE_OK", "ok\n");
+    });
     let seed = git(&cycle.work(), &["rev-parse", "origin/main"]);
     // A status that claims a finished ship, naming a base commit from
     // before the branch existed as the merge.
-    cycle.seat_run("delivery-define@demo", |work| {
-        write(work, "src/feature.rs", "pub fn feature() {}\n");
-        write(work, "GATE_OK", "ok\n");
-        status(
-            work,
-            json!({"ticket": "t-1", "phase": "ship", "status": "pass", "next": "done", "merged_sha": seed}),
-        );
-    });
+    cycle.seat_run("delivery-ship@demo", |work| status(work, shipped(&seed)));
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     let route = cycle.json(None, &["route", "T-1"]);
@@ -809,8 +870,8 @@ fn the_base_branch_policy_judges_even_when_the_checkout_copy_is_edited() {
         "docs/sdlc/config.json",
         &json!({"commands": {}, "protected_paths": []}).to_string(),
     );
-    triaged(&cycle, "Policy test");
-    cycle.seat_run("delivery-define@demo", |work| {
+    to_build(&cycle, "Policy test");
+    cycle.seat_run("delivery-build@demo", |work| {
         write(work, "ci/deploy.yml", "steps: []\n");
         status(
             work,
@@ -829,8 +890,8 @@ fn the_base_branch_policy_judges_even_when_the_checkout_copy_is_edited() {
 #[test]
 fn a_policy_with_no_checks_fails_the_gate() {
     let cycle = Cycle::new("empty-policy", json!({"commands": {}}));
-    triaged(&cycle, "Empty policy");
-    cycle.seat_run("delivery-define@demo", |work| {
+    to_build(&cycle, "Empty policy");
+    cycle.seat_run("delivery-build@demo", |work| {
         write(work, "src/lib.rs", "pub fn f() {}\n");
         status(
             work,
@@ -914,9 +975,9 @@ fn a_judge_is_charged_with_its_own_edits_but_not_with_a_base_merge() {
     let cycle = Cycle::new("integration", json!({"commands": {"test": "true"}}));
     let lines = "1\n2\n3\n4\n5\n6\n7\n8\n";
     push_main(&cycle, "README.md", lines);
-    triaged(&cycle, "Integration test");
-    // Build (reported from the define item) changes line 1 of README.
-    cycle.seat_run("delivery-define@demo", |work| {
+    to_build(&cycle, "Integration test");
+    // Build changes line 1 of README.
+    cycle.seat_run("delivery-build@demo", |work| {
         write(work, "README.md", &lines.replacen('1', "one", 1));
         status(
             work,
@@ -1248,4 +1309,164 @@ fn a_session_that_never_starts_goes_to_a_person() {
     let again = cycle.open_item("intake-triage@demo");
     assert_ne!(again["id"], id.as_str(), "{again}");
     assert_eq!(again["phase"], "triage", "{again}");
+}
+
+#[test]
+fn a_run_reports_only_its_own_phase() {
+    let cycle = Cycle::new("misreport", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Misreport");
+    // Build skips the judges by writing the review's result itself.
+    cycle.seat_run("delivery-build@demo", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "review", "status": "pass", "next": "ship"}),
+        );
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert!(
+        routed(&cycle).contains("no run of it"),
+        "{}",
+        routed(&cycle)
+    );
+
+    // With a real review on record, a build run still cannot speak for it.
+    let cycle = Cycle::new("misreport-again", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Misreport again");
+    build(&cycle, |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    cycle.tick();
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    cycle.tick();
+    cycle.seat_run("assurance-review@demo", |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "review", "status": "fail", "next": "build"}),
+        );
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    cycle.seat_run("delivery-build@demo", |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "review", "status": "pass", "next": "ship"}),
+        );
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert!(
+        routed(&cycle).contains("is a build run but reported a review result"),
+        "{}",
+        routed(&cycle)
+    );
+}
+
+#[test]
+fn ship_needs_verdicts_on_the_code_it_ships() {
+    let cycle = Cycle::new("verdicts", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Verdicts", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    // Ship edits code and stops mid-run: the takeover is a new verify, told
+    // that it is due, not a second ship.
+    cycle.seat_run("delivery-ship@demo", |work| {
+        write(work, "src/feature.rs", "pub fn changed() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "ship", "status": "running"}),
+        );
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["queued:verify"], "{report}");
+    let item = cycle.open_item("assurance-verify@demo");
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        packet
+            .lines()
+            .any(|line| line.starts_with("Factory route:")),
+        "{packet}"
+    );
+}
+
+#[test]
+fn unjudged_code_cannot_close_even_when_it_was_merged() {
+    let cycle = Cycle::new("unjudged", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Unjudged", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    // Ship changes the code, merges it, and reports done.
+    cycle.seat_run("delivery-ship@demo", |work| {
+        write(work, "src/feature.rs", "pub fn changed() {}\n");
+        git(work, &["add", "-A"]);
+        git(work, &["commit", "--quiet", "-m", "late change"]);
+        git(work, &["push", "--quiet", "origin", "t-1"]);
+        let merged = merge_ticket(work, &[]);
+        git(work, &["checkout", "--quiet", "t-1"]);
+        status(work, shipped(&merged));
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    assert!(
+        routed(&cycle).contains("no verify pass covers"),
+        "{}",
+        routed(&cycle)
+    );
+}
+
+#[test]
+fn a_clean_base_sync_ships_without_a_second_verdict() {
+    let cycle = Cycle::new("sync", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Sync", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    push_main(&cycle, "src/other.rs", "pub fn other() {}\n");
+    cycle.seat_run("delivery-ship@demo", |work| {
+        git(work, &["merge", "--quiet", "--no-edit", "origin/main"]);
+        git(work, &["push", "--quiet", "origin", "t-1"]);
+        let merged = merge_ticket(work, &[]);
+        git(work, &["checkout", "--quiet", "t-1"]);
+        status(work, shipped(&merged));
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["done:"], "{report}");
+}
+
+#[test]
+fn a_merge_that_drops_the_ticket_closes_nothing() {
+    let cycle = Cycle::new("dropped", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Dropped", |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    cycle.seat_run("delivery-ship@demo", |work| {
+        let merged = merge_ticket(work, &["-s", "ours"]);
+        git(work, &["checkout", "--quiet", "t-1"]);
+        status(work, shipped(&merged));
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    assert!(
+        routed(&cycle).contains("beyond merging the ticket branch"),
+        "{}",
+        routed(&cycle)
+    );
+}
+
+#[test]
+fn an_artifact_only_ticket_still_needs_its_merge() {
+    let cycle = Cycle::new("artifacts", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Artifacts", |_| {});
+    let seed = git(&cycle.work(), &["rev-parse", "origin/main"]);
+    cycle.seat_run("delivery-ship@demo", |work| status(work, shipped(&seed)));
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    assert!(routed(&cycle).contains("predates"), "{}", routed(&cycle));
+    // A squash merge that carries the artifacts closes it.
+    let work = cycle.work();
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    git(&work, &["merge", "--quiet", "--squash", "origin/t-1"]);
+    git(&work, &["commit", "--quiet", "-m", "squash t-1"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    let merged = git(&work, &["rev-parse", "HEAD"]);
+    push_status(&cycle, shipped(&merged));
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["done:"], "{report}");
 }

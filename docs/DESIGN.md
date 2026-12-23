@@ -758,8 +758,12 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   phase. Any `protected_paths` entry (prefix, or one `*`), or another
   ticket's `<artifact_dir>/<id>/`, → human (`scope`). Phases other than
   build and ship (triage included) may change only their own
-  `<artifact_dir>/<id>/`,
-  and such a phase finishing with no run on record is a violation. Git
+  `<artifact_dir>/<id>/`.
+  A result of any phase needs a run of that phase on record, and only that
+  run may report it: when the ticket's latest run is of another phase and
+  the result was not there at its start, it is a violation. Once the branch
+  was merged, the base is read as it was before that merge, so a phase's own
+  commits never pass for others' work. Git
   evidence that cannot be read routes to `waiting` ("evidence unavailable"),
   never to a pass.
 - **Factory gate**, when the route is verify, ship, or `done` from ship, and
@@ -775,13 +779,25 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   which makes build due for that head whatever `next` says); no record
   yields the route **gate**, which the dispatcher runs (see Deterministic
   gate).
+- **Verdicts**, when the route is ship, and when ship closes. `advance`
+  records each accepted verify or review pass in
+  `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time); a fail removes it.
+  Like a gate record it is evidence about one commit, not ticket state. A
+  verdict covers the head when nothing outside the ticket's artifact
+  directory differs from what it judged plus a clean merge of the base; a
+  conflict resolution or a later edit is not covered. A missing verdict
+  before ship routes to verify, with a `Factory route:` directive that makes
+  verify due. Open `blocker`/`major` findings before ship → human.
 - **Closure**, when the route is `done` from a status: `ticket` must match;
   no open `blocker`/`major` finding; no unread answer (`answers_recorded`
-  greater than `answers_consumed`). Ship closes only the gated head's code
-  on the base branch: the head itself is on the base (after fetching it; a
-  failed fetch with an `origin` is no proof), or `merged_sha` is a base
-  commit made after the branch forked whose content equals the head's on
-  every path the branch changed outside its artifact directory (a squash or
+  greater than `answers_consumed`). Ship closes only gated code that both
+  verdicts cover, once it is on the base branch (after fetching it; a failed
+  fetch with an `origin` is no proof). Either the ticket's commits landed
+  there, nothing but its own artifacts came after, and the merge is the plain
+  merge of them (one that drops or edits the change proves nothing); or
+  `merged_sha` is a base commit made after the branch forked whose content
+  equals the head's on every path the branch changed outside its own artifact
+  directory, or, for an artifact-only ticket, on its artifacts (a squash or
   rebase merge). Define closes only with `split_into` listing ticket ids
   (strings) of tickets filed with `factory add --parent <this ticket>`.
   Otherwise → human (`closure unproven: ...`).
@@ -1242,5 +1258,8 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
   isolation, a dead session retried in a new session that the old run's
   cleanup never touches, a fenced stale completion, and shutdown; triage kept
   to its own artifacts; a ticket item's free text kept off the board and
-  events; and a session that never starts going to a person, whose answer
-  resumes triage.
+  events; a session that never starts going to a person, whose answer
+  resumes triage; a run reporting only its own phase; ship refused without
+  verdicts on its code; merged but unjudged code, a merge that drops the
+  change, and an unmerged artifact-only ticket all refused closure; and a
+  clean base sync shipping without a second verdict.

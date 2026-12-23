@@ -903,8 +903,8 @@ fn advance_ticket_locked(
     } else {
         route_status(status.as_ref(), &config, &ticket.state, answer_pending)?
     };
-    let checked = crate::proof::check(
-        &crate::proof::Facts {
+    let checked = {
+        let facts = crate::proof::Facts {
             paths,
             instance,
             ticket: &ticket,
@@ -912,9 +912,13 @@ fn advance_ticket_locked(
             config: &config,
             status: status.as_ref(),
             head: ticket_status.head.as_deref(),
-        },
-        route,
-    );
+        };
+        let checked = crate::proof::check(&facts, route);
+        if let Some((phase, passed)) = &checked.verdict {
+            crate::proof::record_verdict(&facts, phase, *passed)?;
+        }
+        checked
+    };
     // A hold (the watchdog's "stalled") stands until what it was decided on
     // changes; an unchanged status would otherwise dispatch again beside the
     // person's item.

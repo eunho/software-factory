@@ -25,8 +25,11 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    - follow-ups and "left for a person" (usually none).
 3. **Sync with the base branch.** Resolve conflicts without weakening earlier
    criteria. Run the gate again after a sync. If the base moved enough to
-   change the plan, route to `plan`; if verdicts no longer cover the head,
-   route to `verify`; if the failure is in the diff, route to `build`.
+   change the plan, route to `plan`; if the failure is in the diff, route to
+   `build`. The verify and review verdicts cover the judged code plus a clean
+   merge of the base. After a conflict resolution or any other code edit they
+   do not: push, set `status: fail`, `next: verify`, and stop. Do not merge
+   first; the factory does not close merged code that was not judged.
 4. **Merge when authorized.** With `gates.merge: "auto"` (the factory default)
    and every required check, verdict, and gate green, merge. Do not ask a
    person to approve a clean merge.
@@ -38,10 +41,11 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    Put them in `ship.md`. Do not start them in this cycle.
 7. **Finish.** On a merged pull request set `status: pass`, `next: done`, and
    `merged_sha` to the merge commit on the base branch. The factory closes the
-   ticket only when its gate is green on the head and the head's code is on
-   the base: the head itself was merged, or `merged_sha` is a base commit made
-   after the branch forked with the same content on every path the branch
-   changed. Merge the gated head; do not change code in the merge. Clean up the worktree and
+   ticket only when its gate is green on the head, both verdicts cover it, and
+   its code is on the base: the branch was merged as it is, or `merged_sha` is
+   a base commit made after the branch forked with the same content on every
+   path the branch changed. Merge the gated head; do not change code in the
+   merge. Clean up the worktree and
    local branch per `factory-git`. Never set the ticket state `done` yourself.
 
 ## Artifact

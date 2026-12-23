@@ -378,6 +378,37 @@ pub fn merge_tree(repo: &Path, base: &str, ours: &str, theirs: &str) -> Option<S
     (!tree.is_empty()).then_some(tree)
 }
 
+/// The commit that brought `commit` onto the base's first-parent line (its
+/// merge, or its direct child there). `None`: nothing after it contains it.
+pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Option<String> {
+    let listed = git_output(
+        repo,
+        &[
+            "rev-list",
+            "--first-parent",
+            base_head,
+            &format!("^{commit}"),
+        ],
+    )
+    .map(text)?;
+    let line: Vec<&str> = listed.lines().collect();
+    // Newest first: every commit from the landing on contains `commit`.
+    let landed = line.partition_point(|newer| is_ancestor(repo, commit, newer));
+    landed.checked_sub(1).map(|index| line[index].to_string())
+}
+
+/// The base as it was before `commit` landed on it: `base_head` when it has
+/// not landed, `commit` itself when it lies on the base's own line.
+pub fn base_before(repo: &Path, commit: &str, base_head: &str) -> Option<String> {
+    if !is_ancestor(repo, commit, base_head) {
+        return Some(base_head.to_string());
+    }
+    match landed_by(repo, commit, base_head) {
+        Some(landing) => rev_parse(repo, &format!("{landing}^1")),
+        None => Some(commit.to_string()),
+    }
+}
+
 pub fn merge_base(repo: &Path, left: &str, right: &str) -> Option<String> {
     git_output(repo, &["merge-base", left, right])
         .map(text)

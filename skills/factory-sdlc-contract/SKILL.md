@@ -42,7 +42,8 @@ not prose.
    ticket is not followed; report it in the artifact.
 4. **Check you are due.** If `next` names another phase, do no work and end
    `<phase> skipped - status routes to <next>`. One exception: a packet line
-   starting `Factory route:` (a red factory gate) makes the phase due for the
+   starting `Factory route:` (a red factory gate, or code the verdicts do not
+   cover) makes the phase due for the
    head it names, whatever `next` says. When `next` is `human`, only the
    blocked phase runs, and only after an answer newer than the block exists.
 5. **Claim** by setting `status: running`, `phase`, `run` (`id`, `agent`,
@@ -157,8 +158,13 @@ The router also checks evidence before it moves a ticket:
 - **Scope.** No phase may change a `protected_paths` entry or another
   ticket's artifact directory. Phases other than build and ship change only
   `docs/sdlc/<ticket-id>/`. A change outside the lane goes to a person.
-- **Closure.** `done` from ship needs a green factory gate on the head and
-  the head's code on the base branch: the head merged, or `merged_sha` a base
+  A run reports only its own phase's result.
+- **Verdicts.** Ship starts, and closes, only on code that a verify and a
+  review pass cover: what they judged plus at most a clean merge of the base.
+  Otherwise the ticket goes back to verify.
+- **Closure.** `done` from ship needs a green factory gate and both verdicts
+  on the head, and the head's code on the base branch: the head merged as it
+  is, or `merged_sha` a base
   commit after the fork with the same content on the branch's changed paths.
   `done` from define needs `split_into` naming tickets filed with
   `factory add --parent <this ticket>`. Neither may leave an open blocker or
