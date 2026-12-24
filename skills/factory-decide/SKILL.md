@@ -69,8 +69,9 @@ Rules:
 ## Recording the answer
 
 - Factory answer (the lead seat only; any other seat blocks with the
-  question): `factory answer <ticket> --factory --author "<agent> <model>"
-  "<what was decided and why>"`. The factory records it as the factory's, for
+  question): `factory answer <ticket> --factory --question <item>
+  --author "<agent> <model>" "<what was decided and why>"`, where `<item>` is
+  the attention item you read. If it is refused, read what is asked now. The factory records it as the factory's, for
   the operator, and the blocked phase reruns with it.
 - Person answer: the person (or the operator) runs `factory answer <ticket>
   "<words>"`. A seat never records a person's answer. Never paraphrase.

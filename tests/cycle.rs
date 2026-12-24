@@ -1098,10 +1098,27 @@ fn a_lead_answer_supersedes_a_blocked_item_and_closes_the_persons_item() {
     );
     assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
 
-    // The lead answers for the factory, from its own seat process.
+    // The lead answers for the factory, from its own seat process, and says
+    // which question it read.
+    let asked = cycle.open_item("human@demo")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for stale in [&["--question", "q-0001"][..], &[]] {
+        let mut args = vec!["answer", "T-1", "--factory", "keep it small"];
+        args.extend(stale);
+        assert!(!cycle.run(Some("control-lead@demo"), &args).status.success());
+    }
     let answered = cycle.json(
         Some("control-lead@demo"),
-        &["answer", "T-1", "--factory", "keep it small"],
+        &[
+            "answer",
+            "T-1",
+            "--factory",
+            "--question",
+            &asked,
+            "keep it small",
+        ],
     );
     assert_eq!(answered["advance"]["phase"], "define", "{answered}");
     assert_eq!(
@@ -1177,6 +1194,14 @@ fn a_ticket_cannot_be_filed_into_a_repository_another_instance_owns() {
         None,
         &["add", "Second", "--repo", &third, "--instance", "demo"],
     );
+    // A record that cannot be read could be the owner's.
+    fs::write(dir.join("instance.json"), "{").unwrap();
+    let refused = cycle.run(
+        None,
+        &["add", "Third", "--repo", &third, "--instance", "demo"],
+    );
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(why.contains("cannot tell who works in"), "{why}");
 }
 
 fn tmux_present() -> bool {
@@ -1856,17 +1881,22 @@ fn a_stopped_session_leaves_no_process_behind() {
                 .filter(|text| text.ends_with('\n'))
         })
         .expect("the harness never started");
-    let alive = |pid: &str| {
-        Command::new("kill")
-            .args(["-0", pid])
-            .output()
-            .unwrap()
-            .status
-            .success()
+    // A process that exited but was not collected yet (state Z) runs nothing.
+    let states = || -> Vec<String> {
+        pids.split_whitespace()
+            .map(|pid| {
+                let out = Command::new("ps")
+                    .args(["-o", "stat=", "-p", pid])
+                    .output()
+                    .unwrap();
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            })
+            .filter(|state| !state.is_empty() && !state.starts_with('Z'))
+            .collect()
     };
-    assert!(pids.split_whitespace().all(alive), "{pids}");
+    assert_eq!(states().len(), 2, "{pids}");
     cycle.ok(None, &["down", "demo", "--force"]);
-    assert!(!pids.split_whitespace().any(alive), "{pids}");
+    assert!(states().is_empty(), "{pids}: {:?}", states());
 }
 
 #[test]
@@ -2061,7 +2091,7 @@ fn a_later_run_cannot_rewrite_the_judges_result() {
     build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
     assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
     let finding =
-        |open: bool| json!([{"id": "v1", "severity": "major", "title": "x", "open": open}]);
+        |open: bool| json!([{"id": "v1", "severity": "minor", "title": "x", "open": open}]);
     let verified = |open: bool| json!({"ticket": "t-1", "phase": "verify", "status": "pass", "next": "review", "findings": finding(open)});
     cycle.seat_run("assurance-verify@demo", |work| status(work, verified(true)));
     assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
@@ -2183,19 +2213,350 @@ fn a_branch_deleted_at_its_merge_does_not_start_over() {
     delete();
     let why = routed(&cycle);
     assert!(why.contains("ship"), "{why}");
-    // Gone after the router saw it: the ticket closes.
-    git(
-        &work,
-        &[
-            "push",
-            "--quiet",
-            "origin",
-            &format!("{last}:refs/heads/t-1"),
-        ],
-    );
-    routed(&cycle);
-    delete();
+    // The factory alone finishes it from what is left: the packet says how.
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let seat = "delivery-ship@demo";
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    let restore = packet
+        .split('`')
+        .find(|code| code.starts_with("git push origin "))
+        .unwrap_or_else(|| panic!("{packet}"))
+        .to_string();
+    assert!(!restore.contains(&last), "the router never saw {last}");
+    let id = item["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let args: Vec<&str> = restore.split_whitespace().skip(1).collect();
+    git(&cycle.repo(), &args);
+    let checked = cycle.json(Some(seat), &["--run", &run, "ship-check", "T-1"]);
+    assert_eq!(checked["merged"], true, "{checked}");
+    git(&work, &["fetch", "--quiet", "origin"]);
+    let merged = git(&work, &["rev-parse", "origin/main"]);
+    push_status(&cycle, shipped(&merged));
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
     cycle.tick();
     let ticket = cycle.json(None, &["ticket", "show", "T-1"]);
     assert_eq!(ticket["ticket"]["state"], "done", "{ticket}");
+}
+
+/// Claim the open item of `seat`: the item id and the run.
+fn claim(cycle: &Cycle, seat: &str) -> (String, String) {
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let run = cycle.json(Some(seat), &["queue", "claim", &id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, run)
+}
+
+#[test]
+fn a_clearance_does_not_outlive_its_base() {
+    let cycle = Cycle::new("stale-clear", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Stale clearance", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    let seat = "delivery-ship@demo";
+    let (_, run) = claim(&cycle, seat);
+    push_status(&cycle, shipping());
+    let check = || cycle.run(Some(seat), &["--run", &run, "ship-check", "T-1"]);
+    assert!(check().status.success());
+    // An open finding recorded since then takes the permission back.
+    let mut open = shipping();
+    open["findings"] = json!([{"id": "s1", "severity": "major", "title": "x", "open": true}]);
+    push_status(&cycle, open);
+    assert!(!check().status.success(), "cleared with an open finding");
+    push_status(&cycle, shipping());
+    assert!(check().status.success());
+    // So does a base that moved, here to checks this code fails.
+    let policy = json!({"commands": {"test": "false"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let refused = check();
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        !refused.status.success() && why.contains("no longer allows a merge"),
+        "{why}"
+    );
+}
+
+#[test]
+fn verify_cannot_pass_over_an_open_finding() {
+    let cycle = Cycle::new("verify-open", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Verify open");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "verify", "status": "pass", "next": "review",
+                   "findings": [{"id": "v1", "severity": "major", "title": "x", "open": true}]}),
+        )
+    });
+    // Review would write its own findings and lose v1: build fixes it first.
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/verify.json");
+    assert!(!receipt.exists());
+}
+
+#[test]
+fn a_judges_result_is_final_once_its_run_ended() {
+    let cycle = Cycle::new("final", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Final");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    let reviewed = |open: bool| {
+        json!({"ticket": "t-1", "phase": "review", "status": "pass", "next": "ship",
+               "findings": [{"id": "r1", "severity": "major", "title": "x", "open": open}]})
+    };
+    cycle.seat_run("assurance-review@demo", |work| status(work, reviewed(true)));
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    // Someone clears r1 without a review.
+    push_status(&cycle, reviewed(false));
+    cycle.tick();
+    let receipts = cycle.home().join("instances/demo/verdicts/t-1");
+    assert!(!receipts.join("review.json").exists());
+    let why = routed(&cycle);
+    assert!(why.contains("review"), "{why}");
+}
+
+#[test]
+fn a_reply_after_ship_finished_is_read_and_the_ticket_closes() {
+    let cycle = Cycle::new("late-reply", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Late reply", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    let mut merged = String::new();
+    ship(
+        &cycle,
+        shipping(),
+        |_| {},
+        |work| {
+            merged = merge_ticket(work, &[]);
+            cycle.ok(None, &["answer", "T-1", "one more thing"]);
+            merged.clone()
+        },
+        shipped,
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let seat = "delivery-ship@demo";
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        packet.contains("001.md") && packet.contains("do not merge again"),
+        "{packet}"
+    );
+    let (id, run) = claim(&cycle, seat);
+    let mut done = shipped(&merged);
+    done["answers_consumed"] = json!(1);
+    push_status(&cycle, done);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    cycle.tick();
+    let ticket = cycle.json(None, &["ticket", "show", "T-1"]);
+    assert_eq!(ticket["ticket"]["state"], "done", "{ticket}");
+}
+
+#[test]
+fn blocked_verify_work_is_queued_afresh_after_a_detour_through_build() {
+    let cycle = Cycle::new("detour", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Detour");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let seat = "assurance-verify@demo";
+    let (old, run) = claim(&cycle, seat);
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "verify", "status": "blocked", "next": "human"}),
+    );
+    cycle.ok(
+        Some(seat),
+        &[
+            "queue", "block", &old, "--reason", "question", "--run", &run,
+        ],
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    // Meanwhile the policy gains a check this code fails.
+    let policy = json!({"commands": {"test": "test -f src/b.rs"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    cycle.ok(None, &["answer", "T-1", "go on"]);
+    for _ in 0..3 {
+        cycle.tick();
+    }
+    assert_eq!(cycle.open_item("delivery-build@demo")["phase"], "build");
+    assert_eq!(cycle.item_status(&old), "done", "the blocked item is over");
+    cycle.seat_run("delivery-build@demo", |work| {
+        write(work, "src/b.rs", "pub fn b() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "build", "status": "pass", "next": "verify", "answers_consumed": 1}),
+        );
+    });
+    for _ in 0..3 {
+        cycle.tick();
+    }
+    let fresh = cycle.open_item(seat);
+    assert_ne!(fresh["id"], old.as_str());
+    claim(&cycle, seat);
+}
+
+#[test]
+fn a_second_reply_reaches_triage() {
+    let cycle = Cycle::new("two-replies", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    let seat = "intake-triage@demo";
+    cycle.ok(None, &["add", "Two replies", "--repo", &repo]);
+    let asked = |cycle: &Cycle| {
+        let (id, run) = claim(cycle, seat);
+        cycle.ok(
+            Some(seat),
+            &["--run", &run, "ticket", "state", "T-1", "needs-info"],
+        );
+        (id, run)
+    };
+    let (id, run) = asked(&cycle);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    // Two quick replies: the packet that starts has both.
+    cycle.ok(None, &["answer", "T-1", "first"]);
+    cycle.ok(None, &["answer", "T-1", "second"]);
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        packet.contains("001.md") && packet.contains("002.md"),
+        "{packet}"
+    );
+    // A third while triage works: it asks again, but the reply is there.
+    let (id, run) = claim(&cycle, seat);
+    cycle.ok(None, &["answer", "T-1", "third"]);
+    cycle.ok(
+        Some(seat),
+        &["--run", &run, "ticket", "state", "T-1", "needs-info"],
+    );
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    cycle.tick();
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(packet.contains("003.md"), "{packet}");
+}
+
+#[test]
+fn an_accepted_branch_is_accepted_at_that_commit_only() {
+    let cycle = Cycle::new(
+        "lane",
+        json!({"commands": {"test": "true"}, "protected_paths": ["docs/sdlc/t-1/ticket.md"]}),
+    );
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Lane", "--repo", &repo]);
+    cycle.seat_run("intake-triage@demo", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n");
+    });
+    cycle.ok(None, &["ticket", "state", "T-1", "ready-for-agent"]);
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    // Another edit arrives before the answer: it was not asked about.
+    let work = cycle.work();
+    write(&work, "src/b.rs", "pub fn b() {}\n");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "more"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    let answered = cycle.json(None, &["answer", "T-1", "fine"]);
+    assert_eq!(answered["advance"]["action"], "human", "{answered}");
+    let answered = cycle.json(None, &["answer", "T-1", "both are fine"]);
+    assert_eq!(answered["advance"]["phase"], "define", "{answered}");
+}
+
+#[test]
+fn a_judges_edit_shows_even_when_its_branch_was_merged_early() {
+    let cycle = Cycle::new("early", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Early");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    cycle.seat_run("assurance-verify@demo", |work| {
+        write(work, "src/a.rs", "pub fn hidden() {}\n");
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "verify", "status": "pass", "next": "review"}),
+        );
+    });
+    // Main is fast-forwarded to the judge's commit.
+    git(&cycle.work(), &["push", "--quiet", "origin", "t-1:main"]);
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let why = routed(&cycle);
+    assert!(why.contains("src/a.rs"), "{why}");
+}
+
+#[test]
+fn a_new_policy_replaces_a_queued_packet() {
+    let cycle = Cycle::new("policy-packet", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Policy packet");
+    let seat = "delivery-define@demo";
+    let old = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let policy = json!({"artifact_dir": "docs/work", "commands": {"test": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &policy.to_string());
+    let refused = cycle.run(Some(seat), &["queue", "claim", &old]);
+    assert!(!refused.status.success(), "started on the old directory");
+    cycle.tick();
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        item["id"] != old.as_str() && packet.contains("docs/work/t-1"),
+        "{packet}"
+    );
+}
+
+#[test]
+fn a_numeric_reference_is_stored_whole_and_free_text_stays_off_the_board() {
+    let cycle = Cycle::new("numeric", json!({"commands": {"test": "true"}}));
+    let create = |extra: &[&str]| {
+        let mut args = vec![
+            "queue",
+            "create",
+            "--destination",
+            "human",
+            "--summary",
+            "Zebra",
+        ];
+        args.extend(extra);
+        cycle.json(None, &args)
+    };
+    let item = create(&["--ticket", "42"]);
+    assert_eq!(
+        (&item["ticket"], &item["summary"]),
+        (&json!("t-42"), &json!("T-42 work"))
+    );
+    let item = create(&[]);
+    assert_eq!(
+        (&item["summary"], &item["body"]),
+        (&json!("work for human"), &json!("Zebra"))
+    );
+}
+
+#[test]
+fn a_replacement_item_waits_for_the_old_agent_to_stop() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("one-writer", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("control-lead@demo");
+    to_build(&cycle, "One writer");
+    // The dead run's session is still there, under an item that is gone.
+    let run = json!({"id": "q-0900-r1", "item": "q-0900", "ticket": "t-1", "phase": "build",
+        "seat": "delivery-build@demo", "session": "old-writer", "per_run": true,
+        "started_at": "2026-01-01T00:00:00Z", "heartbeat_at": "2026-01-01T00:00:00Z",
+        "ended_at": "2026-01-01T01:00:00Z", "outcome": "stalled"});
+    let runs = cycle.home().join("instances/demo/runs");
+    fs::write(runs.join("q-0900-r1.json"), run.to_string()).unwrap();
+    assert!(cycle.tmux(&["new-session", "-d", "-s", "old-writer", "sleep 60"]));
+    let seat = "delivery-build@demo";
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    let refused = cycle.run(Some(seat), &["queue", "claim", &id]);
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        !refused.status.success() && why.contains("still running"),
+        "{why}"
+    );
+    assert!(cycle.tmux(&["kill-session", "-t", "=old-writer"]));
+    claim(&cycle, seat);
 }

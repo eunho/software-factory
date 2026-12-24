@@ -57,6 +57,16 @@ pub struct Ticket {
     /// kept until what it was made on changes: a new status, head, or answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<Hold>,
+    /// Questions an answer settled whose items are still to be closed (a
+    /// crash may come between the two).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closing: Vec<String>,
+    /// The branch head a person was asked to accept as it is, edits outside
+    /// triage's lane included; `accepted_head` once they answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_head: Option<String>,
     #[serde(default)]
     pub history: Vec<TicketEvent>,
 }
@@ -280,7 +290,7 @@ pub fn ticket_add_with(
         _ => None,
     };
     if let Some(parent) = parent.as_ref().filter(|_| base_branch.is_some()) {
-        crate::sdlc::ticket_base(parent)?;
+        crate::sdlc::require_base(&repo, &crate::sdlc::ticket_base(parent)?)?;
     }
     let base_branch = match base_branch {
         Some(base) => Some(base),
@@ -308,7 +318,7 @@ pub fn ticket_add_with(
     // Many `add`s at once take turns; each holds the lock only for file writes.
     let _repository =
         crate::state::lock_repository(paths, &identity, std::time::Duration::from_secs(60))?;
-    if let Some(other) = crate::state::instance_owning(paths, &identity, instance) {
+    if let Some(other) = crate::state::instance_owning(paths, &identity, instance)? {
         bail!(
             "repository {} belongs to instance '{}'; file the ticket there (`--instance {}`)",
             repo.display(),
@@ -349,6 +359,9 @@ pub fn ticket_add_with(
         base_branch,
         answers_triaged: 0,
         hold: None,
+        closing: Vec::new(),
+        asked_head: None,
+        accepted_head: None,
         parent: parent.map(|parent| parent.id),
         history: vec![TicketEvent {
             at: now.clone(),
@@ -378,6 +391,7 @@ pub fn ticket_add_with(
             dedup_key: None,
             answers_delivered: Some(0),
             basis: None,
+            head: None,
         },
     )?;
     ticket.queue_item = Some(item.id.clone());
@@ -564,6 +578,29 @@ pub fn append_answer(
     author: Option<&str>,
     factory_answer: bool,
 ) -> Result<PathBuf> {
+    append_answer_to(
+        paths,
+        instance,
+        ticket_ref,
+        text,
+        author,
+        factory_answer,
+        None,
+    )
+}
+
+/// `append_answer`, to one question (a human queue item). An answer given to
+/// a question that is no longer the open one is refused: it was thought up
+/// for something else. A seat has to say which question it read.
+pub fn append_answer_to(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket_ref: &str,
+    text: &str,
+    author: Option<&str>,
+    factory_answer: bool,
+    question: Option<&str>,
+) -> Result<PathBuf> {
     if !factory_answer && std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty()) {
         bail!("a seat cannot record a person's answer; answer as the factory with `--factory`");
     }
@@ -583,6 +620,24 @@ pub fn append_answer(
     let mut ticket = load_ticket(paths, instance, ticket_ref)?;
     if text.trim().is_empty() {
         bail!("answer text must not be empty");
+    }
+    let open = queue::open_human_items(paths, instance, &ticket.id)?;
+    let seat_call = std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty());
+    match question {
+        Some(question) if !open.iter().any(|id| id == question) => bail!(
+            "question {question} is not open for {} (open: {}); read what is asked now",
+            ticket.reference(),
+            if open.is_empty() {
+                "none".to_string()
+            } else {
+                open.join(", ")
+            }
+        ),
+        None if seat_call && !open.is_empty() => bail!(
+            "say which question this answers: `--question {}`",
+            open.join("` or `--question ")
+        ),
+        _ => {}
     }
     // An answer file written before a crash that kept the count from being
     // saved is still an answer: count it, and never write over it.
@@ -663,6 +718,10 @@ fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> u32 {
 pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket) -> Result<()> {
     let number = answers_on_disk(paths, instance, &ticket.id);
     if number <= ticket.answers_recorded {
+        // Finish closing what the last answer settled.
+        if !ticket.closing.is_empty() {
+            close_settled(paths, instance, ticket, "answered", "factory")?;
+        }
         return Ok(());
     }
     let factory_answer = fs::read_to_string(answer_path_for(paths, instance, &ticket.id, number))
@@ -680,9 +739,11 @@ fn settle_answer(
     number: u32,
     factory_answer: bool,
 ) -> Result<()> {
-    // The answer may have fixed what stopped the gate from running.
-    crate::gate::clear_errors(paths, instance, &ticket.id);
     ticket.answers_recorded = number;
+    ticket.closing = queue::open_human_items(paths, instance, &ticket.id)?;
+    if let Some(asked) = ticket.asked_head.take() {
+        ticket.accepted_head = Some(asked);
+    }
     ticket.answer_pending = true;
     ticket.last_route_key = None;
     let current_state = ticket.state.clone();
@@ -718,22 +779,24 @@ fn settle_answer(
         });
     }
     save_ticket(paths, instance, ticket)?;
-    queue::resolve_human_items_for_ticket(
-        paths,
-        instance,
-        &ticket.id,
-        if factory_answer {
-            "answered by factory"
-        } else {
-            "answered by person"
-        },
-        if factory_answer {
-            "factory"
-        } else {
-            "operator"
-        },
-    )?;
-    Ok(())
+    let (outcome, actor) = if factory_answer {
+        ("answered by factory", "factory")
+    } else {
+        ("answered by person", "operator")
+    };
+    close_settled(paths, instance, ticket, outcome, actor)
+}
+
+fn close_settled(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &mut Ticket,
+    outcome: &str,
+    actor: &str,
+) -> Result<()> {
+    queue::close_human_items(paths, instance, &ticket.closing, outcome, actor)?;
+    ticket.closing.clear();
+    save_ticket(paths, instance, ticket)
 }
 
 pub fn exists(paths: &FactoryPaths, instance: &str, reference: &str) -> bool {

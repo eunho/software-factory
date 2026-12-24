@@ -68,8 +68,8 @@ the attention queue.
 
 ## Rules
 
-- `--ticket` takes a reference (`T-42`), never a title. From a seat, the
-  summary you give is stored in the body, and the board shows a neutral label.
+- `--ticket` takes a reference (`T-42`), never a title. The summary
+  you give is stored in the body, and the board shows a neutral label.
 - Write a body that points to files and artifacts. **Never put issue text or
   question text in a summary, body, or event line.** A summary is one short
   line; a phase is `triage`, `answer`, or a cycle phase.
@@ -78,7 +78,7 @@ the attention queue.
 - Claim only what you will work now. Do not hold a claimed item while idle.
 - A seat acts only as itself: `--by` and `--actor` name your own address or
   are left out. You claim only items addressed to you, and a person's
-  attention item is answered with `factory answer --factory`, not closed.
+  attention item is answered with `factory answer --factory --question <item>`, not closed.
 - A claim is refused when the item is no longer due (the branch, the gate, or
   the policy moved on, or the remote cannot be read). Do not work around it:
   run `factory advance <ticket>` and claim what it queues.

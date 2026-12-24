@@ -1174,6 +1174,9 @@ mod tests {
             parent: None,
             base_branch: None,
             answers_triaged: 0,
+            closing: Vec::new(),
+            asked_head: None,
+            accepted_head: None,
             hold: None,
             history: vec![],
         };

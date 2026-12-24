@@ -474,35 +474,51 @@ pub fn lock_repository(
 
 /// A live instance other than `except` that owns `repo` (a `repo_identity`):
 /// it runs there, or has an open ticket there.
-pub fn instance_owning(paths: &FactoryPaths, repo: &Path, except: &str) -> Option<InstanceState> {
-    let (others, _) = list_instances_lenient(paths);
-    others.into_iter().find(|other| {
-        other.name != except
-            && matches!(
-                other.status.as_str(),
-                "running" | "degraded" | "starting" | "stopping"
-            )
+/// An instance or ticket that cannot be read could be the owner: an error.
+pub fn instance_owning(
+    paths: &FactoryPaths,
+    repo: &Path,
+    except: &str,
+) -> Result<Option<InstanceState>> {
+    let (others, unreadable) = list_instances_lenient(paths);
+    for other in others {
+        let live = matches!(
+            other.status.as_str(),
+            "running" | "degraded" | "starting" | "stopping"
+        );
+        if other.name != except
+            && live
             && (repo_identity(Path::new(&other.cwd)) == repo
-                || open_ticket_repos(paths, &other.name).contains(repo))
-    })
+                || open_ticket_repos(paths, &other.name)?.contains(repo))
+        {
+            return Ok(Some(other));
+        }
+    }
+    if let Some(error) = unreadable.first() {
+        bail!(
+            "cannot tell who works in {}: an instance record is unreadable: {error}",
+            repo.display()
+        );
+    }
+    Ok(None)
 }
 
 /// The repositories an instance has open tickets in.
 pub fn open_ticket_repos(
     paths: &FactoryPaths,
     instance: &str,
-) -> std::collections::BTreeSet<PathBuf> {
+) -> Result<std::collections::BTreeSet<PathBuf>> {
     let checkouts: std::collections::BTreeSet<String> =
         crate::tickets::list_tickets(paths, instance)
-            .unwrap_or_default()
+            .with_context(|| format!("read the tickets of '{instance}'"))?
             .into_iter()
             .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
             .map(|ticket| ticket.repo)
             .collect();
-    checkouts
+    Ok(checkouts
         .iter()
         .map(|repo| repo_identity(Path::new(repo)))
-        .collect()
+        .collect())
 }
 
 pub fn emit_event(paths: &FactoryPaths, new_event: NewEvent<'_>) -> Result<()> {

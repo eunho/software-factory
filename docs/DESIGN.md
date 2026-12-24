@@ -333,7 +333,8 @@ last positional argument for both harnesses.
    open ticket in the same repository, compared by git common directory
    (`repo_identity`), so linked worktrees count as one: ticket branches are
    `t-<n>` per instance and would collide. The repositories of this
-   instance's own open tickets are checked too. The check and the
+   instance's own open tickets are checked too; all their locks are held
+   until the instance is saved. An unreadable record is an error. The check and the
    instance save hold the repository lock (`state/repos/<hash>.lock`, keyed
    by that identity), so two `up` calls cannot both pass it. `factory add
    --repo` refuses a repository another live instance owns, under the same
@@ -483,8 +484,9 @@ Rules:
   the instance state. Unknown addresses fail.
 - Creation checks metadata: a summary is one line of at most 200 characters
   (details go in a body file), a phase is `triage`, `answer`, or a cycle
-  phase, and a ticket is a valid id. `factory queue create --ticket` stores
-  the summary `T-<n> <phase>` (or `T-<n> work`) and moves the caller's text
+  phase, and a ticket is a valid id. `factory queue create` stores the
+  summary `T-<n> <phase>` (`work` without a phase, `<phase> for <destination>`
+  without a ticket) and moves the caller's text
   into the item's body, so issue text cannot reach the board.
 - `create_item_once` finds a replayed dispatch by `dedup_key`; an item that
   was withdrawn never ran and does not count as one.
@@ -500,9 +502,12 @@ Rules:
   `<item>-r<n>`, see Runs); the run record is written before the claim is
   saved.
 - `basis` (`sdlc::basis`) says what a phase item's packet was written for:
-  branch head, phase, takeover, answers. An item whose basis is not the
-  ticket's current one is refused at admission and replaced by the next
-  advance, so a retry never starts on the packet of the run that died.
+  branch head, phase, takeover, answers, and the policy. An item whose basis
+  is missing or not the ticket's current one is refused at admission and
+  replaced by the next advance, so a retry never starts on the packet of the
+  run that died. The item's `head` becomes the run's `start_sha`.
+- One writer per ticket: while the session of an ended run of the ticket is
+  still there (`runs::still_running`), no other item of the ticket starts.
 - Admission (`sdlc::not_admitted`): a queued or blocked phase item the router
   created starts, by claim or by dispatcher launch, only while the router's decision
   still names its phase. The decision is made again from freshly fetched
@@ -806,7 +811,9 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   started is that run's doing): when the ticket's latest run is of another phase and
   the result was not there at its start, it is a violation. Once the branch
   was merged, the base is read as it was before that merge, so a phase's own
-  commits never pass for others' work. Git
+  commits never pass for others' work; when a phase before ship is found on
+  the base already, the base recorded at its start (`base_sha`) is used. A
+  start commit that is gone, or shares no history with the base → human. Git
   evidence that cannot be read routes to `waiting` ("evidence unavailable"),
   never to a pass.
 - **Factory gate**, when the route is verify, ship, or `done` from ship, and
@@ -825,6 +832,10 @@ routing table are bundled in the skills `factory-sdlc-contract` and
 - **Verdicts**, when the route is ship, and when ship closes. `advance`
   records each accepted verify or review pass in
   `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time); a fail removes it.
+  A pass with an open `blocker`/`major` finding is no pass: from verify the
+  ticket goes to build. A judge's result is final once its run ended
+  (`<phase>-result.json` holds the run and the digest of its text): a later
+  edit makes the phase due again.
   A pass counts only when the router queued the item (`source`
   `sdlc-router`, which the CLI cannot set), a seat of that role ran it, and
   the run's `runtime` differs from the build's; otherwise → human.
@@ -842,10 +853,16 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   under the ticket lock after the gate. The commit is then recorded in
   `verdicts/<ticket>/cleared.json` (`oid`, `base`); a judge's fail removes it.
   It is decided while the ticket is not yet on the base; a branch that
-  already landed is never cleared afterwards.
+  already landed is never cleared afterwards. Asking again checks everything
+  again: an earlier clearance proves a merge that happened, it never allows
+  a new one. For a cleared branch that landed, the answer is `merged`.
+- **Triage's lane**, before any status exists: a branch that changes more
+  than its own artifacts, or a protected path, → human (`lane`). The answer
+  accepts exactly the head that was asked about (`accepted_head`).
 - **Closure**, when the route is `done` from a status: `ticket` must match;
   no open `blocker`/`major` finding; no unread answer (`answers_recorded`
-  greater than `answers_consumed`). Ship closes only gated code that was
+  greater than `answers_consumed`; the finished phase is queued again to read
+  it, and does not merge again). Ship closes only gated code that was
   cleared, once it is on the base branch (after fetching it; a failed
   fetch with an `origin` is no proof). Either the ticket's commits landed
   there, nothing but its own artifacts came after, and the merge is the plain
@@ -896,12 +913,15 @@ routing table are bundled in the skills `factory-sdlc-contract` and
    - **gate**: withdraw the ticket's queued work (it rested on a gate that
      no longer covers the head) and return `gate-pending` with the head; nothing is queued for a
      seat;
-   - **human**: reuse an open human item if present; otherwise write a brief
+   - **human**: reuse an open human item that asks the same (its `basis`);
+     one that asks something else is closed as replaced; otherwise write a brief
      packet with reason, repo, artifact/status paths, and questions with
      recommendations, create one `T-<n> needs a person` human item, set ticket
      `ready-for-human`, emit `needs-you`, and nudge the lead if live;
    - **triage**: with an answer pending, supersede a `blocked` triage item
-     whose packet did not carry it;
+     whose packet did not carry it, and withdraw a queued one that misses
+     a later reply (a reply that came while triage ran makes triage due again
+     even from `needs-info`);
      reuse an open triage item; otherwise write `packets/<id>-triage.md`
      listing the ticket file and the reporter replies triage has not seen
      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
@@ -909,6 +929,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
      was given or a status acknowledged (sending is not reading), and clear
      answer-pending (triage takes the reply, one generation at a time);
    - **phase**:
+     - close `blocked` items of the ticket's other phases as superseded: they
+       get a fresh packet when their phase is due again;
      - with an answer pending, close a `blocked` item for the same ticket and
        phase as superseded (its packet predates the answer) and continue;
      - reuse an open item for the same ticket and phase;
@@ -939,11 +961,12 @@ route (the watchdog's "stalled").
 
 ### Answers
 
-`factory answer <ticket> [--factory] [--author NAME] "<text>"`:
+`factory answer <ticket> [--factory] [--question ITEM] [--author NAME] "<text>"`:
 
 0. Among seat processes (`FACTORY_SEAT` set) only the lead may answer, and
    only for the factory (`--factory`); a person's answer comes from a person
-   or the operator.
+   or the operator. `--question` names the human item that was read; it is
+   refused when that item is not open. The lead has to give it.
 1. Writes the next inbox file, `tickets/<id>.answers/<n>.md` under the
    instance (never into a repository checkout), and sets the ticket's
    `answers_recorded` to `n`. `n` is one more than the larger of
@@ -959,9 +982,11 @@ route (the watchdog's "stalled").
    `ready-for-human`/`blocked` to `in-progress` and `needs-info` to
    `needs-triage` (the reporter replied; triage owns the next step). A
    ticket the factory held while it was in triage goes back to
-   `needs-triage`. Infrastructure gate failures of the ticket are forgotten
-   (`gate::clear_errors`), so the gate runs again.
-3. Closes open human queue items for the ticket as `operator` (or `factory`).
+   `needs-triage`. Infrastructure gate failures count per answer (the count
+   and the `gate-error` record name it), so the gate runs again.
+3. Closes the human queue items that were open, as `operator` (or
+   `factory`). Their ids are saved with the count (`closing`), so a crash
+   between the two is finished by the next advance.
    These router-side closes use `Authority::Factory` and skip seat custody,
    so a seat's `answer --factory` or a supersede can close them; closes a
    caller asks for directly use `Authority::Caller`.
@@ -1038,11 +1063,14 @@ its own result, and only the factory gate counts for the router. Exit code is
 
 The factory gate records its running check in `gates/<ticket>/job.json`
 (process group and start time). After a crash the next job, which holds the
-gate lock, stops that check unless the id now names another process.
+gate lock, stops that check unless the id now names another process. When
+processes cannot be listed, or the check does not stop, the job stays on
+record and the gate is an error to retry.
 
-`answers_consumed` is held to what runs can have read: at most the largest
-count any run's packet delivered, at least the count at the latest run's
-start (`settle_acknowledged`).
+`answers_consumed` is held to what the run that wrote it can have read: at
+most the largest count delivered to a run that may have written this text (one
+that started from it, with the file unchanged since, did not), at least what was settled when any run started
+(`answers_settled`; `settle_acknowledged`).
 
 ## 10. Events
 
@@ -1254,7 +1282,7 @@ another run).
 - `ticket list|show <ref>|state <ref> <state> [--note N]|category <ref> bug|enhancement`
 - `add "<idea>" [--title T] [--repo DIR] [--parent T]`
 - `advance <ticket> [--force]`, `route <ticket>`
-- `answer <ticket> [--factory] [--author A] <text...>`
+- `answer <ticket> [--factory] [--question ITEM] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
 - `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
   missing)

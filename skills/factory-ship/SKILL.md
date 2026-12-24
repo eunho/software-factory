@@ -34,7 +34,10 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    set). It gates the pushed head as the factory does and can take as long as
    the checks; if your tool stops waiting, run it again. When it refuses, do
    what it says: merge the base again, or push `status: fail` with the `next`
-   it names and stop. Never merge without the clearance. With
+   it names and stop. A clearance is good for
+   one merge right away: if the merge is refused or delayed, ask again. When
+   it says the commit is merged already, do not merge; go to step 7.
+   Never merge without the clearance. With
    `gates.merge: "auto"` (the factory default) merge the cleared commit right
    away; do not ask a person to approve a clean merge.
 5. **Hold only for a real reason.** Missing approval, required check that cannot

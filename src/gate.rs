@@ -38,6 +38,11 @@ pub struct GateRecord {
     /// under other commands does not count.
     #[serde(default)]
     pub policy_digest: String,
+    /// For a gate that could not run (`gate-error`): the ticket's answer
+    /// count it was tried under. A later answer may have fixed the cause, so
+    /// the record stops counting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<u32>,
     pub checks: Vec<String>,
     pub at: String,
 }
@@ -59,7 +64,18 @@ pub fn record_for(
     if !is_safe_name(ticket) || !is_safe_name(oid) {
         return None;
     }
-    read_json(&record_path(paths, instance, ticket, oid)).ok()
+    read_json::<GateRecord>(&record_path(paths, instance, ticket, oid))
+        .ok()
+        .filter(|record| {
+            record.failed_check.as_deref() != Some("gate-error")
+                || record.answers.unwrap_or(0) == answers(paths, instance, ticket)
+        })
+}
+
+fn answers(paths: &FactoryPaths, instance: &str, ticket: &str) -> u32 {
+    crate::tickets::load_ticket(paths, instance, ticket)
+        .map(|ticket| ticket.answers_recorded)
+        .unwrap_or(0)
 }
 
 fn records(paths: &FactoryPaths, instance: &str, ticket: &str) -> Vec<GateRecord> {
@@ -208,13 +224,17 @@ fn errors_path(paths: &FactoryPaths, instance: &str, ticket: &str, head: &str) -
     gates_dir(paths, instance, ticket).join(format!("{head}.errors"))
 }
 
-/// Times the gate failed to run on `head` so far.
+/// Times the gate failed to run on `head` since the latest answer.
 pub fn job_errors(paths: &FactoryPaths, instance: &str, ticket: &str, head: &str) -> u32 {
     if !is_safe_name(ticket) || !is_safe_name(head) {
         return 0;
     }
     fs::read_to_string(errors_path(paths, instance, ticket, head))
         .ok()
+        .filter(|text| {
+            text.lines().nth(2).and_then(|line| line.parse().ok())
+                == Some(answers(paths, instance, ticket))
+        })
         .and_then(|text| {
             text.lines()
                 .next()
@@ -244,6 +264,9 @@ pub fn run_job(
     // recording happen under the lock, so only the owner publishes.
     let _lock = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate")
         .context("the gate is busy in another process; retried next tick")?;
+    // A failure counts toward the answers it started under: an answer that
+    // arrives meanwhile starts a fresh count.
+    let generation = answers(paths, instance, ticket);
     match run_job_once(paths, instance, ticket, head) {
         Ok(record) => {
             let _ = fs::remove_file(errors_path(paths, instance, ticket, head));
@@ -258,13 +281,17 @@ pub fn run_job(
             // Tries count per policy: another policy is another job.
             let path = errors_path(paths, instance, ticket, head);
             let earlier = fs::read_to_string(&path)
-                .is_ok_and(|text| text.lines().nth(1) == Some(digest.as_str()));
+                .is_ok_and(|text| text.lines().nth(1) == Some(digest.as_str()))
+                && generation == answers(paths, instance, ticket);
             let count = if earlier {
                 job_errors(paths, instance, ticket, head) + 1
             } else {
                 1
             };
-            let _ = write_text(&path, &format!("{count}\n{digest}\n{error:#}\n"));
+            let _ = write_text(
+                &path,
+                &format!("{count}\n{digest}\n{generation}\n{error:#}\n"),
+            );
             // A result under this policy stands; one under another does not.
             let settled = record_for(paths, instance, ticket, head)
                 .is_some_and(|record| record.policy_digest == digest);
@@ -277,6 +304,7 @@ pub fn run_job(
                     log: Some(path.display().to_string()),
                     policy: "unrun".to_string(),
                     policy_digest: digest,
+                    answers: Some(generation),
                     checks: Vec::new(),
                     at: now_iso(),
                 };
@@ -332,6 +360,7 @@ fn run_job_once(
                 log: Some(log.display().to_string()),
                 policy: format!("{base} (unreadable)"),
                 policy_digest: digest.clone(),
+                answers: None,
                 checks: Vec::new(),
                 at: now_iso(),
             }
@@ -385,25 +414,32 @@ fn job_path(paths: &FactoryPaths, instance: &str, ticket: &str) -> PathBuf {
 }
 
 /// Under the ticket's gate lock: stop what a dead owner's job left running
-/// (its check's process group) and remove its worktree.
-fn reconcile_previous_job(paths: &FactoryPaths, instance: &str, ticket: &str, repo: &Path) {
+/// (its check's process group) and remove its worktree. An error keeps the
+/// job on record: what may still run is neither replaced nor forgotten.
+fn reconcile_previous_job(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    repo: &Path,
+) -> Result<()> {
     let path = job_path(paths, instance, ticket);
-    let Ok(job) = read_json::<JobFile>(&path) else {
-        return;
+    let job = match fs::read_to_string(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
+        // A record cut off by a crash names nothing to stop.
+        Ok(text) => serde_json::from_str::<JobFile>(&text).unwrap_or_default(),
     };
     // This process holds the gate lock, so the job's owner is gone or gave
     // up. Its check is stopped unless its id now names another process (a
-    // group id is never reused while a member lives, so a missing leader
-    // does not make the group someone else's).
+    // group id is never reused while a member lives, so a leader known to be
+    // missing does not make the group someone else's).
     #[cfg(unix)]
-    if let Some(pgid) = job.pgid.filter(|pgid| {
-        crate::supervise::process_started(*pgid)
-            .is_none_or(|started| job.started.as_deref() == Some(started.as_str()))
-    }) {
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", &format!("-{pgid}")])
-            .stderr(std::process::Stdio::null())
-            .status();
+    if let Some(pgid) = job.pgid {
+        let started = crate::supervise::process_started(pgid)
+            .context("cannot tell whether an earlier gate check still runs")?;
+        if started.is_none() || started == job.started {
+            stop_group(pgid)?;
+        }
     }
     if !job.worktree.is_empty() {
         let _ = branch::git_output(repo, &["worktree", "remove", "--force", &job.worktree]);
@@ -411,6 +447,32 @@ fn reconcile_previous_job(paths: &FactoryPaths, instance: &str, ticket: &str, re
     }
     let _ = branch::git_output(repo, &["worktree", "prune"]);
     let _ = fs::remove_file(&path);
+    Ok(())
+}
+
+/// Kill a process group and wait until it is gone.
+#[cfg(unix)]
+fn stop_group(pgid: u32) -> Result<()> {
+    let signal = |name: &str| {
+        std::process::Command::new("kill")
+            .args([name, &format!("-{pgid}")])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .context("run kill")
+    };
+    for _ in 0..50 {
+        // Fails once no member is left.
+        if !signal("-KILL")? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        // Only the exited leader, not yet collected by its parent, remains.
+        if crate::supervise::group_is_gone(pgid)? {
+            return Ok(());
+        }
+    }
+    bail!("an earlier gate check (process group {pgid}) did not stop")
 }
 
 fn run_in_worktree(
@@ -422,7 +484,7 @@ fn run_in_worktree(
     policy: &ProjectConfig,
     source: String,
 ) -> Result<GateRecord> {
-    reconcile_previous_job(paths, instance, ticket, repo);
+    reconcile_previous_job(paths, instance, ticket, repo)?;
     // A worktree of its own per job: a check a crashed owner left running
     // never shares a directory with this one.
     let worktree = paths
@@ -474,6 +536,7 @@ fn run_in_worktree(
         log: None,
         policy: source,
         policy_digest: String::new(),
+        answers: None,
         checks: Vec::new(),
         at: String::new(),
     };
@@ -505,7 +568,7 @@ fn run_in_worktree(
         record.checks.push(name.to_string());
         let outcome = run_one_command_with(&worktree, name, command, timeout, paths, |pgid| {
             job.pgid = Some(pgid);
-            job.started = crate::supervise::process_started(pgid);
+            job.started = crate::supervise::process_started(pgid).ok().flatten();
             let _ = write_json(&job_file, &job);
         });
         let (passed, log) = match outcome {
@@ -532,41 +595,4 @@ fn run_in_worktree(
     let _ = fs::remove_dir_all(&worktree);
     let _ = fs::remove_file(&job_file);
     Ok(record)
-}
-
-/// Forget the gate's infrastructure failures for a ticket (a person
-/// answered, so the cause may be fixed): the error counts and the
-/// `gate-error` records go, so the gate runs again.
-pub fn clear_errors(paths: &FactoryPaths, instance: &str, ticket: &str) {
-    if !is_safe_name(ticket) {
-        return;
-    }
-    let dir = gates_dir(paths, instance, ticket);
-    if !dir.exists() {
-        return;
-    }
-    // Under the gate lock, so a job that is failing right now does not
-    // publish into the fresh count. A busy gate is running: it has no
-    // recorded error to clear.
-    let Ok(_lock) = FileLock::acquire(&dir.join(".lock"), Duration::from_secs(5), "gate") else {
-        return;
-    };
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        if name.ends_with(".errors") {
-            let _ = fs::remove_file(&path);
-        } else if name.ends_with(".json") && name != "job.json" {
-            let record: Option<GateRecord> = read_json(&path).ok();
-            if record.is_some_and(|record| record.failed_check.as_deref() == Some("gate-error")) {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
 }

@@ -97,24 +97,36 @@ pub fn cleared(facts: &Facts<'_>, head: &str) -> Option<Clearance> {
 }
 
 /// Clear the head for merging. The gate has run; everything is read again
-/// here. An error says what ship does next.
-pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<Clearance> {
+/// here, also for code cleared before: the base or its policy may have moved
+/// since. `true`: the code is already on the base, nothing is left to merge.
+/// An error says what ship does next.
+pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<(Clearance, bool)> {
     use anyhow::{anyhow, bail};
     let (Some(head), Some(status)) = (facts.head, facts.status) else {
         bail!("no pushed status.json on the ticket branch");
     };
-    if let Some(clearance) = cleared(facts, head) {
-        return Ok(clearance);
-    }
-    if !status.phase.trim().eq_ignore_ascii_case("ship") {
-        bail!("push status.json with phase ship and status running first");
-    }
+    let earlier = cleared(facts, head);
     let base = &facts.config.base_branch;
     let base_head = facts_base(facts).map_err(|error| anyhow!(error))?;
     if landed(facts, head, &base_head).map_err(|error| anyhow!(error))? {
+        if let Some(clearance) = earlier {
+            return Ok((clearance, true));
+        }
         bail!("the ticket branch is already on {base}; it was merged without a clearance");
     }
+    if !status.ticket.trim().eq_ignore_ascii_case(&facts.ticket.id)
+        || !status.phase.trim().eq_ignore_ascii_case("ship")
+        || !status.status.trim().eq_ignore_ascii_case("running")
+    {
+        bail!("push status.json for this ticket with phase ship and status running first");
+    }
     if !branch::ancestry(facts.repo, &base_head, head).map_err(|error| anyhow!(error))? {
+        if let Some(earlier) = earlier {
+            bail!(
+                "{base} moved after {} was cleared, so that clearance no longer allows a merge. If it was merged already (a squash or rebase merge), push the final status.json with its merged_sha; otherwise merge origin/{base} into the ticket branch, push, and run this again",
+                short(&earlier.oid)
+            );
+        }
         bail!("{base} moved: merge origin/{base} into the ticket branch, push, and run this again");
     }
     if let Some(violation) = scope_violation(facts, status).map_err(|error| anyhow!(error))? {
@@ -139,7 +151,9 @@ pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<Clearance> {
         ),
         GateState::Pending => bail!("the branch or the gate policy moved; run this again"),
     }
-    if let Some(phase) = missing_verdict(facts, head, &None).map_err(|error| anyhow!(error))? {
+    if let Some(phase) =
+        missing_verdict(facts, head, &None, false).map_err(|error| anyhow!(error))?
+    {
         bail!("no {phase} pass covers this code; set status fail and next verify");
     }
     let clearance = Clearance {
@@ -153,7 +167,7 @@ pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<Clearance> {
         bail!("could not keep the cleared head in the local repository; run this again");
     }
     write_json(&verdict_path(facts, "cleared"), &clearance)?;
-    Ok(clearance)
+    Ok((clearance, false))
 }
 
 /// The branch's code is on the base through the ticket's own commits, and
@@ -171,11 +185,51 @@ fn landed(facts: &Facts<'_>, head: &str, base_head: &str) -> Result<bool, String
     )
 }
 
+/// The result a judge's finished run left, by the digest of its text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Reported {
+    run: String,
+    result: String,
+}
+
+fn result_at(facts: &Facts<'_>, head: &str) -> Option<String> {
+    branch::show_at(facts.repo, head, &format!("{}status.json", own_dir(facts)))
+        .map(|text| crate::util::hash_str(&text))
+}
+
+/// The judge's result was changed after the run that reported it ended.
+fn changed_after_run(facts: &Facts<'_>, phase: &str) -> bool {
+    let Some(run) = run_series(facts, phase).pop() else {
+        return false;
+    };
+    read_json::<Reported>(&verdict_path(facts, &format!("{phase}-result"))).is_ok_and(|known| {
+        known.run == run.id
+            && facts.head.and_then(|head| result_at(facts, head)) != Some(known.result)
+    })
+}
+
 /// Keep a judge's pass; a fail withdraws the earlier pass and any clearance.
 pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::Result<()> {
     let (Some(head), true) = (facts.head, is_safe_name(&facts.ticket.id)) else {
         return Ok(());
     };
+    // What a judge's finished run reported is final: remember it, so a later
+    // edit of status.json is not taken for that run's judgment.
+    if let (Some(run), Some(result)) = (
+        run_series(facts, phase).pop().filter(|run| !run.is_open()),
+        result_at(facts, head),
+    ) {
+        let path = verdict_path(facts, &format!("{phase}-result"));
+        if read_json::<Reported>(&path).map_or(true, |known| known.run != run.id) {
+            write_json(
+                &path,
+                &Reported {
+                    run: run.id,
+                    result,
+                },
+            )?;
+        }
+    }
     let path = verdict_path(facts, phase);
     if !passed {
         for stale in [&path, &verdict_path(facts, "cleared")] {
@@ -206,8 +260,9 @@ fn missing_verdict(
     facts: &Facts<'_>,
     head: &str,
     current: &Option<(String, bool)>,
+    accept_clearance: bool,
 ) -> Result<Option<&'static str>, String> {
-    if cleared(facts, head).is_some() {
+    if accept_clearance && cleared(facts, head).is_some() {
         return Ok(None);
     }
     let own = own_dir(facts);
@@ -292,6 +347,7 @@ fn check_inner(
             );
         }
     }
+    let mut route = route;
     if let Some(status) = facts.status {
         // A phase that reports `running` while its run is live is left
         // alone: the cap and takeover rules are for new admissions, not for
@@ -340,10 +396,33 @@ fn check_inner(
                                 return human(reason, "judge");
                             }
                         }
-                        // A review that passes over its own open finding has
-                        // not resolved it: no receipt.
-                        let open = phase == "review" && open_blocking(status).is_some();
-                        *verdict = Some((phase.clone(), passed && !open));
+                        // A judge that passes over an open finding has not
+                        // resolved it: no receipt.
+                        let open = open_blocking(status);
+                        if changed_after_run(facts, &phase) {
+                            route = Route {
+                                kind: RouteKind::Phase {
+                                    phase: phase.clone(),
+                                    takeover: false,
+                                },
+                                reason: format!(
+                                    "the {phase} result changed after its run ended; judged again"
+                                ),
+                            };
+                        } else {
+                            *verdict = Some((phase.clone(), passed && open.is_none()));
+                            if let Some(open) = open.filter(|_| passed && phase == "verify") {
+                                // The next judge writes its own findings, so
+                                // this one would be lost.
+                                route = Route {
+                                    kind: RouteKind::Phase {
+                                        phase: "build".to_string(),
+                                        takeover: false,
+                                    },
+                                    reason: format!("verify passed with open findings: {open}"),
+                                };
+                            }
+                        }
                     }
                 }
                 Err(reason) => return waiting(reason),
@@ -352,12 +431,10 @@ fn check_inner(
     }
     // Before any status, only triage wrote to the branch: its lane is checked
     // here, or its edits would be the starting point of the next phase. A
-    // person who was asked and answered has settled it.
-    let settled = facts.ticket.history.iter().any(|event| {
-        event.state == "in-progress" && event.note.as_deref() == Some("answer recorded")
-    });
+    // person's answer accepts exactly the head they were asked about.
+    let accepted = facts.head.is_some() && facts.ticket.accepted_head.as_deref() == facts.head;
     if let (false, None, Some(head), RouteKind::Phase { phase, .. }) =
-        (settled, facts.status, facts.head, &route.kind)
+        (accepted, facts.status, facts.head, &route.kind)
     {
         let own = own_dir(facts);
         let changed = facts_base(facts).and_then(|base| {
@@ -369,10 +446,19 @@ fn check_inner(
         match changed {
             Err(reason) => return waiting(reason),
             Ok(changed) => {
-                if let Some(path) = changed.iter().find(|path| !path.starts_with(&own)) {
+                let protected = |path: &String| {
+                    let patterns = &facts.config.protected_paths;
+                    patterns
+                        .iter()
+                        .any(|pattern| matches_protected(pattern, path))
+                };
+                if let Some(path) = changed
+                    .iter()
+                    .find(|path| !path.starts_with(&own) || protected(path))
+                {
                     return human(
-                        format!("the branch already changes {path} before {phase} and has no status.json; triage may change only {own}"),
-                        "scope",
+                        format!("the branch already changes {path} before {phase} and has no status.json; triage may change only {own}. Answering accepts the branch as it is at {}; to have the change gone, take it off the branch and push, then answer", short(head)),
+                        "lane",
                     );
                 }
             }
@@ -393,8 +479,27 @@ fn check_inner(
                 } else {
                     None
                 };
+                let phase = status.phase.trim().to_ascii_lowercase();
+                let unread = facts.ticket.answers_recorded > status.answers_consumed;
                 match gated {
                     Some(changed) => changed,
+                    // A reply came while the last phase finished: that phase
+                    // reads it before the ticket closes.
+                    None if unread
+                        && matches!(phase.as_str(), "ship" | "define")
+                        && live_run(facts, &phase).is_none() =>
+                    {
+                        notes.push(format!(
+                            "An answer arrived after {phase} reported its result. Read it, set `answers_consumed`, and report again, keeping what is still true (`merged_sha`, `split_into`). When the code is merged already, do not merge again; file a new ticket for any change the answer asks for."
+                        ));
+                        Route {
+                            kind: RouteKind::Phase {
+                                phase,
+                                takeover: false,
+                            },
+                            reason: "an answer arrived after the last phase finished".to_string(),
+                        }
+                    }
                     None => match closure_proof(facts, status) {
                         Ok(()) => route,
                         // Ship is still at work: its merge may be landing.
@@ -486,7 +591,7 @@ fn ship_route(
             "open findings",
         ));
     }
-    match missing_verdict(facts, head, current) {
+    match missing_verdict(facts, head, current, true) {
         Err(reason) => Some(waiting(reason)),
         Ok(None) => None,
         Ok(Some(phase)) => {
@@ -949,6 +1054,24 @@ fn misreported(facts: &Facts<'_>, phase: &str) -> Result<Option<String>, String>
     )))
 }
 
+/// A phase before ship whose branch is on the base already: the base as it
+/// was when the phase started. The base now holds the phase's own edits, so
+/// they would pass for others' work.
+fn early_landing(
+    facts: &Facts<'_>,
+    lane_phase: bool,
+    series: &[runs::Run],
+) -> Result<Option<String>, String> {
+    let Some(before) = series.first().and_then(|run| run.base_sha.clone()) else {
+        return Ok(None);
+    };
+    let file = format!("{}status.json", own_dir(facts));
+    let landed = lane_phase
+        && branch::show_at(facts.repo, &facts_base(facts)?, &file).is_some()
+        && branch::show_at(facts.repo, &before, &file).is_none();
+    Ok(landed.then_some(before))
+}
+
 /// The first change outside the finished phase's lane, as a reason line.
 ///
 /// - No phase may touch a `protected_paths` entry.
@@ -985,7 +1108,34 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
                 .ok_or_else(|| "could not read the branch's fork".to_string())?
         }
     };
-    let changed = phase_changes(facts, &from, head)?;
+    match branch::commit_exists(facts.repo, &from) {
+        None => return Err("could not read the run's start".to_string()),
+        Some(false) => {
+            return Ok(Some(format!(
+                "the branch's history was replaced: {}, where {phase} started, is gone",
+                short(&from)
+            )))
+        }
+        Some(true) => {}
+    }
+    if !branch::related(facts.repo, &facts_base(facts)?, &from)? {
+        return Ok(Some(format!(
+            "the history was replaced since {phase} started at {}",
+            short(&from)
+        )));
+    }
+    let changed = match early_landing(facts, lane_phase, &series)? {
+        // Compared with the base from before this work was on it.
+        Some(base) => {
+            let from = match series.first().and_then(|run| run.start_sha.clone()) {
+                Some(start) => start,
+                None => branch::merge_base(facts.repo, &base, head)
+                    .ok_or_else(|| "could not read the branch's fork".to_string())?,
+            };
+            changes_since(facts, &base, &from, head)?
+        }
+        None => phase_changes(facts, &from, head)?,
+    };
     let root = facts.config.artifact_dir.trim_matches('/');
     let own = format!("{root}/{}/", facts.ticket.id);
     for path in &changed {

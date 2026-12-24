@@ -55,6 +55,17 @@ pub fn tmux_has_session(session: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a session may still be working: yes when tmux cannot be asked.
+pub(crate) fn session_alive(session: &str) -> bool {
+    match Command::new("tmux")
+        .args(["has-session", "-t", &exact_session(session)])
+        .output()
+    {
+        Ok(output) => output.status.success(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub(crate) fn tmux_new_session(session: &str, cwd: &Path, command: &str) -> Result<()> {
     let output = Command::new("tmux")
         .args(["new-session", "-d", "-s", session, "-c"])
@@ -218,15 +229,15 @@ pub fn tmux_send(session: &str, text: &str) -> Result<()> {
 /// it.
 type Process = (u32, String);
 
-/// Every live process: id, parent, start time.
-fn process_table() -> Vec<(u32, u32, String)> {
-    let Ok(output) = Command::new("ps")
+/// Every live process: id, parent, start time. `None`: they could not be
+/// listed, which is not "none are running".
+fn process_table() -> Option<Vec<(u32, u32, String)>> {
+    let output = Command::new("ps")
         .args(["-axo", "pid=,ppid=,stat=,lstart="])
         .output()
-    else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&output.stdout)
+        .ok()
+        .filter(|output| output.status.success())?;
+    let table: Vec<_> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
@@ -235,28 +246,50 @@ fn process_table() -> Vec<(u32, u32, String)> {
             let zombie = words.next()?.starts_with('Z');
             (!zombie).then(|| (pid, parent, words.collect::<Vec<_>>().join(" ")))
         })
-        .collect()
+        .collect();
+    // This process is always there; a list without it is no list.
+    table
+        .iter()
+        .any(|(pid, _, _)| *pid == std::process::id())
+        .then_some(table)
 }
 
-/// When a live process started, if it is one.
-pub(crate) fn process_started(pid: u32) -> Option<String> {
-    process_table()
+/// When a live process started (`Ok(None)`: there is no such process).
+pub(crate) fn process_started(pid: u32) -> Result<Option<String>> {
+    Ok(process_table()
+        .context("could not list the running processes")?
         .into_iter()
         .find(|(live, _, _)| *live == pid)
-        .map(|(_, _, started)| started)
+        .map(|(_, _, started)| started))
+}
+
+/// Whether no live process is left in a process group.
+pub(crate) fn group_is_gone(pgid: u32) -> Result<bool> {
+    let output = Command::new("ps")
+        .args(["-axo", "pgid=,stat="])
+        .output()
+        .context("list the running processes")?;
+    if !output.status.success() {
+        bail!("could not list the running processes");
+    }
+    Ok(
+        !String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+            let mut words = line.split_whitespace();
+            words.next().and_then(|id| id.parse().ok()) == Some(pgid)
+                && words.next().is_some_and(|stat| !stat.starts_with('Z'))
+        }),
+    )
 }
 
 /// The processes of a session's panes and everything they started, except
 /// this process and its parents (a seat may run `factory down` itself).
-fn session_processes(session: &str) -> Vec<Process> {
-    let Ok(output) = Command::new("tmux")
+fn session_processes(session: &str) -> Result<Vec<Process>> {
+    let output = Command::new("tmux")
         .args(["list-panes", "-s", "-t", &exact_session(session)])
         .args(["-F", "#{pane_pid}"])
         .output()
-    else {
-        return Vec::new();
-    };
-    let table = process_table();
+        .context("list the session's processes")?;
+    let table = process_table().context("could not list the running processes")?;
     let mut found: Vec<u32> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| line.trim().parse().ok())
@@ -278,23 +311,24 @@ fn session_processes(session: &str) -> Vec<Process> {
         }
         ours.push(*parent);
     }
-    table
+    Ok(table
         .into_iter()
         .filter(|(pid, _, _)| found.contains(pid) && !ours.contains(pid))
         .map(|(pid, _, started)| (pid, started))
-        .collect()
+        .collect())
 }
 
 /// Wait for processes to exit; those still there after `limit`.
 fn wait_for_exit(mut left: Vec<Process>, limit: Duration) -> Vec<Process> {
     let deadline = Instant::now() + limit;
     while !left.is_empty() {
-        let table = process_table();
-        left.retain(|(pid, started)| {
-            table
-                .iter()
-                .any(|(live, _, since)| live == pid && since == started)
-        });
+        if let Some(table) = process_table() {
+            left.retain(|(pid, started)| {
+                table
+                    .iter()
+                    .any(|(live, _, since)| live == pid && since == started)
+            });
+        }
         if left.is_empty() || Instant::now() >= deadline {
             break;
         }
@@ -310,7 +344,7 @@ fn tmux_kill_session(session: &str) -> Result<bool> {
     if !tmux_has_session(session) {
         return Ok(false);
     }
-    let processes = session_processes(session);
+    let processes = session_processes(session)?;
     let output = Command::new("tmux")
         .args(["kill-session", "-t", &exact_session(session)])
         .output()
@@ -553,32 +587,36 @@ pub fn isolated_command(paths: &FactoryPaths, command: &str) -> Result<String> {
 /// config that is there may say "no wrapper".
 pub fn isolation_wrapper(paths: &FactoryPaths) -> Result<Vec<String>> {
     let marker = paths.state_dir().join("isolation-in-use");
-    paths
-        .load_config()
-        .and_then(|config| {
-            let wrapper = config.isolation.wrapper;
-            let file = paths.config_file();
-            if !wrapper.is_empty() {
-                if !marker.exists() {
-                    crate::util::write_text(&marker, "isolation.wrapper is configured\n")?;
-                }
-            } else if marker.exists() {
-                if !file.exists() {
-                    bail!(
-                        "{} is gone, but agents ran behind an isolation wrapper; restore it",
-                        file.display()
-                    );
-                }
-                std::fs::remove_file(&marker)?;
+    let file = paths.config_file();
+    let read = || -> Result<Vec<String>> {
+        let marked = marker.try_exists()?;
+        // One read decides: a file restored meanwhile is seen next time.
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !marked => {
+                return Ok(Vec::new());
             }
-            Ok(wrapper)
-        })
-        .with_context(|| {
-            format!(
-                "read {} for isolation.wrapper; refusing to start without it",
-                paths.config_file().display()
-            )
-        })
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
+                "{} is gone, but agents ran behind an isolation wrapper; restore it",
+                file.display()
+            ),
+            Err(error) => return Err(error.into()),
+        };
+        let config: crate::state::UserConfig = serde_json::from_str(&text)?;
+        let wrapper = config.isolation.wrapper;
+        if !wrapper.is_empty() && !marked {
+            crate::util::write_text(&marker, "isolation.wrapper is configured\n")?;
+        } else if wrapper.is_empty() && marked {
+            fs::remove_file(&marker)?;
+        }
+        Ok(wrapper)
+    };
+    read().with_context(|| {
+        format!(
+            "read {} for isolation.wrapper; refusing to start without it",
+            paths.config_file().display()
+        )
+    })
 }
 
 fn ensure_dispatcher(paths: &FactoryPaths) -> String {
@@ -636,38 +674,48 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
     }
     // Ticket branches are named `t-<n>` per instance: two live instances on
     // one repository would push to the same branches.
-    let mut repo_lock = None;
+    let mut repo_locks = Vec::new();
     if !options.dry_run {
-        let cwd_text = cwd.display().to_string();
         // Compare repositories, not directories: two subdirectories of one
-        // repository share its ticket branches. The repository lock is held
-        // until this instance's record is saved, whatever its name.
+        // repository share its ticket branches. Its open tickets elsewhere
+        // claim their repositories too. All locks are taken in one order and
+        // held until this instance's record is saved.
         let this_repo = crate::state::repo_identity(&cwd);
-        repo_lock = Some(crate::state::lock_repository(
-            paths,
-            &this_repo,
-            Duration::from_secs(2),
-        )?);
-        if let Some(other) = crate::state::instance_owning(paths, &this_repo, &instance_name) {
-            let other = &other;
-            bail!(
-                "instance '{}' is already {} in {cwd_text}; one instance per repository (ticket branches would collide). Run `factory down {}` first",
-                other.name,
-                other.status,
-                other.name
-            );
+        let claimed = || -> Result<std::collections::BTreeSet<PathBuf>> {
+            let mut repos = crate::state::open_ticket_repos(paths, &instance_name)?;
+            repos.insert(this_repo.clone());
+            Ok(repos)
+        };
+        let repos = claimed()?;
+        for repo in &repos {
+            repo_locks.push(crate::state::lock_repository(
+                paths,
+                repo,
+                Duration::from_secs(2),
+            )?);
         }
-        // Its open tickets elsewhere may have lost their repository to another
-        // instance while this one was down.
-        for repo in crate::state::open_ticket_repos(paths, &instance_name) {
-            if let Some(other) = crate::state::instance_owning(paths, &repo, &instance_name) {
+        if claimed()? != repos {
+            bail!("tickets of '{instance_name}' changed while it was starting; run this again");
+        }
+        for repo in &repos {
+            let Some(other) = crate::state::instance_owning(paths, repo, &instance_name)? else {
+                continue;
+            };
+            if *repo == this_repo {
                 bail!(
-                    "'{instance_name}' has open tickets in {}, which instance '{}' now works in; close them or run `factory down {}` first",
-                    repo.display(),
+                    "instance '{}' is already {} in {}; one instance per repository (ticket branches would collide). Run `factory down {}` first",
                     other.name,
+                    other.status,
+                    cwd.display(),
                     other.name
                 );
             }
+            bail!(
+                "'{instance_name}' has open tickets in {}, which instance '{}' now works in; close them or run `factory down {}` first",
+                repo.display(),
+                other.name,
+                other.name
+            );
         }
     }
 
@@ -805,7 +853,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
     };
     save_instance(paths, &instance_state)?;
     // The record now claims the repository; later `up`s see it.
-    drop(repo_lock);
+    drop(repo_locks);
 
     let mut errors = Vec::new();
     let mut launched = 0usize;

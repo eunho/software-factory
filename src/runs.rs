@@ -48,10 +48,17 @@ pub struct Run {
     pub start_sha: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_sha: Option<String>,
-    /// The ticket's `answers_recorded` when the run started. Attempts count
-    /// only runs that saw the latest answer: a new answer resets the count.
+    /// The base branch head when the run started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    /// The answers the run's packet delivered. Attempts count only runs that
+    /// saw the latest answer: a new answer resets the count.
     #[serde(default)]
     pub answers_seen: u32,
+    /// The answers already acknowledged when the run started: no later
+    /// result counts fewer.
+    #[serde(default)]
+    pub answers_settled: u32,
     /// The dispatcher stopped this run's per-run session after it ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub session_closed: bool,
@@ -140,18 +147,24 @@ pub fn begin(
     let Some(id) = item.run.clone() else {
         bail!("queue item '{}' has no run", item.id);
     };
-    let (start_sha, answers_seen) = match item
+    let ticket = item
         .ticket
         .as_deref()
-        .and_then(|ticket| tickets::load_ticket(paths, instance, ticket).ok())
-    {
-        // What the packet delivered, not what has been recorded since.
-        Some(ticket) => (
-            crate::sdlc::ticket_head(paths, instance, &ticket),
-            item.answers_delivered.unwrap_or(ticket.answers_recorded),
-        ),
-        None => (None, 0),
+        .and_then(|ticket| tickets::load_ticket(paths, instance, ticket).ok());
+    // The commit the packet was written for; admission found it current.
+    let start_sha = match &item.basis {
+        Some(_) => item.head.clone(),
+        None => ticket
+            .as_ref()
+            .and_then(|ticket| crate::sdlc::ticket_head(paths, instance, ticket)),
     };
+    let base_sha = ticket.as_ref().and_then(crate::sdlc::ticket_base_head);
+    let answers_settled = ticket.as_ref().map_or(0, |ticket| {
+        crate::sdlc::settled_at(paths, instance, ticket, start_sha.as_deref())
+    });
+    // What the packet delivered, not what has been recorded since; an item
+    // filed by hand delivered nothing.
+    let answers_seen = item.answers_delivered.unwrap_or(0);
     // A dispatcher launch passes the session it is about to start.
     let per_run = session.is_some();
     let now = now_iso();
@@ -175,7 +188,9 @@ pub fn begin(
         outcome: None,
         start_sha,
         end_sha: None,
+        base_sha,
         answers_seen,
+        answers_settled,
         session_closed: false,
         startup: None,
     };
@@ -250,6 +265,25 @@ pub fn attempts(
                 && run.outcome.as_deref() != Some("launch-failed")
         })
         .count() as u32
+}
+
+/// The session of an ended run of the ticket that is still there. Its agent
+/// can still push, so no other run of the ticket starts beside it.
+pub fn still_running(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<String> {
+    list(paths, instance)
+        .into_iter()
+        .filter(|run| {
+            run.ticket.as_deref() == Some(ticket)
+                && run.per_run
+                && !run.is_open()
+                && !run.session_closed
+        })
+        .find(|run| {
+            run.session
+                .as_deref()
+                .is_some_and(crate::supervise::session_alive)
+        })
+        .map(|run| run.id)
 }
 
 /// The most recent run of `phase` for `ticket`, open or closed.

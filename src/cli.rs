@@ -153,6 +153,10 @@ pub enum Commands {
         /// Mark the answer as the factory's answer for the operator
         #[arg(long)]
         factory: bool,
+        /// The question (queue item) this answers; refused when it is no
+        /// longer open. A seat has to name it
+        #[arg(long)]
+        question: Option<String>,
         #[arg(required = true)]
         text: Vec<String>,
     },
@@ -868,18 +872,20 @@ pub fn run(cli: Cli) -> Result<i32> {
             ticket,
             author,
             factory,
+            question,
             text,
         } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
             let answer_text = text.join(" ");
             let default_author = std::env::var("USER").unwrap_or_else(|_| "operator".to_string());
-            let (answer_path, result) = sdlc::answer_and_advance(
+            let (answer_path, result) = sdlc::answer_question(
                 &paths,
                 &inst,
                 &ticket,
                 &answer_text,
                 Some(author.as_deref().unwrap_or(&default_author)),
                 factory,
+                question.as_deref(),
             )?;
             if json {
                 output_json(&json!({
@@ -934,9 +940,16 @@ pub fn run(cli: Cli) -> Result<i32> {
         }
         Commands::ShipCheck { ticket } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
-            let clearance = sdlc::ship_check(&paths, &inst, &ticket)?;
+            let (clearance, merged) = sdlc::ship_check(&paths, &inst, &ticket)?;
             if json {
-                output_json(&clearance)?;
+                let mut value = serde_json::to_value(&clearance)?;
+                value["merged"] = json!(merged);
+                output_json(&value)?;
+            } else if merged {
+                println!(
+                    "{} is already merged: do not merge again; push the final status.json",
+                    clearance.oid
+                );
             } else {
                 println!("cleared {}: merge exactly this commit", clearance.oid);
             }
@@ -1115,42 +1128,36 @@ fn run_queue(
             let summary = summary
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| anyhow!("queue create needs --summary"))?;
-            // An item about a ticket is named by reference and phase only:
-            // free text can carry issue text, so it goes to the body, which
-            // only the claimant reads.
-            let (summary, body) = match ticket.as_deref() {
-                Some(reference) => {
+            // Queue summaries are public on the board: free text can carry
+            // issue text, so it goes to the body, which only the claimant
+            // reads, and the summary is a reference and a phase.
+            let ticket = ticket
+                .map(|reference| {
                     // A title in place of a reference would reach the board
                     // as one: a reference is letters, a dash, and a number.
-                    let id = tickets::canonical_ticket_id(reference);
-                    if !id.split_once('-').is_some_and(|(kind, number)| {
+                    let id = tickets::canonical_ticket_id(&reference);
+                    let valid = id.split_once('-').is_some_and(|(kind, number)| {
                         (1..=10).contains(&kind.len())
                             && kind.bytes().all(|byte| byte.is_ascii_alphabetic())
                             && !number.is_empty()
                             && number.bytes().all(|byte| byte.is_ascii_digit())
-                    }) {
+                    });
+                    if !valid {
                         bail!("--ticket takes a reference such as T-12");
                     }
-                    let reference = id.to_ascii_uppercase();
-                    let label = format!("{reference} {}", phase.as_deref().unwrap_or("work"));
-                    let body = match body {
-                        Some(body) => format!("{summary}\n\n{body}"),
-                        None => summary,
-                    };
-                    (label, Some(body))
-                }
-                // A seat's words can carry issue text too; the operator's
-                // summary is the operator's own.
-                None if std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty()) => {
-                    let label = format!("{} for {destination}", phase.as_deref().unwrap_or("work"));
-                    let body = match body {
-                        Some(body) => format!("{summary}\n\n{body}"),
-                        None => summary,
-                    };
-                    (label, Some(body))
-                }
-                None => (summary, body),
+                    Ok(id)
+                })
+                .transpose()?;
+            let work = phase.as_deref().unwrap_or("work");
+            let label = match ticket.as_deref() {
+                Some(id) => format!("{} {work}", id.to_ascii_uppercase()),
+                None => format!("{work} for {destination}"),
             };
+            let body = Some(match body {
+                Some(body) => format!("{summary}\n\n{body}"),
+                None => summary,
+            });
+            let summary = label;
             let item = queue::create_item(
                 paths,
                 instance,
@@ -1166,6 +1173,7 @@ fn run_queue(
                     dedup_key: None,
                     answers_delivered: None,
                     basis: None,
+                    head: None,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);

@@ -275,7 +275,12 @@ fn text(bytes: Vec<u8>) -> String {
 /// yes: the read that follows then fails, instead of falling back to local
 /// branches as if there were no remote.
 pub fn has_origin(repo: &Path) -> bool {
-    git_run(repo, &["remote", "get-url", "origin"]).is_none_or(|(code, _)| code == 0)
+    match git_run(repo, &["remote", "get-url", "origin"]) {
+        Some((2, _)) => false,
+        // Not a repository, or one whose configuration git cannot read.
+        Some((128, _)) => repo.join(".git").exists(),
+        _ => true,
+    }
 }
 
 /// Where the last known head of a cleared ticket branch is kept, so a branch
@@ -347,21 +352,24 @@ pub fn fetch_all(repo: &Path) -> bool {
 /// The pushed head of a ticket branch; the local branch only in a repository
 /// without an `origin` (unpushed commits are not the ticket's state).
 pub fn ticket_head(repo: &Path, ticket_id: &str) -> Option<String> {
-    rev_parse(repo, &format!("refs/remotes/origin/{ticket_id}")).or_else(|| {
-        (!has_origin(repo))
-            .then(|| rev_parse(repo, &format!("refs/heads/{ticket_id}")))
-            .flatten()
-    })
+    rev_parse(repo, &branch_ref(repo, ticket_id))
+}
+
+/// The one ref that stands for `branch`: what was fetched from `origin`, or
+/// the local branch in a repository without one. A tracking ref left over
+/// from a removed `origin` is never read.
+fn branch_ref(repo: &Path, branch: &str) -> String {
+    if has_origin(repo) {
+        format!("refs/remotes/origin/{branch}")
+    } else {
+        format!("refs/heads/{branch}")
+    }
 }
 
 /// The base branch head: `origin/<base>`; the local `<base>` only in a
 /// repository without an `origin`.
 pub fn base_head(repo: &Path, base: &str) -> Option<String> {
-    rev_parse(repo, &format!("refs/remotes/origin/{base}")).or_else(|| {
-        (!has_origin(repo))
-            .then(|| rev_parse(repo, &format!("refs/heads/{base}")))
-            .flatten()
-    })
+    rev_parse(repo, &branch_ref(repo, base))
 }
 
 /// Refresh the base branch. False: there is an `origin` and it could not be
@@ -462,6 +470,20 @@ pub fn changed_beyond_merge(
         }
     }
     Some(changed)
+}
+
+/// The commit that last changed `relative`, as of `head`.
+pub fn last_change(repo: &Path, head: &str, relative: &str) -> Option<String> {
+    let path = format!(":(top,literal){relative}");
+    git_output(repo, &["log", "-1", "--format=%H", head, "--", &path])
+        .map(text)
+        .filter(|oid| !oid.is_empty())
+}
+
+/// Whether a commit is in the repository. `None`: git could not tell.
+pub fn commit_exists(repo: &Path, oid: &str) -> Option<bool> {
+    let object = format!("{oid}^{{commit}}");
+    git_run(repo, &["rev-parse", "--verify", "--quiet", &object]).map(|(code, _)| code == 0)
 }
 
 /// Whether two commits share any history; an error when git could not tell.

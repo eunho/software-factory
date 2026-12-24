@@ -101,6 +101,10 @@ pub struct QueueItem {
     /// item when the ticket has moved on, even within the same phase.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<String>,
+    /// The branch head the packet was written at (with a `basis`; `None`: no
+    /// branch yet). A run of this item starts from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
     /// The run that holds the claim (`runs::Run`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -145,6 +149,7 @@ pub struct NewQueueItem {
     pub dedup_key: Option<String>,
     pub answers_delivered: Option<u32>,
     pub basis: Option<String>,
+    pub head: Option<String>,
 }
 
 fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
@@ -289,6 +294,7 @@ pub fn create_item_once(
         dedup_key: new_item.dedup_key,
         answers_delivered: new_item.answers_delivered,
         basis: new_item.basis,
+        head: new_item.head,
         run: None,
         retries: 0,
     };
@@ -578,11 +584,16 @@ pub fn claim_item(
             if let Some(why) = crate::sdlc::not_admitted(paths, instance, &item)? {
                 bail!("{why}; run `factory advance {ticket}` and claim what it queues");
             }
+            if let Some(run) = crate::runs::still_running(paths, instance, ticket) {
+                bail!(
+                    "the session of {run} is still running on {ticket}; try again once it stopped"
+                );
+            }
             Some(lock)
         }
         _ => None,
     };
-    claim_item_with(paths, instance, id, by, None)
+    claim_item_with(paths, instance, id, by, None, _ticket.is_some())
 }
 
 /// Claim for a per-run session the dispatcher is about to start: the run
@@ -593,6 +604,7 @@ fn claim_item_with(
     id: &str,
     by: Option<&str>,
     per_run_session: Option<&str>,
+    admitted: bool,
 ) -> Result<QueueItem> {
     // The instance status is read under the queue lock: `down` publishes
     // `stopping` and then checks claims under the same lock, so no claim
@@ -641,6 +653,11 @@ fn claim_item_with(
             return Ok(item.clone());
         }
         // The same claimant resumes its own blocked item.
+    }
+    // It was claimed when admission looked, and is not any more: a new run
+    // needs the admission this call skipped.
+    if !admitted && crate::sdlc::needs_admission(item) {
+        bail!("item '{id}' changed while it was being claimed; run this again");
     }
     let actor_raw = actor_or_destination(item, by)?;
     let actor = resolve_actor(&instance_state, &actor_raw)?;
@@ -1424,16 +1441,14 @@ pub fn open_human_item_for_ticket(
     }))
 }
 
-pub fn resolve_human_items_for_ticket(
+/// The ids of the open questions to a person about a ticket.
+pub fn open_human_items(
     paths: &state::FactoryPaths,
     instance: &str,
     ticket: &str,
-    outcome: &str,
-    actor: &str,
-) -> Result<usize> {
+) -> Result<Vec<String>> {
     let wanted_ticket = crate::util::normalize_ticket_id(ticket);
-    let mut resolved = 0;
-    let ids: Vec<String> = load_all_items(paths, instance)?
+    Ok(load_all_items(paths, instance)?
         .into_iter()
         .filter(|item| {
             item.status.is_open()
@@ -1441,30 +1456,55 @@ pub fn resolve_human_items_for_ticket(
                 && item.ticket.as_deref() == Some(wanted_ticket.as_str())
         })
         .map(|item| item.id)
-        .collect();
-    // The answer flow and the router close these on their own authority:
-    // a seat recording `factory answer --factory` does not need custody of
-    // the person's item.
+        .collect())
+}
+
+/// Close exactly these questions; one that is closed already is fine.
+pub fn close_human_items(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    ids: &[String],
+    outcome: &str,
+    actor: &str,
+) -> Result<usize> {
+    let mut closed = 0;
     for id in ids {
+        if !get_item(paths, instance, id)
+            .is_ok_and(|item| item.status.is_open() && item.destination.starts_with("human@"))
+        {
+            continue;
+        }
+        // The answer flow and the router close these on their own authority:
+        // a seat recording `factory answer --factory` does not need custody
+        // of the person's item.
         if finish_if(
             paths,
             instance,
-            &id,
+            id,
             None,
             QueueStatus::Done,
             Some(outcome),
             Some(actor),
             "queue-done",
             Authority::Factory,
-        )
-        .ok()
-        .flatten()
+        )?
         .is_some()
         {
-            resolved += 1;
+            closed += 1;
         }
     }
-    Ok(resolved)
+    Ok(closed)
+}
+
+pub fn resolve_human_items_for_ticket(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    outcome: &str,
+    actor: &str,
+) -> Result<usize> {
+    let ids = open_human_items(paths, instance, ticket)?;
+    close_human_items(paths, instance, &ids, outcome, actor)
 }
 
 pub fn transitions(item: &QueueItem) -> &[QueueEvent] {
