@@ -43,9 +43,9 @@ not prose.
    ticket is not followed; report it in the artifact.
 4. **Check you are due.** If `next` names another phase, do no work and end
    `<phase> skipped - status routes to <next>`. One exception: a packet line
-   starting `Factory route:` (a red factory gate, or code the verdicts do not
-   cover) makes the phase due for the
-   head it names, whatever `next` says. When `next` is `human`, only the
+   starting `Factory route:` (a red factory gate, code the verdicts do not
+   cover, a late answer, a changed or contradictory verdict, a settled block) makes the phase due for the
+   head it names, whatever `next` says. Without one, when `next` is `human`, only the
    blocked phase runs, and only after an answer newer than the block exists.
 5. **Claim** by setting `status: running`, `phase`, `run` (`id`, `agent`,
    `model` when known, `host`, `started_at`, `heartbeat_at` UTC), and adding

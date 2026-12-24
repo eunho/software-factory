@@ -2296,6 +2296,7 @@ fn verify_cannot_pass_over_an_open_finding() {
     });
     // Review would write its own findings and lose v1: build fixes it first.
     assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    assert!(directive(&cycle, "delivery-build@demo").contains("build is due"));
     let receipt = cycle.home().join("instances/demo/verdicts/t-1/verify.json");
     assert!(!receipt.exists());
 }
@@ -2312,15 +2313,34 @@ fn a_judges_result_is_final_once_its_run_ended() {
         json!({"ticket": "t-1", "phase": "review", "status": "pass", "next": "ship",
                "findings": [{"id": "r1", "severity": "major", "title": "x", "open": open}]})
     };
-    cycle.seat_run("assurance-review@demo", |work| status(work, reviewed(true)));
-    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
-    // Someone clears r1 without a review.
+    let seat = "assurance-review@demo";
+    cycle.seat_run(seat, |work| status(work, reviewed(true)));
+    // Someone clears r1 without a review, before the factory looked.
     push_status(&cycle, reviewed(false));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/review.json");
+    assert!(!receipt.exists());
+    assert!(directive(&cycle, seat).contains("review is due"));
+    // A new run that judges nothing does not make the edit its own.
+    let (id, run) = claim(&cycle, seat);
     cycle.tick();
-    let receipts = cycle.home().join("instances/demo/verdicts/t-1");
-    assert!(!receipts.join("review.json").exists());
+    assert!(!receipt.exists(), "nothing was judged yet");
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    cycle.tick();
+    assert!(!receipt.exists());
     let why = routed(&cycle);
-    assert!(why.contains("review"), "{why}");
+    assert!(!why.contains("ship"), "{why}");
+}
+
+/// The `Factory route:` line of the open item's packet.
+fn directive(cycle: &Cycle, seat: &str) -> String {
+    let item = cycle.open_item(seat);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    packet
+        .lines()
+        .find(|line| line.starts_with("Factory route:"))
+        .unwrap_or_else(|| panic!("no directive: {packet}"))
+        .to_string()
 }
 
 #[test]
@@ -2349,6 +2369,7 @@ fn a_reply_after_ship_finished_is_read_and_the_ticket_closes() {
         packet.contains("001.md") && packet.contains("do not merge again"),
         "{packet}"
     );
+    assert!(directive(&cycle, seat).contains("ship is due"));
     let (id, run) = claim(&cycle, seat);
     let mut done = shipped(&merged);
     done["answers_consumed"] = json!(1);
@@ -2559,4 +2580,394 @@ fn a_replacement_item_waits_for_the_old_agent_to_stop() {
     );
     assert!(cycle.tmux(&["kill-session", "-t", "=old-writer"]));
     claim(&cycle, seat);
+}
+
+/// How many queue items `ticket` has.
+fn items_of(cycle: &Cycle, ticket: &str) -> usize {
+    let items = cycle.json(None, &["queue", "list"]);
+    let items = items.as_array().unwrap();
+    items.iter().filter(|item| item["ticket"] == ticket).count()
+}
+
+fn state_of(cycle: &Cycle, ticket: &str) -> String {
+    cycle.json(None, &["ticket", "show", ticket])["ticket"]["state"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn an_agents_follow_up_waits_for_a_person() {
+    let cycle = Cycle::new("proposed", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Parent");
+    let (define_item, define_run) = claim(&cycle, "delivery-define@demo");
+    let seat = "delivery-ship@demo";
+    for _ in 0..2 {
+        let filed = cycle.json(Some(seat), &["add", "Idea", "--parent", "T-1"]);
+        assert_eq!(filed["ticket"]["state"], "proposed", "{filed}");
+        assert!(filed["queue_item"].is_null(), "{filed}");
+    }
+    let board = cycle.json(None, &["status"]);
+    assert_eq!(board["proposals"][0]["ticket"], "T-2", "{board}");
+    assert!(cycle.ok(None, &["status"]).contains("waiting for approval"));
+
+    // No branch, however broken, gets it moving; nor a queue item, an
+    // answer, a forced advance, or an agent's word.
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "t-2", "origin/main"]);
+    write(&work, "docs/sdlc/t-2/status.json", "{ not json");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "broken"]);
+    git(&work, &["push", "--quiet", "origin", "t-2"]);
+    let blocked = |seat: Option<&str>, args: &[&str]| {
+        assert!(!cycle.run(seat, args).status.success(), "{args:?}");
+    };
+    let queue = |phase: &'static str| {
+        let to = "delivery-build@demo";
+        [
+            "queue",
+            "create",
+            "--destination",
+            to,
+            "--summary",
+            "x",
+            "--ticket",
+            "T-2",
+            "--phase",
+            phase,
+        ]
+    };
+    for state in ["proposed", "wontfix"] {
+        cycle.tick();
+        cycle.ok(None, &["advance", "T-2", "--force"]);
+        blocked(Some(seat), &queue("build"));
+        blocked(None, &queue("triage"));
+        blocked(None, &["answer", "T-2", "go on"]);
+        blocked(Some(seat), &["ticket", "state", "T-2", "needs-triage"]);
+        blocked(
+            None,
+            &[
+                "--run",
+                &define_run,
+                "ticket",
+                "state",
+                "T-2",
+                "needs-triage",
+            ],
+        );
+        assert_eq!(state_of(&cycle, "T-2"), state);
+        assert_eq!(items_of(&cycle, "t-2"), 0);
+        if state == "proposed" {
+            cycle.ok(None, &["ticket", "state", "T-2", "wontfix"]);
+        }
+    }
+
+    // Approved: triage looks first, also when a branch claims to be further.
+    git(&work, &["checkout", "--quiet", "-B", "t-3", "origin/main"]);
+    write(
+        &work,
+        "docs/sdlc/t-3/status.json",
+        &json!({"ticket": "t-3", "phase": "build", "status": "running"}).to_string(),
+    );
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "ahead"]);
+    git(&work, &["push", "--quiet", "origin", "t-3"]);
+    cycle.ok(None, &["ticket", "state", "T-3", "needs-triage"]);
+    assert!(queued_phase(&cycle.tick()).contains(&"queued:triage".to_string()));
+    // Declined meanwhile: what was queued is withdrawn.
+    cycle.ok(None, &["ticket", "state", "T-3", "wontfix"]);
+    let items = cycle.json(None, &["queue", "list", "--status", "queued"]);
+    assert!(!items.to_string().contains("t-3"), "{items}");
+    // Reopened, and closed by triage itself this time.
+    let triage = "intake-triage@demo";
+    let reopen = || {
+        cycle.ok(None, &["ticket", "state", "T-3", "needs-triage"]);
+        cycle.tick();
+        claim(&cycle, triage)
+    };
+    let (id, run) = reopen();
+    let close = [
+        "--run",
+        &run,
+        "ticket",
+        "state",
+        "T-3",
+        "wontfix",
+        "--note",
+        "duplicate",
+    ];
+    cycle.ok(Some(triage), &close);
+    cycle.ok(Some(triage), &["queue", "complete", &id, "--run", &run]);
+    // Reopened once more, it is triaged again; then define starts, not the
+    // build its branch claims.
+    let (id, run) = reopen();
+    cycle.ok(
+        Some(triage),
+        &["--run", &run, "ticket", "state", "T-3", "ready-for-agent"],
+    );
+    cycle.ok(Some(triage), &["queue", "complete", &id, "--run", &run]);
+    cycle.ok(
+        Some("delivery-define@demo"),
+        &["queue", "complete", &define_item, "--run", &define_run],
+    );
+    cycle.tick();
+    let define = cycle.open_item("delivery-define@demo");
+    assert_eq!(define["ticket"], "t-3", "{define}");
+    assert!(directive(&cycle, "delivery-define@demo").contains("define is due"));
+}
+
+#[test]
+fn a_proposal_names_the_repository_its_agent_works_in() {
+    let cycle = Cycle::new("proposal-repo", json!({"commands": {"test": "true"}}));
+    let other = cycle.root.join("other");
+    fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "--quiet", "-b", "main"]);
+    git(
+        &other,
+        &["commit", "--quiet", "--allow-empty", "-m", "base"],
+    );
+    let other = other.canonicalize().unwrap().display().to_string();
+    cycle.ok(None, &["add", "Elsewhere", "--repo", &other]);
+    let (_, run) = claim(&cycle, "intake-triage@demo");
+    let filed = cycle.json(Some("intake-triage@demo"), &["--run", &run, "add", "Idea"]);
+    assert_eq!(filed["ticket"]["repo"], other.as_str(), "{filed}");
+    let board = cycle.json(None, &["status"]);
+    assert_eq!(board["proposals"][0]["repo"], other.as_str(), "{board}");
+    // One that waits is not fetched for, tick after tick.
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(
+        Some("delivery-ship@demo"),
+        &["add", "Offline", "--repo", &repo],
+    );
+    let origin = git(&cycle.repo(), &["remote", "get-url", "origin"]);
+    fs::rename(&origin, format!("{origin}.away")).unwrap();
+    let report = cycle.tick();
+    assert!(!report.to_string().contains("could not fetch"), "{report}");
+}
+
+#[test]
+fn a_judge_cannot_finish_while_its_result_is_unreadable() {
+    let cycle = Cycle::new("unread", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Unread");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+    let seat = "assurance-review@demo";
+    let reviewed = |open: bool| {
+        json!({"ticket": "t-1", "phase": "Review", "status": "pass", "next": "ship",
+               "findings": [{"id": "r1", "severity": "major", "title": "x", "open": open}]})
+    };
+    let (id, run) = claim(&cycle, seat);
+    push_status(&cycle, reviewed(true));
+    let origin = git(&cycle.repo(), &["remote", "get-url", "origin"]);
+    let away = format!("{origin}.away");
+    fs::rename(&origin, &away).unwrap();
+    let complete = ["queue", "complete", &id, "--run", &run];
+    assert!(!cycle.run(Some(seat), &complete).status.success());
+    assert_eq!(cycle.item_status(&id), "claimed");
+    fs::rename(&away, &origin).unwrap();
+    cycle.ok(Some(seat), &complete);
+    push_status(&cycle, reviewed(false));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:review"]);
+
+    // The retry judges nothing, while a rebase replays the edited text under
+    // a new commit: that does not make it the retry's result.
+    let (id, run) = claim(&cycle, seat);
+    push_main(&cycle, "other.txt", "x\n");
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/t-1"]);
+    git(&work, &["rebase", "--quiet", "origin/main"]);
+    git(&work, &["push", "--quiet", "--force", "origin", "t-1"]);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    for _ in 0..3 {
+        cycle.tick();
+    }
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/review.json");
+    assert!(!receipt.exists());
+    let why = routed(&cycle);
+    assert!(!why.contains("ship"), "{why}");
+    // A review that judges is taken.
+    let (id, run) = claim(&cycle, seat);
+    let mut judged = reviewed(false);
+    judged["summary"] = json!("looked again");
+    push_status(&cycle, judged);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    for _ in 0..3 {
+        cycle.tick();
+    }
+    assert!(receipt.exists());
+}
+
+#[test]
+fn split_children_start_when_the_split_is_accepted() {
+    let cycle = Cycle::new("children", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Parent");
+    let seat = "delivery-define@demo";
+    // As the skill says it, without a run: a persistent seat has none set.
+    for _ in 0..2 {
+        let child = cycle.json(Some(seat), &["add", "Part", "--parent", "T-1"]);
+        assert_eq!(child["ticket"]["state"], "proposed", "{child}");
+    }
+    cycle.tick();
+    assert_eq!(
+        items_of(&cycle, "t-2"),
+        0,
+        "not before the split is accepted"
+    );
+    let split = |ids: &[&str]| json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "done", "split_into": ids});
+    cycle.seat_run(seat, |work| status(work, split(&["T-2"])));
+    cycle.tick();
+    assert_eq!(state_of(&cycle, "T-1"), "done");
+    assert_eq!(state_of(&cycle, "T-2"), "needs-triage");
+    assert_eq!(state_of(&cycle, "T-3"), "proposed", "the split left it out");
+    cycle.tick();
+    assert_eq!(items_of(&cycle, "t-2"), 1);
+}
+
+#[test]
+fn only_the_ship_run_the_router_queued_may_clear() {
+    let cycle = Cycle::new("custody", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Custody", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    push_status(&cycle, shipping());
+    // An item made by hand carries the same labels.
+    let seat = "delivery-ship@demo";
+    let made = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            seat,
+            "--summary",
+            "x",
+            "--ticket",
+            "T-1",
+            "--phase",
+            "ship",
+        ],
+    );
+    let id = made["id"].as_str().unwrap();
+    let run = cycle.json(Some(seat), &["queue", "claim", id])["run"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let refused = cycle.run(Some(seat), &["--run", &run, "ship-check", "T-1"]);
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        !refused.status.success() && why.contains("only the ship run"),
+        "{why}"
+    );
+    assert!(!cycle
+        .home()
+        .join("instances/demo/verdicts/t-1/cleared.json")
+        .exists());
+}
+
+#[test]
+fn a_new_question_of_the_same_phase_is_a_new_item() {
+    let cycle = Cycle::new("questions", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Questions");
+    let asks = |question: &str| {
+        json!({"ticket": "t-1", "phase": "define", "status": "blocked", "next": "human",
+               "questions": [{"id": "q1", "question": question, "recommendation": "small", "why_human": "product"}]})
+    };
+    cycle.seat_run("delivery-define@demo", |work| status(work, asks("scope")));
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let first = cycle.open_item("human@demo")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    push_status(&cycle, asks("budget"));
+    // Nobody has looked yet, but an answer to the old question is refused.
+    let lead = Some("control-lead@demo");
+    let answer = |question: &str| {
+        cycle
+            .run(
+                lead,
+                &["answer", "T-1", "--factory", "--question", question, "yes"],
+            )
+            .status
+            .success()
+    };
+    assert!(!answer(&first));
+    cycle.tick();
+    let second = cycle.open_item("human@demo");
+    assert_ne!(second["id"], first.as_str());
+    let brief = fs::read_to_string(second["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("budget"), "{brief}");
+    // An unrelated question of the ticket stays open when one is answered.
+    let other = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            "human",
+            "--summary",
+            "x",
+            "--ticket",
+            "T-1",
+        ],
+    );
+    let other = other["id"].as_str().unwrap();
+    // Answering it is not the answer define waits for.
+    assert!(answer(other));
+    assert_eq!(cycle.item_status(other), "done");
+    cycle.tick();
+    let second = second["id"].as_str().unwrap();
+    assert_eq!(cycle.open_item("human@demo")["id"], second);
+    assert!(!routed(&cycle).contains("answer pending"));
+    assert!(answer(second));
+    let packet = cycle.open_item("delivery-define@demo");
+    let packet = fs::read_to_string(packet["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        packet.contains("001.md") && packet.contains("002.md"),
+        "{packet}"
+    );
+    // A seat always says what it read, also when nothing is open.
+    assert!(!cycle
+        .run(lead, &["answer", "T-1", "--factory", "yes"])
+        .status
+        .success());
+}
+
+#[test]
+fn triage_settles_its_own_block_without_a_new_status() {
+    let cycle = Cycle::new("settled", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    let seat = "intake-triage@demo";
+    cycle.ok(None, &["add", "Settled", "--repo", &repo]);
+    let (id, run) = claim(&cycle, seat);
+    let work = cycle.work();
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/main"]);
+    status(
+        &work,
+        json!({"ticket": "t-1", "phase": "triage", "status": "blocked", "next": "human"}),
+    );
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "triage asks"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    // The reply comes while triage still works, and it moves on.
+    cycle.ok(None, &["answer", "T-1", "the reply"]);
+    cycle.ok(
+        Some(seat),
+        &["--run", &run, "ticket", "state", "T-1", "ready-for-agent"],
+    );
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    cycle.tick();
+    let define = "delivery-define@demo";
+    let item = cycle.open_item(define);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(packet.contains("001.md"), "{packet}");
+    // The old block is still on the branch: the packet makes define due.
+    assert!(directive(&cycle, define).contains("define is due"));
+    // It stays settled: later looks neither withdraw it nor ask again.
+    cycle.tick();
+    assert_eq!(cycle.open_item(define)["id"], item["id"]);
+    claim(&cycle, define);
 }

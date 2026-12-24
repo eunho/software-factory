@@ -99,8 +99,13 @@ pub fn cleared(facts: &Facts<'_>, head: &str) -> Option<Clearance> {
 /// Clear the head for merging. The gate has run; everything is read again
 /// here, also for code cleared before: the base or its policy may have moved
 /// since. `true`: the code is already on the base, nothing is left to merge.
-/// An error says what ship does next.
-pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<(Clearance, bool)> {
+/// An error says what ship does next. `custody` checks once more that the
+/// caller holds the work; what it returns is held while the clearance is
+/// written.
+pub fn clear_for_merge<T>(
+    facts: &Facts<'_>,
+    custody: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<(Clearance, bool)> {
     use anyhow::{anyhow, bail};
     let (Some(head), Some(status)) = (facts.head, facts.status) else {
         bail!("no pushed status.json on the ticket branch");
@@ -166,6 +171,7 @@ pub fn clear_for_merge(facts: &Facts<'_>) -> anyhow::Result<(Clearance, bool)> {
     if !branch::retain(facts.repo, facts.instance, &facts.ticket.id, head) {
         bail!("could not keep the cleared head in the local repository; run this again");
     }
+    let _held = custody()?;
     write_json(&verdict_path(facts, "cleared"), &clearance)?;
     Ok((clearance, false))
 }
@@ -197,14 +203,41 @@ fn result_at(facts: &Facts<'_>, head: &str) -> Option<String> {
         .map(|text| crate::util::hash_str(&text))
 }
 
-/// The judge's result was changed after the run that reported it ended.
-fn changed_after_run(facts: &Facts<'_>, phase: &str) -> bool {
-    let Some(run) = run_series(facts, phase).pop() else {
-        return false;
+/// The run of the judge that wrote the result at the head: the latest one
+/// that started before `status.json` last changed, from another text. A retry
+/// that wrote nothing is not its author, also when a rebase replayed the old
+/// text under a new commit. `None`: no run of this series wrote it.
+fn reporter(facts: &Facts<'_>, phase: &str) -> Result<Option<runs::Run>, String> {
+    let mut series = run_series(facts, phase);
+    let Some(head) = facts.head else {
+        return Ok(series.pop());
     };
-    read_json::<Reported>(&verdict_path(facts, &format!("{phase}-result"))).is_ok_and(|known| {
-        known.run == run.id
-            && facts.head.and_then(|head| result_at(facts, head)) != Some(known.result)
+    let file = format!("{}status.json", own_dir(facts));
+    let change = branch::last_change(facts.repo, head, &file)
+        .ok_or_else(|| "could not read when status.json last changed".to_string())?;
+    while let Some(run) = series.pop() {
+        let Some(start) = &run.start_sha else {
+            return Ok(Some(run));
+        };
+        if !branch::ancestry(facts.repo, &change, start)?
+            && branch::show_at(facts.repo, start, &file) != branch::show_at(facts.repo, head, &file)
+        {
+            return Ok(Some(run));
+        }
+    }
+    Ok(None)
+}
+
+/// The result is not what the run that wrote it had reported when it ended.
+fn changed_after_run(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> bool {
+    let reported = run.end_result.clone().or_else(|| {
+        read_json::<Reported>(&verdict_path(facts, &format!("{phase}-result")))
+            .ok()
+            .filter(|known| known.run == run.id)
+            .map(|known| known.result)
+    });
+    reported.is_some_and(|reported| {
+        facts.head.and_then(|head| result_at(facts, head)) != Some(reported)
     })
 }
 
@@ -213,10 +246,11 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
     let (Some(head), true) = (facts.head, is_safe_name(&facts.ticket.id)) else {
         return Ok(());
     };
-    // What a judge's finished run reported is final: remember it, so a later
-    // edit of status.json is not taken for that run's judgment.
+    let author = reporter(facts, phase).map_err(|error| anyhow::anyhow!(error))?;
+    // What a judge's finished run reported is final. A run that ended without
+    // saying (it died after its push) is held to what is seen first.
     if let (Some(run), Some(result)) = (
-        run_series(facts, phase).pop().filter(|run| !run.is_open()),
+        author.as_ref().filter(|run| run.end_result.is_none()),
         result_at(facts, head),
     ) {
         let path = verdict_path(facts, &format!("{phase}-result"));
@@ -224,7 +258,7 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
             write_json(
                 &path,
                 &Reported {
-                    run: run.id,
+                    run: run.id.clone(),
                     result,
                 },
             )?;
@@ -248,7 +282,7 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
             ticket: facts.ticket.id.clone(),
             phase: phase.to_string(),
             oid: head.to_string(),
-            run: run_series(facts, phase).pop().map(|run| run.id),
+            run: author.map(|run| run.id),
             at: now_iso(),
         },
     )
@@ -390,16 +424,31 @@ fn check_inner(
                 Ok(Some(violation)) => return human(violation, "scope"),
                 Ok(None) => {
                     if matches!(phase.as_str(), "verify" | "review") {
+                        // A judge at work may still change its result, and a
+                        // retry has not judged yet.
+                        if live_run(facts, &phase).is_some() {
+                            return Route {
+                                kind: RouteKind::Waiting {
+                                    reason: format!("{phase} is still running"),
+                                },
+                                reason: "running".to_string(),
+                            };
+                        }
+                        let author = match reporter(facts, &phase) {
+                            Ok(author) => author,
+                            Err(reason) => return waiting(reason),
+                        };
                         let passed = status.status.trim().eq_ignore_ascii_case("pass");
-                        if passed {
-                            if let Err(reason) = authorized_judge(facts, &phase) {
+                        if let Some(run) = author.as_ref().filter(|_| passed) {
+                            if let Err(reason) = authorized_judge(facts, &phase, run) {
                                 return human(reason, "judge");
                             }
                         }
                         // A judge that passes over an open finding has not
                         // resolved it: no receipt.
                         let open = open_blocking(status);
-                        if changed_after_run(facts, &phase) {
+                        if author.is_none_or(|run| changed_after_run(facts, &phase, &run)) {
+                            notes.extend(due(facts, &phase, "status.json was changed after the judge that wrote it had finished, so its result does not count. Judge the current code yourself"));
                             route = Route {
                                 kind: RouteKind::Phase {
                                     phase: phase.clone(),
@@ -414,6 +463,7 @@ fn check_inner(
                             if let Some(open) = open.filter(|_| passed && phase == "verify") {
                                 // The next judge writes its own findings, so
                                 // this one would be lost.
+                                notes.extend(due(facts, "build", &format!("verify passed with open findings ({open}). Fix them, push, and set next to verify")));
                                 route = Route {
                                     kind: RouteKind::Phase {
                                         phase: "build".to_string(),
@@ -489,6 +539,11 @@ fn check_inner(
                         && matches!(phase.as_str(), "ship" | "define")
                         && live_run(facts, &phase).is_none() =>
                     {
+                        notes.extend(due(
+                            facts,
+                            &phase,
+                            "an answer arrived after the result was written (see the note on it)",
+                        ));
                         notes.push(format!(
                             "An answer arrived after {phase} reported its result. Read it, set `answers_consumed`, and report again, keeping what is still true (`merged_sha`, `split_into`). When the code is merged already, do not merge again; file a new ticket for any change the answer asks for."
                         ));
@@ -534,7 +589,7 @@ fn check_inner(
             facts.instance,
             ticket_id,
             phase,
-            facts.ticket.answers_recorded,
+            facts.ticket.answers_released(),
         );
         let cap = facts.config.limits.max_attempts;
         if attempts >= cap {
@@ -545,6 +600,17 @@ fn check_inner(
         }
     }
     route
+}
+
+/// The line that makes `phase` due whatever `next` in `status.json` says.
+fn due(facts: &Facts<'_>, phase: &str, why: &str) -> Option<String> {
+    Some(due_line(phase, facts.head?, why))
+}
+
+pub fn due_line(phase: &str, head: &str, why: &str) -> String {
+    format!(
+        "Factory route: {phase} is due for {head} whatever status.json says next; this overrides the contract's due check: {why}."
+    )
 }
 
 /// Closing reads the base as it is now, and only under the policy the gate
@@ -931,10 +997,7 @@ fn matches_protected(pattern: &str, path: &str) -> bool {
 /// the item, a seat of that role ran it, and its model family is not the one
 /// that built the code. The phase label alone proves none of this: any seat
 /// can file an item with it.
-fn authorized_judge(facts: &Facts<'_>, phase: &str) -> Result<(), String> {
-    let run = run_series(facts, phase)
-        .pop()
-        .ok_or_else(|| format!("the factory has no {phase} run on record"))?;
+fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(), String> {
     let refused = |why: String| format!("the {phase} pass of {} does not count: {why}", run.id);
     let item = crate::queue::get_item(facts.paths, facts.instance, &run.item)
         .map_err(|_| refused("its queue item is gone".to_string()))?;
@@ -952,7 +1015,7 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str) -> Result<(), String> {
             .clone()
             .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
     };
-    let judge = family(&run);
+    let judge = family(run);
     if let Some(author) = run_series(facts, "build").pop() {
         if judge.is_none() || family(&author) == judge {
             return Err(refused(format!(

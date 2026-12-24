@@ -61,10 +61,15 @@ pub struct Ticket {
     /// crash may come between the two).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closing: Vec<String>,
-    /// The branch head a person was asked to accept as it is, edits outside
-    /// triage's lane included; `accepted_head` once they answered.
+    /// The digest of a status that does not route (`sdlc::void_status`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asked_head: Option<String>,
+    pub void_status: Option<String>,
+    /// The latest answer that settled what the ticket waited for, when a
+    /// later one was about something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers_released: Option<u32>,
+    /// The branch head a person accepted as it is, edits outside triage's
+    /// lane included (the `head` of the question they answered).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_head: Option<String>,
     #[serde(default)]
@@ -82,9 +87,15 @@ impl Ticket {
     pub fn reference(&self) -> String {
         self.id.to_ascii_uppercase()
     }
+
+    /// The answers that let blocked work go on.
+    pub fn answers_released(&self) -> u32 {
+        self.answers_released.unwrap_or(self.answers_recorded)
+    }
 }
 
 pub const TICKET_STATES: &[&str] = &[
+    PROPOSED,
     "needs-triage",
     "needs-info",
     "ready-for-agent",
@@ -248,11 +259,115 @@ pub fn ticket_add(
     body: &str,
     repo_override: Option<&Path>,
 ) -> Result<(Ticket, QueueItem)> {
-    ticket_add_with(paths, instance, title, body, repo_override, None)
+    let (ticket, item) = ticket_add_with(paths, instance, title, body, repo_override, None)?;
+    let item = item.context("the ticket waits for approval")?;
+    Ok((ticket, item))
+}
+
+/// The state of a ticket an agent filed: nothing works on it until a person
+/// approves it (`needs-triage`) or declines it (`wontfix`), or finished
+/// tickets could breed new ones without end. The children an approved ticket
+/// is split into start when the router accepts the split (`release_children`).
+pub const PROPOSED: &str = "proposed";
+
+/// Whether this process acts for an agent: a seat, or a claim's run.
+fn by_an_agent() -> bool {
+    ["FACTORY_SEAT", "FACTORY_RUN"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
+}
+
+/// The seat this process acts for: its own, or the one whose run it presents.
+fn calling_agent(paths: &FactoryPaths, instance: &str) -> Result<Option<String>> {
+    let set = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
+    match (set("FACTORY_SEAT"), set("FACTORY_RUN")) {
+        (Some(seat), _) => Ok(Some(seat)),
+        (None, Some(run)) => Ok(Some(crate::runs::load(paths, instance, run.trim())?.seat)),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Why no work may start on a ticket: a person has not approved it, or
+/// declined it. A reference that is no local ticket is not ours to judge.
+pub fn not_approved(paths: &FactoryPaths, instance: &str, reference: &str) -> Option<String> {
+    let ticket = load_ticket(paths, instance, reference).ok()?;
+    let reference = ticket.reference();
+    match ticket.state.as_str() {
+        PROPOSED => Some(format!(
+            "{reference} waits for a person's approval (`factory ticket state {reference} needs-triage`, or `wontfix` to decline)"
+        )),
+        "wontfix" => Some(format!(
+            "{reference} was closed as wontfix; `factory ticket state {reference} needs-triage` reopens it"
+        )),
+        _ => None,
+    }
+}
+
+const RELEASED: &str = "released by its parent's split";
+
+/// Start the children an accepted split names: they are the parent's own
+/// approved work. Not a child in another repository, nor one of a ticket that
+/// was itself released this way: those wait for a person. The caller holds
+/// the parent's ticket lock.
+pub fn release_children(
+    paths: &FactoryPaths,
+    instance: &str,
+    parent: &Ticket,
+    named: &[String],
+) -> Result<()> {
+    if parent
+        .history
+        .iter()
+        .any(|event| event.note.as_deref() == Some(RELEASED))
+    {
+        return Ok(());
+    }
+    for id in named {
+        let id = canonical_ticket_id(id);
+        if id == parent.id {
+            continue;
+        }
+        let _lock = lock_ticket(paths, instance, &id)?;
+        let mut child = load_ticket(paths, instance, &id)?;
+        if child.state != PROPOSED
+            || child.parent.as_deref() != Some(parent.id.as_str())
+            || child.repo != parent.repo
+        {
+            continue;
+        }
+        let now = now_iso();
+        child.state = "needs-triage".to_string();
+        child.last_route_key = None;
+        child.updated_at = now.clone();
+        child.history.push(TicketEvent {
+            at: now,
+            actor: "factory".to_string(),
+            state: child.state.clone(),
+            note: Some(RELEASED.to_string()),
+        });
+        save_ticket(paths, instance, &child)?;
+        emit_event(
+            paths,
+            NewEvent {
+                event: "ticket-state",
+                instance: Some(instance),
+                ticket: Some(&child.reference()),
+                detail: Some(&child.state),
+                message: &format!("{} -> {}", child.reference(), child.state),
+                ..NewEvent::default()
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// File a ticket; with `parent`, a child split from that ticket (it uses
-/// the parent's repository unless one is named).
+/// the parent's repository unless one is named). No queue item: an agent
+/// filed it, so it is `proposed`.
 pub fn ticket_add_with(
     paths: &FactoryPaths,
     instance: &str,
@@ -260,7 +375,7 @@ pub fn ticket_add_with(
     body: &str,
     repo_override: Option<&Path>,
     parent: Option<&str>,
-) -> Result<(Ticket, QueueItem)> {
+) -> Result<(Ticket, Option<QueueItem>)> {
     let instance_state = load_instance(paths, instance)?;
     let triage = seat_for_role(&instance_state, "triage").context(
         "instance has no triage seat; use a factory with a seat whose member id or role is 'triage'",
@@ -274,7 +389,15 @@ pub fn ticket_add_with(
     let repo = match (repo_override, &parent) {
         (Some(path), _) => path.to_path_buf(),
         (None, Some(parent)) => PathBuf::from(&parent.repo),
-        (None, None) => PathBuf::from(&instance_state.cwd),
+        // An agent's follow-up is about the repository it works in.
+        (None, None) => std::env::var("FACTORY_RUN")
+            .ok()
+            .and_then(|run| crate::runs::load(paths, instance, run.trim()).ok())
+            .and_then(|run| load_ticket(paths, instance, &run.ticket?).ok())
+            .map_or_else(
+                || PathBuf::from(&instance_state.cwd),
+                |ticket| PathBuf::from(ticket.repo),
+            ),
     };
     // Stored and later used by the dispatcher, which runs from another
     // directory: a relative `--repo` must be resolved now, against the caller,
@@ -343,10 +466,12 @@ pub fn ticket_add_with(
     }
     write_text(&ticket_md_path(paths, instance, &id), &markdown)?;
 
+    let proposed = by_an_agent();
+    let state = if proposed { PROPOSED } else { "needs-triage" };
     let mut ticket = Ticket {
         id: id.clone(),
         title: derived_title,
-        state: "needs-triage".to_string(),
+        state: state.to_string(),
         category: None,
         repo: repo.display().to_string(),
         created_at: now.clone(),
@@ -360,13 +485,14 @@ pub fn ticket_add_with(
         answers_triaged: 0,
         hold: None,
         closing: Vec::new(),
-        asked_head: None,
+        void_status: None,
+        answers_released: None,
         accepted_head: None,
         parent: parent.map(|parent| parent.id),
         history: vec![TicketEvent {
             at: now.clone(),
             actor: "factory".to_string(),
-            state: "needs-triage".to_string(),
+            state: state.to_string(),
             note: None,
         }],
     };
@@ -374,6 +500,20 @@ pub fn ticket_add_with(
     // the two would see a ticket with no triage item and queue a second one.
     let _lock = lock_ticket(paths, instance, &id)?;
     save_ticket(paths, instance, &ticket)?;
+    if proposed {
+        emit_event(
+            paths,
+            NewEvent {
+                event: "ticket-created",
+                instance: Some(instance),
+                ticket: Some(&reference),
+                detail: Some(PROPOSED),
+                message: &format!("{reference} proposed by an agent; waits for approval"),
+                ..NewEvent::default()
+            },
+        )?;
+        return Ok((ticket, None));
+    }
 
     let md_path = ticket_md_path(paths, instance, &id);
     let item = queue::create_item(
@@ -410,7 +550,7 @@ pub fn ticket_add_with(
             message: &format!("{reference} filed for triage ({})", item.id),
         },
     )?;
-    Ok((ticket, item))
+    Ok((ticket, Some(item)))
 }
 
 /// What a seat (a process with `FACTORY_SEAT`) may do to a ticket's state.
@@ -427,6 +567,9 @@ fn seat_may_set_state(
     state: &str,
     note: Option<&str>,
 ) -> Result<()> {
+    if state == PROPOSED {
+        bail!("a seat cannot put a ticket back to {PROPOSED}");
+    }
     // A seat changes a ticket's state only while it holds a claim on that
     // ticket; going back to triage or closing as wontfix needs the triage
     // claim, before any delivery phase ran.
@@ -505,15 +648,32 @@ pub fn set_ticket_state(
     }
     let _lock = lock_ticket(paths, instance, reference)?;
     let mut ticket = load_ticket(paths, instance, reference)?;
-    let mut queue_lock = None;
-    if let Some(seat) = std::env::var("FACTORY_SEAT")
-        .ok()
-        .filter(|seat| !seat.trim().is_empty())
+    if ticket.state == PROPOSED && by_an_agent() {
+        bail!(
+            "{} waits for a person's approval; an agent cannot change that",
+            ticket.reference()
+        );
+    }
+    if ticket.state == "wontfix"
+        && by_an_agent()
+        && ticket
+            .history
+            .last()
+            .is_some_and(|event| event.actor == "operator")
     {
-        // The queue lock is held until the state is saved: a take-back cannot
-        // end the claim that allows this in between.
-        queue_lock = Some(queue::lock_queue(paths, instance)?);
-        seat_may_set_state(paths, instance, &seat, &ticket, &normalized_state, note)?;
+        bail!(
+            "a person declined {}; only a person reopens it",
+            ticket.reference()
+        );
+    }
+    // A claim's run speaks for the seat that holds it.
+    let caller = calling_agent(paths, instance)?;
+    // The queue lock is held until the state is saved: no claim starts on a
+    // ticket that is being declined, and a take-back cannot end the claim
+    // that allows a seat's change.
+    let queue_lock = queue::lock_queue(paths, instance)?;
+    if let Some(seat) = &caller {
+        seat_may_set_state(paths, instance, seat, &ticket, &normalized_state, note)?;
     }
     let now = now_iso();
     ticket.state = normalized_state.clone();
@@ -521,12 +681,15 @@ pub fn set_ticket_state(
     ticket.updated_at = now.clone();
     ticket.history.push(TicketEvent {
         at: now,
-        actor: std::env::var("FACTORY_SEAT").unwrap_or_else(|_| "operator".to_string()),
+        actor: caller.unwrap_or_else(|| "operator".to_string()),
         state: normalized_state.clone(),
         note: note.map(str::to_string),
     });
     save_ticket(paths, instance, &ticket)?;
     drop(queue_lock);
+    if normalized_state == "wontfix" {
+        queue::withdraw_stale_for_ticket(paths, instance, &ticket.id, None, None, "declined")?;
+    }
     emit_event(
         paths,
         NewEvent {
@@ -621,6 +784,10 @@ pub fn append_answer_to(
     if text.trim().is_empty() {
         bail!("answer text must not be empty");
     }
+    // An answer is no approval, and nobody would read it.
+    if let Some(why) = not_approved(paths, instance, &ticket.id) {
+        bail!("{why}");
+    }
     let open = queue::open_human_items(paths, instance, &ticket.id)?;
     let seat_call = std::env::var("FACTORY_SEAT").is_ok_and(|seat| !seat.trim().is_empty());
     match question {
@@ -633,7 +800,11 @@ pub fn append_answer_to(
                 open.join(", ")
             }
         ),
-        None if seat_call && !open.is_empty() => bail!(
+        None if seat_call && open.is_empty() => bail!(
+            "no question is open for {}; read what is asked now",
+            ticket.reference()
+        ),
+        None if seat_call => bail!(
             "say which question this answers: `--question {}`",
             open.join("` or `--question ")
         ),
@@ -659,6 +830,10 @@ pub fn append_answer_to(
     } else {
         existing.push_str("<!-- factory:human-answer -->\n\n");
     }
+    // Kept with the answer, so a crash cannot make it answer another one.
+    if let Some(question) = question {
+        existing.insert_str(0, &format!("{QUESTION_MARK}{question} -->\n"));
+    }
     existing.push_str(text.trim());
     existing.push('\n');
     {
@@ -673,7 +848,14 @@ pub fn append_answer_to(
             .with_context(|| format!("write answer {}", answer_path.display()))?;
         let _ = fs::remove_file(&draft);
     }
-    settle_answer(paths, instance, &mut ticket, number, factory_answer)?;
+    settle_answer(
+        paths,
+        instance,
+        &mut ticket,
+        number,
+        factory_answer,
+        question,
+    )?;
     emit_event(
         paths,
         NewEvent {
@@ -724,13 +906,20 @@ pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Tick
         }
         return Ok(());
     }
-    let factory_answer = fs::read_to_string(answer_path_for(paths, instance, &ticket.id, number))
-        .is_ok_and(|text| text.contains("<!-- factory:answered -->"));
-    settle_answer(paths, instance, ticket, number, factory_answer)
+    let text = fs::read_to_string(answer_path_for(paths, instance, &ticket.id, number))?;
+    let factory_answer = text.contains("<!-- factory:answered -->");
+    let question = text
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix(QUESTION_MARK))
+        .and_then(|rest| rest.strip_suffix(" -->"));
+    settle_answer(paths, instance, ticket, number, factory_answer, question)
 }
 
+const QUESTION_MARK: &str = "<!-- factory:question ";
+
 /// Make answer `number` count: the ticket moves on, and the question it
-/// answers is closed. One step under the ticket lock, so no question asked
+/// answers is closed (every open one when it names none). One step under the ticket lock, so no question asked
 /// later is closed by it.
 fn settle_answer(
     paths: &FactoryPaths,
@@ -738,11 +927,33 @@ fn settle_answer(
     ticket: &mut Ticket,
     number: u32,
     factory_answer: bool,
+    question: Option<&str>,
 ) -> Result<()> {
+    // An answer to another question, while the router's own is open, is only
+    // context: the blocked work still waits for its answer.
+    let brief = queue::open_brief(paths, instance, &ticket.id)?;
+    let context = question.is_some_and(|question| brief.is_some_and(|brief| brief.id != question));
+    let released = ticket.answers_released();
+    ticket.answers_released = context.then_some(released);
     ticket.answers_recorded = number;
-    ticket.closing = queue::open_human_items(paths, instance, &ticket.id)?;
-    if let Some(asked) = ticket.asked_head.take() {
-        ticket.accepted_head = Some(asked);
+    ticket.closing = match question {
+        Some(question) => vec![question.to_string()],
+        None => queue::open_human_items(paths, instance, &ticket.id)?,
+    };
+    // A question about the branch as it is names the head it was about.
+    for id in &ticket.closing {
+        if let Some(asked) = queue::get_item(paths, instance, id)?.head {
+            ticket.accepted_head = Some(asked);
+        }
+    }
+    let (outcome, actor) = if factory_answer {
+        ("answered by factory", "factory")
+    } else {
+        ("answered by person", "operator")
+    };
+    if context {
+        save_ticket(paths, instance, ticket)?;
+        return close_settled(paths, instance, ticket, outcome, actor);
     }
     ticket.answer_pending = true;
     ticket.last_route_key = None;
@@ -779,11 +990,6 @@ fn settle_answer(
         });
     }
     save_ticket(paths, instance, ticket)?;
-    let (outcome, actor) = if factory_answer {
-        ("answered by factory", "factory")
-    } else {
-        ("answered by person", "operator")
-    };
     close_settled(paths, instance, ticket, outcome, actor)
 }
 

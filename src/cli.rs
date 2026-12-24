@@ -815,7 +815,9 @@ pub fn run(cli: Cli) -> Result<i32> {
                 repo.as_deref(),
                 parent.as_deref(),
             )?;
-            let _ = supervise::nudge_item(&paths, &inst, &item.destination, &item.id);
+            if let Some(item) = &item {
+                let _ = supervise::nudge_item(&paths, &inst, &item.destination, &item.id);
+            }
             // Say it now, not after the first build.
             let warning = sdlc::policy_problem(&ticket);
             if let Some(warning) = &warning {
@@ -824,12 +826,18 @@ pub fn run(cli: Cli) -> Result<i32> {
             if json {
                 output_json(&json!({"ticket": ticket, "queue_item": item, "warning": warning}))?;
             } else {
-                println!(
-                    "filed {} -> {} for triage ({})",
-                    ticket.reference(),
-                    inst,
-                    item.id
-                );
+                let reference = ticket.reference();
+                match &item {
+                    Some(item) => println!("filed {reference} -> {inst} for triage ({})", item.id),
+                    None => println!(
+                        "proposed {reference} -> {inst}; it starts once a person approves it (`factory ticket state {reference} needs-triage`){}",
+                        if ticket.parent.is_some() {
+                            ", or once the factory accepts a split that names it in split_into"
+                        } else {
+                            ""
+                        }
+                    ),
+                }
                 println!("state: {}", ticket.state);
             }
             Ok(0)
@@ -1100,6 +1108,15 @@ pub fn run(cli: Cli) -> Result<i32> {
                             item.ticket.as_deref().unwrap_or("-"),
                             item.destination,
                             item.summary
+                        );
+                    }
+                }
+                if !board.proposals.is_empty() {
+                    println!("waiting for approval (`needs-triage` approves, `wontfix` declines):");
+                    for proposal in &board.proposals {
+                        println!(
+                            "  {0} in {2}: factory --instance {1} ticket state {0} needs-triage",
+                            proposal.ticket, proposal.instance, proposal.repo
                         );
                     }
                 }

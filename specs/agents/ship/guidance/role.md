@@ -16,7 +16,8 @@ Follow `factory-ship` and `factory-sdlc-contract`.
 - Do not ask a person to approve a clean merge. Ask only for an irreversible
   action outside the configured gate, a required approval you do not have, or
   an unresolved risk.
-- Record follow-ups as new tickets. Do not start them in this cycle.
+- Record follow-ups worth doing as new tickets; they wait for a person to
+  approve them. Never start them yourself.
 
 ## Done
 

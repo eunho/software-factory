@@ -234,6 +234,15 @@ pub fn create_item_once(
         }
     }
     let destination = canonical_for(&instance_state, &new_item.destination)?;
+    if let Some(ticket) = new_item
+        .ticket
+        .as_deref()
+        .filter(|_| !destination.starts_with("human@"))
+    {
+        if let Some(why) = crate::tickets::not_approved(paths, instance, ticket) {
+            bail!("{why}");
+        }
+    }
     if let Some(file) = &new_item.body_file {
         if !std::path::Path::new(file).exists() {
             bail!("body file '{file}' does not exist");
@@ -654,6 +663,13 @@ fn claim_item_with(
         }
         // The same claimant resumes its own blocked item.
     }
+    if let Some(why) = item
+        .ticket
+        .as_deref()
+        .and_then(|ticket| crate::tickets::not_approved(paths, instance, ticket))
+    {
+        bail!("{why}");
+    }
     // It was claimed when admission looked, and is not any more: a new run
     // needs the admission this call skipped.
     if !admitted && crate::sdlc::needs_admission(item) {
@@ -755,6 +771,13 @@ pub fn reserve_for_run(
         return Ok(None);
     };
     if item.status != QueueStatus::Queued || item.destination != seat {
+        return Ok(None);
+    }
+    if item
+        .ticket
+        .as_deref()
+        .is_some_and(|ticket| crate::tickets::not_approved(paths, instance, ticket).is_some())
+    {
         return Ok(None);
     }
     let run = crate::runs::next_run_id(item);
@@ -930,6 +953,14 @@ fn finish_if(
     authority: Authority,
 ) -> Result<Option<QueueItem>> {
     let instance_state = load_instance(paths, instance)?;
+    // What a judge reported, read while it still holds the item (and before
+    // the lock: this fetches).
+    let reported = match status {
+        QueueStatus::Done => {
+            crate::sdlc::judged_result(paths, instance, &get_item(paths, instance, id)?)?
+        }
+        _ => None,
+    };
     let lock = acquire_lock(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
     let item = queue
@@ -981,7 +1012,7 @@ fn finish_if(
     let result = item.clone();
     save_queue_unlocked(paths, instance, &queue)?;
     if let Some(run) = ended_run {
-        crate::runs::end(paths, instance, &run, &status.to_string())?;
+        crate::runs::end_with(paths, instance, &run, &status.to_string(), reported)?;
     }
     drop(lock);
     emit_event(
@@ -1189,7 +1220,7 @@ pub fn take_back(
     let attempts = match (item.ticket.as_deref(), item.phase.as_deref()) {
         (Some(ticket), Some(phase)) => {
             let answers = crate::tickets::load_ticket(paths, instance, ticket)
-                .map(|ticket| ticket.answers_recorded)
+                .map(|ticket| ticket.answers_released())
                 .unwrap_or(0);
             crate::runs::attempts(paths, instance, ticket, phase, answers)
         }
@@ -1438,6 +1469,22 @@ pub fn open_human_item_for_ticket(
         item.status.is_open()
             && item.destination.starts_with("human@")
             && item.ticket.as_deref() == Some(wanted_ticket.as_str())
+    }))
+}
+
+/// The router's own open question to a person about a ticket.
+pub fn open_brief(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    ticket: &str,
+) -> Result<Option<QueueItem>> {
+    let wanted_ticket = crate::util::normalize_ticket_id(ticket);
+    let items = load_all_items(paths, instance)?;
+    Ok(items.into_iter().find(|item| {
+        item.status.is_open()
+            && item.destination.starts_with("human@")
+            && item.ticket.as_deref() == Some(wanted_ticket.as_str())
+            && item.source.as_deref() == Some(crate::sdlc::ROUTER_SOURCE)
     }))
 }
 

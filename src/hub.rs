@@ -70,6 +70,15 @@ pub struct AttentionItem {
     pub created_at: String,
 }
 
+/// A ticket an agent filed that waits for a person's yes or no.
+#[derive(Debug, Clone, Serialize)]
+pub struct Proposal {
+    pub ticket: String,
+    pub instance: String,
+    pub repo: String,
+    pub parent: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Board {
     pub generated_at: String,
@@ -80,6 +89,7 @@ pub struct Board {
     pub columns: Vec<&'static str>,
     pub instances: Vec<InstanceBoard>,
     pub attention: Vec<AttentionItem>,
+    pub proposals: Vec<Proposal>,
     pub events: Vec<state::EventRecord>,
     /// The dispatcher's last tick, so a stopped dispatcher is visible.
     pub dispatcher: Option<TickHealth>,
@@ -89,6 +99,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
     let ps_report = supervise::ps(paths, None)?;
     let mut instances = Vec::new();
     let mut attention = Vec::new();
+    let mut proposals = Vec::new();
     for inst in ps_report.instances {
         let items = queue::load_all_items(paths, &inst.name)?;
         for item in &items {
@@ -104,6 +115,17 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
             }
         }
         let ticket_list_raw = tickets::list_tickets(paths, &inst.name)?;
+        proposals.extend(
+            ticket_list_raw
+                .iter()
+                .filter(|ticket| ticket.state == tickets::PROPOSED)
+                .map(|ticket| Proposal {
+                    ticket: ticket.reference(),
+                    instance: inst.name.clone(),
+                    repo: ticket.repo.clone(),
+                    parent: ticket.parent.as_deref().map(str::to_ascii_uppercase),
+                }),
+        );
         let done = ticket_list_raw
             .iter()
             .filter(|ticket| ticket.state == "done" || ticket.state == "wontfix")
@@ -113,7 +135,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
             .filter(|ticket| {
                 matches!(
                     ticket.state.as_str(),
-                    "ready-for-human" | "blocked" | "needs-info"
+                    "ready-for-human" | "blocked" | "needs-info" | tickets::PROPOSED
                 )
             })
             .count();
@@ -155,6 +177,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
         ],
         instances,
         attention,
+        proposals,
         events: read_events(paths, 30)?,
         dispatcher: read_tick_health(paths),
     })
@@ -237,7 +260,11 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
         };
         for ticket in tickets {
             report.tickets += 1;
-            if matches!(ticket.state.as_str(), "done" | "wontfix") {
+            // Nor is anything fetched for a proposal nobody approved.
+            if matches!(
+                ticket.state.as_str(),
+                "done" | "wontfix" | tickets::PROPOSED
+            ) {
                 continue;
             }
             // One fetch per repository per tick, not one per ticket.
@@ -1175,7 +1202,8 @@ mod tests {
             base_branch: None,
             answers_triaged: 0,
             closing: Vec::new(),
-            asked_head: None,
+            void_status: None,
+            answers_released: None,
             accepted_head: None,
             hold: None,
             history: vec![],

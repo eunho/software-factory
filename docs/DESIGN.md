@@ -624,7 +624,7 @@ normalize to `t-1`. The next number is reserved in `.next` under the lock
 `.next.lock` (an OS-held `FileLock`), so concurrent `factory add` calls never
 share an id.
 
-Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
+Ticket states: `proposed`, `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 `ready-for-human`, `blocked`, `done`, `wontfix`.
 
 `factory add`:
@@ -643,6 +643,21 @@ Ticket states: `needs-triage`, `needs-info`, `ready-for-agent`, `in-progress`,
 4. Creates one triage queue item for the seat with member/role `triage`, with
    summary `Triage T-1` and `body_file` pointing at the ticket file.
 5. Emits `ticket-created` with reference only.
+   A ticket an agent files (`FACTORY_SEAT` or `FACTORY_RUN` set) is
+   `proposed` instead and gets no triage item: finished tickets must not
+   breed new ones without a person. Children that an accepted split names in
+   `split_into` are the parent's own work: the router moves them to
+   `needs-triage` just before it closes the parent (`release_children`). A
+   child in another repository, a child of a ticket that was itself released
+   this way, and a child the split leaves out wait for a person.
+   A person approves with `factory ticket state <ref> needs-triage` or
+   declines with `wontfix`. Until then, and after a decline, the router stops
+   before it reads the branch, no runnable queue item is created, claimed or
+   started, answers and `ship-check` are refused, and no agent can change the
+   state. Declining withdraws queued work. An approved ticket starts with triage
+   and define: a status its branch already carries does not route
+   (`void_status`). One reopened after a decline is dispatched afresh. The board and `factory status`
+   list proposals apart from questions, since the lead cannot answer them.
 6. Warns (stderr, `warning` in JSON) when the base branch's gate policy is
    missing, unreadable, or names no check.
 
@@ -747,6 +762,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
 
 - No status:
   - `needs-triage` → triage;
+  - `proposed` → waiting for approval, `wontfix` → closed (decided before the
+    branch is read);
   - `needs-info` → waiting on reporter;
   - `ready-for-human` / `blocked` → human;
   - `done` / `wontfix` → done;
@@ -834,8 +851,13 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time); a fail removes it.
   A pass with an open `blocker`/`major` finding is no pass: from verify the
   ticket goes to build. A judge's result is final once its run ended
-  (`<phase>-result.json` holds the run and the digest of its text): a later
-  edit makes the phase due again.
+  (its digest is read as the run completes, `end_result`; completing fails
+  while the branch cannot be read, and a run that pushed no result of its own
+  gets none; for a run that died after its push, `<phase>-result.json` holds what was seen first): a later
+  edit makes the phase due again. The author of a result is the latest run
+  that started before `status.json` last changed, and from another text, so a
+  retry that wrote nothing vouches for nothing, also after a rebase. While a run of the judge is open its result is
+  not taken.
   A pass counts only when the router queued the item (`source`
   `sdlc-router`, which the CLI cannot set), a seat of that role ran it, and
   the run's `runtime` differs from the build's; otherwise → human.
@@ -855,10 +877,13 @@ routing table are bundled in the skills `factory-sdlc-contract` and
   It is decided while the ticket is not yet on the base; a branch that
   already landed is never cleared afterwards. Asking again checks everything
   again: an earlier clearance proves a merge that happened, it never allows
-  a new one. For a cleared branch that landed, the answer is `merged`.
+  a new one. An agent asks as the open run of the item the router queued for
+  ship, on a ship seat; that is checked again under the queue lock as the
+  clearance is written. For a cleared branch that landed, the answer is `merged`.
 - **Triage's lane**, before any status exists: a branch that changes more
   than its own artifacts, or a protected path, → human (`lane`). The answer
-  accepts exactly the head that was asked about (`accepted_head`).
+  accepts exactly the head that was asked about (the item's `head`, kept as
+  `accepted_head`).
 - **Closure**, when the route is `done` from a status: `ticket` must match;
   no open `blocker`/`major` finding; no unread answer (`answers_recorded`
   greater than `answers_consumed`; the finished phase is queued again to read
@@ -913,7 +938,8 @@ routing table are bundled in the skills `factory-sdlc-contract` and
    - **gate**: withdraw the ticket's queued work (it rested on a gate that
      no longer covers the head) and return `gate-pending` with the head; nothing is queued for a
      seat;
-   - **human**: reuse an open human item that asks the same (its `basis`);
+   - **human**: reuse an open human item that asks the same (its `basis`:
+     reason, questions, and summary);
      one that asks something else is closed as replaced; otherwise write a brief
      packet with reason, repo, artifact/status paths, and questions with
      recommendations, create one `T-<n> needs a person` human item, set ticket
@@ -921,7 +947,9 @@ routing table are bundled in the skills `factory-sdlc-contract` and
    - **triage**: with an answer pending, supersede a `blocked` triage item
      whose packet did not carry it, and withdraw a queued one that misses
      a later reply (a reply that came while triage ran makes triage due again
-     even from `needs-info`);
+     even from `needs-info`). A blocked triage status stops routing once
+     triage sets `ready-for-agent` without pushing another (`void_status`),
+     and the next packet says so on a `Factory route:` line;
      reuse an open triage item; otherwise write `packets/<id>-triage.md`
      listing the ticket file and the reporter replies triage has not seen
      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
@@ -966,7 +994,11 @@ route (the watchdog's "stalled").
 0. Among seat processes (`FACTORY_SEAT` set) only the lead may answer, and
    only for the factory (`--factory`); a person's answer comes from a person
    or the operator. `--question` names the human item that was read; it is
-   refused when that item is not open. The lead has to give it.
+   refused when that item is not open. The lead has to give it. The answer
+   file records it, and only that item is closed; an answer that names none
+   closes every open one. An answer to another item while the router's own
+   question is open is context: it is delivered later, and the blocked work
+   keeps waiting (`answers_released`).
 1. Writes the next inbox file, `tickets/<id>.answers/<n>.md` under the
    instance (never into a repository checkout), and sets the ticket's
    `answers_recorded` to `n`. `n` is one more than the larger of
@@ -1377,3 +1409,33 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
   verdicts on its code; merged but unjudged code, a merge that drops the
   change, and an unmerged artifact-only ticket all refused closure; and a
   clean base sync shipping without a second verdict.
+
+## Known limits
+
+The checks here catch honest mistakes, crashes and races. They are no defence
+against a hostile agent: agents run without permission prompts as the same
+user and could edit the factory's own files. That needs a sandbox or a
+separate account.
+
+Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
+
+- A build whose branch reaches the base before the router looked may hide a
+  protected path it changed. Ship's clearance still refuses a branch that has
+  landed.
+- In plain-file mode (no commits) a retry can acknowledge an answer that only
+  the run before it claimed to have read.
+- When a forge deletes the branch after a ship takeover was queued, its packet
+  lacks the restore command.
+- When a session's processes outlive its tmux session, or tmux cannot be
+  asked, a replacement run may start beside them.
+- When processes cannot be listed as a gate check starts, a crash right after
+  may leave that check running.
+- Two instances may both take a repository when one starts while a ticket for
+  that repository is added to the other. Reopening a closed ticket does not
+  check whether another instance took its repository since.
+- A ticket record that cannot be read is taken for an external reference, so
+  a queue item made by hand for it is not held back. One created just as its
+  ticket is declined stays queued, but cannot be claimed.
+- When the factory dies while it records an answer and another answer is given
+  before its next tick, the first question can stay open.
+- A gate check that refuses to be killed is taken for stopped after a crash.

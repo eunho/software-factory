@@ -44,8 +44,9 @@ allows automatic merge, or a merge-ready pull request held for a named reason.
    run, unresolved risk, or a merge only a person can perform: set `blocked`,
    `next: human`, and write the exact question and recommendation. Never wait
    at a prompt.
-6. **Record follow-ups.** File each follow-up as a new ticket or queue item.
-   Put them in `ship.md`. Do not start them in this cycle.
+6. **Record follow-ups.** File what is worth a person's attention with
+   `factory add "<idea>" --repo <the ticket's repository>`, and list it in `ship.md`. It is `proposed`: it waits until a
+   person approves it. Do not file cosmetic leftovers; name them in `ship.md`.
 7. **Finish.** On a merged pull request set `status: pass`, `next: done`, and
    `merged_sha` to the merge commit on the base branch. The factory closes the
    ticket only when its gate is green on the head, ship-check cleared it, and

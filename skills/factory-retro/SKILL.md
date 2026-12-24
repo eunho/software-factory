@@ -41,7 +41,7 @@ Do not run on a clean ticket.
 5. **File follow-ups.** With a GitHub tracker, file each as an issue labeled
    `factory:proposed` (or the repo's proposal label). With a local tracker,
    list them in the retro report and create tickets with
-   `factory ticket add`.
+   `factory add "<idea>" --repo <the ticket's repository>`; they wait as `proposed` until a person approves them.
 6. **Change no product code here.** Run in the main checkout and leave it
    clean. Deliver the report in your final message, and write it to
    `docs/sdlc/<id>/retro.md` on the ticket branch if the branch still exists.

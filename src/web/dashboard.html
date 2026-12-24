@@ -50,6 +50,10 @@
     <div id="attention"></div>
   </section>
   <section>
+    <h2>Waiting for approval</h2>
+    <div id="proposals"></div>
+  </section>
+  <section>
     <h2>Tickets</h2>
     <div id="tickets"></div>
   </section>
@@ -79,6 +83,8 @@ async function refresh() {
     document.getElementById('seats').innerHTML = table(['Seat','Runtime','Live','Recorded','Queued','Claimed','Session'], seats);
     document.getElementById('attention').innerHTML = table(['Item','Ticket','Destination','Summary'],
       b.attention.map(a => [esc(a.id), esc(a.ticket || '—'), esc(a.destination), esc(a.summary)]));
+    document.getElementById('proposals').innerHTML = table(['Ticket','Repository','Split from','Approve','Decline'],
+      b.proposals.map(p => { const c = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket; return [esc(p.ticket), esc(p.repo), esc(p.parent || '—'), esc(c + ' needs-triage'), esc(c + ' wontfix')]; }));
     const tickets = [];
     for (const i of b.instances) for (const t of i.ticket_list) tickets.push([esc(t.id), esc(t.state), esc(t.category || '—'), esc(i.name), esc(t.queue_item || '—')]);
     document.getElementById('tickets').innerHTML = table(['Ticket','State','Category','Instance','Queue item'], tickets);

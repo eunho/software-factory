@@ -1268,7 +1268,7 @@ fn nudge_text(item: &queue::QueueItem, seat_address: &str) -> String {
             .map(|ticket| ticket.to_ascii_uppercase())
             .unwrap_or_else(|| "<ticket>".to_string());
         format!(
-            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory \"<answer>\"`; otherwise leave it for a person. Do not claim it."
+            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory --question {id} \"<answer>\"`; otherwise leave it for a person. Do not claim it."
         )
     } else {
         format!(
@@ -1526,7 +1526,7 @@ mod tests {
         };
         let human = nudge_text(&item, "control-lead@demo");
         assert!(!human.contains("queue claim"));
-        assert!(human.contains("factory answer T-3 --factory"));
+        assert!(human.contains("factory answer T-3 --factory --question q-0007"));
         item.destination = "delivery-build@demo".to_string();
         let work = nudge_text(&item, "delivery-build@demo");
         assert!(work.contains("factory queue claim q-0007 --by delivery-build@demo"));

@@ -264,7 +264,8 @@ The factory is built so a person mostly does not need to be there.
 | `factory ps [--nodes]` | instances and seat liveness |
 | `factory send <seat@instance> "message"` | type into a live seat terminal |
 | `factory whoami` | calling seat identity and queue depth |
-| `factory add "<idea>" [--title T] [--parent T]` | file a local ticket (or a child of one) and queue triage |
+| `factory add "<idea>" [--title T] [--parent T]` | file a local ticket (or a child of one) and queue triage; one an agent files waits as `proposed` |
+| `factory ticket state T-3 needs-triage` | approve a proposed ticket (`wontfix` declines it) |
 | `factory ticket list\|show\|state\|category` | local tickets |
 | `factory route <ticket>` | show the next due step |
 | `factory advance <ticket> [--force]` | queue the next due seat |

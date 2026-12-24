@@ -48,6 +48,10 @@ pub struct Run {
     pub start_sha: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_sha: Option<String>,
+    /// The digest of the result a judge had pushed when it finished: an edit
+    /// made later is not its judgment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_result: Option<String>,
     /// The base branch head when the run started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_sha: Option<String>,
@@ -188,6 +192,7 @@ pub fn begin(
         outcome: None,
         start_sha,
         end_sha: None,
+        end_result: None,
         base_sha,
         answers_seen,
         answers_settled,
@@ -231,6 +236,17 @@ pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> 
 /// Close a run with an outcome word (`done`, `failed`, `blocked`, `handoff`,
 /// `stalled`). The branch head at the end is recorded for scope checks.
 pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Result<()> {
+    end_with(paths, instance, id, outcome, None)
+}
+
+/// `end`, with the result a judge reported.
+pub fn end_with(
+    paths: &FactoryPaths,
+    instance: &str,
+    id: &str,
+    outcome: &str,
+    result: Option<String>,
+) -> Result<()> {
     let Ok(mut run) = load(paths, instance, id) else {
         return Ok(());
     };
@@ -239,6 +255,7 @@ pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Res
     }
     run.ended_at = Some(now_iso());
     run.outcome = Some(outcome.to_string());
+    run.end_result = result;
     if let Some(ticket) = run.ticket.as_deref() {
         if let Ok(ticket) = tickets::load_ticket(paths, instance, ticket) {
             run.end_sha = crate::sdlc::ticket_head(paths, instance, &ticket);
