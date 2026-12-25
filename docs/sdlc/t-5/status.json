@@ -1,23 +1,23 @@
 {
   "ticket": "t-5",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "A relative FACTORY_HOME is refused (answer 3). v4 closed. Gate passes.",
-  "artifact": "docs/sdlc/t-5/build.md",
+  "summary": "Checking 0ddcd5a against answer 3.",
+  "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3
+    "verify": 1
   },
   "run": {
-    "id": "q-0050-r1",
-    "agent": "claude-code",
-    "model": "sonnet",
-    "started_at": "2026-12-25T18:23:57Z",
-    "heartbeat_at": "2026-12-25T18:26:52Z"
+    "id": "q-0052-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-25T18:30:12Z",
+    "heartbeat_at": "2026-12-25T18:30:12Z"
   },
   "findings": [
     {
@@ -50,5 +50,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 3
+  "answers_consumed": 4
 }
