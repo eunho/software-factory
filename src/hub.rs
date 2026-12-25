@@ -464,14 +464,7 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         eprintln!("warning: could not install bundled skills: {error}");
     }
     // The hub acts for the person at the page, also when a seat started it.
-    for name in [
-        "FACTORY_SEAT",
-        "FACTORY_RUN",
-        "FACTORY_RUN_SESSION",
-        "FACTORY_INSTANCE",
-    ] {
-        std::env::remove_var(name);
-    }
+    act_as_the_person();
     let listener = TcpListener::bind((host.as_str(), port))
         .with_context(|| format!("bind hub on {host}:{port}"))?;
     let context = Arc::new(HubContext {
@@ -549,6 +542,18 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         }
     }
     Ok(None)
+}
+
+/// Drop what marks this process as a seat's, a run's, or one instance's.
+pub(crate) fn act_as_the_person() {
+    for name in [
+        "FACTORY_SEAT",
+        "FACTORY_RUN",
+        "FACTORY_RUN_SESSION",
+        "FACTORY_INSTANCE",
+    ] {
+        std::env::remove_var(name);
+    }
 }
 
 const MAX_REQUEST_HEAD: usize = 16 * 1024;

@@ -51,10 +51,14 @@ impl Sandbox {
     }
 
     fn command(&self, args: &[&str]) -> Output {
+        self.command_in(&self.root, args)
+    }
+
+    fn command_in(&self, dir: &Path, args: &[&str]) -> Output {
         let binary = env!("CARGO_BIN_EXE_factory");
         Command::new(binary)
             .args(args)
-            .current_dir(&self.root)
+            .current_dir(dir)
             .env("HOME", self.user_home())
             .env("FACTORY_HOME", self.home())
             .env("FACTORY_CLAUDE_SKILLS_DIR", self.claude_skills())
@@ -309,4 +313,68 @@ fn help_and_specs_list_are_branded_and_offline() {
     let preview: Value = serde_json::from_str(&stdout(&preview)).unwrap();
     assert_eq!(preview["errors"].as_array().unwrap().len(), 0);
     assert_eq!(preview["seats"].as_array().unwrap().len(), 8);
+}
+
+fn answer(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("not one JSON document: {}", stdout(output)))
+}
+
+#[test]
+fn api_reads_work_with_no_hub_and_leave_nothing() {
+    let sandbox = Sandbox::new("api-read");
+    let output = sandbox.command(&["api", "/api/board"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(answer(&output)["instances"].is_array());
+    assert_eq!(stderr(&output), "");
+    for made in [
+        sandbox.home().join("state/page.key"),
+        sandbox.home().join("state/hub.pid"),
+        sandbox.home().join("skills"),
+        sandbox.claude_skills(),
+        sandbox.agents_skills(),
+    ] {
+        assert!(!made.exists(), "a read made {}", made.display());
+    }
+}
+
+#[test]
+fn api_reads_refuse_as_the_hub_does() {
+    let sandbox = Sandbox::new("api-refuse");
+    let refused = |path: &str, error: &str| {
+        let output = sandbox.command(&["api", path]);
+        assert_eq!(output.status.code(), Some(1), "{path}");
+        assert_eq!(answer(&output)["error"], error, "{path}");
+    };
+    for path in [
+        "/",
+        "/app.js",
+        "/healthz",
+        "/api/do/ticket",
+        "api/board",
+        "/api/nope",
+    ] {
+        refused(path, "not found");
+    }
+    refused("/api/ticket", "missing parameter 'instance'");
+    refused(
+        "/api/queue?instance=a&instance=b",
+        "parameter 'instance' must appear exactly once",
+    );
+    assert_eq!(sandbox.command(&["api"]).status.code(), Some(2));
+}
+
+#[test]
+fn api_reads_do_not_depend_on_the_directory() {
+    let sandbox = Sandbox::new("api-cwd");
+    let odd = sandbox.root.join("odd");
+    fs::create_dir_all(&odd).unwrap();
+    // A file named like the bundled team.
+    fs::write(odd.join("sdlc-factory"), "not a spec").unwrap();
+    for path in ["/api/agents", "/api/projects"] {
+        let plain = sandbox.command(&["api", path]);
+        let there = sandbox.command_in(&odd, &["api", path]);
+        assert_eq!(plain.status.code(), Some(0), "{}", stdout(&plain));
+        assert_eq!(stdout(&plain), stdout(&there), "{path}");
+    }
 }

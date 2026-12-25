@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -207,6 +208,11 @@ pub enum Commands {
     },
     /// Print a terminal summary of instances, queues, and attention items
     Status,
+    /// Print what the hub answers for a GET path, with or without a hub
+    Api {
+        /// A read path with its query, such as /api/board
+        path: String,
+    },
     /// Git's filter for a ticket's notes: standard input without this computer's name and folders
     #[command(hide = true)]
     Scrub,
@@ -421,6 +427,48 @@ fn print_advance(result: &sdlc::AdvanceResult) {
     );
 }
 
+/// The hub's answer on standard output: its JSON or artifact text, and
+/// nothing else. A refusal exits 1.
+fn print_answer(response: &hub::HttpResponse) -> Result<i32> {
+    let mut out = std::io::stdout().lock();
+    out.write_all(&response.body)?;
+    if response
+        .header_value("Content-Type")
+        .is_some_and(|kind| kind.starts_with("application/json"))
+    {
+        out.write_all(b"\n")?;
+    }
+    out.flush()?;
+    Ok(if (200..300).contains(&response.status) {
+        0
+    } else {
+        1
+    })
+}
+
+fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
+    // The pages and the health check are the hub's, not reads.
+    if !target.starts_with("/api/") {
+        let body = serde_json::json!({"error": "not found"});
+        return print_answer(&hub::HttpResponse::json(404, &body));
+    }
+    let config = paths.load_config()?;
+    let context = hub::HubContext {
+        paths: paths.clone(),
+        host: config.daemon.host,
+        port: config.daemon.port,
+        token: None,
+        require_token: false,
+    };
+    hub::act_as_the_person();
+    // A spec name that is also a file here is read as that file. A relative
+    // factory home still has to be found from here.
+    if paths.config_file().is_absolute() {
+        std::env::set_current_dir("/")?;
+    }
+    print_answer(&hub::respond("GET", target, None, &context))
+}
+
 pub fn run(cli: Cli) -> Result<i32> {
     let Cli {
         json,
@@ -428,6 +476,10 @@ pub fn run(cli: Cli) -> Result<i32> {
         run,
         command,
     } = cli;
+    // Ahead of the rest: it answers as the hub does, and installs nothing.
+    if let Commands::Api { path } = &command {
+        return api_read(&FactoryPaths::discover()?, path);
+    }
     if let Some(run) = run.filter(|run| !run.trim().is_empty()) {
         // `--run` presents the claim's run the way a per-run session's
         // environment does; it cannot name a different run than that.
@@ -443,6 +495,7 @@ pub fn run(cli: Cli) -> Result<i32> {
         auto_install(&paths);
     }
     match command {
+        Commands::Api { .. } => unreachable!("answered above"),
         Commands::Setup { dry_run } => {
             let report = checks::setup(&paths, dry_run)?;
             if json {

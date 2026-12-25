@@ -3083,6 +3083,23 @@ impl Hub {
         (status, serde_json::from_str(body).unwrap())
     }
 
+    fn get(&self, target: &str) -> (u16, Vec<u8>) {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            stream,
+            "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+            self.port
+        )
+        .unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        let end = answer.windows(4).position(|at| at == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&answer[..end]);
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, answer.split_off(end + 4))
+    }
+
     fn done(&self, action: &str, body: Value) -> Value {
         let (status, answer) = self.post(action, body);
         assert_eq!(status, 200, "{action}: {answer}");
@@ -3717,4 +3734,87 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
         !ok && text.contains("a person approves each merge"),
         "{text}"
     );
+}
+
+/// An answer without the values that only say when it was made.
+fn timeless(mut value: Value) -> Value {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.remove("generated_at");
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(list) => list.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut value);
+    value
+}
+
+#[test]
+fn api_reads_answer_as_the_hub_does() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("api-read", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Greet", "--repo", &repo]);
+    let work = cycle.work();
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/main"]);
+    // No final newline: the command adds nothing to an artifact.
+    write(&work, "docs/sdlc/t-1/spec.md", "the spec\n\nno newline");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "spec"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let hub = Hub::start(&cycle);
+
+    let ticket = "instance=demo&ticket=T-1";
+    let reads = [
+        (200, "/api/status".to_string()),
+        (200, "/api/board".to_string()),
+        (200, "/api/queue".to_string()),
+        (200, "/api/queue?instance=demo&status=queued".to_string()),
+        (200, "/api/events?limit=5".to_string()),
+        (200, "/api/work".to_string()),
+        (200, "/api/projects".to_string()),
+        (200, "/api/agents".to_string()),
+        (200, format!("/api/ticket?{ticket}")),
+        (200, format!("/api/artifact?{ticket}&name=spec.md")),
+        (
+            200,
+            "/api/terminal?instance=demo&seat=delivery-build@demo".to_string(),
+        ),
+        (404, "/api/queue?instance=nope".to_string()),
+        (404, "/api/ticket?instance=demo&ticket=T-99".to_string()),
+        (
+            404,
+            "/api/terminal?instance=demo&seat=nobody@demo".to_string(),
+        ),
+        (404, format!("/api/artifact?{ticket}&name=nope.md")),
+    ];
+    for (expected, target) in &reads {
+        let mut seen = String::new();
+        // The hub's dispatcher changes records, so a pair may straddle a change.
+        eventually(target, || {
+            let (status, body) = hub.get(target);
+            assert_eq!(status, *expected, "{target}: {seen}");
+            let output = cycle.run(None, &["api", target]);
+            assert_eq!(
+                output.status.code(),
+                Some(i32::from(status != 200)),
+                "{target}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            seen = String::from_utf8_lossy(&output.stdout).into_owned();
+            if *expected == 200 && target.starts_with("/api/artifact") {
+                return output.stdout == body;
+            }
+            let parse = |bytes: &[u8]| timeless(serde_json::from_slice(bytes).unwrap());
+            parse(&output.stdout) == parse(&body)
+        });
+    }
 }
