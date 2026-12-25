@@ -1,0 +1,13 @@
+{
+  "ticket": "t-1",
+  "phase": "triage",
+  "status": "running",
+  "next": "define",
+  "summary": "Triage in progress",
+  "artifact": "docs/sdlc/t-1/ticket.md",
+  "attempts": { "triage": 1 },
+  "run": { "id": "q-0001-r1", "agent": "claude-code", "model": "claude-sonnet-5-6", "host": "local", "started_at": "2026-12-25T04:33:43Z", "heartbeat_at": "2026-12-25T04:33:43Z" },
+  "findings": [],
+  "questions": [],
+  "answers_consumed": 0
+}
