@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "triage",
-  "status": "running",
-  "next": "triage",
-  "summary": "Triage in progress",
+  "status": "pass",
+  "next": "define",
+  "summary": "Ready for an agent: gate lacks clippy; the command passes on 405ec63",
   "artifact": "docs/sdlc/t-2/ticket.md",
   "attempts": { "triage": 1 },
   "run": {
@@ -11,7 +11,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T05:31:56Z",
-    "heartbeat_at": "2026-12-25T05:31:56Z"
+    "heartbeat_at": "2026-12-25T05:31:58Z"
   },
   "findings": [],
   "questions": [],
