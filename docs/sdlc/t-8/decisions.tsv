@@ -1,3 +1,4 @@
 date	phase	decision	why	authority
 2026-12-25	triage	ready-for-agent, enhancement	Criteria are checkable and the prerequisite is merged	factory
 2026-12-25	define	force strict host keys, disable forwarding, probe through a login shell, refuse passwords in destinations; pass with no questions	Reversible and within the ticket	factory
+2026-12-25	plan	five slices in a new machines module; an unknown sign-in state is reported but does not alone fail check	AC16 says nothing missing; unknown is not known to be missing	factory
