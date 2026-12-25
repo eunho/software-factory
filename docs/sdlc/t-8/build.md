@@ -22,8 +22,8 @@ the code; a failing run before the code was not recorded.
 Run on the final product code:
 
 - `factory gate t-8`: lint pass, test pass.
-- `cargo test --locked`: all suites pass (116 library, 68 cycle, 12 CLI flow,
-  7 machine flow, 0 failed).
+- `cargo test --locked`: all suites pass (117 library, 68 cycle, 12 CLI flow,
+  8 machine flow, 0 failed).
 - `cargo run -- specs preview sdlc-factory`: `Validation: ok`.
 - `cargo run -- --help`: lists `machine`.
 - `ssh -G` (offline, the real client) with the factory's options: parses them,
@@ -41,4 +41,27 @@ Run on the final product code:
 
 ## Findings fixed
 
-None were open.
+Round 2. The new tests ran red before the code changed.
+
+- **v1** (AC8). Cause: fix commands assumed an installer the probe had not
+  found. The probe now also looks for `yum`, `apk`, `pacman`, `zypper`, `pkg`,
+  `sudo`, and `doas`. `tmux`, `git`, and `gh` get that manager's command (`su -c`
+  without `sudo` or `doas`), and with no known manager a command that installs
+  Homebrew first. `/home/linuxbrew/.linuxbrew/bin` joined the probed folders so
+  the next check finds what that installs.
+- **v1, same cause.** `factory` without `cargo` installs it with rustup first;
+  `codex` without `npm` uses its own installer.
+- **v2** (AC3). `check` and `remove` take a name starting with `-`, so it is an
+  unknown name: exit 1, one line, list unchanged. With `--json` the answer is
+  the usual `{"error": ...}` object. `--help` and `--json` still work.
+
+Tests changed: the assertion that accepted "package manager" prose and the
+expected `factory` command for a machine without `cargo` now assert the new
+commands. The stand-in `linux` machine reports `sudo`, so its `apt-get`
+expectation is unchanged.
+
+Proof: `evidence/build2-v1-v2.log` (built binary, stand-in `ssh`); all 18
+printed commands pass through a shell and `sh -n`. No install command was run
+on a real system. Package names for `gh` and the `codex` and Homebrew commands
+were read from their repositories' install instructions. The install scripts
+need `curl` on the machine.

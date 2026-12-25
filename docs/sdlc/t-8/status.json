@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build round 2: fixing v1 and v2",
+  "status": "pass",
+  "next": "verify",
+  "summary": "v1 and v2 fixed; gate passes",
   "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T21:20:09Z",
-    "heartbeat_at": "2026-12-25T21:20:09Z"
+    "heartbeat_at": "2026-12-25T21:27:06Z"
   },
   "findings": [
     {
@@ -25,14 +25,14 @@
       "severity": "major",
       "title": "Missing tools get no runnable fix without a recognized package manager",
       "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v2",
       "severity": "major",
       "title": "Leading-dash names on check and remove give multiline usage and exit 2",
       "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

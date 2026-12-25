@@ -1,0 +1,56 @@
+$ bash proof.sh   # built binary, temp HOME, stand-in ssh, no network
+added alpine (alpine)
+exit=0
+added centos (centos)
+exit=0
+added bare (bare)
+exit=0
+--- v2: leading-dash names
+error: no machine by that name
+exit=1
+error: no machine by that name
+exit=1
+list unchanged
+--- v1: every gap has a command
+alpine  alpine  incomplete
+  factory  missing
+    fix: ssh -t alpine 'curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh && "$HOME/.cargo/bin/cargo" install --locked --git https://github.com/eunho/software-factory'
+  tmux     missing
+    fix: ssh -t alpine 'su -c '\''apk add tmux'\'''
+  git      missing
+    fix: ssh -t alpine 'su -c '\''apk add git'\'''
+  claude   missing
+    fix: ssh -t alpine 'curl -fsSL https://claude.ai/install.sh | bash'
+  codex    missing
+    fix: ssh -t alpine 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  gh       missing
+    fix: ssh -t alpine 'su -c '\''apk add github-cli'\'''
+bare  bare  incomplete
+  factory  missing
+    fix: ssh -t bare 'curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh && "$HOME/.cargo/bin/cargo" install --locked --git https://github.com/eunho/software-factory'
+  tmux     missing
+    fix: ssh -t bare '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install tmux'
+  git      missing
+    fix: ssh -t bare '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install git'
+  claude   missing
+    fix: ssh -t bare 'curl -fsSL https://claude.ai/install.sh | bash'
+  codex    missing
+    fix: ssh -t bare 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  gh       missing
+    fix: ssh -t bare '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install gh'
+centos  centos  incomplete
+  factory  missing
+    fix: ssh -t centos 'curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh && "$HOME/.cargo/bin/cargo" install --locked --git https://github.com/eunho/software-factory'
+  tmux     missing
+    fix: ssh -t centos 'sudo yum install tmux'
+  git      missing
+    fix: ssh -t centos 'sudo yum install git'
+  claude   missing
+    fix: ssh -t centos 'curl -fsSL https://claude.ai/install.sh | bash'
+  codex    missing
+    fix: ssh -t centos 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  gh       missing
+    fix: ssh -t centos 'sudo yum install yum-utils && sudo yum-config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo && sudo yum install gh'
+exit=1
+--- paste each command into a shell; ssh there only records its words
+commands=18 unparsed=0
