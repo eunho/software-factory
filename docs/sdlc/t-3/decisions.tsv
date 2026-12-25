@@ -1,3 +1,4 @@
 date	phase	decision	why	authority
 2026-12-25	define	Copied the two triage commits from local self-update onto t-3	The pushed ticket branch lacked ticket.md and triage status	factory default
 2026-12-25	define	Inherited GIT_CONFIG_GLOBAL is in scope; the seat filter product bug is a follow-up	The ticket goal is a passing test run; the filter bug is product behavior	spec
+2026-12-25	plan	Clear FACTORY_* and GIT_CONFIG_GLOBAL in a pre-main constructor shared by the three test binaries	Covers in-process and child tests with no thread race and no new dependency	factory default
