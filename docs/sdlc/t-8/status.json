@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "Writing the spec",
+  "status": "pass",
+  "next": "plan",
+  "summary": "Spec ready: 17 criteria, no open questions",
   "artifact": "docs/sdlc/t-8/spec.md",
   "attempts": {
     "triage": 1,
@@ -14,7 +14,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T21:02:06Z",
-    "heartbeat_at": "2026-12-25T21:02:06Z"
+    "heartbeat_at": "2026-12-25T21:03:01Z"
   },
   "findings": [],
   "questions": [],
