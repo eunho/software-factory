@@ -12,3 +12,12 @@ Go with a fix at the source. Make the factory's home folder absolute once, when 
 Source: factory answer inbox, t-5.answers/002.md, q-0043 (factory for the operator)
 
 Run verify again on the v3 fix (3b26553). Written authority: the person's answer 1 (q-0041) directed that fix, narrowed AC2 and AC13, and said to leave everything else as it is. Build passed with v1, v2 and v3 closed; the cap is only verify's earlier count. Judge against the narrowed spec.md.
+
+Source: ~/.factory/instances/software-factory/tickets/t-5.answers/003.md (factory answer inbox, question q-0049)
+
+<!-- factory:question q-0049 -->
+## Answer 3: eunho at 2026-12-25T18:23:32Z
+
+<!-- factory:human-answer -->
+
+Do not support a relative factory home at all. Refuse a relative `FACTORY_HOME` with a clear error that asks for an absolute path. Take out the path handling added for relative homes since answer 1 (making the home absolute, following `..` and links), and its tests. Add one test for the refusal. Update DESIGN.md, and limit AC2 and AC13 to an absolute home. This replaces answer 1 where they differ. If verify finds only another spelling of the same path, record it as a known limit, not a failure. Leave everything else as it is.

@@ -1,23 +1,23 @@
 {
   "ticket": "t-5",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "AC2 failed twice at first startup. Reopened v4. Other 14 criteria passed.",
-  "artifact": "docs/sdlc/t-5/verify.md",
+  "summary": "Build: refuse a relative factory home (answer 3)",
+  "artifact": "docs/sdlc/t-5/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 3
   },
   "run": {
-    "id": "q-0048-r1",
-    "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-25T15:27:26Z",
-    "heartbeat_at": "2026-12-25T15:30:00Z"
+    "id": "q-0050-r1",
+    "agent": "claude-code",
+    "model": "sonnet",
+    "started_at": "2026-12-25T18:23:57Z",
+    "heartbeat_at": "2026-12-25T18:23:57Z"
   },
   "findings": [
     {
@@ -50,5 +50,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 2
+  "answers_consumed": 3
 }
