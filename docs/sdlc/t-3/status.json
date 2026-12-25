@@ -1,20 +1,21 @@
 {
   "ticket": "t-3",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
-  "summary": "Spec ready: tests pass with seat variables and seat git settings inherited",
-  "artifact": "docs/sdlc/t-3/spec.md",
+  "summary": "Planning",
+  "artifact": "docs/sdlc/t-3/plan.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0014-r1",
+    "id": "q-0016-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T05:44:12Z",
-    "heartbeat_at": "2026-12-25T05:44:53Z"
+    "started_at": "2026-12-25T05:45:23Z",
+    "heartbeat_at": "2026-12-25T05:45:23Z"
   },
   "findings": [],
   "questions": [],
