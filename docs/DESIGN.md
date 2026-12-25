@@ -240,6 +240,11 @@ Discovery:
 - user: `$FACTORY_HOME/specs/factories/<name>/factory.yaml`;
 - direct path: `factory up path/to/factory.yaml`.
 
+A bare name given to `up` that is also a file where it runs is read as that
+file. `builtin:<name>`, as an instance records its team, is always a name (the
+user spec of that name, else the bundled one), and so are the bundled teams the
+hub lists: neither depends on the current directory.
+
 Validation (`specs::validate_factory`):
 
 - safe lowercase names; unique pods, members, and addresses; at least one pod

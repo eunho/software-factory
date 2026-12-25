@@ -395,9 +395,16 @@ fn api_reads_do_not_depend_on_the_directory() {
     fs::write(odd.join("sdlc-factory"), "not a spec").unwrap();
     for path in ["/api/agents", "/api/projects"] {
         let plain = sandbox.command(&["api", path]);
-        let there = sandbox.command_in(&odd, &["api", path]);
         assert_eq!(plain.status.code(), Some(0), "{}", stdout(&plain));
+        let there = sandbox.command_in(&odd, &["api", path]);
         assert_eq!(stdout(&plain), stdout(&there), "{path}");
+        // A home named from the caller's folder, the same one from here.
+        let relative = sandbox
+            .prepared(&odd, &["api", path])
+            .env("FACTORY_HOME", "../factory-home")
+            .output()
+            .unwrap();
+        assert_eq!(stdout(&plain), stdout(&relative), "{path}");
     }
 }
 

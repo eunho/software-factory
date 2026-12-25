@@ -3879,6 +3879,68 @@ fn api_reads_answer_as_the_hub_does() {
     }
 }
 
+#[test]
+fn api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("api-team", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    // Where the hub and the command run, a file is named like the team.
+    write(&cycle.root, "sdlc-factory", "not a spec");
+    write(&cycle.root, "beside/sdlc-factory", "not a spec");
+    let hub = Hub::start(&cycle);
+
+    let absolute = cycle.home().display().to_string();
+    let callers = [
+        (cycle.root.clone(), absolute.as_str()),
+        (cycle.root.clone(), "factory-home"),
+        (cycle.root.join("beside"), "../factory-home"),
+    ];
+    for target in ["/api/projects", "/api/agents"] {
+        for (dir, home) in &callers {
+            let mut seen = Value::Null;
+            eventually(target, || {
+                let (status, body) = hub.get(target);
+                assert_eq!(status, 200, "{target}");
+                let output = cycle
+                    .command(None, &["api", target])
+                    .current_dir(dir)
+                    .env("FACTORY_HOME", home)
+                    .output()
+                    .unwrap();
+                seen = serde_json::from_slice(&output.stdout).unwrap();
+                timeless(seen.clone()) == timeless(serde_json::from_slice(&body).unwrap())
+            });
+            // Equal is not enough: both must have found the team.
+            if target == "/api/projects" {
+                assert_eq!(seen["teams"][0]["seats"], 8, "{home}: {seen}");
+            } else {
+                assert!(
+                    seen["projects"]["demo"]["roles"].is_array(),
+                    "{home}: {seen}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn api_starts_a_project_beside_a_file_named_like_its_team() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("api-start", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    write(&cycle.root, "sdlc-factory", "not a spec");
+    for to in ["stop", "start"] {
+        let (code, answer) = cycle.act(None, "project", &json!({"project": "demo", "to": to}));
+        assert_eq!(code, 0, "{to}: {answer}");
+    }
+}
+
 /// What an action leaves on record, without ids of runs and times.
 fn records(cycle: &Cycle) -> Value {
     let tickets = cycle.json(None, &["ticket", "list"]);

@@ -466,8 +466,9 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
         require_token: false,
     };
     hub::act_as_the_person();
-    // A spec name that is also a file here is read as that file. A relative
-    // factory home still has to be found from here.
+    // A relative path written in a user's team spec must not be read from
+    // wherever the caller is. A relative factory home still has to be found
+    // from here.
     if paths.config_file().is_absolute() {
         std::env::set_current_dir("/")?;
     }

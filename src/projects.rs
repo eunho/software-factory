@@ -357,7 +357,7 @@ fn start_team(
     supervise::up(
         paths,
         UpOptions {
-            spec: spec.map(|spec| spec.trim_start_matches("builtin:").to_string()),
+            spec: spec.map(str::to_string),
             cwd: Some(repo.to_path_buf()),
             name: Some(name.to_string()),
             dry_run: false,

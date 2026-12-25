@@ -153,8 +153,7 @@ fn resolved(
     settings: &Settings,
     state: &InstanceState,
 ) -> Result<LoadedFactory> {
-    let reference = state.spec_ref.trim_start_matches("builtin:");
-    let mut factory = specs::load_factory_spec(Some(reference), paths)?;
+    let mut factory = specs::load_factory_spec(Some(&state.spec_ref), paths)?;
     settings.overlay(&state.name, &mut factory);
     // The usual mistake, in words for the page; the spec rule stays the guard.
     let harness = |role: &str| {
