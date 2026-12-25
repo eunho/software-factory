@@ -1,23 +1,23 @@
 {
   "ticket": "t-8",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v3 fixed: unsafe stored names are refused before lookup or change. Gate passes.",
+  "summary": "Round 3 independent offline verification",
   "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2
+    "verify": 3
   },
   "run": {
-    "id": "q-0064-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T21:33:30Z",
-    "heartbeat_at": "2026-12-25T21:36:27Z"
+    "id": "q-0065-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2026-12-25T21:39:18Z",
+    "heartbeat_at": "2026-12-25T21:39:18Z"
   },
   "findings": [
     {
