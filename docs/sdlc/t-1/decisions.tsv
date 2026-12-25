@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-25	define	No warnings is judged on the installed stable toolchain (Rust 1.100.0)	Ticket names no version	factory default
+2026-12-25	define	Boxing the large ResolvedDestination variant is allowed	Internal type; no CLI or file format change	factory default
+2026-12-25	ship	Merge PR 2	Operator approved under gates.merge human	eunho (answer 1)

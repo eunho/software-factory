@@ -1349,7 +1349,7 @@ pub fn nudge_item(
     // A human attention item goes to the lead, who answers routine ones
     // from written authority and tells a person about the rest.
     let seat = match resolve_destination(&instance_state, seat_address)? {
-        ResolvedDestination::Seat(seat) => seat,
+        ResolvedDestination::Seat(seat) => *seat,
         ResolvedDestination::Human => match crate::state::seat_for_role(&instance_state, "lead") {
             Ok(lead) => lead,
             Err(_) => return Ok(false),

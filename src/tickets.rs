@@ -164,8 +164,6 @@ pub(crate) fn ticket_md_path(paths: &FactoryPaths, instance: &str, id: &str) -> 
 }
 
 pub fn ticket_file_path(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> PathBuf {
-    let extension = if ticket.id.is_empty() { "md" } else { "md" };
-    let _ = extension;
     ticket_md_path(paths, instance, &ticket.id)
 }
 

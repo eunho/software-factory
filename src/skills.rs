@@ -153,10 +153,9 @@ pub fn validate_bundled_skills() -> Result<Vec<String>> {
         for line in body.lines() {
             // The index names skills either as **name** bullets or in backtick runs.
             for part in line.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-')) {
-                if part.starts_with("factory-") || part == "factory-skills" {
-                    if part != "factory-skills" && !names.contains(part) {
-                        errors.push(format!("factory-skills index names missing skill '{part}'"));
-                    }
+                if part.starts_with("factory-") && part != "factory-skills" && !names.contains(part)
+                {
+                    errors.push(format!("factory-skills index names missing skill '{part}'"));
                 }
             }
         }

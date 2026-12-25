@@ -1,0 +1,122 @@
+$ git diff -U0 a0f06ae ab300fd -- . ":!docs/sdlc/t-1"
+diff --git a/src/sdlc.rs b/src/sdlc.rs
+index 4a96541..b1125e1 100644
+--- a/src/sdlc.rs
++++ b/src/sdlc.rs
+@@ -470,6 +470 @@ pub fn detect_commands(repo: &Path) -> BTreeMap<String, String> {
+-                        let command = if pm == "pnpm" || pm == "yarn" {
+-                            format!("{run_prefix} {name}")
+-                        } else {
+-                            format!("{run_prefix} {name}")
+-                        };
+-                        commands.insert(name.to_string(), command);
++                        commands.insert(name.to_string(), format!("{run_prefix} {name}"));
+@@ -1663 +1658 @@ fn advance_ticket_locked(
+-            return Ok(AdvanceResult {
++            Ok(AdvanceResult {
+@@ -1671,23 +1666 @@ fn advance_ticket_locked(
+-            });
+-        }
+-        RouteKind::Waiting { reason } => {
+-            return Ok(AdvanceResult {
+-                ticket: reference_display,
+-                action: "waiting".to_string(),
+-                phase: None,
+-                seat: None,
+-                queue_item: None,
+-                reason: reason.clone(),
+-                ticket_state: ticket.state,
+-            });
+-        }
+-        RouteKind::Gate { head } => {
+-            return Ok(AdvanceResult {
+-                ticket: reference_display,
+-                action: "gate-pending".to_string(),
+-                phase: Some("gate".to_string()),
+-                seat: None,
+-                queue_item: Some(head.clone()),
+-                reason: route.reason,
+-                ticket_state: ticket.state,
+-            });
++            })
+@@ -1694,0 +1668,18 @@ fn advance_ticket_locked(
++        RouteKind::Waiting { reason } => Ok(AdvanceResult {
++            ticket: reference_display,
++            action: "waiting".to_string(),
++            phase: None,
++            seat: None,
++            queue_item: None,
++            reason: reason.clone(),
++            ticket_state: ticket.state,
++        }),
++        RouteKind::Gate { head } => Ok(AdvanceResult {
++            ticket: reference_display,
++            action: "gate-pending".to_string(),
++            phase: Some("gate".to_string()),
++            seat: None,
++            queue_item: Some(head.clone()),
++            reason: route.reason,
++            ticket_state: ticket.state,
++        }),
+@@ -1850 +1841 @@ fn advance_ticket_locked(
+-            return Ok(AdvanceResult {
++            Ok(AdvanceResult {
+@@ -1858 +1849 @@ fn advance_ticket_locked(
+-            });
++            })
+@@ -2010 +2000,0 @@ fn advance_ticket_locked(
+-                    ..NewEvent::default()
+@@ -2014 +2004 @@ fn advance_ticket_locked(
+-            return Ok(AdvanceResult {
++            Ok(AdvanceResult {
+@@ -2022 +2012 @@ fn advance_ticket_locked(
+-            });
++            })
+@@ -2192 +2181,0 @@ fn advance_ticket_locked(
+-                    ..NewEvent::default()
+@@ -2196 +2185 @@ fn advance_ticket_locked(
+-            return Ok(AdvanceResult {
++            Ok(AdvanceResult {
+@@ -2204 +2193 @@ fn advance_ticket_locked(
+-            });
++            })
+diff --git a/src/skills.rs b/src/skills.rs
+index 7477a58..e70efba 100644
+--- a/src/skills.rs
++++ b/src/skills.rs
+@@ -156,4 +156,3 @@ pub fn validate_bundled_skills() -> Result<Vec<String>> {
+-                if part.starts_with("factory-") || part == "factory-skills" {
+-                    if part != "factory-skills" && !names.contains(part) {
+-                        errors.push(format!("factory-skills index names missing skill '{part}'"));
+-                    }
++                if part.starts_with("factory-") && part != "factory-skills" && !names.contains(part)
++                {
++                    errors.push(format!("factory-skills index names missing skill '{part}'"));
+diff --git a/src/state.rs b/src/state.rs
+index 6fe5976..9266c02 100644
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -294 +294 @@ pub enum ResolvedDestination {
+-    Seat(SeatState),
++    Seat(Box<SeatState>),
+@@ -340 +340 @@ pub fn resolve_destination(state: &InstanceState, address: &str) -> Result<Resol
+-        return Ok(ResolvedDestination::Seat(seat.clone()));
++        return Ok(ResolvedDestination::Seat(Box::new(seat.clone())));
+@@ -350 +350 @@ pub fn resolve_destination(state: &InstanceState, address: &str) -> Result<Resol
+-        return Ok(ResolvedDestination::Seat(by_member[0].clone()));
++        return Ok(ResolvedDestination::Seat(Box::new(by_member[0].clone())));
+diff --git a/src/supervise.rs b/src/supervise.rs
+index 5184f21..ef17d47 100644
+--- a/src/supervise.rs
++++ b/src/supervise.rs
+@@ -1352 +1352 @@ pub fn nudge_item(
+-        ResolvedDestination::Seat(seat) => seat,
++        ResolvedDestination::Seat(seat) => *seat,
+diff --git a/src/tickets.rs b/src/tickets.rs
+index 17a2477..f43754a 100644
+--- a/src/tickets.rs
++++ b/src/tickets.rs
+@@ -167,2 +166,0 @@ pub fn ticket_file_path(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -
+-    let extension = if ticket.id.is_empty() { "md" } else { "md" };
+-    let _ = extension;
+exit 0

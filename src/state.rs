@@ -291,7 +291,7 @@ pub fn canonical_address(pod: &str, member: &str, instance: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub enum ResolvedDestination {
-    Seat(SeatState),
+    Seat(Box<SeatState>),
     Human,
 }
 
@@ -337,7 +337,7 @@ pub fn resolve_destination(state: &InstanceState, address: &str) -> Result<Resol
             || format!("{}-{}", seat.pod, seat.member) == local
             || format!("{}-{}", seat.pod, seat.member) == dot_form
     }) {
-        return Ok(ResolvedDestination::Seat(seat.clone()));
+        return Ok(ResolvedDestination::Seat(Box::new(seat.clone())));
     }
 
     let by_member: Vec<_> = state
@@ -347,7 +347,7 @@ pub fn resolve_destination(state: &InstanceState, address: &str) -> Result<Resol
         .cloned()
         .collect();
     if by_member.len() == 1 {
-        return Ok(ResolvedDestination::Seat(by_member[0].clone()));
+        return Ok(ResolvedDestination::Seat(Box::new(by_member[0].clone())));
     }
     if by_member.len() > 1 {
         let names: Vec<_> = by_member.iter().map(|seat| seat.address.clone()).collect();
