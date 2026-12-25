@@ -5,6 +5,9 @@ pub mod actions;
 pub mod agent;
 pub mod branch;
 pub mod checks;
+#[cfg(test)]
+#[path = "../tests/support/clean_env.rs"]
+mod clean_env;
 pub mod cli;
 pub mod dashboard;
 pub mod gate;

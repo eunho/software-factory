@@ -1,0 +1,13 @@
+$ cargo test --locked --lib -- --exact agent::tests::yolo_is_default_for_claude_and_codex
+exit 0
+stdout
+
+running 1 test
+test agent::tests::yolo_is_default_for_claude_and_codex ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.00s
+
+
+stderr
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/build/sdlc-factory/e949b36871c525d7/out/sdlc_factory-e949b36871c525d7)
