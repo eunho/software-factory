@@ -1,9 +1,9 @@
 {
   "ticket": "t-3",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Merge approved; getting clearance",
+  "status": "pass",
+  "next": "done",
+  "summary": "Pull request 3 merged",
   "artifact": "docs/sdlc/t-3/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T08:49:45Z",
-    "heartbeat_at": "2026-12-25T08:49:45Z"
+    "heartbeat_at": "2026-12-25T08:50:04Z"
   },
   "findings": [
     {
@@ -38,5 +38,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "e670b60e744313002de54638b6712100a0f5c339"
 }

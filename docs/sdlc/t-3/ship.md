@@ -1,6 +1,6 @@
 # T-3 ship
 
-**Held for a person.** `gates.merge` is `human` in `docs/sdlc/config.json` on the base branch.
+**Merged.**
 
 Pull request: https://github.com/eunho/software-factory/pull/3
 
@@ -9,10 +9,10 @@ Pull request: https://github.com/eunho/software-factory/pull/3
 - On `fea8612`: `cargo fmt --check` exit 0; `cargo test --locked` exit 0 (109 library, 6 CLI, 61 cycle; 0 failed, 0 ignored).
 - `factory gate t-3`: lint pass, test pass.
 - Verify and review: pass, on a different model family from build. No blockers or majors.
-- `factory ship-check` was not run: a clearance is good for a merge right away, and none is allowed yet.
+- After approval: base still `405ec63`, so no sync merge; `factory ship-check t-3` cleared `56c2eeb`.
 
 ## Merge
-Not merged. After approval, the next ship run syncs with the base, runs `factory ship-check t-3`, and merges the cleared commit. A merge made by hand has no clearance, so the ticket would not close.
+Merged after the operator approved it (answer 1 in `answers.md`). The cleared commit `56c2eeb0195df28ed86ace7bb33b269eb4b80b70` was merged as `e670b60e744313002de54638b6712100a0f5c339` at 2026-12-25T08:49:56Z.
 
 ## Rollback
 Revert the merge commit. Test-only change; no on-disk format changes.
@@ -25,5 +25,4 @@ Revert the merge commit. Test-only change; no on-disk format changes.
 - T-4: the git settings written for seats require the `factory-private` filter but give it no `smudge` command, so checking out ticket artifacts fails in a seat.
 
 ## Left for a person
-- Approve the merge of the pull request.
 - The local `self-update` branch still carries T-3's two triage commits (copied to `t-3` by define). Drop them there, or its pull request will include `docs/sdlc/t-3/`.
