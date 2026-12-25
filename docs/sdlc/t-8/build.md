@@ -65,3 +65,19 @@ printed commands pass through a shell and `sh -n`. No install command was run
 on a real system. Package names for `gh` and the `codex` and Homebrew commands
 were read from their repositories' install instructions. The install scripts
 need `curl` on the machine.
+
+Round 3. The new test ran red before the code changed.
+
+- **v3** (AC3). Cause: `remove` and named `check` searched the list before they
+  looked at the name, so a key typed into the file by hand was accepted. Both
+  now refuse an unsafe name first, stored or not: exit 1, one line naming the
+  file, bytes unchanged, no `ssh` call. `check` of every machine still lists
+  such an entry as refused, and its fix is now to correct the name in the file,
+  since `remove` no longer takes it. `docs/DESIGN.md` says so.
+
+Test: `machine_unsafe_stored_names_are_refused_and_left_for_the_file` covers
+`-bad`, `Bad`, and a name with a line break. No existing test changed.
+
+Proof: `evidence/build3-v3.log` (built binary, stand-in `ssh`). On the final
+product code, `factory gate t-8` passed lint and test, and
+`cargo run -- specs preview sdlc-factory` said `Validation: ok`.

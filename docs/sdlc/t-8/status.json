@@ -1,10 +1,10 @@
 {
   "ticket": "t-8",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "16 of 17 pass. AC3 fails on unsafe stored names. v1 and v2 confirmed fixed, v3 open.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "v3 fixed: unsafe stored names are refused before lookup or change. Gate passes.",
+  "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T21:33:30Z",
-    "heartbeat_at": "2026-12-25T21:33:30Z"
+    "heartbeat_at": "2026-12-25T21:36:27Z"
   },
   "findings": [
     {
@@ -39,7 +39,7 @@
       "severity": "major",
       "title": "Unsafe stored names allow deletion and multiline check errors",
       "evidence": "docs/sdlc/t-8/evidence/round2-names.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
