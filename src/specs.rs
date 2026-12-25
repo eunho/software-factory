@@ -256,6 +256,22 @@ pub struct LoadedFactory {
     pub manifest: String,
 }
 
+impl LoadedFactory {
+    /// Read relative `path:` agents from `dir`. A project's team is its
+    /// folder's: it must not change with where the process asking runs.
+    pub fn read_agents_from(&mut self, dir: &Path) -> Result<()> {
+        for member in self.spec.pods.iter_mut().flat_map(|pod| &mut pod.members) {
+            if let Some(rest) = member.agent_ref.trim().strip_prefix("path:") {
+                let path = expand_tilde(rest)?;
+                if path.is_relative() {
+                    member.agent_ref = format!("path:{}", dir.join(path).display());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LoadedAgent {
     pub spec: AgentSpec,

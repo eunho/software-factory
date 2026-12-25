@@ -245,6 +245,11 @@ file. `builtin:<name>`, as an instance records its team, is always a name (the
 user spec of that name, else the bundled one), and so are the bundled teams the
 hub lists: neither depends on the current directory.
 
+A relative `path:` agent in a recorded team is read from the project's folder:
+by the hub and `factory api`, when seats are brought in line with the settings,
+and when a project is added or started from the page or `api --do`. `factory
+up` reads it from where it runs, as before.
+
 Validation (`specs::validate_factory`):
 
 - safe lowercase names; unique pods, members, and addresses; at least one pod

@@ -571,6 +571,9 @@ pub struct UpOptions {
     pub dry_run: bool,
     /// Do not start the background dispatcher.
     pub no_daemon: bool,
+    /// Read relative `path:` agents from the project's folder, not from where
+    /// this process runs: the hub starts teams on a project's behalf.
+    pub agents_from_cwd: bool,
 }
 
 /// `command`, an agent's session, with the git config that keeps this computer
@@ -658,7 +661,11 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
     if !cwd.is_dir() {
         bail!("cwd '{}' is not a directory", cwd.display());
     }
-    let factory = crate::team::load_team(paths, options.spec.as_deref(), options.name.as_deref())?;
+    let mut factory =
+        crate::team::load_team(paths, options.spec.as_deref(), options.name.as_deref())?;
+    if options.agents_from_cwd {
+        factory.read_agents_from(&cwd)?;
+    }
     let errors = validate_factory(&factory, paths);
     if !errors.is_empty() {
         bail!(
@@ -1530,6 +1537,7 @@ mod tests {
                 name: None,
                 dry_run: true,
                 no_daemon: false,
+                agents_from_cwd: false,
             },
         )
         .unwrap();

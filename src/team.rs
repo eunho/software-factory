@@ -154,6 +154,7 @@ fn resolved(
     state: &InstanceState,
 ) -> Result<LoadedFactory> {
     let mut factory = specs::load_factory_spec(Some(&state.spec_ref), paths)?;
+    factory.read_agents_from(std::path::Path::new(&state.cwd))?;
     settings.overlay(&state.name, &mut factory);
     // The usual mistake, in words for the page; the spec rule stays the guard.
     let harness = |role: &str| {

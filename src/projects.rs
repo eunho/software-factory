@@ -363,6 +363,7 @@ fn start_team(
             dry_run: false,
             // The hub that runs this is the dispatcher.
             no_daemon: true,
+            agents_from_cwd: true,
         },
     )
 }

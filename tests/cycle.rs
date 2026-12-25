@@ -3941,6 +3941,98 @@ fn api_starts_a_project_beside_a_file_named_like_its_team() {
     }
 }
 
+/// The project runs a user's own team, whose lead is an agent named by a path
+/// relative to the project's folder.
+fn with_a_relative_agent(cycle: &Cycle) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs");
+    let read = |path: &str| fs::read_to_string(source.join(path)).unwrap();
+    for file in ["agent.yaml", "guidance/role.md"] {
+        write(
+            &cycle.repo(),
+            &format!("leader/{file}"),
+            &read(&format!("agents/lead/{file}")),
+        );
+    }
+    let team = cycle.home().join("specs/factories/own");
+    write(
+        &team,
+        "CULTURE.md",
+        &read("factories/sdlc-factory/CULTURE.md"),
+    );
+    let spec = read("factories/sdlc-factory/factory.yaml");
+    assert!(spec.contains("builtin:agents/lead"));
+    write(
+        &team,
+        "factory.yaml",
+        &spec.replace("builtin:agents/lead", "path:leader"),
+    );
+    let file = cycle.home().join("instances/demo/instance.json");
+    let mut instance: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    instance["spec_ref"] = json!(team.join("factory.yaml").display().to_string());
+    fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
+}
+
+#[test]
+fn api_reads_a_relative_agent_from_the_project_folder_as_the_hub_does() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("api-agent-path", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    with_a_relative_agent(&cycle);
+    // The same name where the hub runs, and no agent: it must not be read.
+    write(&cycle.root, "leader/agent.yaml", "not an agent");
+    fs::create_dir_all(cycle.root.join("beside")).unwrap();
+    let hub = Hub::start(&cycle);
+
+    let absolute = cycle.home().display().to_string();
+    let callers = [
+        (cycle.repo(), absolute.as_str()),
+        (cycle.repo(), "../factory-home"),
+        (cycle.root.clone(), "factory-home"),
+        (cycle.root.join("beside"), "../factory-home"),
+    ];
+    for (dir, home) in &callers {
+        let mut seen = Value::Null;
+        eventually("/api/agents", || {
+            let (status, body) = hub.get("/api/agents");
+            assert_eq!(status, 200);
+            let output = cycle
+                .command(None, &["api", "/api/agents"])
+                .current_dir(dir)
+                .env("FACTORY_HOME", home)
+                .output()
+                .unwrap();
+            seen = serde_json::from_slice(&output.stdout).unwrap();
+            timeless(seen.clone()) == timeless(serde_json::from_slice(&body).unwrap())
+        });
+        // Equal is not enough: both must have found the agent.
+        assert_eq!(
+            seen["projects"]["demo"]["roles"].as_array().map(Vec::len),
+            Some(8),
+            "{} {home}: {seen}",
+            dir.display()
+        );
+    }
+}
+
+#[test]
+fn api_starts_a_project_whose_agent_is_named_from_its_folder() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("api-agent-start", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    with_a_relative_agent(&cycle);
+    // The command runs outside the project's folder.
+    for to in ["stop", "start"] {
+        let (code, answer) = cycle.act(None, "project", &json!({"project": "demo", "to": to}));
+        assert_eq!(code, 0, "{to}: {answer}");
+    }
+}
+
 /// What an action leaves on record, without ids of runs and times.
 fn records(cycle: &Cycle) -> Value {
     let tickets = cycle.json(None, &["ticket", "list"]);

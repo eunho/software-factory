@@ -466,9 +466,8 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
         require_token: false,
     };
     hub::act_as_the_person();
-    // A relative path written in a user's team spec must not be read from
-    // wherever the caller is. A relative factory home still has to be found
-    // from here.
+    // Nothing relative is meant to be read from wherever the caller is; leave
+    // that folder. A relative factory home still has to be found from here.
     if paths.config_file().is_absolute() {
         std::env::set_current_dir("/")?;
     }
@@ -794,6 +793,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                     name: name.or(instance),
                     dry_run,
                     no_daemon,
+                    agents_from_cwd: false,
                 },
             )?;
             if json {
