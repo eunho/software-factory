@@ -1,9 +1,9 @@
 {
   "ticket": "t-1",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "Define running",
+  "status": "pass",
+  "next": "plan",
+  "summary": "Spec ready: 5 acceptance criteria, no open questions",
   "artifact": "docs/sdlc/t-1/spec.md",
   "attempts": {
     "triage": 1,
@@ -15,7 +15,7 @@
     "model": "claude-sonnet-5-6",
     "host": "mp.local",
     "started_at": "2026-12-25T04:34:31Z",
-    "heartbeat_at": "2026-12-25T04:34:31Z"
+    "heartbeat_at": "2026-12-25T04:34:53Z"
   },
   "findings": [],
   "questions": [],
