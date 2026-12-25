@@ -7,3 +7,4 @@ date	phase	decision	why	authority
 2026-12-25	verify	Return to Build for v3	AC3 requires rejection even if an unsafe name already exists in the file	spec
 2026-12-25	build	check <name> and remove refuse every unsafe name, stored or not; such a key is corrected in the file	AC3 wants exit 1, one line and an unchanged file	spec
 2026-12-25	verify	Route to review	All 17 criteria passed offline and v3 no longer reproduces	spec
+2026-12-25	review	Return to Build for r1 through r3 and repeat Verify	Offline reproductions failed test isolation, AC11 and AC8	spec

@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "Three open major review findings. Return to Build and repeat Verify.",
   "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-25T21:43:07Z",
-    "heartbeat_at": "2026-12-25T21:43:07Z"
+    "heartbeat_at": "2026-12-25T21:45:10Z"
   },
   "findings": [
     {
@@ -41,6 +41,27 @@
       "title": "Unsafe stored names allow deletion and multiline check errors",
       "evidence": "docs/sdlc/t-8/evidence/round2-names.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Test cleanup bypasses the SSH stand-in",
+      "evidence": "docs/sdlc/t-8/review.md (r1)",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "Jump host can prompt under separate SSH settings",
+      "evidence": "docs/sdlc/t-8/review.md (r2)",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "major",
+      "title": "Sign-in fix drops the discovered tool directory",
+      "evidence": "docs/sdlc/t-8/review.md (r3)",
+      "open": true
     }
   ],
   "questions": [],
