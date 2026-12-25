@@ -419,7 +419,8 @@ Environment variables:
 Cargo.toml
 build.rs                 embeds skills/ and specs/ into the binary
 src/                     Rust package modules
-src/web/dashboard.html   read-only board page
+src/dashboard.rs         work, ticket, and terminal data for the page
+src/web/                 the read-only dashboard page
 skills/                  bundled skills (installed automatically)
 specs/factories/         built-in factory specs
 specs/agents/            built-in agent specs and role guidance

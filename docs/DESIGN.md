@@ -67,6 +67,8 @@ the truth.
 | `src/agent.rs` | harness launch plans and startup prompts |
 | `src/supervise.rs` | `up`, `down`, `ps`, `send`, `whoami`, tmux, nudges |
 | `src/hub.rs` | board JSON, HTTP server, auth, artifact serving, dispatcher tick |
+| `src/dashboard.rs` | what the page reads beyond the board: work, one ticket, an agent's terminal |
+| `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
 | `src/checks.rs` | `setup` and `doctor` reports |
 | `build.rs` | embeds `skills/` and `specs/` as `bundled::BUNDLED_FILES` |
@@ -1145,12 +1147,28 @@ Endpoints (GET and HEAD only; other methods return 405 with `Allow: GET, HEAD`):
 
 | Path | Response |
 | --- | --- |
-| `/` | embedded dashboard HTML |
+| `/`, `/app.js`, `/app.css` | the embedded dashboard |
 | `/healthz` | `{ok, service, product, version, host, yolo_default}` |
 | `/api/status`, `/api/board` | board JSON |
 | `/api/queue?instance=&status=` | queue items (optionally one instance/status) |
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
+| `/api/work` | every ticket's title, place in the cycle, activity, and current run |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
+| `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
+
+The page has four places: Home, Needs you, Work (a board, and a page per
+ticket), and Agents (a list, and a page per agent with its terminal). It is
+read-only: Needs you shows the command that answers, approves, or declines.
+It is plain JavaScript without a build step or a library. It puts agent,
+ticket, and terminal text on the page only as text nodes, and its CSP allows
+no inline script.
+
+`/api/work`, `/api/ticket`, and `/api/terminal` do carry ticket titles, ticket
+text, and terminal output: they are for the person at the page. The terminal
+endpoint takes a seat, never a tmux session name; the session comes from the
+factory's own records. These endpoints read what the dispatcher last fetched
+and never contact a remote.
 
 Board JSON:
 
@@ -1203,7 +1221,7 @@ Artifact rules:
 
 Every response carries `X-Content-Type-Options: nosniff` and
 `Referrer-Policy: no-referrer`; `/api/` responses add `Cache-Control: no-store`.
-The page adds a same-origin CSP and `X-Frame-Options: DENY`.
+The page adds a same-origin CSP without inline script or style and `X-Frame-Options: DENY`.
 
 ### Dispatcher loop
 

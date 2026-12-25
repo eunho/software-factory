@@ -3,99 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>SDLC Software Factory</title>
-<style>
-  :root { color-scheme: dark; --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e6e9ef; --muted: #8b93a7; --accent: #6aa7ff; --warn: #ffb454; --bad: #ff6b6b; --good: #5fd38d; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--text); }
-  header { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
-  .sub { color: var(--muted); font-size: 12px; }
-  main { padding: 20px 24px 48px; display: grid; gap: 18px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  section h2 { margin: 0; padding: 12px 16px; font-size: 13px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 9px 16px; border-bottom: 1px solid var(--line); }
-  tr:last-child td { border-bottom: 0; }
-  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px; }
-  .ok { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .muted { color: var(--muted); }
-  .empty { padding: 14px 16px; color: var(--muted); font-size: 13px; }
-  .row { display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 16px; }
-  .stat { min-width: 120px; }
-  .stat b { display: block; font-size: 20px; font-weight: 600; }
-  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-  footer { padding: 0 24px 28px; color: var(--muted); font-size: 12px; }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%237aa2f7'/%3E%3Cpath d='M5 18V10l4.500 3V10L14 13V6h5v12z' fill='%2316161e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header>
-  <div>
-    <h1>SDLC Software Factory</h1>
-    <div class="sub">seats, queue, and attention. Read-only view.</div>
-  </div>
-  <div class="sub" id="updated">loading...</div>
-</header>
-<main>
-  <section>
-    <h2>Instances</h2>
-    <div id="instances"></div>
-  </section>
-  <section>
-    <h2>Seats</h2>
-    <div id="seats"></div>
-  </section>
-  <section>
-    <h2>Attention queue</h2>
-    <div id="attention"></div>
-  </section>
-  <section>
-    <h2>Waiting for approval</h2>
-    <div id="proposals"></div>
-  </section>
-  <section>
-    <h2>Tickets</h2>
-    <div id="tickets"></div>
-  </section>
-  <section>
-    <h2>Recent events</h2>
-    <div id="events"></div>
-  </section>
-</main>
-<footer>YOLO mode is on by default. Event lines and queue summaries never carry issue text.</footer>
-<script>
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function table(headers, rows) {
-  if (!rows.length) return '<div class="empty">Nothing here.</div>';
-  return '<table><thead><tr>' + headers.map(h => '<th>'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' +
-    rows.map(r => '<tr>' + r.map(c => '<td>'+c+'</td>').join('') + '</tr>').join('') + '</tbody></table>';
-}
-async function refresh() {
-  try {
-    const res = await fetch('/api/board', {cache: 'no-store'});
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const b = await res.json();
-    document.getElementById('updated').textContent = 'updated ' + b.generated_at + ' · ' + b.machine;
-    document.getElementById('instances').innerHTML = table(['Instance','Status','CWD','Queued','Claimed','Blocked','Done','Tickets'],
-      b.instances.map(i => [esc(i.name), '<span class="pill '+(i.status==='running'?'ok':i.status==='degraded'?'warn':'bad')+'">'+esc(i.status)+'</span>', esc(i.cwd), i.queue.queued, i.queue.claimed, i.queue.blocked, i.queue.done, i.tickets.total]));
-    const seats = [];
-    for (const i of b.instances) for (const s of i.seats) seats.push([esc(s.address), esc(s.runtime), s.live ? '<span class="ok">live</span>' : '<span class="muted">offline</span>', esc(s.recorded_status), s.queued, s.claimed, esc(s.session)]);
-    document.getElementById('seats').innerHTML = table(['Seat','Runtime','Live','Recorded','Queued','Claimed','Session'], seats);
-    document.getElementById('attention').innerHTML = table(['Item','Ticket','Destination','Summary'],
-      b.attention.map(a => [esc(a.id), esc(a.ticket || '—'), esc(a.destination), esc(a.summary)]));
-    document.getElementById('proposals').innerHTML = table(['Ticket','Repository','Split from','Approve','Decline'],
-      b.proposals.map(p => { const c = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket; return [esc(p.ticket), esc(p.repo), esc(p.parent || '—'), esc(c + ' needs-triage'), esc(c + ' wontfix')]; }));
-    const tickets = [];
-    for (const i of b.instances) for (const t of i.ticket_list) tickets.push([esc(t.id), esc(t.state), esc(t.category || '—'), esc(i.name), esc(t.queue_item || '—')]);
-    document.getElementById('tickets').innerHTML = table(['Ticket','State','Category','Instance','Queue item'], tickets);
-    document.getElementById('events').innerHTML = table(['At','Event','Message'],
-      b.events.map(e => [esc(e.at), '<span class="pill">'+esc(e.event)+'</span>', esc(e.message)]));
-  } catch (err) {
-    document.getElementById('updated').textContent = 'error: ' + err.message;
-  }
-}
-refresh();
-setInterval(refresh, 5000);
-</script>
+<header id="top"></header>
+<nav id="rail" aria-label="Places"></nav>
+<aside id="side"></aside>
+<main id="main" tabindex="-1"><p class="empty">Loading…</p></main>
+<noscript>This page needs JavaScript. `factory status` shows the same in a terminal.</noscript>
+<script src="/app.js" defer></script>
 </body>
 </html>

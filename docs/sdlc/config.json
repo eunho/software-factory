@@ -1,0 +1,27 @@
+{
+  "base_branch": "main",
+  "artifact_dir": "docs/sdlc",
+  "tracker": "local",
+  "commands": {
+    "lint": "cargo fmt --check",
+    "test": "cargo test --locked"
+  },
+  "gates": {
+    "define": "auto",
+    "merge": "human"
+  },
+  "limits": {
+    "max_attempts": 3,
+    "stale_minutes": 30,
+    "run_minutes": 90
+  },
+  "autonomy": {
+    "answers": "auto",
+    "human_risks": [
+      "high"
+    ],
+    "max_answers_per_phase": 3
+  },
+  "verify_skill": null,
+  "protected_paths": []
+}

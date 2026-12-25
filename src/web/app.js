@@ -1,0 +1,384 @@
+'use strict';
+// Everything shown comes from agents, tickets, or terminals. It only ever
+// reaches the page as text nodes: nothing here builds HTML from a string.
+const SVG = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name || 'div');
+  if (classes.length) el.className = classes.join(' ');
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...kids.flat(9).filter(kid => kid != null && kid !== false));
+  return el;
+}
+const ICONS = {
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  needs: 'M4 5h16v11H9l-5 4zM12 8v3M12 13.200v.1',
+  work: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z',
+  agents: 'M5 9h14v10H5zM12 9V5M9 13.500v1M15 13.500v1M2.500 13v3M21.500 13v3',
+  mark: 'M4 20V10l5 3.500V10l5 3.500V5h6v15z',
+};
+function icon(name, cls) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const path = document.createElementNS(SVG, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (cls) svg.setAttribute('class', cls);
+  for (const [key, value] of Object.entries({d: ICONS[name], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'})) path.setAttribute(key, value);
+  svg.append(path);
+  return svg;
+}
+
+// ---- data
+const PHASES = ['triage', 'define', 'plan', 'build', 'verify', 'review', 'ship'];
+const LANES = [['human', 'Needs you'], ...PHASES.map(p => [p, p[0].toUpperCase() + p.slice(1)]), ['done', 'Done']];
+let data = null, seen = '', extra = {}, failing = false;
+const stored = () => sessionStorage.getItem('factory-token');
+async function get(path) {
+  const token = stored();
+  const res = await fetch(path, {cache: 'no-store', headers: token ? {Authorization: 'Bearer ' + token} : {}});
+  if (res.status === 401) { const error = new Error('locked'); error.locked = true; throw error; }
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
+  return (res.headers.get('content-type') || '').includes('json') ? res.json() : res.text();
+}
+const query = params => Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+
+// ---- words
+function ago(at) {
+  const s = Math.max(0, (Date.now() - Date.parse(at)) / 1000);
+  if (!at || isNaN(s)) return '';
+  if (s < 60) return 'now';
+  if (s < 3600) return Math.floor(s / 60) + ' min';
+  if (s < 86400) return Math.floor(s / 3600) + ' h';
+  return Math.floor(s / 86400) + ' d';
+}
+const when = at => h('span.when', {title: at ? new Date(at).toLocaleString() : ''}, ago(at));
+function took(run) {
+  const s = Math.max(0, Math.round((Date.parse(run.ended_at || new Date()) - Date.parse(run.started_at)) / 1000));
+  return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+}
+const TONE = {done: 'green', pass: 'green', working: 'green', queued: 'blue', checking: 'purple', waiting: 'dim', fail: 'red', failed: 'red', stalled: 'orange', 'launch-failed': 'red', blocked: 'yellow', proposed: 'purple', wontfix: 'dim', human: 'yellow', blocker: 'red', major: 'orange', minor: 'yellow'};
+const pill = (text, tone) => h('span.pill.' + (tone || TONE[text] || 'dim'), null, text);
+const ACTIVITY = {working: 'working', queued: 'queued', checking: 'running checks', waiting: 'waiting'};
+const seatName = address => String(address || '').split('@')[0];
+const ticketLink = w => '#/work/' + encodeURIComponent(w.instance) + '/' + w.ticket;
+const agentLink = s => '#/agents/' + encodeURIComponent(s.instance) + '/' + encodeURIComponent(s.address);
+const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+const brand = runtime => h('span.brand' + (runtime === 'codex' ? '.codex' : ''), {title: runtime}, runtime === 'codex' ? 'X' : 'C');
+
+function seats() {
+  return data.board.instances.flatMap(i => i.seats.map(s => {
+    const job = data.work.find(w => w.run && w.run.seat === s.address && w.instance === i.name);
+    const state = job ? 'working' : s.live ? 'ready' : s.recorded_status === 'per-run' ? 'idle' : 'off';
+    return {...s, instance: i.name, job, state};
+  }));
+}
+const SEAT_WORDS = {working: 'Working', ready: 'Ready', idle: 'Starts when needed', off: 'Not running'};
+const needs = () => data.board.attention.length + data.board.proposals.length;
+const inst = name => data.board.instances.length > 1 ? ' · ' + name : '';
+
+function command(text) {
+  const button = h('button', {type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+    catch { button.textContent = 'Select it'; }
+    setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+  }}, 'Copy');
+  return h('div.cmd', null, h('code', {tabindex: 0}, text), button);
+}
+const titleOf = (instance, ref) => (data.work.find(w => w.instance === instance && w.ticket === String(ref || '').toUpperCase()) || {}).title;
+const instanceOf = item => item.destination.split('@')[1];
+
+// ---- markdown, the small part agents use
+function inline(text) {
+  const out = [];
+  let rest = text;
+  while (rest) {
+    const m = rest.match(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/);
+    if (!m) { out.push(rest); break; }
+    if (m.index) out.push(rest.slice(0, m.index));
+    if (m[1]) out.push(h('code', null, m[1]));
+    else if (m[2]) out.push(h('b', null, m[2]));
+    else if (/^https:\/\//.test(m[4])) out.push(h('a.blue', {href: m[4], target: '_blank', rel: 'noreferrer noopener'}, m[3]));
+    else out.push(m[3]);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out;
+}
+function markdown(text) {
+  const box = h('div.md'), lines = text.replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const block = /^(#{1,6} |```|\s*([-*]|\d+\.) |>|\|)/;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i], head = line.match(/^(#{1,6}) (.*)/);
+    if (!line.trim()) i++;
+    else if (head) { box.append(h('h' + Math.min(3, head[1].length), null, inline(head[2]))); i++; }
+    else if (line.startsWith('```')) {
+      const code = [];
+      for (i++; i < lines.length && !lines[i].startsWith('```'); i++) code.push(lines[i]);
+      i++; box.append(h('pre', {tabindex: 0}, code.join('\n')));
+    } else if (/^\s*([-*]|\d+\.) /.test(line)) {
+      const list = h(/^\s*\d/.test(line) ? 'ol' : 'ul');
+      for (; i < lines.length && lines[i].trim() && !/^(#|```)/.test(lines[i]); i++) {
+        const item = lines[i].match(/^\s*(?:[-*]|\d+\.) (.*)/);
+        if (item) list.append(h('li', null, inline(item[1].replace(/^\[x\] /i, '✓ ').replace(/^\[ \] /, '☐ '))));
+        else if (list.lastChild) list.lastChild.append(' ', ...inline(lines[i].trim()));
+      }
+      box.append(list);
+    } else if (line.startsWith('>')) {
+      const quote = [];
+      for (; i < lines.length && lines[i].startsWith('>'); i++) quote.push(lines[i].replace(/^> ?/, ''));
+      box.append(h('blockquote', null, markdown(quote.join('\n')).childNodes.length ? [...markdown(quote.join('\n')).childNodes] : ''));
+    } else if (line.startsWith('|')) {
+      const table = h('table');
+      for (let first = true; i < lines.length && lines[i].startsWith('|'); i++) {
+        if (/^[|\s:-]+$/.test(lines[i])) continue;
+        const cells = lines[i].replace(/^\||\|\s*$/g, '').split('|');
+        table.append(h('tr', null, cells.map(cell => h(first ? 'th' : 'td', null, inline(cell.trim())))));
+        first = false;
+      }
+      box.append(table);
+    } else {
+      const words = [];
+      do words.push(lines[i++]); while (i < lines.length && lines[i].trim() && !block.test(lines[i]));
+      box.append(h('p', null, inline(words.join(' '))));
+    }
+  }
+  return box;
+}
+
+// ---- terminal colours
+const ANSI = ['dim', 'red', 'green', 'yellow', 'blue', 'purple', 'cyan', ''];
+function screen(text) {
+  const pre = h('pre');
+  let color = '', bold = false, faint = false;
+  for (const part of text.replace(/\s+$/, '').split(/(\x1b\[[0-9;:]*m)/)) {
+    const sgr = part.match(/^\x1b\[([0-9;:]*)m$/);
+    if (!sgr) {
+      const clean = part.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[^m]/g, '');
+      const cls = [color, bold && 'bold', faint && 'faint'].filter(Boolean);
+      if (clean) pre.append(cls.length ? h('span.' + cls.join('.'), null, clean) : clean);
+      continue;
+    }
+    const codes = sgr[1].split(/[;:]/).map(Number);
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i];
+      if (c === 0) { color = ''; bold = faint = false; }
+      else if (c === 1) bold = true;
+      else if (c === 2) faint = true;
+      else if (c === 22) bold = faint = false;
+      else if (c === 39) color = '';
+      else if (c >= 30 && c <= 37) color = ANSI[c - 30];
+      else if (c >= 90 && c <= 97) color = ANSI[c - 90];
+      else if (c === 38 || c === 48) {
+        let rgb = null;
+        if (codes[i + 1] === 2) { rgb = codes.slice(i + 2, i + 5); i += 4; }
+        else if (codes[i + 1] === 5) { const n = codes[i + 2]; rgb = n < 16 ? ANSI[n % 8] : n > 231 ? Array(3).fill(8 + (n - 232) * 10) : [n - 16].flatMap(v => [Math.floor(v / 36), Math.floor(v / 6) % 6, v % 6]).map(v => v * 51); i += 2; }
+        if (c === 38 && rgb != null) color = typeof rgb === 'string' ? rgb : nearest(rgb);
+      }
+    }
+  }
+  return pre;
+}
+function nearest([r, g, b]) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max - min < 40) return max < 170 ? 'dim' : '';
+  const hue = (max === r ? (g - b) / (max - min) + 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4) % 6 * 60;
+  return hue < 15 || hue > 335 ? 'red' : hue < 38 ? 'orange' : hue < 70 ? 'yellow' : hue < 165 ? 'green' : hue < 200 ? 'cyan' : hue < 245 ? 'blue' : 'purple';
+}
+
+// ---- pages
+const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null, h('h1', null, title), h('p.sub', null, sub)), rest);
+const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text', null, w.title), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
+
+function questionCard(item) {
+  const instance = instanceOf(item), ref = String(item.ticket || '').toUpperCase(), detail = extra[instance + '/' + ref];
+  const asks = ((detail && detail.status && detail.status.status !== 'pass' && detail.status.questions) || []);
+  return h('div.card.ask', null,
+    h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || item.summary), when(item.created_at)),
+    asks.map(q => h('div', null, h('h3', null, q.question), q.recommendation && h('p.sub', null, h('span.green', null, 'Recommended: '), q.recommendation), q.why_human && h('p.sub', null, 'Why you: ' + q.why_human))),
+    detail && detail.status && detail.status.summary && h('p.sub', null, detail.status.summary),
+    ref ? command('factory --instance ' + instance + ' answer ' + ref + ' --question ' + item.id + ' "your answer"') : command('factory --instance ' + instance + ' queue show ' + item.id));
+}
+function proposalCard(p) {
+  const start = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket;
+  return h('div.card', null,
+    h('div.row', null, pill('proposed', 'purple'), h('a.ref', {href: ticketLink(p)}, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')),
+    h('p.sub', null, 'An agent suggested this' + (p.parent ? ' while working on ' + p.parent : '') + '. It starts only if you approve it.'),
+    command(start + ' needs-triage'), command(start + ' wontfix'));
+}
+const PAGES = {
+  home() {
+    const all = seats(), busy = all.filter(s => s.job), open = data.work.filter(w => !['done', 'proposed'].includes(w.column));
+    const done = data.work.filter(w => w.state === 'done').sort((a, b) => b.since.localeCompare(a.since));
+    const stat = (n, words, href) => h('a', {href}, h('b', null, String(n)), h('span', null, words));
+    return [heading('Home', new Date().toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'})),
+      h('div.card.stats', null, stat(busy.length, busy.length === 1 ? 'agent working' : 'agents working', '#/agents'), stat(open.length, open.length === 1 ? 'ticket in progress' : 'tickets in progress', '#/work'), stat(needs(), needs() === 1 ? 'thing needs you' : 'things need you', '#/needs'), stat(done.length, done.length === 1 ? 'ticket finished' : 'tickets finished', '#/work')),
+      needs() ? h('div.card.ask', null, h('h2', null, 'Needs you'),
+        data.board.attention.map(a => h('a.row', {href: '#/needs'}, pill('question', 'yellow'), h('span.ref', null, String(a.ticket || a.id).toUpperCase()), h('span.text', null, titleOf(instanceOf(a), a.ticket) || a.summary), when(a.created_at))),
+        data.board.proposals.map(p => h('a.row', {href: '#/needs'}, pill('proposed', 'purple'), h('span.ref', null, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')))) : null,
+      h('div.cols', null,
+        h('div.card', null, h('h2', null, 'In progress'), open.length ? open.map(workRow) : h('p.empty', null, 'Nothing is in progress. File a ticket with factory add "…".')),
+        h('div.card', null, h('h2', null, 'Finished'), done.length ? done.slice(0, 8).map(workRow) : h('p.empty', null, 'Nothing finished yet.'))),
+      h('div.card', null, h('h2', null, 'Recent activity'), data.board.events.length ? [...data.board.events].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12).map(e => h('div.row', null, h('span.text', null, e.message), when(e.at))) : h('p.empty', null, 'Nothing has happened yet.'))];
+  },
+  needs() {
+    return [heading('Needs you', needs() ? many(needs(), 'thing') + ' waiting for you. Copy a command into a terminal to respond.' : 'Nothing is waiting for you.'),
+      data.board.attention.map(questionCard), data.board.proposals.map(proposalCard)];
+  },
+  work() {
+    const lanes = LANES.map(([key, name]) => {
+      let tiles = data.work.filter(w => w.column === key || key === 'human' && w.column === 'proposed');
+      const total = tiles.length;
+      if (key === 'done') tiles = tiles.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 12);
+      return h('section.lane' + (key === 'human' && total ? '.hot' : ''), null, h('h2', null, name, h('span.dim', null, total || '')),
+        tiles.map(w => h('a.tile', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('p', null, w.title),
+          h('div.foot', null, key === 'done' ? pill(w.state === 'wontfix' ? 'declined' : 'done', w.state === 'wontfix' ? 'dim' : 'green') : [h('span.dot.' + (w.activity === 'working' ? 'working' : w.activity === 'waiting' ? 'idle' : 'ready')), h('span', null, w.column === 'human' ? 'answer' : w.column === 'proposed' ? 'approve?' : ACTIVITY[w.activity])], h('span', null, ago(w.since)), w.attempts > 1 && key !== 'done' && h('span.orange', null, 'try ' + w.attempts)))));
+    });
+    return [heading('Work', many(data.work.filter(w => w.column !== 'done').length, 'open ticket') + ' · ' + many(data.work.filter(w => w.column === 'done').length, 'closed ticket')), h('div.board', null, lanes)];
+  },
+  ticket([, instance, ref, tab = 'overview', ...name]) {
+    const d = extra[instance + '/' + ref];
+    if (!d) return [h('p.empty', null, 'Loading…')];
+    if (d.error) return [heading(ref, d.error)];
+    const w = d.work, base = '#/work/' + encodeURIComponent(instance) + '/' + ref, file = name.join('/');
+    const steps = h('div.steps', null, PHASES.map(phase => {
+      const runs = d.runs.filter(r => r.phase === phase), last = runs[runs.length - 1], now = w.column === phase;
+      const asks = w.column === 'human' && d.status && d.status.phase === phase;
+      // A step after the current one was sent back: it is not done.
+      const at = PHASES.indexOf(w.column === 'human' ? (d.status || {}).phase : w.column), again = last && at >= 0 && PHASES.indexOf(phase) > at;
+      const passed = last && last.outcome === 'done' && !now && !again;
+      return h('div.step' + (asks ? '.ask' : now ? '.now' : passed ? '.done' : again ? '.again' : ''), null, h('b', null, phase[0].toUpperCase() + phase.slice(1)),
+        asks ? 'needs you' : now ? ACTIVITY[w.activity] : again ? 'to repeat' : last ? (last.outcome === 'done' ? 'done' : last.outcome || 'running') : 'not yet', runs.length > 1 ? ' · ' + runs.length + ' runs' : '');
+    }));
+    const link = (key, words) => h('a', {href: base + '/' + key, 'aria-current': tab === key ? 'page' : null}, words);
+    const files = d.files.filter(f => f !== 'status.json');
+    let body;
+    if (tab === 'files') {
+      const text = file && extra[instance + '/' + ref + '/' + file];
+      body = files.length ? h('div.files', null, h('div.list', null, files.map(f => h('a', {href: base + '/files/' + f, 'aria-current': f === file ? 'page' : null}, f))),
+        h('div.card', null, !file ? h('p.empty', null, 'Choose a file.') : text == null ? h('p.empty', null, 'Loading…') : file.endsWith('.md') ? markdown(text) : h('pre', {tabindex: 0}, text)))
+        : h('p.empty', null, 'The branch has no files yet.');
+    } else if (tab === 'runs') {
+      body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text', null, (r.phase || 'work') + ' · ' + seatName(r.seat)), pill(r.outcome || 'working'), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
+    } else {
+      const s = d.status || {}, findings = s.findings || [], gate = d.gates.slice().sort((a, b) => b.at.localeCompare(a.at))[0], v = d.verdicts;
+      const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
+      body = [
+        d.questions.length ? questionCard({id: d.questions[0].id, created_at: d.questions[0].created_at, ticket: ref, destination: 'human@' + instance, summary: ''}) : null,
+        w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
+        s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
+        h('div.cols', null,
+          h('div.card', null, h('h2', null, 'Proof'),
+            proof('Checks', gate ? gate.passed : null, gate ? (gate.passed ? gate.checks.join(', ') + ' passed' : 'failed: ' + gate.failed_check) + ' on ' + gate.oid.slice(0, 8) : 'have not run', gate && gate.at),
+            proof('Verified', v.verify ? true : null, v.verify ? 'on ' + v.verify.oid.slice(0, 8) : 'not yet', v.verify && v.verify.at),
+            proof('Reviewed', v.review ? true : null, v.review ? 'on ' + v.review.oid.slice(0, 8) : 'not yet', v.review && v.review.at),
+            proof('Cleared to merge', v.cleared ? true : null, v.cleared ? v.cleared.oid.slice(0, 8) : 'not yet', v.cleared && v.cleared.at)),
+          h('div.card', null, h('h2', null, 'Findings'), findings.length ? findings.map(f => h('div.row', null, pill(f.severity || 'note'), h('span.text.wrap', null, f.title || f.id), h('span.when', null, f.open ? 'open' : 'fixed'))) : h('p.empty', null, 'No findings on record.'))),
+        h('div.card', null, h('h2', null, 'Request'), markdown(d.text.replace(/^# .*\n/, '').replace(/^> ?/gm, ''))),
+        h('div.card', null, h('h2', null, 'History'), [...d.history].reverse().map(e => h('div.row', null, h('span.text.wrap', null, h('b', null, e.state), h('span.dim', null, e.note ? ' ' + e.note : '')), h('span.when', null, seatName(e.actor)), when(e.at))))];
+    }
+    return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › ' + ref), heading(w.title, [ref, w.category, w.parent && 'part of ' + w.parent, w.repo.split('/').pop()].filter(Boolean).join(' · ') + inst(instance), pill(w.column === 'human' ? 'needs you' : w.state)), steps,
+      h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
+  },
+  agents() {
+    return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working'), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(s.runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? when(s.job.run.started_at) : null)))];
+  },
+  agent([, instance, address]) {
+    const s = seats().find(seat => seat.instance === instance && seat.address === address);
+    if (!s) return [heading('Agent not found', address)];
+    const t = extra['terminal/' + address];
+    return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › ' + seatName(address)),
+      h('div.title', null, brand(s.runtime), h('div.grow', null, h('h1', null, seatName(address)), h('p.sub', null, [s.runtime, s.model, s.instance].filter(Boolean).join(' · ')),
+        h('p.' + (s.job ? 'green' : 'dim'), null, SEAT_WORDS[s.state], s.job ? [' on ', h('a.ref', {href: ticketLink(s.job)}, s.job.ticket), ' ' + s.job.title] : ''))),
+      t && t.live ? h('div.term', {tabindex: 0, 'data-keep': 'term'}, screen(t.text)) : h('div.card', null, h('p.empty', null, t ? (s.state === 'idle' ? 'This agent gets a fresh terminal for each piece of work. It has none now.' : 'Its terminal is not running.') : 'Loading…')),
+      t && t.live && h('div', null, h('p.sub', null, 'Read-only. To take part, attach to it:'), command('tmux attach -t ' + t.session))];
+  },
+};
+
+// ---- frame
+const route = () => location.hash.replace(/^#\/?/, '').split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+function pageName(r) { return r[0] === 'work' && r[2] ? 'ticket' : r[0] === 'agents' && r[2] ? 'agent' : PAGES[r[0]] && !['ticket', 'agent'].includes(r[0]) ? r[0] : 'home'; }
+let shown = '';
+// A dispatcher that stopped looks like quiet agents otherwise.
+function down() {
+  const d = data.board.dispatcher;
+  if (!d) return null;
+  if (Date.now() - Date.parse(d.last_tick) > 10 * 60000) return h('span.red', null, 'dispatcher stopped ' + ago(d.last_tick) + ' ago · ');
+  return d.errors && d.errors.length ? h('span.orange', {title: d.errors.join('\n')}, many(d.errors.length, 'dispatcher error') + ' · ') : null;
+}
+function render() {
+  if (!data) return;
+  const r = route(), page = pageName(r), place = {ticket: 'work', agent: 'agents'}[page] || page, count = needs();
+  const running = data.board.instances.map(i => i.name + ' ' + i.status).join(' · ') || 'no factory is set up';
+  $('top').replaceChildren(icon('mark', 'mark'), h('b', null, 'SDLC Software Factory'), h('span.sub', null, running), h('span.right', null, down(), data.board.machine));
+  $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['agents', 'Agents']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
+  const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
+    : place === 'agents' ? data.board.instances.map(i => [h('h2', null, i.name), seats().filter(s => s.instance === i.name).map(s => h('a', {href: agentLink(s), 'aria-current': s.address === r[2] ? 'page' : null}, brand(s.runtime), h('span.name', null, seatName(s.address)), h('span.dot.' + s.state, {title: SEAT_WORDS[s.state]})))]) : [];
+  document.body.classList.toggle('wide', !side.length);
+  $('side').replaceChildren(...side.flat(9));
+  const main = $('main'), here = location.hash, same = here === shown, top = main.scrollTop;
+  const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
+  main.replaceChildren(...PAGES[page](r).flat(9).filter(Boolean));
+  main.scrollTop = same ? top : 0;
+  const term = main.querySelector('.term');
+  if (term) term.scrollTop = same && !stick ? at : term.scrollHeight;
+  document.title = (count ? '(' + count + ') ' : '') + main.querySelector('h1, p').textContent + ' · Software Factory';
+  shown = here;
+}
+async function details() {
+  const r = route(), page = pageName(r), want = {}, ask = (key, path) => { want[key] = get(path).catch(error => { if (error.locked) throw error; return {error: error.message}; }); };
+  if (page === 'ticket') {
+    ask(r[1] + '/' + r[2], '/api/ticket?' + query({instance: r[1], ticket: r[2]}));
+    if (r[3] === 'files' && r[4]) { const name = r.slice(4).join('/'); want[r[1] + '/' + r[2] + '/' + name] = get('/api/artifact?' + query({instance: r[1], ticket: r[2], name})).then(String, error => error.message); }
+  } else if (page === 'agent') ask('terminal/' + r[2], '/api/terminal?' + query({instance: r[1], seat: r[2]}));
+  else if (page === 'needs') for (const a of data.board.attention) if (a.ticket) { const ref = a.ticket.toUpperCase(); ask(instanceOf(a) + '/' + ref, '/api/ticket?' + query({instance: instanceOf(a), ticket: ref})); }
+  const got = {};
+  for (const [key, value] of Object.entries(want)) got[key] = await value;
+  return got;
+}
+function locked() {
+  const input = h('input', {type: 'password', 'aria-label': 'Token', autocomplete: 'off'});
+  const open = () => { sessionStorage.setItem('factory-token', input.value.trim()); seen = ''; refresh(); };
+  document.body.classList.add('wide');
+  $('main').replaceChildren(heading('This factory is locked', 'Enter the token the hub was started with.'), h('p.key', null, input, h('button', {type: 'button', onclick: open}, 'Open')));
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') open(); });
+  input.focus();
+}
+let turn = 0, wait;
+async function refresh() {
+  const mine = ++turn;
+  clearTimeout(wait);
+  let next = 3000;
+  try {
+    const [board, work] = await Promise.all([get('/api/board'), get('/api/work')]);
+    if (mine !== turn) return;
+    const first = !data;
+    data = {board, work: work.work};
+    if (first) render();
+    const got = await details();
+    if (mine !== turn) return;
+    extra = got;
+    // Drawn again only for news, or once a minute for the times: a selection
+    // or a scroll is not lost to an identical page.
+    const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000)]);
+    if (news !== seen && !(String(getSelection()) && location.hash === shown)) { seen = news; render(); }
+    failing = false;
+  } catch (error) {
+    if (mine !== turn) return;
+    if (error.locked) { data = null; return locked(); }
+    failing = true;
+    if (!data) $('main').replaceChildren(heading('Cannot reach the factory', error.message));
+  }
+  const down = $('down');
+  if (failing && !down) document.body.append(h('div', {id: 'down', role: 'status'}, 'Connection lost. Trying again…'));
+  if (!failing && down) down.remove();
+  if (pageName(route()) === 'agent') next = 1500;
+  if (document.hidden) next = 15000;
+  wait = setTimeout(refresh, next);
+}
+addEventListener('hashchange', () => { render(); refresh(); $('main').focus({preventScroll: true}); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+refresh();

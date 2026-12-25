@@ -148,7 +148,7 @@ pub fn unconsumed_answers(
         .collect()
 }
 
-fn ticket_md_path(paths: &FactoryPaths, instance: &str, id: &str) -> PathBuf {
+pub(crate) fn ticket_md_path(paths: &FactoryPaths, instance: &str, id: &str) -> PathBuf {
     paths.tickets_dir(instance).join(format!("{id}.md"))
 }
 

@@ -723,7 +723,7 @@ fn required_param<'a>(params: &'a [(String, String)], key: &str) -> Result<&'a s
     one_param(params, key)?.ok_or_else(|| format!("missing parameter '{key}'"))
 }
 
-fn valid_artifact_name(name: &str) -> bool {
+pub(crate) fn valid_artifact_name(name: &str) -> bool {
     let plain = |part: &str| -> bool {
         if part.is_empty() || part.len() > 128 {
             return false;
@@ -821,12 +821,14 @@ pub fn respond(
     }
 
     let response = match path {
-        "/" => HttpResponse::text(200, "text/html; charset=utf-8", crate::hub::DASHBOARD.as_bytes())
+        "/" => asset("text/html; charset=utf-8", DASHBOARD)
             .header(
                 "Content-Security-Policy",
-                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
             )
             .header("X-Frame-Options", "DENY"),
+        "/app.js" => asset("text/javascript; charset=utf-8", APP_JS),
+        "/app.css" => asset("text/css; charset=utf-8", APP_CSS),
         "/healthz" => HttpResponse::json(
             200,
             &json!({
@@ -928,9 +930,65 @@ pub fn respond(
             }
         }
         "/api/artifact" => artifact_response(context, &params),
+        "/api/work" => match crate::dashboard::work(&context.paths) {
+            Ok(work) => HttpResponse::json(200, &json!({"work": work})),
+            Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
+        "/api/ticket" => ticket_response(context, &params),
+        "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),
     };
     base_response(path, response)
+}
+
+/// Part of the page itself, checked for a newer version on every load.
+fn asset(content_type: &str, text: &str) -> HttpResponse {
+    HttpResponse::text(200, content_type, text.as_bytes()).header("Cache-Control", "no-cache")
+}
+
+fn ticket_response(context: &HubContext, params: &[(String, String)]) -> HttpResponse {
+    let (instance, reference) = match (
+        required_param(params, "instance"),
+        required_param(params, "ticket"),
+    ) {
+        (Ok(instance), Ok(reference)) => (instance, reference),
+        (Err(error), _) | (_, Err(error)) => {
+            return HttpResponse::json(400, &json!({"error": error}))
+        }
+    };
+    let id = tickets::canonical_ticket_id(reference);
+    if !valid_ticket_id(&id) {
+        return HttpResponse::json(400, &json!({"error": "invalid ticket id"}));
+    }
+    let Ok(state) = load_instance(&context.paths, instance) else {
+        return HttpResponse::json(404, &json!({"error": "instance not found"}));
+    };
+    match tickets::load_ticket(&context.paths, instance, &id) {
+        Ok(ticket) => HttpResponse::json(
+            200,
+            &crate::dashboard::ticket_detail(&context.paths, &state, &ticket),
+        ),
+        Err(_) => HttpResponse::json(404, &json!({"error": "ticket not found"})),
+    }
+}
+
+fn terminal_response(context: &HubContext, params: &[(String, String)]) -> HttpResponse {
+    let (instance, seat) = match (
+        required_param(params, "instance"),
+        required_param(params, "seat"),
+    ) {
+        (Ok(instance), Ok(seat)) => (instance, seat),
+        (Err(error), _) | (_, Err(error)) => {
+            return HttpResponse::json(400, &json!({"error": error}))
+        }
+    };
+    let Ok(state) = load_instance(&context.paths, instance) else {
+        return HttpResponse::json(404, &json!({"error": "instance not found"}));
+    };
+    match crate::dashboard::terminal(&context.paths, &state, seat) {
+        Some(screen) => HttpResponse::json(200, &screen),
+        None => HttpResponse::json(404, &json!({"error": "seat not found"})),
+    }
 }
 
 fn artifact_response(context: &HubContext, params: &[(String, String)]) -> HttpResponse {
@@ -1054,6 +1112,8 @@ fn artifact_contained(repo: &Path, base: &Path, path: &Path) -> bool {
 }
 
 pub const DASHBOARD: &str = include_str!("web/dashboard.html");
+const APP_JS: &str = include_str!("web/app.js");
+const APP_CSS: &str = include_str!("web/app.css");
 
 #[cfg(test)]
 mod tests {
@@ -1114,12 +1174,107 @@ mod tests {
         assert!(header(&page, "Content-Security-Policy").is_some());
         assert_eq!(header(&page, "X-Frame-Options"), Some("DENY"));
 
+        // The page runs its own files only: no inline script can.
+        let policy = header(&page, "Content-Security-Policy").unwrap();
+        assert!(!policy.contains("unsafe"), "{policy}");
+        for (path, kind) in [("/app.js", "text/javascript"), ("/app.css", "text/css")] {
+            let file = respond("GET", path, None, &ctx);
+            assert_eq!(file.status, 200);
+            assert!(header(&file, "Content-Type").unwrap().starts_with(kind));
+            assert!(page.body_text().contains(path));
+        }
+
         let post = respond("POST", "/api/board", None, &ctx);
         assert_eq!(post.status, 405);
         assert_eq!(header(&post, "Allow"), Some("GET, HEAD"));
 
         let missing = respond("GET", "/api/nope", None, &ctx);
         assert_eq!(missing.status, 404);
+    }
+
+    #[test]
+    fn work_ticket_and_terminal_name_only_what_the_factory_owns() {
+        let ctx = context("work", false, None);
+        let repo = temp_home("work-repo");
+        let at = now_iso();
+        write_json(
+            &ctx.paths.instance_dir("demo").join("instance.json"),
+            &json!({"name": "demo", "spec_name": "s", "spec_ref": "s", "cwd": repo, "host": "h",
+                "created_at": at, "updated_at": at, "status": "running", "culture_path": "",
+                "seats": [{"address": "delivery-builder@demo", "pod": "delivery", "member": "builder",
+                    "role": "builder", "runtime": "claude-code", "cwd": ".",
+                    "session": "factory-test-no-such-session", "startup_path": "", "status": "per-run"}]}),
+        )
+        .unwrap();
+        let ticket = |id: &str, state: &str| {
+            let dir = ctx.paths.tickets_dir("demo");
+            write_json(
+                &dir.join(format!("{id}.json")),
+                &json!({"id": id, "title": format!("Title of {id}"), "state": state, "repo": repo,
+                    "created_at": at, "updated_at": at, "queued_phase": "build"}),
+            )
+            .unwrap();
+            fs::write(dir.join(format!("{id}.md")), "the request").unwrap();
+        };
+        ticket("t-1", "in-progress");
+        ticket("t-2", "proposed");
+        ticket("t-3", "ready-for-human");
+        write_json(
+            &crate::runs::runs_dir(&ctx.paths, "demo").join("q-0001-r1.json"),
+            &json!({"id": "q-0001-r1", "item": "q-0001", "ticket": "t-1", "phase": "build",
+                "seat": "delivery-builder@demo", "started_at": at, "heartbeat_at": at}),
+        )
+        .unwrap();
+
+        let read = |path: &str| {
+            let response = respond("GET", path, None, &ctx);
+            (
+                response.status,
+                serde_json::from_slice::<Value>(&response.body).unwrap(),
+            )
+        };
+        let (status, body) = read("/api/work");
+        assert_eq!(status, 200);
+        let find = |id: &str| {
+            body["work"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|work| work["ticket"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(find("T-1")["column"], "build");
+        assert_eq!(find("T-1")["activity"], "working");
+        assert_eq!(find("T-1")["seat"], "delivery-builder@demo");
+        assert_eq!(find("T-2")["column"], "proposed");
+        assert_eq!(find("T-3")["column"], "human");
+        // Titles are for the page: the board stays without them.
+        let board = respond("GET", "/api/board", None, &ctx).body_text();
+        assert!(!board.contains("Title of"));
+
+        let (status, detail) = read("/api/ticket?instance=demo&ticket=T-1");
+        assert_eq!(status, 200);
+        assert_eq!(detail["text"], "the request");
+        assert_eq!(detail["runs"][0]["id"], "q-0001-r1");
+        assert_eq!(read("/api/ticket?instance=demo&ticket=T-9").0, 404);
+        assert_eq!(read("/api/ticket?instance=demo&ticket=../../x").0, 404);
+        assert_eq!(read("/api/ticket?instance=../demo&ticket=t-1").0, 404);
+        assert_eq!(read("/api/ticket?instance=demo").0, 400);
+
+        let (status, screen) = read("/api/terminal?instance=demo&seat=delivery-builder@demo");
+        assert_eq!(status, 200);
+        assert_eq!(screen["live"], false);
+        // A seat is named, never a tmux session.
+        for seat in ["factory-test-no-such-session", "main"] {
+            let path = format!("/api/terminal?instance=demo&seat={seat}");
+            assert_eq!(read(&path).0, 404);
+        }
+
+        let locked = context("work-locked", true, Some("secret-token"));
+        for path in ["/api/work", "/api/ticket", "/api/terminal"] {
+            assert_eq!(respond("GET", path, None, &locked).status, 401, "{path}");
+        }
     }
 
     #[test]

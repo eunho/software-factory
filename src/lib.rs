@@ -5,6 +5,7 @@ pub mod agent;
 pub mod branch;
 pub mod checks;
 pub mod cli;
+pub mod dashboard;
 pub mod gate;
 pub mod hub;
 pub mod proof;

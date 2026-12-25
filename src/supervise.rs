@@ -96,6 +96,19 @@ fn tmux_capture(session: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// The last screens of a session with their colours, for a reader.
+pub(crate) fn tmux_screen(session: &str) -> Result<String> {
+    let output = Command::new("tmux")
+        .args(["capture-pane", "-p", "-e", "-S", "-300", "-t"])
+        .arg(exact_pane(session))
+        .output()
+        .context("capture tmux pane")?;
+    if !output.status.success() {
+        bail!("no session {session}");
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 fn tmux_send_key(session: &str, key: &str) -> Result<()> {
     let output = Command::new("tmux")
         .args(["send-keys", "-t", &exact_pane(session), key])
