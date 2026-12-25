@@ -1,9 +1,9 @@
 {
   "ticket": "t-3",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "T-3 review in progress",
+  "status": "pass",
+  "next": "ship",
+  "summary": "176 tests passed, 2 minor findings, no blockers or majors",
   "artifact": "docs/sdlc/t-3/review.md",
   "attempts": {
     "triage": 1,
@@ -18,9 +18,24 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-25T06:22:23Z",
-    "heartbeat_at": "2026-12-25T06:22:23Z"
+    "heartbeat_at": "2026-12-25T06:25:37Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "r1",
+      "title": "Non-UTF-8 suffix survives cleanup",
+      "severity": "minor",
+      "evidence": "tests/support/clean_env.rs:19, docs/sdlc/t-3/review.md r1",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "title": "Multiline values look like extra keys",
+      "severity": "minor",
+      "evidence": "tests/support/clean_env.rs:35, docs/sdlc/t-3/review.md r2",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
