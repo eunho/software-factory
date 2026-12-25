@@ -9,3 +9,4 @@ date	phase	decision	why	authority
 2026-12-25	verify	Keep v1 and v2 closed and return to Build for v3	A relative team manifest changes the roles seen by the hub and CLI	spec.md AC2 and AC13
 2026-12-25	build	make the factory home absolute when read; do not handle earlier relative records; narrow AC2 and AC13	answer 1 to q-0041 on v3	person
 2026-12-25	verify	Keep v1 through v3 closed and return v4 to Build	User team JSON varies between sibling callers without any legacy instance	AC2 and AC13 after answers 1 and 2
+2026-12-25	build	the factory home drops .., resolving the folder before it; a name without .. is kept	fixes v4 at the source without changing how other homes are spelled	answer 1 (q-0041) and factory default

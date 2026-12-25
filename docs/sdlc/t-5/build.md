@@ -180,3 +180,43 @@ gate: pass
 **Not checked.** Whether a seat that inherits a relative `FACTORY_HOME` in its
 environment, and runs in another folder, finds the same home. This change does
 not rewrite the variable.
+
+## Rework: finding v4 (run q-0045-r1)
+
+**Cause.** A relative `FACTORY_HOME` such as `../records` was made absolute but
+kept its `..`, so the team paths that `/api/projects` lists were spelled
+through the caller's folder.
+
+**Fix** (a385303). At the source, as answer 1 asked: `util::factory_home` returns
+a path without `..`. The folder before a `..` is resolved first, so a link
+there is followed as the file system follows it. A home that is not there yet
+is still read as empty. A home named without `..` keeps its spelling.
+
+**Tests**, failing before the fix:
+
+- `api_reads_name_a_users_team_file_alike_from_every_folder`
+  (`tests/cycle.rs`): a user's team, a real hub, and two sibling callers with
+  `../factory-home`.
+- `a_parent_is_followed_as_the_file_system_follows_it` (`src/util.rs`, new with
+  the function): a link, an absent folder, and a path without `..`.
+
+**Proof** on a385303:
+
+```
+$ python3 -u docs/sdlc/t-5/evidence/q-0044/projects.py
+AC13 identical environment and arguments, child == sibling True
+AC2 hub == child True
+AC13 root == child True
+$ python3 -u docs/sdlc/t-5/evidence/q-0040/manifest.py    # AC13 and AC2 True
+$ python3 docs/sdlc/t-5/evidence/q-0038/team.py           # AC13 and AC2 True
+$ python3 docs/sdlc/t-5/evidence/probe.py                 # AC13 and AC2 True
+$ cargo run -q --locked -- specs preview sdlc-factory     # exit 0
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+**Note.** A hub given an absolute home through a link, and a caller that names
+the same home relative to a folder, spell it differently: the first keeps the
+name it was given, the second starts from the folder's real name.
