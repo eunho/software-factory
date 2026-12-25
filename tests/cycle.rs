@@ -3949,14 +3949,18 @@ fn api_reads_name_a_users_team_file_alike_from_every_folder() {
     for folder in ["child", "sibling"] {
         let dir = cycle.root.join(folder);
         fs::create_dir_all(&dir).unwrap();
-        let output = cycle
-            .command(None, &["api", "/api/projects"])
-            .current_dir(&dir)
-            .env("FACTORY_HOME", "../factory-home")
-            .output()
-            .unwrap();
-        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(timeless(answer), timeless(page.clone()), "{folder}");
+        // The home again, under a link in the caller's folder.
+        std::os::unix::fs::symlink(cycle.home(), dir.join("linked")).unwrap();
+        for home in ["../factory-home", "linked", "linked/../factory-home"] {
+            let output = cycle
+                .command(None, &["api", "/api/projects"])
+                .current_dir(&dir)
+                .env("FACTORY_HOME", home)
+                .output()
+                .unwrap();
+            let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(timeless(answer), timeless(page.clone()), "{folder} {home}");
+        }
     }
 }
 

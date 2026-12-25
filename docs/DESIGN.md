@@ -83,8 +83,9 @@ the truth.
 ## 4. Home layout and config
 
 ```
-$FACTORY_HOME/                     # default ~/.factory; a relative value is
-                                   # made absolute, without `..`, when read
+$FACTORY_HOME/                     # default ~/.factory; made absolute, without
+                                   # `..`, when read, and a relative value also
+                                   # without links once the folder is there
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers

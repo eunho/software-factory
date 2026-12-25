@@ -71,8 +71,15 @@ pub fn factory_home() -> Result<PathBuf> {
         Some(value) if !value.is_empty() => PathBuf::from(value),
         _ => home_dir()?.join(".factory"),
     };
+    let relative = home.is_relative();
     let home = std::path::absolute(&home).with_context(|| format!("resolve {}", home.display()))?;
-    Ok(follow_parents(&home))
+    let home = follow_parents(&home);
+    // A relative name may lead through a link in one folder and not in the
+    // next, so what it points to is its one name, once it is there.
+    Ok(match relative {
+        true => fs::canonicalize(&home).unwrap_or(home),
+        false => home,
+    })
 }
 
 /// An absolute path without `..`, so that a folder has one name from wherever
