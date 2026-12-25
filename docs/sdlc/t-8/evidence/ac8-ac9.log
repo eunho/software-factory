@@ -1,0 +1,112 @@
+From candidate root, with script below
+env -i PATH="$PATH" bash /tmp/q61paths
+set -ex
+export HOME=$(mktemp -d /tmp/q61.XXXXXX)
+export FACTORY_HOME=$HOME/local FACTORY_SSH_BIN=$HOME/ssh
+mkdir -p "$HOME/opt/homebrew/bin" "$HOME/usr/local/bin" "$HOME/base"
+for t in uname sh grep cat head; do ln -s "$(command -v "$t")" "$HOME/base/$t"; done
+for t in opt/homebrew/bin/factory usr/local/bin/tmux; do
+printf '#!/bin/sh\necho found-9\n' >"$HOME/$t"
+chmod +x "$HOME/$t"
+done
+cat > "$HOME/ssh" <<'SH'
+#!/bin/sh
+tee "$HOME/input" | sed "s|/opt/homebrew/bin|$HOME/opt/homebrew/bin|g;s|/usr/local/bin|$HOME/usr/local/bin|g" | env -i HOME="$HOME" PATH="$HOME/base" SHELL=/nonexistent /bin/sh -s
+SH
+chmod +x "$HOME/ssh"
+target/debug/factory machine add clean clean
+target/debug/factory machine check clean || echo exit=$?
+cat "$HOME/input"
+--- combined output ---
+++ mktemp -d /tmp/q61.XXXXXX
++ export HOME=/tmp/q61.CcZXrY
++ HOME=/tmp/q61.CcZXrY
++ export FACTORY_HOME=/tmp/q61.CcZXrY/local FACTORY_SSH_BIN=/tmp/q61.CcZXrY/ssh
++ FACTORY_HOME=/tmp/q61.CcZXrY/local
++ FACTORY_SSH_BIN=/tmp/q61.CcZXrY/ssh
++ mkdir -p /tmp/q61.CcZXrY/opt/homebrew/bin /tmp/q61.CcZXrY/usr/local/bin /tmp/q61.CcZXrY/base
++ for t in uname sh grep cat head
+++ command -v uname
++ ln -s /usr/bin/uname /tmp/q61.CcZXrY/base/uname
++ for t in uname sh grep cat head
+++ command -v sh
++ ln -s /bin/sh /tmp/q61.CcZXrY/base/sh
++ for t in uname sh grep cat head
+++ command -v grep
++ ln -s /usr/bin/grep /tmp/q61.CcZXrY/base/grep
++ for t in uname sh grep cat head
+++ command -v cat
++ ln -s /bin/cat /tmp/q61.CcZXrY/base/cat
++ for t in uname sh grep cat head
+++ command -v head
++ ln -s /usr/bin/head /tmp/q61.CcZXrY/base/head
++ for t in opt/homebrew/bin/factory usr/local/bin/tmux
++ printf '#!/bin/sh\necho found-9\n'
++ chmod +x /tmp/q61.CcZXrY/opt/homebrew/bin/factory
++ for t in opt/homebrew/bin/factory usr/local/bin/tmux
++ printf '#!/bin/sh\necho found-9\n'
++ chmod +x /tmp/q61.CcZXrY/usr/local/bin/tmux
++ cat
++ chmod +x /tmp/q61.CcZXrY/ssh
++ target/debug/factory machine add clean clean
+added clean (clean)
++ target/debug/factory machine check clean
+clean  clean  incomplete
+  factory  found-9
+  tmux     found-9
+  git      missing
+    fix: install git with that machine's package manager
+  claude   missing
+    fix: ssh -t clean 'curl -fsSL https://claude.ai/install.sh | bash'
+  codex    missing
+    fix: ssh -t clean 'npm install -g @openai/codex'
+  gh       missing
+    fix: install gh with that machine's package manager
++ echo exit=1
+exit=1
++ cat /tmp/q61.CcZXrY/input
+probe() {
+cat <<'FACTORY_PROBE'
+PATH="$PATH":"$HOME/.cargo/bin":"$HOME/.local/bin":/opt/homebrew/bin:/usr/local/bin
+say() { printf '@factory@ %s\n' "$*"; }
+tool() {
+  found=$(command -v "$1" 2>/dev/null) || return 1
+  case $found in /*) say "tool $1 $found" ;; *) return 1 ;; esac
+}
+version() {
+  tool "$1" || return 0
+  say "version $1 $("$@" </dev/null 2>/dev/null | head -n 1)"
+}
+auth() {
+  tool "$1" || return 0
+  name=$1
+  shift
+  state=unknown
+  if "$name" "$@" --help </dev/null 2>&1 | grep -q "$*"; then
+    "$name" "$@" </dev/null >/dev/null 2>&1
+    case $? in 0) state=yes ;; 1) state=no ;; esac
+  fi
+  say "auth $name $state"
+}
+echo
+say "os $(uname -s </dev/null 2>/dev/null)"
+for manager in brew apt-get dnf; do
+  tool "$manager" && { say "pm $manager"; break; }
+done
+tool cargo
+tool npm
+version factory --version
+version tmux -V
+version git --version
+auth claude auth status
+auth codex login status
+auth gh auth status
+say end
+FACTORY_PROBE
+}
+report=$(probe | "${SHELL:-sh}" -lc 'exec sh -s' 2>/dev/null)
+case $report in
+  *'@factory@ end'*) ;;
+  *) report=$(probe | sh -s 2>/dev/null) ;;
+esac
+printf '%s\n' "$report" | grep '^@factory@ '

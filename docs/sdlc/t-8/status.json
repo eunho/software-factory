@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "T-8 independent verification",
+  "status": "fail",
+  "next": "build",
+  "summary": "T-8 failed AC8 and AC3. Two major findings require Build.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,9 +17,24 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-25T21:17:13Z",
-    "heartbeat_at": "2026-12-25T21:17:13Z"
+    "heartbeat_at": "2026-12-25T21:19:38Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Missing tools get no runnable fix without a recognized package manager",
+      "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Leading-dash names on check and remove give multiline usage and exit 2",
+      "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
