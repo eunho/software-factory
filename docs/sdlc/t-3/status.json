@@ -1,21 +1,22 @@
 {
   "ticket": "t-3",
-  "phase": "plan",
-  "status": "pass",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Plan ready: one slice, clear inherited variables before main in each test binary",
+  "summary": "Build running",
   "artifact": "docs/sdlc/t-3/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
-    "plan": 1
+    "plan": 1,
+    "build": 1
   },
   "run": {
-    "id": "q-0016-r1",
+    "id": "q-0017-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T05:45:23Z",
-    "heartbeat_at": "2026-12-25T05:46:05Z"
+    "started_at": "2026-12-25T05:49:36Z",
+    "heartbeat_at": "2026-12-25T05:49:36Z"
   },
   "findings": [],
   "questions": [],
