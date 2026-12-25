@@ -1,23 +1,23 @@
 {
   "ticket": "t-5",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v3 fixed: factory home is absolute when read; gate passes",
-  "artifact": "docs/sdlc/t-5/build.md",
+  "summary": "Rechecking 15 criteria after answer 2",
+  "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3
+    "verify": 1
   },
   "run": {
-    "id": "q-0042-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T15:00:55Z",
-    "heartbeat_at": "2026-12-25T15:04:18Z"
+    "id": "q-0044-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2026-12-25T15:07:40Z",
+    "heartbeat_at": "2026-12-25T15:07:40Z"
   },
   "findings": [
     {
@@ -43,5 +43,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 2
 }
