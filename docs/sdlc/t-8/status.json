@@ -1,20 +1,21 @@
 {
   "ticket": "t-8",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
-  "summary": "Spec ready: 17 criteria, no open questions",
+  "summary": "Planning",
   "artifact": "docs/sdlc/t-8/spec.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0058-r1",
+    "id": "q-0059-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T21:02:06Z",
-    "heartbeat_at": "2026-12-25T21:03:01Z"
+    "started_at": "2026-12-25T21:03:23Z",
+    "heartbeat_at": "2026-12-25T21:03:23Z"
   },
   "findings": [],
   "questions": [],
