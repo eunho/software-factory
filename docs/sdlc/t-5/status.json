@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build: refuse a relative factory home (answer 3)",
+  "status": "pass",
+  "next": "verify",
+  "summary": "A relative FACTORY_HOME is refused (answer 3). v4 closed. Gate passes.",
   "artifact": "docs/sdlc/t-5/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "sonnet",
     "started_at": "2026-12-25T18:23:57Z",
-    "heartbeat_at": "2026-12-25T18:23:57Z"
+    "heartbeat_at": "2026-12-25T18:26:52Z"
   },
   "findings": [
     {
@@ -46,7 +46,7 @@
       "severity": "major",
       "title": "Hub and CLI disagree on user team paths after first startup",
       "evidence": "docs/sdlc/t-5/evidence/q-0048/fresh.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

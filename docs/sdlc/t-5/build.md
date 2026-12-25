@@ -261,3 +261,37 @@ gate: pass
 **Not covered.** A hub and a caller given different values of `FACTORY_HOME`,
 one of them an absolute name through a link, can still spell the same file two
 ways.
+
+## Rework: answer 3, finding v4 (run q-0050-r1)
+
+**Direction.** Answer 3 (q-0049): no relative factory home at all. It replaces
+answer 1 where they differ.
+
+**Change.**
+
+- `util::factory_home` refuses a relative `FACTORY_HOME` and asks for an
+  absolute path. An absolute value and the default are used as given.
+- Removed the relative-home handling added since answer 1 (making the home
+  absolute, following `..` and links) and its tests:
+  `a_parent_is_followed_as_the_file_system_follows_it`,
+  `api_reads_name_a_users_team_file_alike_from_every_folder`,
+  `a_relative_home_leaves_a_record_every_caller_reads_alike`, and the
+  relative-home callers in three other tests, which keep their other checks.
+- `docs/DESIGN.md`, `README.md`, and AC2 and AC13 in `spec.md` say the home is
+  absolute. Another spelling of the same path is recorded as a known limit.
+
+v4 is closed: its fixture names the home relatively, which is now refused, and
+a second spelling of one path is the known limit above. The earlier probes
+under `evidence/` that set a relative home now stop at the refusal.
+
+**Test**, failing before the change: `a_relative_factory_home_is_refused`
+(`tests/cli_flow.rs`).
+
+**Proof.**
+
+```
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```

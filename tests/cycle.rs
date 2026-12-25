@@ -3892,14 +3892,9 @@ fn api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name() {
     write(&cycle.root, "beside/sdlc-factory", "not a spec");
     let hub = Hub::start(&cycle);
 
-    let absolute = cycle.home().display().to_string();
-    let callers = [
-        (cycle.root.clone(), absolute.as_str()),
-        (cycle.root.clone(), "factory-home"),
-        (cycle.root.join("beside"), "../factory-home"),
-    ];
+    let callers = [cycle.root.clone(), cycle.root.join("beside")];
     for target in ["/api/projects", "/api/agents"] {
-        for (dir, home) in &callers {
+        for dir in &callers {
             let mut seen = Value::Null;
             eventually(target, || {
                 let (status, body) = hub.get(target);
@@ -3907,7 +3902,6 @@ fn api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name() {
                 let output = cycle
                     .command(None, &["api", target])
                     .current_dir(dir)
-                    .env("FACTORY_HOME", home)
                     .output()
                     .unwrap();
                 seen = serde_json::from_slice(&output.stdout).unwrap();
@@ -3915,51 +3909,10 @@ fn api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name() {
             });
             // Equal is not enough: both must have found the team.
             if target == "/api/projects" {
-                assert_eq!(seen["teams"][0]["seats"], 8, "{home}: {seen}");
+                assert_eq!(seen["teams"][0]["seats"], 8, "{seen}");
             } else {
-                assert!(
-                    seen["projects"]["demo"]["roles"].is_array(),
-                    "{home}: {seen}"
-                );
+                assert!(seen["projects"]["demo"]["roles"].is_array(), "{seen}");
             }
-        }
-    }
-}
-
-#[test]
-fn api_reads_name_a_users_team_file_alike_from_every_folder() {
-    if !tmux_present() {
-        eprintln!("skipped: tmux is not installed");
-        return;
-    }
-    let mut cycle = Cycle::new("api-paths", json!({"commands": {"test": "true"}}))
-        .with_per_run_seat("intake-triage@demo");
-    // A home named from a folder is under its real name; give the hub that one.
-    cycle.root = fs::canonicalize(&cycle.root).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/factories/sdlc-factory");
-    let team = cycle.home().join("specs/factories/own");
-    for file in ["factory.yaml", "CULTURE.md"] {
-        write(&team, file, &fs::read_to_string(source.join(file)).unwrap());
-    }
-    let hub = Hub::start(&cycle);
-    let (status, body) = hub.get("/api/projects");
-    assert_eq!(status, 200);
-    let page: Value = serde_json::from_slice(&body).unwrap();
-
-    for folder in ["child", "sibling"] {
-        let dir = cycle.root.join(folder);
-        fs::create_dir_all(&dir).unwrap();
-        // The home again, under a link in the caller's folder.
-        std::os::unix::fs::symlink(cycle.home(), dir.join("linked")).unwrap();
-        for home in ["../factory-home", "linked", "linked/../factory-home"] {
-            let output = cycle
-                .command(None, &["api", "/api/projects"])
-                .current_dir(&dir)
-                .env("FACTORY_HOME", home)
-                .output()
-                .unwrap();
-            let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(timeless(answer), timeless(page.clone()), "{folder} {home}");
         }
     }
 }
@@ -4024,14 +3977,8 @@ fn api_reads_a_relative_agent_from_the_project_folder_as_the_hub_does() {
     fs::create_dir_all(cycle.root.join("beside")).unwrap();
     let hub = Hub::start(&cycle);
 
-    let absolute = cycle.home().display().to_string();
-    let callers = [
-        (cycle.repo(), absolute.as_str()),
-        (cycle.repo(), "../factory-home"),
-        (cycle.root.clone(), "factory-home"),
-        (cycle.root.join("beside"), "../factory-home"),
-    ];
-    for (dir, home) in &callers {
+    let callers = [cycle.repo(), cycle.root.clone(), cycle.root.join("beside")];
+    for dir in &callers {
         let mut seen = Value::Null;
         eventually("/api/agents", || {
             let (status, body) = hub.get("/api/agents");
@@ -4039,7 +3986,6 @@ fn api_reads_a_relative_agent_from_the_project_folder_as_the_hub_does() {
             let output = cycle
                 .command(None, &["api", "/api/agents"])
                 .current_dir(dir)
-                .env("FACTORY_HOME", home)
                 .output()
                 .unwrap();
             seen = serde_json::from_slice(&output.stdout).unwrap();
@@ -4049,7 +3995,7 @@ fn api_reads_a_relative_agent_from_the_project_folder_as_the_hub_does() {
         assert_eq!(
             seen["projects"]["demo"]["roles"].as_array().map(Vec::len),
             Some(8),
-            "{} {home}: {seen}",
+            "{}: {seen}",
             dir.display()
         );
     }
@@ -4069,69 +4015,6 @@ fn api_starts_a_project_whose_agent_is_named_from_its_folder() {
         let (code, answer) = cycle.act(None, "project", &json!({"project": "demo", "to": to}));
         assert_eq!(code, 0, "{to}: {answer}");
     }
-}
-
-#[test]
-fn a_relative_home_leaves_a_record_every_caller_reads_alike() {
-    if !tmux_present() {
-        eprintln!("skipped: tmux is not installed");
-        return;
-    }
-    // The cycle gives the private tmux server and the fake harness.
-    let cycle = Cycle::new("api-home", json!({"commands": {"test": "true"}}))
-        .with_per_run_seat("intake-triage@demo");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/factories/sdlc-factory");
-    let team = cycle.home().join("specs/factories/own");
-    for file in ["factory.yaml", "CULTURE.md"] {
-        write(&team, file, &fs::read_to_string(source.join(file)).unwrap());
-    }
-    let project = cycle.root.join("project");
-    let below = cycle.root.join("below");
-    fs::create_dir_all(&project).unwrap();
-    fs::create_dir_all(&below).unwrap();
-    let run = |dir: &Path, home: &str, args: &[&str]| -> String {
-        let output = cycle
-            .command(None, args)
-            .current_dir(dir)
-            .env("FACTORY_HOME", home)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{args:?}: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let project_path = project.display().to_string();
-    run(
-        &cycle.root,
-        "factory-home",
-        &[
-            "up",
-            "own",
-            "--name",
-            "own",
-            "--cwd",
-            &project_path,
-            "--no-daemon",
-        ],
-    );
-
-    let record = fs::read_to_string(cycle.home().join("instances/own/instance.json")).unwrap();
-    let record: Value = serde_json::from_str(&record).unwrap();
-    let spec_ref = record["spec_ref"].as_str().unwrap();
-    assert!(Path::new(spec_ref).is_absolute(), "{spec_ref}");
-
-    let roles = |dir: &Path, home: &str| -> Value {
-        let answer = run(dir, home, &["api", "/api/agents"]);
-        let answer: Value = serde_json::from_str(&answer).unwrap();
-        answer["projects"]["own"]["roles"].clone()
-    };
-    let here = roles(&cycle.root, "factory-home");
-    assert_eq!(here.as_array().map(Vec::len), Some(8), "{here}");
-    assert_eq!(here, roles(&below, "../factory-home"));
 }
 
 /// What an action leaves on record, without ids of runs and times.

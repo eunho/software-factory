@@ -83,9 +83,7 @@ the truth.
 ## 4. Home layout and config
 
 ```
-$FACTORY_HOME/                     # default ~/.factory; made absolute, without
-                                   # `..`, when read, and a relative value also
-                                   # without links once the folder is there
+$FACTORY_HOME/                     # default ~/.factory; must be an absolute path
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers
@@ -141,7 +139,7 @@ Environment variables:
 
 | Variable | Meaning |
 | --- | --- |
-| `FACTORY_HOME` | state directory; default `~/.factory` |
+| `FACTORY_HOME` | state directory, an absolute path (a relative one is refused); default `~/.factory` |
 | `FACTORY_YOLO` | launch posture switch; on unless `0`/`false`/`no`/`off` |
 | `FACTORY_SEAT` | calling seat address for `whoami`, queue defaults, events |
 | `FACTORY_INSTANCE` | default instance when `--instance` is absent |
@@ -1667,3 +1665,8 @@ Records written by an earlier version:
   path to its team file. It is read from the folder of whoever asks, so the hub
   and `factory api` may answer differently, and by folder. `down`, then `up`
   with the team again, records the absolute path.
+
+Other spellings of one folder:
+
+- A hub and a caller given `FACTORY_HOME` through different names for one folder
+  (a link, `..`) may answer with different spellings of the same path.

@@ -31,7 +31,9 @@ running hub, through the hub's own code.
 - AC2: For every read path, against the same records, the command's standard
   output and the hub's response body are the same JSON. Only values that depend
   on the moment of the call (such as `generated_at`) may differ. A test covers
-  each path in the list, including one with query parameters. Records written
+  each path in the list, including one with query parameters. This holds for an
+  absolute `FACTORY_HOME`; a relative one is refused with an error that asks for
+  an absolute path. Another spelling of the same path is a known limit. Records written
   by an earlier version with a relative team file path are not covered.
 - AC3: `/api/artifact` is the one read path whose success answer is text, not
   JSON. The command prints exactly the hub's body bytes and adds nothing.
@@ -70,7 +72,8 @@ running hub, through the hub's own code.
   open.
 - AC12: A read does not start a hub, install skills, create the page key, or do
   anything the hub's own `GET` for that path does not do.
-- AC13: The answers do not depend on the directory the command is run from,
+- AC13: With an absolute `FACTORY_HOME`, the answers do not depend on the
+  directory the command is run from,
   except for records written by an earlier version with a relative team file
   path.
 - AC14: `docs/DESIGN.md` describes the command in the hub and CLI sections
@@ -107,7 +110,7 @@ running hub, through the hub's own code.
 | `--run` and `FACTORY_RUN` count the same; a blank value counts as unset | matches `factory open` | factory default |
 | Reads are allowed to agents | the ticket refuses only `--do`; agents can already read these records | ticket |
 | The agent refusal is a guard against mistakes, not a security boundary | same limit as the page key | `docs/DESIGN.md` Known limits |
-| `FACTORY_HOME` is made absolute when read; earlier records with a relative team path are a known limit, and AC2 and AC13 are narrowed to match | fix at the source | person (answer 1, q-0041) |
+| A relative `FACTORY_HOME` is refused; AC2 and AC13 cover an absolute home. Earlier records with a relative team path stay a known limit | no relative home to resolve | person (answer 3, q-0049; replaces answer 1, q-0041, where they differ) |
 | `--do` takes the bare action name (`ticket`, not `/api/do/ticket`) | ticket form `--do <action>` | ticket |
 | A running hub sees an action at its next poll | the wake flag is inside the hub's process | factory default |
 | A relative folder in `inspect` or `add-project` resolves as the shared function resolves it for the calling process | the page's hub does the same from its own directory; AC13 covers reads | factory default |

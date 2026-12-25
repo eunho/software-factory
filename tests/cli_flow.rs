@@ -398,14 +398,25 @@ fn api_reads_do_not_depend_on_the_directory() {
         assert_eq!(plain.status.code(), Some(0), "{}", stdout(&plain));
         let there = sandbox.command_in(&odd, &["api", path]);
         assert_eq!(stdout(&plain), stdout(&there), "{path}");
-        // A home named from the caller's folder, the same one from here.
-        let relative = sandbox
-            .prepared(&odd, &["api", path])
-            .env("FACTORY_HOME", "../factory-home")
+    }
+}
+
+#[test]
+fn a_relative_factory_home_is_refused() {
+    let sandbox = Sandbox::new("relative-home");
+    for args in [&["api", "/api/board"][..], &["status"][..]] {
+        let output = sandbox
+            .prepared(&sandbox.root, args)
+            .env("FACTORY_HOME", "factory-home")
             .output()
             .unwrap();
-        assert_eq!(stdout(&plain), stdout(&relative), "{path}");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        let error = stderr(&output);
+        assert!(error.contains("FACTORY_HOME"), "{error}");
+        assert!(error.contains("absolute path"), "{error}");
     }
+    assert!(!sandbox.home().exists());
 }
 
 #[test]

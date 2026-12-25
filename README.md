@@ -384,7 +384,7 @@ Environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `FACTORY_HOME` | state directory; default `~/.factory` |
+| `FACTORY_HOME` | state directory, an absolute path; default `~/.factory` |
 | `FACTORY_YOLO` | `0`, `false`, `no`, or `off` turns YOLO off for default-policy seats |
 | `FACTORY_SEAT` | calling seat address for `whoami`, queue defaults, and events |
 | `FACTORY_INSTANCE` | default instance when `--instance` is absent |
