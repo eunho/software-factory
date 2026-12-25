@@ -57,3 +57,28 @@ On this head the new `lint` command still exits 0.
 ## Follow-ups
 - A first-run `factory serve` installs skills before it listens. Listening
   first would shorten the wait for a person too.
+
+## Slice 2: the hub gets 60s to answer (commit 09811b0, fixes b1)
+`Hub::start` in `tests/cycle.rs` now has its own wait: it tries to connect every
+100ms and, after 60s, fails with "the hub did not answer after <time waited>".
+`eventually`, its other uses, every assertion, and the hub's arguments and
+environment are unchanged. No new test: the change is the test harness itself,
+and the failure path below shows the bound.
+
+The `define` route recommended in run 2 was taken: the spec now permits this one
+test change (AC5, AC6).
+
+Run with the seat's `FACTORY_*` and `GIT_*` variables unset. Output:
+`evidence/slice2.txt`.
+
+| Command | Result |
+| --- | --- |
+| the `lint` command | exit 0 |
+| `cargo test --locked`, three runs in a row on 09811b0 | exit 0 each (108 + 5 + 60 tests pass) |
+| AC5: the page test on a copy whose hub never listens | exit 101, "the hub did not answer after 60.080880625s" |
+| `git diff origin/main...HEAD -- . ':!docs/sdlc/t-2'` | only `commands.lint` and the wait in `Hub::start` |
+| `factory gate T-2` on 09811b0 | `lint` pass, `test` pass, `gate: pass` |
+
+A manual `factory gate` reads the checkout's `config.json`, so the run above
+included clippy. The factory's routing gate reads the base branch and will not
+run clippy until this ticket merges.

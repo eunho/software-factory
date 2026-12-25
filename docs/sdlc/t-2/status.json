@@ -1,10 +1,10 @@
 {
   "ticket": "t-2",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Plan adds slice 2: Hub::start waits 60s for the hub (fixes b1); slice 1 is already built",
-  "artifact": "docs/sdlc/t-2/plan.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Both slices built: clippy in the lint gate, 60s hub startup wait (b1); three full test runs and the gate pass on 09811b0",
+  "artifact": "docs/sdlc/t-2/build.md",
   "attempts": {
     "triage": 1,
     "define": 2,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T06:29:03Z",
-    "heartbeat_at": "2026-12-25T06:29:03Z"
+    "heartbeat_at": "2026-12-25T06:38:21Z"
   },
   "findings": [
     {
@@ -24,7 +24,7 @@
       "severity": "blocker",
       "title": "Gate test step fails under load: hub startup exceeds the 15s wait in one test",
       "evidence": "docs/sdlc/t-2/evidence/hub-startup.txt",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
