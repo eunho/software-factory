@@ -1,9 +1,9 @@
 {
   "ticket": "t-3",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Pull request 3 is ready; merge gate is human",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; getting clearance",
   "artifact": "docs/sdlc/t-3/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0021-r1",
+    "id": "q-0030-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T06:26:07Z",
-    "heartbeat_at": "2026-12-25T06:30:16Z"
+    "started_at": "2026-12-25T08:49:45Z",
+    "heartbeat_at": "2026-12-25T08:49:45Z"
   },
   "findings": [
     {
@@ -37,13 +37,6 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Approve the merge of pull request 3 (https://github.com/eunho/software-factory/pull/3)?",
-      "recommendation": "Approve. Gate green, verify and review pass, test-only change, two minor findings open.",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 0
+  "questions": [],
+  "answers_consumed": 1
 }
