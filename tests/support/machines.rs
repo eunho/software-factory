@@ -47,7 +47,7 @@ case $destination in
   down) printf 'Warning: something\nssh: connect to host down: \033[31mrefused\nmore\n' >&2; exit 255 ;;
   windows) echo "'sh' is not recognized" >&2; exit 1 ;;
   mac) printf '@factory@ %s\n' 'os Darwin' 'pm brew' 'tool brew /opt/homebrew/bin/brew' 'tool npm /opt/homebrew/bin/npm' 'tool claude /x y/bin/claude' 'auth claude no' 'tool codex /o/codex' 'auth codex unknown' end ;;
-  linux) printf '@factory@ %s\n' 'os Linux' 'pm apt-get' 'tool cargo /home/me/.cargo/bin/cargo' 'tool gh /usr/bin/gh' 'auth gh no' 'tool codex /a$b/codex' 'auth codex no' end ;;
+  linux) printf '@factory@ %s\n' 'os Linux' 'pm apt-get' 'tool sudo /usr/bin/sudo' 'tool cargo /home/me/.cargo/bin/cargo' 'tool gh /usr/bin/gh' 'auth gh no' 'tool codex /a$b/codex' 'auth codex no' end ;;
   bare) printf '@factory@ %s\n' 'os Linux' end ;;
   *) printf '@factory@ %s\n' 'os Linux'
      for t in factory tmux git claude codex gh; do echo "@factory@ tool $t /bin/$t"; done
@@ -244,9 +244,12 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
         Some(r#"ssh -t mac 'env PATH="/x y/bin:$PATH" claude auth login'"#)
     );
     assert_eq!(fix(mac, "codex"), None);
+    // No cargo there: its installer comes first.
     assert_eq!(
         fix(mac, "factory"),
-        Some("ssh -t mac 'cargo install --locked --git https://github.com/eunho/software-factory'")
+        Some(
+            r#"ssh -t mac 'curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh && "$HOME/.cargo/bin/cargo" install --locked --git https://github.com/eunho/software-factory'"#
+        )
     );
     let linux = one(&report, "linux");
     assert_eq!(
@@ -266,10 +269,17 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
         .unwrap()
         .contains(r#"PATH="/home/me/.cargo/bin:$PATH""#));
     let bare = one(&report, "bare");
-    assert!(fix(bare, "git").unwrap().contains("package manager"));
-    assert!(fix(bare, "codex")
-        .unwrap()
-        .contains("npm install -g @openai/codex"));
+    // Without a package manager or npm there is still a command to paste.
+    for name in ["tmux", "git", "gh"] {
+        let command = format!(
+            r#"ssh -t bare '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install {name}'"#
+        );
+        assert_eq!(fix(bare, name), Some(command.as_str()));
+    }
+    assert_eq!(
+        fix(bare, "codex"),
+        Some("ssh -t bare 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'")
+    );
     assert!(bare.tools.iter().all(|tool| tool.signed_in.is_none()));
     // A sign-in nobody can tell is not a failure by itself.
     let mut probe = Probe::default();
@@ -284,6 +294,60 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
             "{call}"
         );
     }
+}
+
+#[test]
+fn every_package_manager_gives_a_command_with_its_own_package_names() {
+    let fix_of = |found: &[&str], manager: &str, tool: &str| {
+        let mut probe = Probe {
+            manager: Some(manager.to_string()),
+            ..Probe::default()
+        };
+        for name in found {
+            probe
+                .found
+                .insert(name.to_string(), format!("/usr/bin/{name}"));
+        }
+        let tools = tools("h", &probe);
+        tools.into_iter().find(|t| t.name == tool).unwrap().fix
+    };
+    let repo = "https://cli.github.com/packages/rpm/gh-cli.repo";
+    for (manager, tool, command) in [
+        ("apt-get", "tmux", "sudo apt-get install tmux".to_string()),
+        ("dnf", "gh", "sudo dnf install gh".to_string()),
+        ("yum", "git", "sudo yum install git".to_string()),
+        (
+            "yum",
+            "gh",
+            format!("sudo yum install yum-utils && sudo yum-config-manager --add-repo {repo} && sudo yum install gh"),
+        ),
+        ("apk", "git", "sudo apk add git".to_string()),
+        ("apk", "gh", "sudo apk add github-cli".to_string()),
+        ("pacman", "tmux", "sudo pacman -S tmux".to_string()),
+        ("pacman", "gh", "sudo pacman -S github-cli".to_string()),
+        ("zypper", "git", "sudo zypper install git".to_string()),
+        (
+            "zypper",
+            "gh",
+            format!("sudo zypper addrepo {repo} && sudo zypper ref && sudo zypper install gh"),
+        ),
+        ("pkg", "gh", "sudo pkg install gh".to_string()),
+    ] {
+        assert_eq!(
+            fix_of(&["sudo"], manager, tool),
+            Some(format!("ssh -t h '{command}'")),
+            "{manager} {tool}"
+        );
+    }
+    // Without sudo: doas, else su, which root runs without being asked.
+    assert_eq!(
+        fix_of(&["doas"], "apk", "git").as_deref(),
+        Some("ssh -t h 'doas apk add git'")
+    );
+    assert_eq!(
+        fix_of(&[], "apk", "git").as_deref(),
+        Some(r#"ssh -t h 'su -c '\''apk add git'\'''"#)
+    );
 }
 
 /// The real probe, run under `env -i` with a fake home, login shell, and
@@ -374,4 +438,15 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
         .map(|t| t.name)
         .collect();
     assert_eq!(found, ["git", "gh"]);
+
+    // The probe itself finds the package manager and how to become root.
+    fake.script("user/.local/bin/doas", "exit 0");
+    for (manager, add) in [("apk", "apk add"), ("pacman", "pacman -S")] {
+        let program = fake.script(&format!("user/.local/bin/{manager}"), "exit 0");
+        let report = run();
+        let tmux = report.tools.iter().find(|t| t.name == "tmux").unwrap();
+        let wanted = format!("ssh -t real 'doas {add} tmux'");
+        assert_eq!(tmux.fix.as_deref(), Some(wanted.as_str()));
+        fs::remove_file(program).unwrap();
+    }
 }

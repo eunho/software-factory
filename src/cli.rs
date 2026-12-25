@@ -371,9 +371,16 @@ pub enum MachineCommand {
     /// List the machines
     List,
     /// Forget a machine (for a person)
-    Remove { name: String },
+    Remove {
+        // As in `add`: a leading dash is an unknown name, not a usage error.
+        #[arg(allow_hyphen_values = true)]
+        name: String,
+    },
     /// Connect over `ssh` and report what is installed and signed in
-    Check { name: Option<String> },
+    Check {
+        #[arg(allow_hyphen_values = true)]
+        name: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]

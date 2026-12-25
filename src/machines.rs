@@ -31,7 +31,10 @@ const TOOL_FOLDERS: &[&str] = &[
     "\"$HOME/.local/bin\"",
     "/opt/homebrew/bin",
     "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
 ];
+/// Where Homebrew puts what it installs, on macOS and on Linux.
+const BREW_FOLDERS: &str = "/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin";
 /// The tools reported, and whether each has a sign-in.
 const TOOLS: &[(&str, bool)] = &[
     ("factory", false),
@@ -404,9 +407,11 @@ auth() {{
 }}
 echo
 say "os $(uname -s </dev/null 2>/dev/null)"
-for manager in brew apt-get dnf; do
+for manager in brew apt-get dnf yum apk pacman zypper pkg; do
   tool "$manager" && {{ say "pm $manager"; break; }}
 done
+tool sudo
+tool doas
 tool cargo
 tool npm
 {asked}say end
@@ -525,27 +530,88 @@ fn remote(destination: &str, program: Option<&String>, command: &str) -> String 
     )
 }
 
+/// `command` run as the administrator. `su` runs it unasked for root.
+fn as_root(probe: &Probe, command: &str) -> String {
+    match ["sudo", "doas"]
+        .into_iter()
+        .find(|name| probe.found.contains_key(*name))
+    {
+        Some(name) => format!("{name} {command}"),
+        None => format!("su -c {}", util::shell_quote(command)),
+    }
+}
+
+/// The fix for a tool that a system's package manager carries. Without one the
+/// probe knows, Homebrew is installed first: it runs on macOS and Linux.
+fn package_fix(destination: &str, tool: &str, probe: &Probe) -> String {
+    // GitHub's CLI as its install instructions name it for each manager.
+    const RPM_REPO: &str = "https://cli.github.com/packages/rpm/gh-cli.repo";
+    let steps = match (probe.manager.as_deref(), tool) {
+        (Some("brew"), _) => {
+            let command = format!("brew install {tool}");
+            return remote(destination, probe.found.get("brew"), &command);
+        }
+        (Some("apk"), "gh") => vec!["apk add github-cli".to_string()],
+        (Some("apk"), _) => vec![format!("apk add {tool}")],
+        (Some("pacman"), "gh") => vec!["pacman -S github-cli".to_string()],
+        (Some("pacman"), _) => vec![format!("pacman -S {tool}")],
+        (Some("yum"), "gh") => vec![
+            "yum install yum-utils".to_string(),
+            format!("yum-config-manager --add-repo {RPM_REPO}"),
+            "yum install gh".to_string(),
+        ],
+        (Some("zypper"), "gh") => vec![
+            format!("zypper addrepo {RPM_REPO}"),
+            "zypper ref".to_string(),
+            "zypper install gh".to_string(),
+        ],
+        (Some(manager @ ("apt-get" | "dnf" | "yum" | "zypper" | "pkg")), _) => {
+            vec![format!("{manager} install {tool}")]
+        }
+        _ => {
+            let command = format!(
+                "/bin/bash -c \"$(curl -fsSL \
+                 https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" \
+                 && env PATH=\"{BREW_FOLDERS}:$PATH\" brew install {tool}"
+            );
+            return remote(destination, None, &command);
+        }
+    };
+    let steps: Vec<String> = steps.iter().map(|step| as_root(probe, step)).collect();
+    remote(destination, None, &steps.join(" && "))
+}
+
 fn install_fix(destination: &str, tool: &str, probe: &Probe) -> String {
     let found = |name: &str| probe.found.get(name);
     match tool {
-        "factory" => remote(
-            destination,
-            found("cargo"),
-            "cargo install --locked --git https://github.com/eunho/software-factory",
-        ),
+        "factory" => {
+            let install = "install --locked --git https://github.com/eunho/software-factory";
+            match found("cargo") {
+                Some(cargo) => remote(destination, Some(cargo), &format!("cargo {install}")),
+                None => remote(
+                    destination,
+                    None,
+                    &format!(
+                        "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh \
+                         && \"$HOME/.cargo/bin/cargo\" {install}"
+                    ),
+                ),
+            }
+        }
         "claude" => remote(
             destination,
             None,
             "curl -fsSL https://claude.ai/install.sh | bash",
         ),
-        "codex" => remote(destination, found("npm"), "npm install -g @openai/codex"),
-        _ => match probe.manager.as_deref() {
-            Some("brew") => remote(destination, found("brew"), &format!("brew install {tool}")),
-            Some(manager @ ("apt-get" | "dnf")) => {
-                remote(destination, None, &format!("sudo {manager} install {tool}"))
-            }
-            _ => format!("install {tool} with that machine's package manager"),
+        "codex" => match found("npm") {
+            Some(npm) => remote(destination, Some(npm), "npm install -g @openai/codex"),
+            None => remote(
+                destination,
+                None,
+                "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+            ),
         },
+        _ => package_fix(destination, tool, probe),
     }
 }
 

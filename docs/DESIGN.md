@@ -1601,11 +1601,18 @@ or unreachable with its first reason line.
 
 The check is one `sh -s` script. It asks in the person's login shell (plain
 `sh` if that shell cannot run it), with `~/.cargo/bin`, `~/.local/bin`,
-`/opt/homebrew/bin`, and `/usr/local/bin` added to `PATH`, and only its marked
-lines come back. A sign-in is the exit status of `claude auth status`, `codex
+`/opt/homebrew/bin`, `/usr/local/bin`, and `/home/linuxbrew/.linuxbrew/bin`
+added to `PATH`, and only its marked lines come back. A sign-in is the exit status of `claude auth status`, `codex
 login status`, or `gh auth status` (0 yes, 1 no, else or without that command
 unknown); everything they print is discarded on the machine. Fix commands are
 printed for the person and never run.
+
+Every gap gets a command. `tmux`, `git`, and `gh` use the first of `brew`,
+`apt-get`, `dnf`, `yum`, `apk`, `pacman`, `zypper`, or `pkg` the check finds,
+with `sudo`, else `doas`, else `su -c` (`brew` takes none); with none of them,
+the command installs Homebrew first. Without `cargo`, the `factory` command
+installs it with rustup first; without `npm`, `codex` uses its own installer.
+The install scripts need `curl` on the machine.
 
 Known limit: a `ProxyJump` host in the person's `ssh` config is reached by a
 second `ssh` that does not inherit these options; its own settings decide

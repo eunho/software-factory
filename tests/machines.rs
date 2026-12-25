@@ -139,6 +139,26 @@ fn machine_refusals_change_nothing() {
 }
 
 #[test]
+fn machine_names_starting_with_a_dash_are_refused_like_any_unknown_name() {
+    let sandbox = Sandbox::new("dash");
+    sandbox.ok(&["machine", "add", "one", "one.example"]);
+    for verb in ["check", "remove"] {
+        for name in ["-bad", "--bad", "-x", "-"] {
+            sandbox.refused(&["machine", verb, name]);
+            let output = sandbox.run(&["machine", verb, name, "--json"]);
+            assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+            let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(said["error"].is_string(), "{said}");
+        }
+        assert!(sandbox.ok(&["machine", verb, "--help"]).contains("Usage"));
+    }
+    sandbox.ok(&["machine", "remove", "--json", "one"]);
+    assert!(sandbox
+        .ok(&["machine", "check", "--json"])
+        .contains("\"ok\""));
+}
+
+#[test]
 fn machine_agents_read_but_do_not_change() {
     let sandbox = Sandbox::new("agent");
     sandbox.ok(&["machine", "add", "one", "one.example"]);
