@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build running",
+  "status": "pass",
+  "next": "verify",
+  "summary": "lint gate command now runs clippy; gate passes with seat variables unset",
   "artifact": "docs/sdlc/t-2/build.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T05:44:33Z",
-    "heartbeat_at": "2026-12-25T05:44:33Z"
+    "heartbeat_at": "2026-12-25T05:49:07Z"
   },
   "findings": [],
   "questions": [],
