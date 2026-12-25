@@ -1,23 +1,23 @@
 {
   "ticket": "t-8",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "T-8 failed AC8 and AC3. Two major findings require Build.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "summary": "Build round 2: fixing v1 and v2",
+  "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1
   },
   "run": {
-    "id": "q-0061-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-25T21:17:13Z",
-    "heartbeat_at": "2026-12-25T21:19:38Z"
+    "id": "q-0062-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T21:20:09Z",
+    "heartbeat_at": "2026-12-25T21:20:09Z"
   },
   "findings": [
     {
