@@ -1,23 +1,22 @@
 {
   "ticket": "t-5",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "T-5 build: v1 fixed, gate passed",
-  "artifact": "docs/sdlc/t-5/build.md",
+  "summary": "T-5 verification in progress",
+  "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0037-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T09:18:51Z",
-    "heartbeat_at": "2026-12-25T09:38:51Z"
+    "id": "q-0038-r1",
+    "agent": "codex",
+    "started_at": "2026-12-25T09:41:49Z",
+    "heartbeat_at": "2026-12-25T09:41:49Z"
   },
   "findings": [
     {
