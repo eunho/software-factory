@@ -92,3 +92,52 @@ gate: pass
 **Follow-up (not part of this ticket).** A team name a person types, to `up` or
 in an `add-project` body (or left out there), is still read as a file when one
 of that name is where the process runs. That is the existing rule for `up`.
+
+## Rework: finding v2 (run q-0039-r1)
+
+**Cause.** A relative `path:` agent in a user's team spec was resolved from the
+folder of whichever process asked. A hub started beside that folder found the
+agent. The command, which leaves the caller's folder for an absolute
+`FACTORY_HOME` and stays in it for a relative one, did not.
+
+**Fix** (8338ee7). A recorded team reads those paths from the project's folder
+(`instance.json`'s `cwd`), the stable base every caller agrees on
+(`LoadedFactory::read_agents_from`). The hub, `factory api`, and the settings
+overlay get it through `team::resolved`.
+
+**Same cause, one action.** Starting a stopped project (`--do project` with
+`to: start`, or the page) went through `up`, which read the path from the
+calling process's folder. Starts made for a project (`projects::start_team`)
+now read it from the project's folder. `factory up` is unchanged.
+
+**Behavior change.** A hub no longer reads a recorded team's relative agent
+path from its own start folder. An agent placed there, outside the project, is
+no longer found.
+
+**Tests** (`tests/cycle.rs`, real tmux), both failing before the fix:
+
+- `api_reads_a_relative_agent_from_the_project_folder_as_the_hub_does`: a real
+  hub with a decoy of the same name in its folder; the command from the project,
+  its sibling, and the hub's folder, with absolute and relative homes.
+- `api_starts_a_project_whose_agent_is_named_from_its_folder`.
+
+**Proof** on 8338ee7:
+
+```
+$ python3 docs/sdlc/t-5/evidence/q-0038/team.py
+AC13 equal True
+AC2 equal True
+$ python3 docs/sdlc/t-5/evidence/probe.py
+AC13 relative equal True
+AC2 absolute equal True
+$ factory specs preview sdlc-factory      # Validation: ok, scratch homes
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+**Follow-up (not part of this ticket).** `factory up --cwd <project>` run from
+another folder still reads a relative agent path from that folder, while the
+record it leaves is read from the project. They agree when `up` runs in the
+project's folder.
