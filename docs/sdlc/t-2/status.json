@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "Writing the spec",
+  "status": "pass",
+  "next": "plan",
+  "summary": "Spec ready: add clippy with denied warnings to the gate commands; 4 criteria, no questions",
   "artifact": "docs/sdlc/t-2/spec.md",
   "attempts": { "triage": 1, "define": 1 },
   "run": {
@@ -11,7 +11,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T05:32:41Z",
-    "heartbeat_at": "2026-12-25T05:32:41Z"
+    "heartbeat_at": "2026-12-25T05:32:43Z"
   },
   "findings": [],
   "questions": [],
