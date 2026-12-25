@@ -1,20 +1,21 @@
 {
   "ticket": "t-1",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: 12 clippy warnings reproduced on a0f06ae",
-  "artifact": "docs/sdlc/t-1/ticket.md",
+  "summary": "Define running",
+  "artifact": "docs/sdlc/t-1/spec.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0001-r1",
+    "id": "q-0002-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "host": "local",
-    "started_at": "2026-12-25T04:33:43Z",
-    "heartbeat_at": "2026-12-25T04:33:53Z"
+    "host": "mp.local",
+    "started_at": "2026-12-25T04:34:31Z",
+    "heartbeat_at": "2026-12-25T04:34:31Z"
   },
   "findings": [],
   "questions": [],
