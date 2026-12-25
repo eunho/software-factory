@@ -4033,6 +4033,69 @@ fn api_starts_a_project_whose_agent_is_named_from_its_folder() {
     }
 }
 
+#[test]
+fn a_relative_home_leaves_a_record_every_caller_reads_alike() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    // The cycle gives the private tmux server and the fake harness.
+    let cycle = Cycle::new("api-home", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/factories/sdlc-factory");
+    let team = cycle.home().join("specs/factories/own");
+    for file in ["factory.yaml", "CULTURE.md"] {
+        write(&team, file, &fs::read_to_string(source.join(file)).unwrap());
+    }
+    let project = cycle.root.join("project");
+    let below = cycle.root.join("below");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&below).unwrap();
+    let run = |dir: &Path, home: &str, args: &[&str]| -> String {
+        let output = cycle
+            .command(None, args)
+            .current_dir(dir)
+            .env("FACTORY_HOME", home)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let project_path = project.display().to_string();
+    run(
+        &cycle.root,
+        "factory-home",
+        &[
+            "up",
+            "own",
+            "--name",
+            "own",
+            "--cwd",
+            &project_path,
+            "--no-daemon",
+        ],
+    );
+
+    let record = fs::read_to_string(cycle.home().join("instances/own/instance.json")).unwrap();
+    let record: Value = serde_json::from_str(&record).unwrap();
+    let spec_ref = record["spec_ref"].as_str().unwrap();
+    assert!(Path::new(spec_ref).is_absolute(), "{spec_ref}");
+
+    let roles = |dir: &Path, home: &str| -> Value {
+        let answer = run(dir, home, &["api", "/api/agents"]);
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        answer["projects"]["own"]["roles"].clone()
+    };
+    let here = roles(&cycle.root, "factory-home");
+    assert_eq!(here.as_array().map(Vec::len), Some(8), "{here}");
+    assert_eq!(here, roles(&below, "../factory-home"));
+}
+
 /// What an action leaves on record, without ids of runs and times.
 fn records(cycle: &Cycle) -> Value {
     let tickets = cycle.json(None, &["ticket", "list"]);

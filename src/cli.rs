@@ -467,10 +467,8 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
     };
     hub::act_as_the_person();
     // Nothing relative is meant to be read from wherever the caller is; leave
-    // that folder. A relative factory home still has to be found from here.
-    if paths.config_file().is_absolute() {
-        std::env::set_current_dir("/")?;
-    }
+    // that folder. The factory home is already absolute.
+    std::env::set_current_dir("/")?;
     print_answer(&hub::respond("GET", target, None, &context))
 }
 

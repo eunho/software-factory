@@ -64,11 +64,14 @@ pub fn home_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("HOME is not set"))
 }
 
+/// The factory's home folder, always absolute, so that what is recorded from it
+/// (a team file's path) means the same to a caller in another folder.
 pub fn factory_home() -> Result<PathBuf> {
-    match std::env::var_os("FACTORY_HOME") {
-        Some(value) if !value.is_empty() => Ok(PathBuf::from(value)),
-        _ => Ok(home_dir()?.join(".factory")),
-    }
+    let home = match std::env::var_os("FACTORY_HOME") {
+        Some(value) if !value.is_empty() => PathBuf::from(value),
+        _ => home_dir()?.join(".factory"),
+    };
+    std::path::absolute(&home).with_context(|| format!("resolve {}", home.display()))
 }
 
 pub fn expand_tilde(input: &str) -> Result<PathBuf> {

@@ -83,7 +83,8 @@ the truth.
 ## 4. Home layout and config
 
 ```
-$FACTORY_HOME/                     # default ~/.factory
+$FACTORY_HOME/                     # default ~/.factory; a relative value is
+                                   # made absolute when it is read
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers
@@ -1658,3 +1659,10 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
 - When the factory dies while it records an answer and another answer is given
   before its next tick, the first question can stay open.
 - A gate check that refuses to be killed is taken for stopped after a crash.
+
+Records written by an earlier version:
+
+- An instance brought up with a relative `FACTORY_HOME` may hold a relative
+  path to its team file. It is read from the folder of whoever asks, so the hub
+  and `factory api` may answer differently, and by folder. `down`, then `up`
+  with the team again, records the absolute path.
