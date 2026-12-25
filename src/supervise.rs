@@ -573,12 +573,17 @@ pub struct UpOptions {
     pub no_daemon: bool,
 }
 
-/// Wrap a seat or run command in the configured isolation prefix.
-/// `command` behind the configured isolation wrapper. A config that cannot
+/// `command`, an agent's session, with the git config that keeps this computer
+/// out of its notes (`private::git_config`), behind the configured isolation wrapper. A config that cannot
 /// be read is an error: an agent never starts without the wrapper a person
 /// asked for.
 pub fn isolated_command(paths: &FactoryPaths, command: &str) -> Result<String> {
     let wrapper = isolation_wrapper(paths)?;
+    let git = crate::private::git_config(paths).context("write the agents' git config")?;
+    let command = &format!(
+        "GIT_CONFIG_GLOBAL={} {command}",
+        crate::util::shell_quote(&git.display().to_string())
+    );
     if wrapper.is_empty() {
         return Ok(command.to_string());
     }

@@ -201,6 +201,9 @@ pub enum Commands {
     },
     /// Print a terminal summary of instances, queues, and attention items
     Status,
+    /// Git's filter for a ticket's notes: standard input without this computer's name and folders
+    #[command(hide = true)]
+    Scrub,
     /// Show a working seat is alive: renew the lease of the runs it holds
     Heartbeat {
         /// Queue item (default: every item the calling seat has claimed)
@@ -359,6 +362,7 @@ fn auto_install_enabled(command: &Commands) -> bool {
             | Commands::Setup { dry_run: true }
             | Commands::Up { dry_run: true, .. }
             | Commands::Heartbeat { .. }
+            | Commands::Scrub
             | Commands::Daemon {
                 command: DaemonCommand::Stop | DaemonCommand::Status
             }
@@ -1093,6 +1097,13 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
         },
         Commands::Events { lines, follow } => run_events(&paths, lines, follow, json),
+        Commands::Scrub => {
+            use std::io::{Read as _, Write as _};
+            let mut bytes = Vec::new();
+            std::io::stdin().read_to_end(&mut bytes)?;
+            std::io::stdout().write_all(&crate::private::Private::here().scrub(bytes))?;
+            Ok(0)
+        }
         Commands::Heartbeat { item, seat } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
             let renewed = runs::heartbeat_held(&paths, &inst, item.as_deref(), seat.as_deref())?;

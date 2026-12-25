@@ -69,6 +69,7 @@ the truth.
 | `src/hub.rs` | board JSON, HTTP server, auth, artifact serving, dispatcher tick |
 | `src/dashboard.rs` | what the page reads beyond the board: work, one ticket, an agent's terminal |
 | `src/actions.rs` | what a person can do from the page, and the key that guards it |
+| `src/private.rs` | keeps this computer's name and folders out of pushed notes |
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
@@ -293,6 +294,25 @@ runs no agent.
 `CULTURE.md` sets the team contract. Each agent's
 `guidance/role.md` states ownership, prohibitions, commands, done condition,
 and escalation. The factory never hardcodes seat guidance; it comes from specs.
+
+### Private notes
+
+Notes under `<artifact_dir>/t-<n>/` are pushed with the branch, and the
+repository may be public. Every agent session starts with `GIT_CONFIG_GLOBAL`
+set to `state/git/config`, which includes the person's own global config and
+adds one clean filter for files in a `t-<n>/` folder. When the agent stages
+such a file, git passes it through `factory scrub` (hidden command):
+
+- the home folder becomes `~`, the temp folder `$TMPDIR`, the computer's name
+  `this-computer`, and the git email `(email)`; a computer name that is also a
+  plain word is left alone;
+- files that are not UTF-8 text are left as they are;
+- the filter is `required`: when it cannot run, staging fails.
+
+The repository's own config, attributes, and hooks are not touched, and code
+outside those folders is never changed. Commit messages, pull request text,
+and names in other files rest on the contract skill's rule. What was pushed
+before stays in history.
 
 ### GitHub issues
 
@@ -811,7 +831,7 @@ Fields:
   (phase, `human`, `done`);
 - `summary`, `artifact`;
 - `attempts` map of phase to started runs;
-- `run` (id, agent, model, host, timestamps, extra);
+- `run` (id, agent, model, timestamps, extra);
 - `findings` (id, severity, title, evidence, open);
 - `questions` (id, question, recommendation, why_human);
 - `answers_consumed`: how many inbox answers this status has read;

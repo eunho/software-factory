@@ -48,7 +48,7 @@ not prose.
    head it names, whatever `next` says. Without one, when `next` is `human`, only the
    blocked phase runs, and only after an answer newer than the block exists.
 5. **Claim** by setting `status: running`, `phase`, `run` (`id`, `agent`,
-   `model` when known, `host`, `started_at`, `heartbeat_at` UTC), and adding
+   `model` when known, `started_at`, `heartbeat_at` UTC), and adding
    one to `attempts.<phase>`. Keep findings and questions. Commit as
    `chore(sdlc): start <phase> <ticket-id>` and push. A rejected push means
    another run claimed first: drop the claim and skip.
@@ -58,6 +58,9 @@ not prose.
    updating `heartbeat_at`. A run that stays silent longer is taken back and
    its item queued again as a takeover.
 7. **Write outputs.** Artifact, `decisions.tsv` rows, and final `status.json`.
+   The repository may be public: in files, commit messages, and pull requests,
+   write paths from the repository root and name no computer, account, or home
+   folder.
    Commit as `chore(sdlc): <phase> <ticket-id>` and push. The run is not done
    until the push succeeds. No remote: the single worktree is the truth.
 8. **Hand off.** While you still hold the claim, set the tracker label or, in
@@ -100,7 +103,6 @@ The pushed `status.json` is the lock.
     "id": "verify-7f3a",
     "agent": "codex",
     "model": "reported-or-omitted",
-    "host": "host-a",
     "started_at": "2026-11-12T09:14:00Z",
     "heartbeat_at": "2026-11-12T09:31:00Z"
   },

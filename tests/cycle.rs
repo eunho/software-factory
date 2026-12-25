@@ -3426,3 +3426,73 @@ esac
     assert_eq!(look(), "");
     assert!(read("issues-sync.json").contains("turn issues off and on again"));
 }
+
+/// What an agent stages as a ticket's notes does not name this computer.
+#[test]
+fn notes_an_agent_commits_do_not_name_this_computer() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("private", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let home = cycle.root.join("user-home");
+    fs::create_dir_all(&home).unwrap();
+    // The person's own git settings still count.
+    fs::write(
+        home.join(".gitconfig"),
+        "[user]\n\tname = Ann\n\temail = ann@mail.example\n[core]\n\tattributesFile = ~/mine\n",
+    )
+    .unwrap();
+    fs::write(home.join("mine"), "*.log custom").unwrap();
+    // The session says what it was given.
+    let fake = cycle.tmux.as_ref().unwrap().join("fake-harness");
+    fs::write(
+        &fake,
+        "#!/bin/sh\necho \"$GIT_CONFIG_GLOBAL\" > \"$(dirname \"$0\")/git-config\"\necho 'bypass permissions on'\nexec sleep 300\n",
+    )
+    .unwrap();
+    cycle.ok(None, &["add", "Greet"]);
+    cycle.ok(None, &["serve", "--once"]);
+    let given = fake.with_file_name("git-config");
+    eventually("the session starts", || {
+        fs::read_to_string(&given).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let config = fs::read_to_string(&given).unwrap();
+    assert!(config.trim().ends_with("state/git/config"), "{config}");
+
+    let work = cycle.root.join("work");
+    let as_agent = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&work)
+            .env("HOME", &home)
+            .env("GIT_CONFIG_GLOBAL", config.trim())
+            .env_remove("XDG_CONFIG_HOME")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let note = format!("ran {}/code/x for ann@mail.example\n", home.display());
+    let dir = work.join("docs/sdlc/t-1/evidence");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("ac1.log"), &note).unwrap();
+    fs::write(work.join("product.txt"), &note).unwrap();
+    as_agent(&["add", "-A"]);
+    as_agent(&["commit", "--quiet", "-m", "notes"]);
+    let place = "docs/sdlc/t-1/evidence/ac1.log";
+    assert_eq!(
+        as_agent(&["show", &format!("HEAD:{place}")]),
+        "ran ~/code/x for (email)\n"
+    );
+    // Code is never changed, and nothing is left looking changed.
+    assert_eq!(as_agent(&["show", "HEAD:product.txt"]), note);
+    assert_eq!(as_agent(&["status", "--porcelain"]), "");
+    assert_eq!(as_agent(&["log", "-1", "--format=%an"]).trim(), "Ann");
+    assert!(as_agent(&["check-attr", "custom", "--", place]).contains("custom: set"));
+}

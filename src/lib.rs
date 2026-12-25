@@ -10,6 +10,7 @@ pub mod dashboard;
 pub mod gate;
 pub mod hub;
 pub mod issues;
+pub mod private;
 pub mod projects;
 pub mod proof;
 pub mod queue;
