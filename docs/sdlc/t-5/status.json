@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking AC1 through AC15 and v1 through v4",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC2 and AC13 fail for linked homes. Reopened v4.",
   "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-25T15:17:34Z",
-    "heartbeat_at": "2026-12-25T15:17:34Z"
+    "heartbeat_at": "2026-12-25T15:19:51Z"
   },
   "findings": [
     {
@@ -45,8 +45,8 @@
       "id": "v4",
       "severity": "major",
       "title": "User team paths in /api/projects depend on the caller's directory",
-      "evidence": "docs/sdlc/t-5/evidence/q-0044/projects.log",
-      "open": false
+      "evidence": "docs/sdlc/t-5/evidence/q-0046/links.log",
+      "open": true
     }
   ],
   "questions": [],

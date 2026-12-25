@@ -1,0 +1,21 @@
+$ python3 -u docs/sdlc/t-5/evidence/q-0040/manifest.py
+. records up own --name demo --no-daemon exit 0
+recorded <scratch>/records/specs/factories/own/factory.yaml
+. records api /api/agents exit 0
+roles 8 error None
+sub ../records api /api/agents exit 0
+roles 8 error None
+. <scratch>/records api /api/agents exit 0
+roles 8 error None
+AC13 equal True
+GET /api/agents 200
+roles 8 error None
+AC2 equal True
+Control changing only the stored manifest reference
+. records api /api/agents exit 0
+roles 8 error None
+sub ../records api /api/agents exit 0
+roles 8 error None
+. <scratch>/records api /api/agents exit 0
+roles 8 error None
+exit 0
