@@ -1,6 +1,7 @@
 //! SDLC Software Factory: a persistent team of coding-agent seats for a git
 //! repository, with a durable queue and an autonomous SDLC phase contract.
 
+pub mod actions;
 pub mod agent;
 pub mod branch;
 pub mod checks;
@@ -8,6 +9,7 @@ pub mod cli;
 pub mod dashboard;
 pub mod gate;
 pub mod hub;
+pub mod projects;
 pub mod proof;
 pub mod queue;
 pub mod runner;

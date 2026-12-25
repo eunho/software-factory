@@ -43,8 +43,8 @@ person can take, or faces an important decision with no written authority.
 Build and verify/review use different runtimes by design: the author and the
 judge are separate. The validator enforces that split in the starter spec.
 
-Lead and triage are persistent tmux seats. The six phase seats are
-`execution: per-run`: the dispatcher starts a fresh session for each queue
+The lead is `execution: on-demand`: it starts when a question is open. The
+other seven seats are `execution: per-run`: the dispatcher starts a fresh session for each queue
 item and stops it when the run ends, so no phase carries context from one
 ticket to the next.
 
@@ -274,7 +274,8 @@ The factory is built so a person mostly does not need to be there.
 | `factory ship-check <ticket>` | gate the pushed branch and clear it for merging |
 | `factory init [path]` | write `docs/sdlc/config.json` |
 | `factory queue create\|list\|show\|claim\|complete\|block\|handoff\|transitions` | durable queue |
-| `factory serve [--once]` | read-only hub and dispatcher loop |
+| `factory open` | open the dashboard in a browser with its buttons unlocked |
+| `factory serve [--once]` | hub and dispatcher loop |
 | `factory daemon start\|stop\|status` | background hub |
 | `factory events [-n N] [--follow]` | event stream |
 | `factory status` | terminal summary |
@@ -420,7 +421,9 @@ Cargo.toml
 build.rs                 embeds skills/ and specs/ into the binary
 src/                     Rust package modules
 src/dashboard.rs         work, ticket, and terminal data for the page
-src/web/                 the read-only dashboard page
+src/actions.rs           what the page's buttons do, and the key that guards them
+src/projects.rs          adding a repository, pause, start
+src/web/                 the dashboard page
 skills/                  bundled skills (installed automatically)
 specs/factories/         built-in factory specs
 specs/agents/            built-in agent specs and role guidance

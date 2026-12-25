@@ -114,3 +114,15 @@ pre { margin: 0; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-
 .md table { border-collapse: collapse; display: block; overflow-x: auto; } .md td, .md th { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
 #down { position: fixed; bottom: 16px; right: 20px; background: var(--red); color: var(--deep); font-weight: 600; padding: 8px 14px; border-radius: 8px; }
 @media (max-width: 1000px) { body, body.wide { grid-template-columns: 60px 0 minmax(0, 1fr); } #side { display: none; } #main { padding: 18px 16px 50px; } .cols, .files { grid-template-columns: 1fr; } .stats { grid-template-columns: 1fr 1fr; } .steps { grid-template-columns: repeat(4, 1fr); } }
+
+.act { display: inline-block; background: var(--raise); border: 1px solid #3b4261; border-radius: 7px; padding: 6px 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.act:hover { border-color: var(--blue); } .act:disabled { opacity: .5; cursor: default; }
+.act.main { background: var(--blue); border-color: var(--blue); color: var(--deep); } .act.main:hover { background: #92b4fa; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; } #main > .actions { margin: 0 0 18px; }
+.field { display: block; margin: 0 0 14px; } .field > span { display: block; font-weight: 600; margin-bottom: 5px; } .field small { display: block; color: var(--dim); font-size: 12px; margin-top: 4px; }
+input, select, textarea { font: inherit; color: var(--fg); background: var(--deep); border: 1px solid #3b4261; border-radius: 7px; padding: 8px 11px; width: 100%; max-width: 640px; }
+textarea { resize: vertical; margin-top: 10px; max-width: none; } .field textarea { margin-top: 0; } input:disabled { color: var(--dim); } ::placeholder { color: var(--dim); opacity: 1; }
+.big { font-size: 17px; font-weight: 600; } .big:hover { color: var(--blue); }
+.tile .proj { float: right; font-size: 11px; }
+.sub + .field { margin-top: 14px; } .card > .label { margin: 20px 0 4px; }
+.card.wrong { border-color: var(--red); color: var(--red); }

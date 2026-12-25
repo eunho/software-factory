@@ -53,6 +53,7 @@ pub struct InstanceBoard {
     pub spec: String,
     pub cwd: String,
     pub status: String,
+    pub paused: bool,
     pub updated_at: String,
     pub seats: Vec<supervise::SeatPs>,
     pub queue: QueueCounts,
@@ -153,6 +154,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
             spec: inst.spec,
             cwd: inst.cwd,
             status: inst.status,
+            paused: inst.paused,
             updated_at: inst.updated_at,
             seats: inst.seats,
             queue: inst.queue,
@@ -422,7 +424,7 @@ fn host_header_allowed(host_header: Option<&str>, context: &HubContext) -> bool 
         || name.to_ascii_lowercase().ends_with(".localhost")
 }
 
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -455,6 +457,15 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     if let Err(error) = crate::skills::ensure_installed(paths, false) {
         eprintln!("warning: could not install bundled skills: {error}");
     }
+    // The hub acts for the person at the page, also when a seat started it.
+    for name in [
+        "FACTORY_SEAT",
+        "FACTORY_RUN",
+        "FACTORY_RUN_SESSION",
+        "FACTORY_INSTANCE",
+    ] {
+        std::env::remove_var(name);
+    }
     let listener = TcpListener::bind((host.as_str(), port))
         .with_context(|| format!("bind hub on {host}:{port}"))?;
     let context = Arc::new(HubContext {
@@ -475,7 +486,13 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     {
         let paths = paths.clone();
         thread::spawn(move || loop {
-            thread::sleep(poll);
+            // An action wakes it early.
+            let due = Instant::now() + poll;
+            while Instant::now() < due
+                && !crate::actions::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(250).min(poll));
+            }
             match tick_all(&paths) {
                 Ok(report) => {
                     for error in &report.errors {
@@ -507,18 +524,28 @@ struct RequestHead {
     target: String,
     authorization: Option<String>,
     hosts: Vec<String>,
+    origin: Option<String>,
+    key: Option<String>,
+    content_type: Option<String>,
+    content_length: usize,
+    /// Where the body starts.
+    end: usize,
 }
 
 /// Parse a complete request head (through the blank line). `None` when the
 /// head is incomplete or has no request line.
 fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
     let text = String::from_utf8_lossy(bytes);
-    let end = text.find("\r\n\r\n").or_else(|| text.find("\n\n"))?;
+    let (end, gap) = text
+        .find("\r\n\r\n")
+        .map(|end| (end, 4))
+        .or_else(|| text.find("\n\n").map(|end| (end, 2)))?;
     let mut lines = text[..end].lines();
     let mut request_line = lines.next()?.split_whitespace();
     let mut head = RequestHead {
         method: request_line.next()?.to_string(),
         target: request_line.next().unwrap_or("/").to_string(),
+        end: end + gap,
         ..RequestHead::default()
     };
     for line in lines {
@@ -527,6 +554,15 @@ fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
                 head.authorization = Some(value.trim().to_string());
             } else if name.eq_ignore_ascii_case("host") {
                 head.hosts.push(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case("origin") {
+                head.origin = Some(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case("x-factory-key") {
+                head.key = Some(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case("content-type") {
+                head.content_type = Some(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case("content-length") {
+                // One that cannot be read is too large, never zero.
+                head.content_length = value.trim().parse().unwrap_or(usize::MAX);
             }
         }
     }
@@ -536,17 +572,24 @@ fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
 /// Read until the request head is complete, within a size and time bound. A
 /// single read can return part of the head, which would hide later headers
 /// such as `Host` from the checks.
-fn read_request_head(stream: &mut TcpStream) -> Option<RequestHead> {
+/// Returns what was read of the body with it.
+fn read_request_head(stream: &mut TcpStream) -> Option<(RequestHead, Vec<u8>)> {
+    let with_body = |head: RequestHead, buffer: &[u8]| {
+        let body = buffer.get(head.end..).unwrap_or(&[]).to_vec();
+        (head, body)
+    };
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut buffer = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     loop {
         match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return parse_request_head(&buffer),
+            Ok(0) | Err(_) => {
+                return parse_request_head(&buffer).map(|head| with_body(head, &buffer))
+            }
             Ok(count) => buffer.extend_from_slice(&chunk[..count]),
         }
         if let Some(head) = parse_request_head(&buffer) {
-            return Some(head);
+            return Some(with_body(head, &buffer));
         }
         if buffer.len() > MAX_REQUEST_HEAD || Instant::now() > deadline {
             return None;
@@ -554,10 +597,34 @@ fn read_request_head(stream: &mut TcpStream) -> Option<RequestHead> {
     }
 }
 
+/// The rest of an action's body, or why it cannot be read.
+fn read_body(
+    stream: &mut TcpStream,
+    mut body: Vec<u8>,
+    length: usize,
+) -> Result<Vec<u8>, HttpResponse> {
+    if length > crate::actions::MAX_BODY {
+        return Err(HttpResponse::json(413, &json!({"error": "too long"})));
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut chunk = [0u8; 8192];
+    while body.len() < length && Instant::now() < deadline {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => body.extend_from_slice(&chunk[..count]),
+        }
+    }
+    if body.len() < length {
+        return Err(HttpResponse::json(400, &json!({"error": "bad request"})));
+    }
+    body.truncate(length);
+    Ok(body)
+}
+
 fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let Some(head) = read_request_head(&mut stream) else {
+    let Some((head, body)) = read_request_head(&mut stream) else {
         let response = HttpResponse::json(400, &json!({"error": "bad request"}));
         let _ = stream.write_all(&render_http("GET", &base_response("/", response)));
         return;
@@ -572,12 +639,26 @@ fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
             HttpResponse::json(400, &json!({"error": "more than one Host header"})),
         )
     } else if host_header_allowed(head.hosts.first().map(String::as_str), &context) {
-        respond(
-            &head.method,
-            &head.target,
-            head.authorization.as_deref(),
-            &context,
-        )
+        if head.method == "POST" && crate::actions::is_action(path) {
+            let caller = crate::actions::Caller {
+                key: head.key.as_deref(),
+                origin: head.origin.as_deref(),
+                host: head.hosts.first().map(String::as_str),
+                content_type: head.content_type.as_deref(),
+            };
+            let response = match read_body(&mut stream, body, head.content_length) {
+                Ok(body) => crate::actions::respond(path, &caller, &body, &context),
+                Err(response) => response,
+            };
+            base_response(path, response)
+        } else {
+            respond(
+                &head.method,
+                &head.target,
+                head.authorization.as_deref(),
+                &context,
+            )
+        }
     } else {
         base_response(
             path,
@@ -605,7 +686,7 @@ impl HttpResponse {
         }
     }
 
-    fn json(status: u16, value: &Value) -> Self {
+    pub(crate) fn json(status: u16, value: &Value) -> Self {
         let body = serde_json::to_vec_pretty(value).unwrap_or_else(|_| b"{}".to_vec());
         Self::new(status, "application/json; charset=utf-8", body)
     }
@@ -933,6 +1014,17 @@ pub fn respond(
         "/api/work" => match crate::dashboard::work(&context.paths) {
             Ok(work) => HttpResponse::json(200, &json!({"work": work})),
             Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
+        "/api/projects" => match (
+            crate::projects::list(&context.paths),
+            crate::specs::list_factory_specs(&context.paths),
+        ) {
+            (Ok(projects), Ok(teams)) => {
+                HttpResponse::json(200, &json!({"projects": projects, "teams": teams}))
+            }
+            (Err(error), _) | (_, Err(error)) => {
+                HttpResponse::json(500, &json!({"error": error.to_string()}))
+            }
         },
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
@@ -1337,6 +1429,8 @@ mod tests {
                 skills: vec![],
                 status: "running".to_string(),
                 run_template: None,
+                launch: None,
+                started_for: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();
@@ -1510,6 +1604,8 @@ mod tests {
                 skills: vec![],
                 status: "running".to_string(),
                 run_template: None,
+                launch: None,
+                started_for: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();

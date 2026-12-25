@@ -20,6 +20,7 @@ const ICONS = {
   needs: 'M4 5h16v11H9l-5 4zM12 8v3M12 13.200v.1',
   work: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z',
   agents: 'M5 9h14v10H5zM12 9V5M9 13.500v1M15 13.500v1M2.500 13v3M21.500 13v3',
+  projects: 'M3 6h6l2 3h10v10H3z',
   mark: 'M4 20V10l5 3.500V10l5 3.500V5h6v15z',
 };
 function icon(name, cls) {
@@ -47,6 +48,18 @@ async function get(path) {
 }
 const query = params => Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 
+// The key `factory open` puts in the address, kept out of the history.
+const arrived = location.hash.match(/^#key=([0-9a-f]+)$/);
+if (arrived) { localStorage.setItem('factory-key', arrived[1]); history.replaceState(null, '', '#/home'); }
+let locked_ = !localStorage.getItem('factory-key');
+async function post(name, body) {
+  const res = await fetch('/api/do/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Factory-Key': localStorage.getItem('factory-key') || ''}, body: JSON.stringify(body)});
+  const got = await res.json().catch(() => ({}));
+  if (res.status === 403 && got.error === 'locked') { locked_ = true; localStorage.removeItem('factory-key'); }
+  if (!res.ok) throw new Error(got.error === 'locked' ? 'The buttons are locked. Run `factory open` in a terminal.' : got.error || 'HTTP ' + res.status);
+  return got;
+}
+
 // ---- words
 function ago(at) {
   const s = Math.max(0, (Date.now() - Date.parse(at)) / 1000);
@@ -73,13 +86,39 @@ const brand = runtime => h('span.brand' + (runtime === 'codex' ? '.codex' : ''),
 function seats() {
   return data.board.instances.flatMap(i => i.seats.map(s => {
     const job = data.work.find(w => w.run && w.run.seat === s.address && w.instance === i.name);
-    const state = job ? 'working' : s.live ? 'ready' : s.recorded_status === 'per-run' ? 'idle' : 'off';
+    const state = job ? 'working' : s.live ? 'ready' : ['per-run', 'on-demand'].includes(s.recorded_status) ? 'idle' : 'off';
     return {...s, instance: i.name, job, state};
   }));
 }
 const SEAT_WORDS = {working: 'Working', ready: 'Ready', idle: 'Starts when needed', off: 'Not running'};
 const needs = () => data.board.attention.length + data.board.proposals.length;
 const inst = name => data.board.instances.length > 1 ? ' · ' + name : '';
+
+// ---- buttons and forms
+// What a person typed, by field name: the page is drawn again under them.
+const typed = new Map(), notes = new Map(), busy = new Set();
+function field(tag, name, props, ...kids) {
+  const el = h(tag, {name, id: 'f-' + name, 'data-draft': name, oninput: () => typed.set(name, el.value), onchange: () => typed.set(name, el.value), ...props}, ...kids);
+  const kept = typed.get(name);
+  el.value = kept != null ? kept : (props && props.value) || el.value;
+  return el;
+}
+const value = name => (typed.get(name) != null ? typed.get(name) : ($('f-' + name) || {}).value || '').trim();
+const labeled = (words, input, hint) => h('label.field', null, h('span', null, words), input, hint && h('small', null, hint));
+const forget = prefix => { for (const key of [...typed.keys()]) if (key.startsWith(prefix)) typed.delete(key); };
+// One action at a time per place; what went wrong stays beside its button.
+function button(words, place, run, tone, ask) {
+  return h('button.act' + (tone ? '.' + tone : ''), {type: 'button', disabled: busy.has(place), onclick: async () => {
+    if (ask && !confirm(ask)) return;
+    busy.add(place); notes.delete(place); render();
+    try { const said = await run(); if (said) notes.set(place, [said, 'green']); }
+    catch (error) { notes.set(place, [error.message, 'red']); }
+    busy.delete(place); seen = ''; await refresh(); render();
+  }}, words);
+}
+const drawn = new Set();
+const actions = (place, ...kids) => drawn.add(place) && h('div.actions', null, kids, busy.has(place) && h('span.dim', null, 'Working…'), notes.has(place) && h('span.' + notes.get(place)[1], {role: 'status'}, notes.get(place)[0]));
+const unlock = () => locked_ ? h('div.card', null, h('p', null, 'The buttons are locked in this browser. To unlock them, run this in a terminal:'), command('factory open')) : null;
 
 function command(text) {
   const button = h('button', {type: 'button', onclick: async () => {
@@ -200,14 +239,38 @@ function questionCard(item) {
     h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || item.summary), when(item.created_at)),
     asks.map(q => h('div', null, h('h3', null, q.question), q.recommendation && h('p.sub', null, h('span.green', null, 'Recommended: '), q.recommendation), q.why_human && h('p.sub', null, 'Why you: ' + q.why_human))),
     detail && detail.status && detail.status.summary && h('p.sub', null, detail.status.summary),
-    ref ? command('factory --instance ' + instance + ' answer ' + ref + ' --question ' + item.id + ' "your answer"') : command('factory --instance ' + instance + ' queue show ' + item.id));
+    ref ? (locked_ ? command('factory --instance ' + instance + ' answer ' + ref + ' --question ' + item.id + ' "your answer"') : reply(instance, ref, item.id, asks)) : command('factory --instance ' + instance + ' queue show ' + item.id));
 }
+function reply(instance, ref, id, asks) {
+  const name = 'answer-' + instance + '-' + id;
+  const send = text => async () => { if (!text) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
+  const advice = asks.length && asks.every(q => q.recommendation) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
+  return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer'}),
+    actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), button('Send my answer', name, () => send(value(name))(), advice ? '' : 'main')));
+}
+const move = (instance, ticket, to) => () => post('ticket', {project: instance, ticket, to}).then(() => '');
 function proposalCard(p) {
   const start = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket;
   return h('div.card', null,
     h('div.row', null, pill('proposed', 'purple'), h('a.ref', {href: ticketLink(p)}, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')),
     h('p.sub', null, 'An agent suggested this' + (p.parent ? ' while working on ' + p.parent : '') + '. It starts only if you approve it.'),
-    command(start + ' needs-triage'), command(start + ' wontfix'));
+    locked_ ? [command(start + ' needs-triage'), command(start + ' wontfix')]
+      : actions('ticket-' + p.instance + p.ticket, button('Approve', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'approve'), 'main'), button('Decline', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'decline'))));
+}
+function ticketActions(w) {
+  const place = 'ticket-' + w.instance + w.ticket;
+  if (locked_ || w.state === 'done' || w.column === 'proposed') return null;
+  return actions(place, w.state === 'wontfix' ? button('Reopen', place, move(w.instance, w.ticket, 'reopen')) : button('Cancel ticket', place, move(w.instance, w.ticket, 'cancel'), '', 'Cancel ' + w.ticket + '?' + (w.run ? ' The agent working on it is stopped.' : '') + ' Its branch is kept.'));
+}
+const projectPill = i => pill(i.paused ? 'paused' : i.status, i.paused ? 'yellow' : i.status === 'running' ? 'green' : i.status === 'stopped' ? 'dim' : 'orange');
+function controls(i) {
+  if (locked_) return null;
+  const place = 'project-' + i.name, to = (step, force) => () => post('project', {project: i.name, to: step, force: !!force}).then(() => '');
+  const working = data.work.filter(w => w.instance === i.name && w.run).length;
+  return actions(place, i.status === 'stopped' ? button('Start', place, to('start')) : [
+    i.paused ? button('Resume', place, to('resume'), 'main') : button('Pause', place, to('pause')),
+    button('Stop', place, to('stop', working), '', working ? many(working, 'agent') + ' working on ' + i.name + ' will be stopped. Their unfinished step starts over later. Stop now?' : null)],
+    i.paused && h('span.dim', null, 'Agents finish what they are on. Nothing new starts.'));
 }
 const PAGES = {
   home() {
@@ -220,24 +283,75 @@ const PAGES = {
         data.board.attention.map(a => h('a.row', {href: '#/needs'}, pill('question', 'yellow'), h('span.ref', null, String(a.ticket || a.id).toUpperCase()), h('span.text', null, titleOf(instanceOf(a), a.ticket) || a.summary), when(a.created_at))),
         data.board.proposals.map(p => h('a.row', {href: '#/needs'}, pill('proposed', 'purple'), h('span.ref', null, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')))) : null,
       h('div.cols', null,
-        h('div.card', null, h('h2', null, 'In progress'), open.length ? open.map(workRow) : h('p.empty', null, 'Nothing is in progress. File a ticket with factory add "…".')),
+        h('div.card', null, h('h2', null, 'In progress'), open.length ? open.map(workRow) : h('p.empty', null, data.board.instances.length ? h('a.blue', {href: '#/new'}, 'Create a ticket') : h('a.blue', {href: '#/add'}, 'Add a repository'), ' to give the agents work.')),
         h('div.card', null, h('h2', null, 'Finished'), done.length ? done.slice(0, 8).map(workRow) : h('p.empty', null, 'Nothing finished yet.'))),
       h('div.card', null, h('h2', null, 'Recent activity'), data.board.events.length ? [...data.board.events].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12).map(e => h('div.row', null, h('span.text', null, e.message), when(e.at))) : h('p.empty', null, 'Nothing has happened yet.'))];
   },
   needs() {
-    return [heading('Needs you', needs() ? many(needs(), 'thing') + ' waiting for you. Copy a command into a terminal to respond.' : 'Nothing is waiting for you.'),
-      data.board.attention.map(questionCard), data.board.proposals.map(proposalCard)];
+    return [heading('Needs you', needs() ? many(needs(), 'thing') + ' waiting for you.' : 'Nothing is waiting for you.'),
+      needs() ? unlock() : null, data.board.attention.map(questionCard), data.board.proposals.map(proposalCard)];
   },
-  work() {
+  work([, project]) {
+    const mine = data.work.filter(w => !project || w.instance === project), several = !project && data.board.instances.length > 1;
     const lanes = LANES.map(([key, name]) => {
-      let tiles = data.work.filter(w => w.column === key || key === 'human' && w.column === 'proposed');
+      let tiles = mine.filter(w => w.column === key || key === 'human' && w.column === 'proposed');
       const total = tiles.length;
       if (key === 'done') tiles = tiles.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 12);
       return h('section.lane' + (key === 'human' && total ? '.hot' : ''), null, h('h2', null, name, h('span.dim', null, total || '')),
-        tiles.map(w => h('a.tile', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('p', null, w.title),
+        tiles.map(w => h('a.tile', {href: ticketLink(w)}, h('span.ref', null, w.ticket), several && h('span.dim.proj', null, w.instance), h('p', null, w.title),
           h('div.foot', null, key === 'done' ? pill(w.state === 'wontfix' ? 'declined' : 'done', w.state === 'wontfix' ? 'dim' : 'green') : [h('span.dot.' + (w.activity === 'working' ? 'working' : w.activity === 'waiting' ? 'idle' : 'ready')), h('span', null, w.column === 'human' ? 'answer' : w.column === 'proposed' ? 'approve?' : ACTIVITY[w.activity])], h('span', null, ago(w.since)), w.attempts > 1 && key !== 'done' && h('span.orange', null, 'try ' + w.attempts)))));
     });
-    return [heading('Work', many(data.work.filter(w => w.column !== 'done').length, 'open ticket') + ' · ' + many(data.work.filter(w => w.column === 'done').length, 'closed ticket')), h('div.board', null, lanes)];
+    const p = project && data.board.instances.find(i => i.name === project);
+    if (project && !p) return [heading('Project not found', project)];
+    return [heading(project || 'Work', many(mine.filter(w => w.column !== 'done').length, 'open ticket') + ' · ' + many(mine.filter(w => w.column === 'done').length, 'closed ticket'), h('a.act.main', {href: '#/new' + (project ? '/' + encodeURIComponent(project) : '')}, 'New ticket')),
+      p && controls(p), h('div.board', null, lanes)];
+  },
+  projects() {
+    const info = extra.projects || {projects: []};
+    return [heading('Projects', many(data.board.instances.length, 'repository').replace('repositorys', 'repositories'), h('a.act.main', {href: '#/add'}, 'Add a repository')),
+      data.board.instances.length ? data.board.instances.map(i => {
+        const more = info.projects.find(p => p.name === i.name) || {}, open = data.work.filter(w => w.instance === i.name && w.column !== 'done');
+        return h('div.card', null, h('div.row', null, h('a.big', {href: '#/work/' + encodeURIComponent(i.name)}, i.name), projectPill(i), h('span.text', null, ''), h('span.when', null, many(open.length, 'open ticket') + ' · ' + many(open.filter(w => w.run).length, 'agent') + ' working')),
+          h('p.sub', null, [more.repository || i.cwd, more.base && 'into ' + more.base, 'team ' + i.spec].filter(Boolean).join(' · ')),
+          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i));
+      }) : h('div.card', null, h('p.empty', null, 'No repository yet. Add one, then give it tickets.'))];
+  },
+  add() {
+    if (locked_) return [heading('Add a repository', ''), unlock()];
+    const found = notes.get('found'), teams = (extra.projects || {}).teams || [];
+    const top = [h('p.crumb', null, h('a', {href: '#/projects'}, 'Projects'), ' › Add'), heading('Add a repository', 'The factory works on its tickets and opens pull requests there.'),
+      h('div.card', null, labeled('Repository', field('input', 'add-source', {placeholder: 'owner/name, https://github.com/…, or /full/path', autocomplete: 'off', spellcheck: 'false'}), 'An address is copied to this computer first. A folder is used where it is.'),
+        actions('look', button('Look at it', 'look', async () => { notes.delete('found'); forget('set-'); const got = await post('inspect', {source: value('add-source')}); notes.set('found', got); }, found ? '' : 'main')))];
+    if (!found) return top;
+    if (found.project) return [...top, h('div.card', null, h('p', null, 'This repository is already the project ', h('a.blue', {href: '#/work/' + found.project}, found.project), '.'))];
+    const check = (name, words) => labeled(words, found.configured ? h('input', {value: found.commands[name] || '', disabled: true}) : field('input', 'set-' + name, {value: found.commands[name] || '', spellcheck: 'false', autocomplete: 'off'}));
+    return [...top, h('div.card', null, h('h2', null, found.repository),
+      h('p.sub', null, found.path + ' · work goes into ' + found.base),
+      labeled('Project name', field('input', 'set-name', {value: found.name, autocomplete: 'off'}), 'Lowercase letters, digits, and dashes.'),
+      teams.length > 1 && labeled('Team', field('select', 'set-team', {value: 'sdlc-factory'}, teams.map(t => h('option', {value: t.name}, t.name)))),
+      h('p.label', null, 'Checks'), h('p.sub', null, found.configured ? 'Read from ' + found.base + '.' : 'Every ticket must pass these before it can merge. Fill in at least one.'),
+      check('typecheck', 'Type check'), check('lint', 'Lint'), check('test', 'Tests'),
+      !found.configured && labeled('When a ticket is ready to merge', field('select', 'set-merge', {value: found.merge}, h('option', {value: 'auto'}, 'Merge it'), h('option', {value: 'human'}, 'Ask me first'))),
+      !found.configured && h('p.sub', null, 'Adding commits these settings to ' + found.base + ' as docs/sdlc/config.json and pushes it.'),
+      actions('adding', button(found.configured ? 'Add project' : 'Commit settings and add project', 'adding', async () => {
+        const got = await post('add-project', {path: found.path, name: value('set-name'), spec: value('set-team') || null, merge: found.configured ? null : value('set-merge'), commands: found.configured ? {} : {typecheck: value('set-typecheck'), lint: value('set-lint'), test: value('set-test')}});
+        notes.delete('found'); forget('set-'); forget('add-'); location.hash = '#/work/' + got.project;
+        if (got.errors.length) notes.set('project-' + got.project, [got.errors.join(' '), 'red']);
+      }, 'main')))];
+  },
+  new([, project]) {
+    if (locked_) return [heading('New ticket', ''), unlock()];
+    const names = data.board.instances.filter(i => i.status !== 'stopped').map(i => i.name);
+    if (!names.length) return [heading('New ticket', 'No project is running. '), h('a.act.main', {href: '#/add'}, 'Add a repository')];
+    return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › New'), heading('New ticket', 'Agents take it from here to merged code, and ask you only when they must.'),
+      h('div.card', null, names.length > 1 && labeled('Project', field('select', 'new-project', {value: names.includes(project) ? project : names[0]}, names.map(n => h('option', {value: n}, n)))),
+        labeled('Title', field('input', 'new-title', {autocomplete: 'off', maxlength: 200})), labeled('What should be done?', field('textarea', 'new-text', {rows: 9}), 'Say what should be different when it is done. Markdown works.'),
+        actions('new', button('Create ticket', 'new', async () => {
+          const to = names.length > 1 ? value('new-project') : names[0];
+          if (!value('new-title')) throw new Error('Give it a title.');
+          const got = await post('add-ticket', {project: to, title: value('new-title'), text: value('new-text')});
+          forget('new-'); location.hash = '#/work/' + to + '/' + got.ticket;
+        }, 'main')))];
   },
   ticket([, instance, ref, tab = 'overview', ...name]) {
     const d = extra[instance + '/' + ref];
@@ -281,6 +395,7 @@ const PAGES = {
         h('div.card', null, h('h2', null, 'History'), [...d.history].reverse().map(e => h('div.row', null, h('span.text.wrap', null, h('b', null, e.state), h('span.dim', null, e.note ? ' ' + e.note : '')), h('span.when', null, seatName(e.actor)), when(e.at))))];
     }
     return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › ' + ref), heading(w.title, [ref, w.category, w.parent && 'part of ' + w.parent, w.repo.split('/').pop()].filter(Boolean).join(' · ') + inst(instance), pill(w.column === 'human' ? 'needs you' : w.state)), steps,
+      ticketActions(w),
       h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
   },
   agents() {
@@ -293,7 +408,7 @@ const PAGES = {
     return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › ' + seatName(address)),
       h('div.title', null, brand(s.runtime), h('div.grow', null, h('h1', null, seatName(address)), h('p.sub', null, [s.runtime, s.model, s.instance].filter(Boolean).join(' · ')),
         h('p.' + (s.job ? 'green' : 'dim'), null, SEAT_WORDS[s.state], s.job ? [' on ', h('a.ref', {href: ticketLink(s.job)}, s.job.ticket), ' ' + s.job.title] : ''))),
-      t && t.live ? h('div.term', {tabindex: 0, 'data-keep': 'term'}, screen(t.text)) : h('div.card', null, h('p.empty', null, t ? (s.state === 'idle' ? 'This agent gets a fresh terminal for each piece of work. It has none now.' : 'Its terminal is not running.') : 'Loading…')),
+      t && t.live ? h('div.term', {tabindex: 0, 'data-keep': 'term'}, screen(t.text)) : h('div.card', null, h('p.empty', null, t ? (s.state === 'idle' ? 'This agent starts when there is work for it. It has no terminal now.' : 'Its terminal is not running.') : 'Loading…')),
       t && t.live && h('div', null, h('p.sub', null, 'Read-only. To take part, attach to it:'), command('tmux attach -t ' + t.session))];
   },
 };
@@ -311,18 +426,27 @@ function down() {
 }
 function render() {
   if (!data) return;
-  const r = route(), page = pageName(r), place = {ticket: 'work', agent: 'agents'}[page] || page, count = needs();
-  const running = data.board.instances.map(i => i.name + ' ' + i.status).join(' · ') || 'no factory is set up';
-  $('top').replaceChildren(icon('mark', 'mark'), h('b', null, 'SDLC Software Factory'), h('span.sub', null, running), h('span.right', null, down(), data.board.machine));
-  $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['agents', 'Agents']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
-  const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
+  const r = route(), page = pageName(r), place = {ticket: 'work', new: 'work', agent: 'agents', add: 'projects'}[page] || page, count = needs();
+  const running = data.board.instances.map(i => i.name + ' ' + (i.paused ? 'paused' : i.status)).join(' · ') || 'no project yet';
+  $('top').replaceChildren(icon('mark', 'mark'), h('b', null, 'SDLC Software Factory'), h('span.sub', null, data.board.instances.length > 3 ? many(data.board.instances.length, 'project') : running), h('span.right', null, down(), data.board.machine));
+  $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['projects', 'Projects'], ['agents', 'Agents']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
+  const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.filter(w => w.instance === r[1]).map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
+    : page === 'work' && data.board.instances.length > 1 ? [h('h2', null, 'Projects'), h('a', {href: '#/work', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'All projects')), data.board.instances.map(i => h('a', {href: '#/work/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name), h('span.when', null, String(data.work.filter(w => w.instance === i.name && w.column !== 'done').length || ''))))]
     : place === 'agents' ? data.board.instances.map(i => [h('h2', null, i.name), seats().filter(s => s.instance === i.name).map(s => h('a', {href: agentLink(s), 'aria-current': s.address === r[2] ? 'page' : null}, brand(s.runtime), h('span.name', null, seatName(s.address)), h('span.dot.' + s.state, {title: SEAT_WORDS[s.state]})))]) : [];
   document.body.classList.toggle('wide', !side.length);
   $('side').replaceChildren(...side.flat(9));
   const main = $('main'), here = location.hash, same = here === shown, top = main.scrollTop;
   const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
-  main.replaceChildren(...PAGES[page](r).flat(9).filter(Boolean));
+  // The field being typed in keeps its cursor.
+  const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd] : null;
+  drawn.clear();
+  const body = PAGES[page](r).flat(9).filter(Boolean);
+  // What went wrong with something that is no longer on the page.
+  const lost = [...notes].filter(([place, note]) => note[1] === 'red' && !drawn.has(place)).map(([, note]) => h('div.card.wrong', {role: 'status'}, note[0]));
+  main.replaceChildren(...lost, ...body);
   main.scrollTop = same ? top : 0;
+  const back = held && $(held[0]);
+  if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2]); } catch { /* a select */ } }
   const term = main.querySelector('.term');
   if (term) term.scrollTop = same && !stick ? at : term.scrollHeight;
   document.title = (count ? '(' + count + ') ' : '') + main.querySelector('h1, p').textContent + ' · Software Factory';
@@ -334,6 +458,7 @@ async function details() {
     ask(r[1] + '/' + r[2], '/api/ticket?' + query({instance: r[1], ticket: r[2]}));
     if (r[3] === 'files' && r[4]) { const name = r.slice(4).join('/'); want[r[1] + '/' + r[2] + '/' + name] = get('/api/artifact?' + query({instance: r[1], ticket: r[2], name})).then(String, error => error.message); }
   } else if (page === 'agent') ask('terminal/' + r[2], '/api/terminal?' + query({instance: r[1], seat: r[2]}));
+  else if (page === 'projects' || page === 'add') ask('projects', '/api/projects');
   else if (page === 'needs') for (const a of data.board.attention) if (a.ticket) { const ref = a.ticket.toUpperCase(); ask(instanceOf(a) + '/' + ref, '/api/ticket?' + query({instance: instanceOf(a), ticket: ref})); }
   const got = {};
   for (const [key, value] of Object.entries(want)) got[key] = await value;
@@ -347,6 +472,8 @@ function locked() {
   input.addEventListener('keydown', event => { if (event.key === 'Enter') open(); });
   input.focus();
 }
+// Text selected on the page, to copy. In a field, the drawing keeps it.
+const reading = () => !(document.activeElement && document.activeElement.dataset.draft) && String(getSelection());
 let turn = 0, wait;
 async function refresh() {
   const mine = ++turn;
@@ -364,7 +491,7 @@ async function refresh() {
     // Drawn again only for news, or once a minute for the times: a selection
     // or a scroll is not lost to an identical page.
     const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000)]);
-    if (news !== seen && !(String(getSelection()) && location.hash === shown)) { seen = news; render(); }
+    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !(reading() && location.hash === shown)) { seen = news; render(); }
     failing = false;
   } catch (error) {
     if (mine !== turn) return;
@@ -379,6 +506,6 @@ async function refresh() {
   if (document.hidden) next = 15000;
   wait = setTimeout(refresh, next);
 }
-addEventListener('hashchange', () => { render(); refresh(); $('main').focus({preventScroll: true}); });
+addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if (note[1] === 'red' && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();

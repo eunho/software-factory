@@ -68,6 +68,8 @@ the truth.
 | `src/supervise.rs` | `up`, `down`, `ps`, `send`, `whoami`, tmux, nudges |
 | `src/hub.rs` | board JSON, HTTP server, auth, artifact serving, dispatcher tick |
 | `src/dashboard.rs` | what the page reads beyond the board: work, one ticket, an agent's terminal |
+| `src/actions.rs` | what a person can do from the page, and the key that guards it |
+| `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
 | `src/checks.rs` | `setup` and `doctor` reports |
@@ -97,6 +99,9 @@ $FACTORY_HOME/                     # default ~/.factory
   logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
   state/tick.json                  # dispatcher health: last tick, errors
+  state/page.key                   # guards the page's actions (0600)
+  state/open.html                  # sends the browser to the page with the key (0600)
+  projects/<name>/                 # repositories added by address
   events.jsonl                     # append-only event stream (+ .lock)
 ```
 
@@ -205,7 +210,7 @@ pods:
         policy: default                     # default | locked | full-bypass
         guidance: []                        # extra files relative to factory dir
         skills: []                          # extra skills beyond the profile
-        execution: per-run                  # seat (default) | per-run
+        execution: per-run                  # seat (default) | per-run | on-demand
         capacity: 1                         # per-run: runs at once (default 1)
         effort: medium                      # low | medium | high | xhigh | max
         retry_model: optional-model         # per-run: model for a retry
@@ -237,7 +242,7 @@ Validation (`specs::validate_factory`):
 - `culture_file` exists when named;
 - every `agent_ref` resolves;
 - every edge kind and endpoint exists;
-- every seat policy parses; `execution` is `seat` or `per-run`; `capacity`
+- every seat policy parses; `execution` is `seat`, `per-run`, or `on-demand`; `capacity`
   is at least 1; `capacity`, `retry_model`, and `retry_effort` need
   `per-run`; efforts are known levels;
 - every profile exists, every named skill exists, every guidance file exists
@@ -279,8 +284,9 @@ depend on absolute local paths.
 
 `specs/factories/sdlc-factory/` defines eight seats in four pods: `control`
 (lead), `intake` (triage), `delivery` (define, plan, build, ship), and
-`assurance` (verify, review). Lead and triage are persistent seats; the
-delivery and assurance seats are `per-run` (build retries at high effort).
+`assurance` (verify, review). The lead is `on-demand`; the other
+seats are `per-run` (build retries at high effort). A quiet project therefore
+runs no agent.
 `CULTURE.md` sets the team contract. Each agent's
 `guidance/role.md` states ownership, prohibitions, commands, done condition,
 and escalation. The factory never hardcodes seat guidance; it comes from specs.
@@ -351,7 +357,11 @@ last positional argument for both harnesses.
    - `.factory/guidance/<local>/<filename>` for each guidance file.
 7. Save `InstanceState` with seats `starting`. A `per-run` seat records its
    `run_template` (runtime, posture, model, effort, retry model and effort,
-   capacity), is marked `per-run`, and gets no persistent session.
+   capacity), is marked `per-run`, and gets no persistent session. An
+   `on-demand` seat records its `launch` command and gets no session yet: the
+   dispatcher starts it when an item is queued for it (for the lead, when a
+   question to a person is open), once per newest item (`started_for`), and it
+   then stays until `down`.
 8. Start every other seat, behind `isolation.wrapper` when set, with
    `tmux new-session -d -s <session> -c <cwd> <command>`. The startup prompt is
    the last argument of the agent command for both Claude Code and Codex, so no
@@ -1143,7 +1153,8 @@ are compared in constant time. Failures return 401 with
 `WWW-Authenticate: Bearer`. `/`, `/healthz` never need a token. Logs never print
 the token.
 
-Endpoints (GET and HEAD only; other methods return 405 with `Allow: GET, HEAD`):
+Endpoints (GET and HEAD only; other methods return 405 with `Allow: GET, HEAD`,
+except `POST /api/do/<action>`, see Actions):
 
 | Path | Response |
 | --- | --- |
@@ -1155,11 +1166,12 @@ Endpoints (GET and HEAD only; other methods return 405 with `Allow: GET, HEAD`):
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
+| `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
-The page has four places: Home, Needs you, Work (a board, and a page per
-ticket), and Agents (a list, and a page per agent with its terminal). It is
-read-only: Needs you shows the command that answers, approves, or declines.
+The page has five places: Home, Needs you, Work (a board for all projects or
+one, a page per ticket, and a new-ticket form), Projects, and Agents (a list,
+and a page per agent with its terminal, which is read-only).
 It is plain JavaScript without a build step or a library. It puts agent,
 ticket, and terminal text on the page only as text nodes, and its CSP allows
 no inline script.
@@ -1169,6 +1181,45 @@ text, and terminal output: they are for the person at the page. The terminal
 endpoint takes a seat, never a tmux session name; the session comes from the
 factory's own records. These endpoints read what the dispatcher last fetched
 and never contact a remote.
+
+#### Actions
+
+`POST /api/do/<action>` with a JSON body does what a person's command does,
+through the same function, as the operator:
+
+| Action | Body | Same as |
+| --- | --- | --- |
+| `inspect` | `source` | look at a repository; an address is cloned first |
+| `add-project` | `path, name, spec?, commands, merge?` | `factory init`, commit, push, `factory up` |
+| `project` | `project, to: pause\|resume\|stop\|start, force?` | `factory down`, `factory up` |
+| `add-ticket` | `project, title, text` | `factory add` |
+| `answer` | `project, ticket, question, text` | `factory answer --question` |
+| `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
+
+- An action needs the page key in `X-Factory-Key`: 32 random bytes in
+  `state/page.key`, readable by its owner only. `factory open` passes it to the
+  browser through a private file and the address fragment, never a command
+  line or a request; the page keeps it and removes it from the address. It
+  must also be sent as JSON and, when `Origin` is present, from the hub's own
+  page. This keeps out other web sites and other accounts. It does not keep
+  out an agent that runs as the same user and reads the file (Known limits).
+- A hub that listens beyond this machine refuses every action.
+- Bodies are at most 256 KB. The hub drops `FACTORY_SEAT` and `FACTORY_RUN`
+  from its own environment, so an action is never taken for an agent's.
+- Each ticket move names the state it is for; one that comes late is refused.
+- `cancel` closes the ticket as `wontfix`, takes its item back, withdraws it,
+  closes its open questions, and stops its per-run session. The branch stays.
+- `pause` starts nothing new; agents finish what they are on. It is held on
+  the instance (`paused`) and ends with `resume` or the next `up`.
+- An action wakes the dispatcher instead of waiting for the next poll.
+
+Adding a project: addresses are `https://` (no user or password), `ssh://`,
+`git@host:path`, or GitHub's `owner/name`; anything else is a folder that is
+used where it is. A repository needs a remote named `origin`; another copy of
+a project's remote is refused, since both would push the same ticket branches. When the base
+branch has no settings, the person confirms the detected checks, and they are
+committed and pushed from a separate worktree, under the repository's own
+hooks and rules. `.factory/` is ignored through `.git/info/exclude`.
 
 Board JSON:
 
@@ -1337,6 +1388,8 @@ another run).
 - `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
   missing)
 - `init [path]`
+- `open [--print]`: start the daemon if needed and open the dashboard with its
+  buttons unlocked. Refused for a seat.
 - `serve [--host H] [--port P] [--once]`
 - `daemon start|stop|status`
 - `events [-n N] [--follow]`

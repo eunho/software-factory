@@ -1,8 +1,8 @@
 version: "0.2"
 name: sdlc-factory
 summary: >
-  The starter Software Factory team. Persistent seats own coordination and
-  intake; define, plan, build, independent verification, independent review,
+  The starter Software Factory team. The lead starts when a question is open;
+  triage, define, plan, build, independent verification, independent review,
   and ship run per item, each in a fresh session the dispatcher starts, with a
   fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when
   the factory is stuck or a decision truly needs one.
@@ -18,6 +18,7 @@ pods:
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: on-demand
     edges: []
 
   - id: intake
@@ -28,6 +29,7 @@ pods:
         runtime: claude-code
         profile: default
         cwd: "."
+        execution: per-run
     edges: []
 
   - id: delivery

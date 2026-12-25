@@ -35,12 +35,106 @@ pub fn run_session_name(instance: &str, run: &str) -> String {
     sanitize_id(&format!("factory-{instance}-run-{run}"))
 }
 
+/// Close a ticket for good because a person said so, and stop the agent on it.
+pub fn cancel(paths: &FactoryPaths, instance: &str, reference: &str) -> anyhow::Result<()> {
+    // From here on nothing new can be claimed for the ticket.
+    let ticket = crate::tickets::set_ticket_state(
+        paths,
+        instance,
+        reference,
+        "wontfix",
+        Some("cancelled by a person"),
+    )?;
+    let own = |item: &&queue::QueueItem| item.ticket.as_deref() == Some(ticket.id.as_str());
+    let items = queue::load_all_items(paths, instance)?;
+    for item in items.iter().filter(own) {
+        let Some(run_id) = item
+            .run
+            .as_deref()
+            .filter(|_| item.status == QueueStatus::Claimed)
+        else {
+            continue;
+        };
+        queue::take_back(
+            paths,
+            instance,
+            &item.id,
+            run_id,
+            "cancelled",
+            u32::MAX,
+            None,
+        )?;
+    }
+    queue::withdraw_stale_for_ticket(paths, instance, &ticket.id, None, None, "cancelled")?;
+    for item in items
+        .iter()
+        .filter(own)
+        .filter(|item| item.status == QueueStatus::Blocked)
+    {
+        queue::unblock(paths, instance, &item.id, "cancelled", false)?;
+    }
+    queue::withdraw_stale_for_ticket(paths, instance, &ticket.id, None, None, "cancelled")?;
+    queue::resolve_human_items_for_ticket(
+        paths,
+        instance,
+        &ticket.id,
+        "the ticket was cancelled",
+        "factory",
+    )?;
+    // A seat's own session serves other tickets too: it only lost its claim.
+    // A per-run session is this ticket's alone.
+    for run in runs::list(paths, instance).into_iter().filter(|run| {
+        run.per_run && !run.session_closed && run.ticket.as_deref() == Some(ticket.id.as_str())
+    }) {
+        if let Some(session) = &run.session {
+            supervise::kill_session(session)?;
+        }
+        runs::update(paths, instance, &run.id, |run| run.session_closed = true)?;
+    }
+    Ok(())
+}
+
+/// Start each `on-demand` seat that has work and no session: the lead when a
+/// question is open, any other when an item waits for it. Once per newest
+/// item, so a session that ends is not started again for the same work.
+fn start_on_demand(paths: &FactoryPaths, state: &InstanceState, report: &mut Launches) {
+    let instance = state.name.as_str();
+    for seat in state.seats.iter().filter(|seat| seat.launch.is_some()) {
+        let Ok(items) = queue::load_all_items(paths, instance) else {
+            return;
+        };
+        let Some(newest) = items.iter().rev().find(|item| {
+            item.status == QueueStatus::Queued
+                && (item.destination == seat.address
+                    || seat.role == "lead" && item.destination.starts_with("human@"))
+        }) else {
+            continue;
+        };
+        if seat.started_for.as_deref() == Some(newest.id.as_str())
+            || supervise::tmux_has_session(&seat.session)
+        {
+            continue;
+        }
+        match supervise::start_seat(paths, instance, &seat.address, &newest.id) {
+            Ok(Some(watcher)) => {
+                report.watchers.push(watcher);
+                report.started.push(seat.session.clone());
+            }
+            Ok(None) => {}
+            Err(error) => report.errors.push(format!("{}: {error:#}", seat.address)),
+        }
+    }
+}
+
 /// Start sessions for queued items of per-run seats, up to each seat's
 /// capacity, and stop sessions whose run has ended.
 pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
     let mut report = Launches::default();
     if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
         return report;
+    }
+    if supervise::tmux_available() {
+        start_on_demand(paths, state, &mut report);
     }
     if !state.seats.iter().any(|seat| seat.run_template.is_some()) {
         return report;

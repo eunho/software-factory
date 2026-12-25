@@ -66,6 +66,7 @@ pub struct Member {
     pub skills: Vec<String>,
     /// `seat` (default): one persistent session. `per-run`: the dispatcher
     /// starts a fresh session for each queue item and stops it afterwards.
+    /// `on-demand`: one session, started when there is first work for it.
     #[serde(default)]
     pub execution: Option<String>,
     /// Per-run only: how many runs of this seat may work at once (default 1).
@@ -87,6 +88,10 @@ pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 impl Member {
     pub fn per_run(&self) -> bool {
         self.execution.as_deref().map(str::trim) == Some("per-run")
+    }
+
+    pub fn on_demand(&self) -> bool {
+        self.execution.as_deref().map(str::trim) == Some("on-demand")
     }
 }
 
@@ -668,9 +673,9 @@ pub fn validate_factory(factory: &LoadedFactory, paths: &FactoryPaths) -> Vec<St
                 errors.push(format!("seat '{address}': {error}"));
             }
             if let Some(execution) = member.execution.as_deref() {
-                if !matches!(execution.trim(), "seat" | "per-run") {
+                if !matches!(execution.trim(), "seat" | "per-run" | "on-demand") {
                     errors.push(format!(
-                        "seat '{address}': execution '{execution}' must be seat or per-run"
+                        "seat '{address}': execution '{execution}' must be seat, per-run, or on-demand"
                     ));
                 }
             }

@@ -1052,6 +1052,8 @@ mod tests {
                 skills: vec![],
                 status: "running".to_string(),
                 run_template: None,
+                launch: None,
+                started_for: None,
             }],
         };
         write_json(&paths.instance_file(&name), &state).unwrap();

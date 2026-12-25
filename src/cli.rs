@@ -171,6 +171,12 @@ pub enum Commands {
     ShipCheck { ticket: String },
     /// Write docs/sdlc/config.json from detected repo commands (never commits)
     Init { path: Option<PathBuf> },
+    /// Open the dashboard in a browser, with its buttons unlocked
+    Open {
+        /// Print the private file to open instead of opening it
+        #[arg(long)]
+        print: bool,
+    },
     /// Run the read-only hub and the ticket dispatcher loop
     Serve {
         #[arg(long)]
@@ -989,6 +995,34 @@ pub fn run(cli: Cli) -> Result<i32> {
                     }
                 }
             }
+            Ok(0)
+        }
+        Commands::Open { print } => {
+            if ["FACTORY_SEAT", "FACTORY_RUN"]
+                .iter()
+                .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
+            {
+                bail!("the dashboard is for a person; a seat uses the commands");
+            }
+            let status = service::daemon_start(&paths)?;
+            let door = crate::actions::doorway(&paths, &status.url)?;
+            if print {
+                println!("{}", door.display());
+                return Ok(0);
+            }
+            let opener = if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            let opened = std::process::Command::new(opener)
+                .arg(&door)
+                .status()
+                .is_ok_and(|status| status.success());
+            if !opened {
+                println!("open this file in your browser: {}", door.display());
+            }
+            println!("dashboard: {}", status.url);
             Ok(0)
         }
         Commands::Serve { host, port, once } => {

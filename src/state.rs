@@ -189,6 +189,13 @@ pub struct SeatState {
     /// item from it, and the seat has no persistent session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_template: Option<crate::agent::RunTemplate>,
+    /// Set for an `on-demand` seat: the command that starts its session once
+    /// there is work for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+    /// The queue item an `on-demand` seat was last started for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_for: Option<String>,
 }
 
 pub fn load_instance(paths: &FactoryPaths, name: &str) -> Result<InstanceState> {

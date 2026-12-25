@@ -2971,3 +2971,232 @@ fn triage_settles_its_own_block_without_a_new_status() {
     assert_eq!(cycle.open_item(define)["id"], item["id"]);
     claim(&cycle, define);
 }
+
+/// The hub as the page uses it, stopped when dropped.
+struct Hub {
+    child: std::process::Child,
+    port: u16,
+    key: String,
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Hub {
+    fn start(cycle: &Cycle) -> Self {
+        let tmux = cycle.tmux.clone().unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        fs::write(
+            cycle.home().join("config.json"),
+            json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
+        )
+        .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
+        command
+            .arg("serve")
+            .current_dir(&cycle.root)
+            .env("HOME", cycle.root.join("user-home"))
+            .env("FACTORY_HOME", cycle.home())
+            .env(
+                "FACTORY_CLAUDE_SKILLS_DIR",
+                cycle.root.join("claude-skills"),
+            )
+            .env(
+                "FACTORY_AGENTS_SKILLS_DIR",
+                cycle.root.join("agents-skills"),
+            )
+            .env("TMUX_TMPDIR", &tmux)
+            .env_remove("TMUX")
+            .env_remove("FACTORY_YOLO")
+            .env("FACTORY_CLAUDE_BIN", tmux.join("fake-harness"))
+            .env("FACTORY_CODEX_BIN", tmux.join("fake-harness"))
+            // As when a seat's shell started the daemon.
+            .env("FACTORY_SEAT", "control-lead@demo")
+            .env("FACTORY_RUN", "q-0001-r1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        for (name, value) in [("AUTHOR", "author"), ("COMMITTER", "committer")] {
+            command
+                .env(format!("GIT_{name}_NAME"), value)
+                .env(format!("GIT_{name}_EMAIL"), "factory-test@example.invalid");
+        }
+        let mut hub = Self {
+            child: command.spawn().unwrap(),
+            port,
+            key: String::new(),
+        };
+        eventually("the hub answers", || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        // Any refused action makes the key.
+        assert_eq!(hub.post("project", json!({})).0, 403);
+        hub.key = fs::read_to_string(cycle.home().join("state/page.key")).unwrap();
+        hub
+    }
+
+    fn post(&self, action: &str, body: Value) -> (u16, Value) {
+        use std::io::{Read, Write};
+        let body = body.to_string();
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        // The body comes apart from the head, as a browser may send it.
+        write!(
+            stream,
+            "POST /api/do/{action} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nX-Factory-Key: {}\r\nContent-Length: {}\r\n\r\n",
+            self.port,
+            self.key,
+            body.len()
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let _ = stream.write_all(body.as_bytes());
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let status = answer.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+        (status, serde_json::from_str(body).unwrap())
+    }
+
+    fn done(&self, action: &str, body: Value) -> Value {
+        let (status, answer) = self.post(action, body);
+        assert_eq!(status, 200, "{action}: {answer}");
+        answer
+    }
+}
+
+fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    for _ in 0..150 {
+        if holds() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("not within 15 seconds: {what}");
+}
+
+/// A person adds a repository and runs a ticket from the page alone.
+#[test]
+fn a_person_runs_a_project_from_the_page() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("page", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    // A repository with no settings yet, and a second copy of it.
+    let bare = cycle.root.join("shop.git");
+    fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--quiet", "--bare"]);
+    let copies = ["shop", "shop-copy"].map(|name| cycle.root.join(name));
+    fs::create_dir_all(&copies[0]).unwrap();
+    git(&copies[0], &["init", "--quiet"]);
+    fs::write(copies[0].join("README.md"), "shop\n").unwrap();
+    git(&copies[0], &["add", "-A"]);
+    git(&copies[0], &["commit", "--quiet", "-m", "seed"]);
+    let bare_path = bare.to_str().unwrap();
+    git(&copies[0], &["remote", "add", "origin", bare_path]);
+    git(&copies[0], &["push", "--quiet", "origin", "main"]);
+    git(
+        &cycle.root,
+        &["clone", "--quiet", bare_path, copies[1].to_str().unwrap()],
+    );
+
+    let hub = Hub::start(&cycle);
+    let seen = hub.done("inspect", json!({"source": copies[0]}));
+    assert_eq!(seen["configured"], false);
+    assert_eq!(seen["base"], "main");
+    let add = |path: &Path, name: &str, test: &str| json!({"path": path, "name": name, "commands": {"test": test}, "merge": "human"});
+    // Nothing ships unchecked, so a project names a check.
+    assert_eq!(hub.post("add-project", add(&copies[0], "shop", " ")).0, 400);
+    hub.done("add-project", add(&copies[0], "shop", "true"));
+    let settings: Value =
+        serde_json::from_str(&git(&bare, &["show", "main:docs/sdlc/config.json"])).unwrap();
+    assert_eq!(settings["commands"], json!({"test": "true"}));
+    assert_eq!(settings["gates"]["merge"], "human");
+    // The person's checkout is as it was.
+    assert_eq!(git(&copies[0], &["status", "--porcelain"]), "");
+    assert_eq!(git(&copies[0], &["worktree", "list"]).lines().count(), 1);
+    // The same remote again, under another name and folder.
+    let (status, refused) = hub.post("add-project", add(&copies[1], "again", "true"));
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("'shop'"));
+
+    // A ticket filed on the page is the person's: it starts by itself.
+    let shop = |to: &str| json!({"project": "shop", "to": to});
+    hub.done("project", shop("pause"));
+    let filed = hub.done(
+        "add-ticket",
+        json!({"project": "shop", "title": "Greet", "text": "Say hello"}),
+    );
+    assert_eq!(filed["ticket"], "T-1");
+    assert_eq!(filed["warning"], Value::Null);
+    let session = |name: &str| cycle.tmux(&["has-session", "-t", &format!("=factory-shop-{name}")]);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!session("run-q-0001-r1"), "a paused project starts nothing");
+    hub.done("project", shop("resume"));
+    eventually("triage starts", || session("run-q-0001-r1"));
+    assert!(
+        !session("control-lead"),
+        "the lead starts only for a question"
+    );
+
+    // A question wakes the lead, once.
+    let cli = |args: &[&str]| {
+        let mut all = vec!["--instance", "shop"];
+        all.extend_from_slice(args);
+        cycle.ok(None, &all)
+    };
+    cli(&[
+        "queue",
+        "create",
+        "--destination",
+        "human@shop",
+        "--summary",
+        "Pick",
+        "--ticket",
+        "T-1",
+    ]);
+    eventually("the lead starts", || session("control-lead"));
+    cycle.tmux(&["kill-session", "-t", "=factory-shop-control-lead"]);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(
+        !session("control-lead"),
+        "not started again for the same work"
+    );
+
+    // Cancel stops the agent and leaves nothing open.
+    let ticket = |to: &str| json!({"project": "shop", "ticket": "T-1", "to": to});
+    assert_eq!(hub.post("ticket", ticket("approve")).0, 400);
+    hub.done("ticket", ticket("cancel"));
+    assert!(!session("run-q-0001-r1"));
+    let items: Value = serde_json::from_str(&cli(&["--json", "queue", "list"])).unwrap();
+    assert!(
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["status"] == "done"),
+        "{items}"
+    );
+    assert_eq!(hub.post("ticket", ticket("cancel")).0, 400);
+    hub.done("ticket", ticket("reopen"));
+    eventually("triage starts afresh", || session("run-q-0003-r1"));
+
+    // Stop asks before it drops work, and start brings the team back.
+    assert_eq!(hub.post("project", shop("stop")).0, 400);
+    hub.done(
+        "project",
+        json!({"project": "shop", "to": "stop", "force": true}),
+    );
+    assert!(!session("run-q-0003-r1"));
+    hub.done("project", shop("start"));
+    eventually("work resumes", || session("run-q-0003-r2"));
+}

@@ -771,9 +771,13 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
                 "planned".to_string()
             } else if seat.member.per_run() {
                 "per-run".to_string()
+            } else if seat.member.on_demand() {
+                "on-demand".to_string()
             } else {
                 "starting".to_string()
             },
+            launch: seat.member.on_demand().then(|| plan.shell_command.clone()),
+            started_for: None,
             run_template: if seat.member.per_run() {
                 Some(crate::agent::run_template(&seat)?)
             } else {
@@ -877,6 +881,11 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             // one for each queue item.
             launched += 1;
             planned[index].status = "per-run".to_string();
+            continue;
+        }
+        if seat_state.launch.is_some() {
+            launched += 1;
+            planned[index].status = "on-demand".to_string();
             continue;
         }
         let started_seat = isolated_command(paths, &plan.shell_command)
@@ -1132,6 +1141,7 @@ pub struct InstancePs {
     pub spec: String,
     pub cwd: String,
     pub status: String,
+    pub paused: bool,
     pub updated_at: String,
     pub queue: QueueCounts,
     pub seats: Vec<SeatPs>,
@@ -1192,6 +1202,7 @@ pub fn ps(paths: &FactoryPaths, filter: Option<&str>) -> Result<PsReport> {
             spec: instance_state.spec_name.clone(),
             cwd: instance_state.cwd.clone(),
             status: instance_state.status.clone(),
+            paused: instance_state.paused,
             updated_at: instance_state.updated_at.clone(),
             queue: counts,
             seats,
@@ -1267,6 +1278,41 @@ pub fn format_ps(report: &PsReport, nodes: bool) -> String {
         }
     }
     out
+}
+
+/// Start an `on-demand` seat's session for the first work it has. `None`: the
+/// instance stopped, or another dispatcher was first.
+pub(crate) fn start_seat(
+    paths: &FactoryPaths,
+    instance: &str,
+    address: &str,
+    item: &str,
+) -> Result<Option<std::thread::JoinHandle<()>>> {
+    let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {
+        return Ok(None);
+    };
+    let mut state = load_instance(paths, instance)?;
+    if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
+        return Ok(None);
+    }
+    let cwd = PathBuf::from(&state.cwd);
+    let Some(seat) = state.seats.iter_mut().find(|seat| seat.address == address) else {
+        return Ok(None);
+    };
+    let Some(command) = seat.launch.clone() else {
+        return Ok(None);
+    };
+    if seat.started_for.as_deref() == Some(item) || tmux_has_session(&seat.session) {
+        return Ok(None);
+    }
+    seat.started_for = Some(item.to_string());
+    let (session, startup) = (seat.session.clone(), seat.startup_path.clone());
+    // Recorded first: a start that fails is an error once, not every tick.
+    save_instance(paths, &state)?;
+    tmux_new_session(&session, &cwd, &isolated_command(paths, &command)?)?;
+    Ok(Some(std::thread::spawn(move || {
+        let _ = wait_for_seat_startup(&session, &startup, Duration::from_secs(10));
+    })))
 }
 
 /// The one line typed into a seat for a new queue item. Human attention items
@@ -1641,6 +1687,8 @@ mod tests {
                 skills: vec![],
                 status: "stopped".to_string(),
                 run_template: None,
+                launch: None,
+                started_for: None,
             }],
         };
         save_instance(&paths, &state).unwrap();
