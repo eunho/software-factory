@@ -1,38 +1,32 @@
-# T-5 verification · q-0048-r1
+# T-5 verification · q-0052-r1
 
-**Fail. Return to Build for v4.** Candidate `09908bf14e2a0d9fd514fdb5cfdd6024f84dad89` against main `ed39fc5`. Both answers apply. The exception for old relative team records cannot apply here because the fixture has no instances.
+Candidate `0ddcd5a248852305a5d0df5acf446a0b9a3d5307` against the spec after answer 3. Answer 4 authorized a fresh attempt.
 
-## v4 · major · open again · Hub and CLI disagree on the user team path after first startup
+## Evidence
 
-Run `cargo build --locked` then `python3 -u docs/sdlc/t-5/evidence/q-0048/fresh.py`. The [probe](evidence/q-0048/fresh.py) starts a local hub with `FACTORY_HOME=alias/records`, where alias links to storage and records does not exist yet. The hub creates records. Add one user team and read /api/projects through both interfaces from the same directory with identical environment. The [first run](evidence/q-0048/fresh.log) and [repeat](evidence/q-0048/repeat.log) agree.
+- [Gate and integration tests](evidence/q-0052/ac15.log) use the commands from main with seat and Git overrides cleared as in [recheck.sh](evidence/q-0052/recheck.sh). tmux was present (`tmux -V` returned `tmux 3.8a`).
+- `sh docs/sdlc/t-5/evidence/q-0052/recheck.sh` runs [the independent probes](evidence/q-0052/check.py) and captures [probe.log](evidence/q-0052/probe.log) and [ac14.log](evidence/q-0052/ac14.log). The probes reuse prior fixtures with absolute homes and check relative refusal separately. Local paths and machine names are redacted.
 
-| Caller | Result | teams[].path relative to scratch root |
+| Criterion | Verdict | Proof |
 | --- | --- | --- |
-| Hub | HTTP 200 | alias/records/specs/factories/own/factory.yaml |
-| CLI | exit 0 | storage/records/specs/factories/own/factory.yaml |
+| AC1 | Pass | probe.log shows the offline board empty, then populated with demo. |
+| AC2 | Pass | api_reads_answer_as_the_hub_does compares ten live HTTP paths including filtered queue and terminal, omitting generated_at. probe.log shows relative home refusals for read, action, serve and up, exit 1 with an absolute path instruction. |
+| AC3 | Pass | The same cycle test compares the exact bytes of a multiline spec lacking a final newline. |
+| AC4 | Pass | The cycle test compares four missing records. api_reads_refuse_as_the_hub_does covers missing and repeated parameters. probe.log shows excluded paths refused with no files left. |
+| AC5 | Pass | api_actions_do_what_the_page_does compares replies and records across add-ticket, cancellation, answer, pause and resume. No CLI page key. |
+| AC6 | Pass | That test compares stale cancellation and unknown project errors and unchanged records. api_actions_refuse_what_the_page_would checks incomplete JSON. |
+| AC7 | Pass | probe.log shows an unknown action returns not found and exit 1, leaving the home empty. |
+| AC8 | Pass | probe.log shows pause refused at 262145 bytes without mutation and accepted at 262144. src/cli.rs:486 limits input to the shared actions::MAX_BODY plus one. |
+| AC9 | Pass | api_actions_are_for_a_person and probe.log check seat, run, --run, blanks, permitted reads and unchanged state. |
+| AC10 | Pass | probe.log compares pause replies and stored state with both ambient variables set and unset. |
+| AC11 | Pass | Probes parse complete stdout. the_factory_updates_itself_and_goes_back_when_it_must gets one reply while the worker is still waiting. |
+| AC12 | Pass | api_reads_work_with_no_hub_and_leave_nothing checks skill locations, pid and key. The independent offline probe also left the home empty. |
+| AC13 | Pass | probe.log compares callers beside a conflicting file, with a project-relative agent, a newly recorded team and a linked absolute home. |
+| AC14 | Pass | ac14.log shows both help forms, DESIGN sections 11 and 12 with the CLI cross-reference, and successful specs preview. |
+| AC15 | Pass | ac15.log records formatting, Clippy and cargo test --locked exiting 0. All 109 library, 12 CLI and 68 cycle tests passed. |
 
-Both paths identify the same file. The probe exits 0 on completion and prints False for equality. Resolving only teams[].path makes the documents equal. A client comparing the returned paths sees two identifiers for one team.
+## Findings and limits
 
-At src/util.rs:80 canonicalization falls back to the unresolved name if the home is missing. The hub retains that value at src/hub.rs:470 while subsequent invocations resolve the existing home. src/specs.rs:964,972 publish the difference. Resolve the longest existing ancestor for a missing relative home and append its missing components without creating directories on reads. Add a first-start regression alongside the existing linked-home test.
+No open findings. The collision and relative agent probes confirm v1 and v2. A fresh up recorded an absolute manifest and both callers and the hub returned eight roles (v3). For v4, the original relative home is refused. A fresh hub and two callers given the same absolute link returned identical project JSON before any path normalization.
 
-## Proof commands
-
-Logs below are in [evidence/q-0048](evidence/q-0048/). Run `sh docs/sdlc/t-5/evidence/q-0048/recheck.sh` after building for the offline, live hub, path and documentation probes. ac15.log records the build and suite commands. The suite ran with FACTORY_HOME, FACTORY_INSTANCE, FACTORY_RUN, FACTORY_RUN_SESSION, FACTORY_SEAT, GIT_CONFIG_GLOBAL, GIT_EDITOR and GIT_PAGER unset. Local paths and machine names are masked.
-
-| Criterion | Verdict | Observation |
-| --- | --- | --- |
-| AC1 | Pass | probe.log shows an offline board with zero instances and then demo. |
-| AC2 | Fail | api_reads_answer_as_the_hub_does compares ten paths and queries. fresh.log and repeat.log show unequal user team paths after first startup. |
-| AC3 | Pass | Same cycle test compares raw artifact bytes without a trailing newline. |
-| AC4 | Pass | Same test compares four missing records with HTTP. api_reads_refuse_as_the_hub_does checks excluded paths and missing or repeated parameters. |
-| AC5 | Pass | api_actions_do_what_the_page_does compares HTTP and CLI replies, ticket and queue state, answer count and pause/resume. No CLI key appears. |
-| AC6 | Pass | Same test compares late cancellation and unknown project refusals and checks unchanged state. api_actions_refuse_what_the_page_would checks incomplete JSON. |
-| AC7 | Pass | probe.log shows unknown action, not found JSON, exit 1 and an empty home. |
-| AC8 | Pass | probe.log shows 262145 bytes refused unchanged and 262144 accepted. api_do caps input at shared MAX_BODY plus one. |
-| AC9 | Pass | api_actions_are_for_a_person and probe.log cover seat, run, --run, blank values, unchanged records and permitted reads. |
-| AC10 | Pass | probe.log compares pause replies and stored state with and without both ambient variables. |
-| AC11 | Pass | Probes parse whole stdout. the_factory_updates_itself_and_goes_back_when_it_must receives one JSON reply before releasing the worker. |
-| AC12 | Pass | probe.log and api_reads_work_with_no_hub_and_leave_nothing check the offline home, skill directories, key and pid. |
-| AC13 | Pass | links.log and projects.log compare sibling callers using links and parent components. See also team.log, manifest.log and probe.log for v1–v3. |
-| AC14 | Pass | [Help and DESIGN](evidence/q-0048/ac14.log) show both forms, section 12 reference to section 11, refusal, size, exits and legacy limit. Specs preview validates. |
-| AC15 | Pass | ac15.log records lint and cargo test --locked exiting 0 with 110 library, 11 CLI and 70 cycle tests passing. tmux 3.8a was present. |
+Different spellings of one folder may still produce different path strings. Answer 3 accepts that limit and excludes legacy relative team records. No migration was tested.

@@ -14,3 +14,4 @@ date	phase	decision	why	authority
 2026-12-25	build	a relative factory home is named without links once it is there; absolute values keep their spelling	fixes v4 and every other home-derived path without changing existing command output	answer 1 (q-0041) and factory default
 2026-12-25	verify	Reopen v4 for AC2 only	Two fresh starts gave unequal team paths with identical environment and working directory	AC2 after answers 1 and 2
 2026-12-25	build	refuse a relative FACTORY_HOME and remove the handling for one; close v4	the person chose not to support a relative home	person (answer 3, q-0049)
+2026-12-25	verify	Keep v1 through v4 closed and route to review	Absolute home comparisons and relative refusal passed	Answers 3 and 4, q-0052 evidence
