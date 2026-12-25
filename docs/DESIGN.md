@@ -70,6 +70,7 @@ the truth.
 | `src/dashboard.rs` | what the page reads beyond the board: work, one ticket, an agent's terminal |
 | `src/actions.rs` | what a person can do from the page, and the key that guards it |
 | `src/projects.rs` | adding a repository, its settings, pause, start |
+| `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
 | `src/checks.rs` | `setup` and `doctor` reports |
@@ -81,6 +82,7 @@ the truth.
 ```
 $FACTORY_HOME/                     # default ~/.factory
   config.json                      # optional UserConfig
+  agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers
   specs/factories/<name>/          # user factory specs
   specs/agents/<name>/             # user agent specs
@@ -290,6 +292,30 @@ runs no agent.
 `CULTURE.md` sets the team contract. Each agent's
 `guidance/role.md` states ownership, prohibitions, commands, done condition,
 and escalation. The factory never hardcodes seat guidance; it comes from specs.
+
+### Agent settings
+
+`$FACTORY_HOME/agents.json` holds what a person chose on the page:
+
+```json
+{
+  "defaults": {"build": {"harness": "claude-code", "model": "sonnet", "effort": "medium", "retry_effort": "high"}},
+  "projects": {"shop": {"review": {"harness": "codex", "effort": "high"}}}
+}
+```
+
+- For each role the project's setting wins, then the default, then the team
+  spec. A setting replaces the spec's harness, model, effort, retry model and
+  effort, and capacity as a whole; a value left out is the harness's own.
+- `up` puts the settings on the spec before it validates it, so every spec
+  rule holds, also that build and verify/review use different families.
+- A change is checked against every project it reaches and is saved for all of
+  them or none. It is refused when an open ticket's last build ran on the
+  family that would now verify or review it.
+- It counts from the next run. A live session keeps its model; an `on-demand`
+  seat takes the change when it next starts, a persistent one at `up`.
+- A file that cannot be read stops `up` and changes: no agent starts on a
+  model nobody chose.
 
 ## 7. Seats, startup, and launch
 
@@ -1166,6 +1192,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
+| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; model names to suggest |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
@@ -1194,6 +1221,7 @@ through the same function, as the operator:
 | `project` | `project, to: pause\|resume\|stop\|start, force?` | `factory down`, `factory up` |
 | `add-ticket` | `project, title, text` | `factory add` |
 | `answer` | `project, ticket, question, text` | `factory answer --question` |
+| `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in

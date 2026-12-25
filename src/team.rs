@@ -1,0 +1,495 @@
+//! Which harness, model, and effort each role uses: a person's settings on
+//! top of the team spec, for every project or for one.
+//!
+//! A role's setting replaces the spec's values as a whole, so a model never
+//! ends up on the other harness. The project's own setting wins over the one
+//! for every project.
+
+use crate::specs::{self, LoadedFactory, EFFORT_LEVELS};
+use crate::state::{self, emit_event, FactoryPaths, InstanceState, NewEvent};
+use crate::util::{read_json, write_json, FileLock};
+use crate::{agent, runs, supervise, tickets};
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+pub const HARNESSES: &[&str] = &["claude-code", "codex"];
+const MAX_CAPACITY: u32 = 10;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleSetting {
+    pub harness: String,
+    /// `None`: the harness's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// For a second try (per-run seats). `None`: as the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_effort: Option<String>,
+    /// Runs at once (per-run seats).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u32>,
+}
+
+type Roles = BTreeMap<String, RoleSetting>;
+
+/// `$FACTORY_HOME/agents.json`
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub defaults: Roles,
+    pub projects: BTreeMap<String, Roles>,
+}
+
+fn settings_path(paths: &FactoryPaths) -> PathBuf {
+    paths.home.join("agents.json")
+}
+
+/// A file that cannot be read is an error: no agent starts on another model
+/// than the one a person chose.
+pub fn load(paths: &FactoryPaths) -> Result<Settings> {
+    let path = settings_path(paths);
+    if !path.try_exists()? {
+        return Ok(Settings::default());
+    }
+    read_json(&path)
+}
+
+fn tidy(setting: &mut RoleSetting) {
+    for value in [
+        &mut setting.model,
+        &mut setting.effort,
+        &mut setting.retry_model,
+        &mut setting.retry_effort,
+    ] {
+        *value = value
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string);
+    }
+}
+
+fn check(role: &str, setting: &RoleSetting) -> Result<()> {
+    if !HARNESSES.contains(&setting.harness.as_str()) {
+        bail!("{role}: the harness is claude-code or codex");
+    }
+    for model in [&setting.model, &setting.retry_model].into_iter().flatten() {
+        let plain = model.len() <= 100
+            && model.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+            && model.chars().all(|ch| {
+                ch.is_ascii_alphanumeric()
+                    || matches!(ch, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
+            });
+        if !plain {
+            bail!("{role}: '{model}' is not a model name");
+        }
+        if setting.harness == "codex" && model.to_ascii_lowercase().starts_with("claude")
+            || setting.harness == "claude-code" && model.to_ascii_lowercase().starts_with("gpt")
+        {
+            bail!("{role}: {model} does not run in {}", setting.harness);
+        }
+    }
+    for effort in [&setting.effort, &setting.retry_effort]
+        .into_iter()
+        .flatten()
+    {
+        if !EFFORT_LEVELS.contains(&effort.as_str()) {
+            bail!("{role}: effort is one of {}", EFFORT_LEVELS.join(", "));
+        }
+    }
+    if setting
+        .capacity
+        .is_some_and(|count| !(1..=MAX_CAPACITY).contains(&count))
+    {
+        bail!("{role}: 1 to {MAX_CAPACITY} at once");
+    }
+    Ok(())
+}
+
+impl Settings {
+    /// The setting that decides a role in a project, and where it is from.
+    fn of(&self, project: &str, role: &str) -> Option<(&RoleSetting, &'static str)> {
+        self.projects
+            .get(project)
+            .and_then(|roles| roles.get(role))
+            .map(|setting| (setting, "project"))
+            .or_else(|| self.defaults.get(role).map(|setting| (setting, "default")))
+    }
+
+    /// Put the settings on a loaded team spec, before it is validated.
+    pub fn overlay(&self, project: &str, factory: &mut LoadedFactory) {
+        for member in factory
+            .spec
+            .pods
+            .iter_mut()
+            .flat_map(|pod| pod.members.iter_mut())
+        {
+            let Some((setting, _)) = self.of(project, &member.id) else {
+                continue;
+            };
+            member.runtime = Some(setting.harness.clone());
+            member.model = setting.model.clone();
+            member.effort = setting.effort.clone();
+            if member.per_run() {
+                member.retry_model = setting.retry_model.clone();
+                member.retry_effort = setting.retry_effort.clone();
+                member.capacity = setting.capacity;
+            }
+        }
+    }
+}
+
+/// A project's team as its agents would start now, or why it cannot.
+fn resolved(
+    paths: &FactoryPaths,
+    settings: &Settings,
+    state: &InstanceState,
+) -> Result<LoadedFactory> {
+    let reference = state.spec_ref.trim_start_matches("builtin:");
+    let mut factory = specs::load_factory_spec(Some(reference), paths)?;
+    settings.overlay(&state.name, &mut factory);
+    // The usual mistake, in words for the page; the spec rule stays the guard.
+    let harness = |role: &str| {
+        factory
+            .spec
+            .pods
+            .iter()
+            .flat_map(|pod| &pod.members)
+            .find(|member| member.id == role)
+            .and_then(|member| member.runtime.clone())
+    };
+    if let Some(author) = harness("build") {
+        for judge in ["verify", "review"] {
+            if harness(judge).as_ref() == Some(&author) {
+                bail!(
+                    "in {}, build and {judge} would both use {author}; whoever checks the work must use a different harness from the one that built it",
+                    state.name
+                );
+            }
+        }
+    }
+    let errors = specs::validate_factory(&factory, paths);
+    if !errors.is_empty() {
+        bail!("{}: {}", state.name, errors.join("; "));
+    }
+    Ok(factory)
+}
+
+/// Bring a project's record in line with the settings. A seat whose session
+/// is live keeps what that session runs on; it is brought in line when it
+/// next starts. Returns those seats.
+pub(crate) fn refresh(
+    paths: &FactoryPaths,
+    settings: &Settings,
+    state: &mut InstanceState,
+) -> Result<Vec<String>> {
+    let factory = resolved(paths, settings, state)?;
+    let instance = state.name.clone();
+    // The launch posture was decided at `up`; settings do not change it.
+    let yolo_off = state.seats.iter().any(|seat| {
+        seat.policy.as_deref() == Some("default")
+            && seat.run_template.as_ref().is_some_and(|run| !run.yolo)
+    });
+    let posture = if yolo_off {
+        Some("0".to_string())
+    } else {
+        std::env::var("FACTORY_YOLO").ok()
+    };
+    let mut waiting = Vec::new();
+    for wanted in specs::resolve_all_seats(&factory, paths)? {
+        let address = wanted.address(&instance);
+        let Some(seat) = state.seats.iter_mut().find(|seat| seat.address == address) else {
+            continue;
+        };
+        if let Some(run) = &mut seat.run_template {
+            *run = agent::RunTemplate {
+                yolo: run.yolo,
+                ..agent::run_template(&wanted)?
+            };
+        } else {
+            let changed = seat.runtime != wanted.runtime || seat.model != wanted.member.model;
+            let plan = agent::build_launch_plan_with_env(
+                &wanted,
+                &instance,
+                &seat.startup_path,
+                posture.as_deref(),
+            )?;
+            let changed = changed
+                || seat
+                    .launch
+                    .as_ref()
+                    .is_some_and(|launch| *launch != plan.shell_command);
+            // A seat without a launch command starts only at `up`.
+            if seat.launch.is_none() || supervise::tmux_has_session(&seat.session) {
+                if changed {
+                    waiting.push(address);
+                }
+                continue;
+            }
+            seat.launch = Some(plan.shell_command);
+        }
+        seat.runtime = wanted.runtime.clone();
+        seat.model = wanted.member.model.clone();
+    }
+    Ok(waiting)
+}
+
+/// Work already built that this change would have judged by its own model
+/// family: that verdict could never count.
+fn judged_by_its_author(
+    paths: &FactoryPaths,
+    settings: &Settings,
+    state: &InstanceState,
+) -> Result<()> {
+    let factory = resolved(paths, settings, state)?;
+    let all = runs::list(paths, &state.name);
+    let seats = specs::resolve_all_seats(&factory, paths)?;
+    let judges = seats
+        .iter()
+        .filter(|seat| matches!(seat.member.id.as_str(), "verify" | "review"));
+    let open = tickets::list_tickets(paths, &state.name)?;
+    for judge in judges {
+        for ticket in open
+            .iter()
+            .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
+        {
+            let built = all
+                .iter()
+                .rev()
+                .find(|run| {
+                    run.ticket.as_deref() == Some(ticket.id.as_str())
+                        && run.phase.as_deref() == Some("build")
+                        && run.outcome.as_deref() != Some("launch-failed")
+                })
+                .and_then(|run| run.runtime.as_deref());
+            if built == Some(judge.runtime.as_str()) {
+                bail!(
+                    "{} in {} was built with {built}, which would now also {} it; finish or cancel it first",
+                    ticket.reference(),
+                    state.name,
+                    judge.member.id,
+                    built = judge.runtime
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Save a person's settings for a project, or for every project, and bring
+/// the running ones in line. `None` removes a role's setting. All or nothing.
+/// Returns the seats that change when they next start.
+pub fn change(
+    paths: &FactoryPaths,
+    project: Option<&str>,
+    roles: BTreeMap<String, Option<RoleSetting>>,
+) -> Result<Vec<String>> {
+    std::fs::create_dir_all(paths.state_dir())?;
+    let _lock = FileLock::acquire(
+        &paths.state_dir().join("agents.lock"),
+        Duration::from_secs(10),
+        "the agent settings",
+    )?;
+    let mut settings = load(paths)?;
+    let kept = match project {
+        Some(project) => settings.projects.entry(project.to_string()).or_default(),
+        None => &mut settings.defaults,
+    };
+    for (role, setting) in roles {
+        if !crate::util::is_safe_name(&role) {
+            bail!("unknown role");
+        }
+        match setting {
+            Some(mut setting) => {
+                tidy(&mut setting);
+                check(&role, &setting)?;
+                kept.insert(role, setting);
+            }
+            None => {
+                kept.remove(&role);
+            }
+        }
+    }
+    settings.projects.retain(|_, roles| !roles.is_empty());
+    let affected: Vec<InstanceState> = state::list_instances(paths)?
+        .into_iter()
+        .filter(|state| project.is_none_or(|project| state.name == project))
+        .collect();
+    // Every lock first, then every check, then the changes.
+    let mut locks = Vec::new();
+    for state in &affected {
+        locks.push(state::lock_lifecycle(paths, &state.name)?);
+        judged_by_its_author(paths, &settings, state)?;
+    }
+    write_json(&settings_path(paths), &settings)?;
+    let mut waiting = Vec::new();
+    for state in &affected {
+        // Reservations read the record under this lock.
+        let _queue = crate::queue::lock_queue(paths, &state.name)?;
+        let mut state = state::load_instance(paths, &state.name)?;
+        waiting.extend(refresh(paths, &settings, &mut state)?);
+        state::save_instance(paths, &state)?;
+    }
+    emit_event(
+        paths,
+        NewEvent {
+            event: "agents-changed",
+            instance: project,
+            message: &format!(
+                "agent settings changed for {}",
+                project.unwrap_or("every project")
+            ),
+            ..NewEvent::default()
+        },
+    )?;
+    Ok(waiting)
+}
+
+/// Model names to suggest. Any other name the harness knows can be typed.
+fn known_models() -> Value {
+    let codex = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| crate::util::home_dir().ok().map(|home| home.join(".codex")))
+        .and_then(|dir| read_json::<Value>(&dir.join("models_cache.json")).ok())
+        .and_then(|cache| {
+            let listed = cache.get("models")?.as_array()?.iter();
+            Some(
+                listed
+                    .filter(|model| model["visibility"] == "list")
+                    .filter_map(|model| model["slug"].as_str().map(str::to_string))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .unwrap_or_default();
+    json!({"claude-code": ["fable", "opus", "sonnet", "haiku"], "codex": codex})
+}
+
+/// Everything the settings page shows.
+pub fn view(paths: &FactoryPaths) -> Result<Value> {
+    let settings = load(paths)?;
+    let mut projects = serde_json::Map::new();
+    for state in state::list_instances(paths)? {
+        let roles = match resolved(paths, &settings, &state)
+            .and_then(|factory| specs::resolve_all_seats(&factory, paths))
+        {
+            Ok(seats) => seats
+                .iter()
+                .map(|seat| {
+                    let member = &seat.member;
+                    json!({
+                        "role": member.id,
+                        "about": seat.agent.spec.description,
+                        "per_run": member.per_run(),
+                        "from": settings.of(&state.name, &member.id).map_or("team", |(_, from)| from),
+                        "setting": RoleSetting {
+                            harness: seat.runtime.clone(),
+                            model: member.model.clone(),
+                            effort: member.effort.clone(),
+                            retry_model: member.retry_model.clone(),
+                            retry_effort: member.retry_effort.clone(),
+                            capacity: member.capacity,
+                        },
+                    })
+                })
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                projects.insert(state.name, json!({"error": format!("{error:#}")}));
+                continue;
+            }
+        };
+        projects.insert(state.name, json!({"team": state.spec_name, "roles": roles}));
+    }
+    Ok(json!({
+        "defaults": settings.defaults,
+        "projects": projects,
+        "models": known_models(),
+        "efforts": EFFORT_LEVELS,
+        "max_at_once": MAX_CAPACITY,
+    }))
+}
+
+/// `load_factory_spec` with a project's settings on it, for `factory up`.
+pub fn load_team(
+    paths: &FactoryPaths,
+    spec: Option<&str>,
+    name: Option<&str>,
+) -> Result<LoadedFactory> {
+    let mut factory = specs::load_factory_spec(spec, paths)?;
+    let project = name.unwrap_or(&factory.spec.name).to_string();
+    load(paths)
+        .context("read the agent settings")?
+        .overlay(&project, &mut factory);
+    Ok(factory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setting(harness: &str, model: &str) -> RoleSetting {
+        RoleSetting {
+            harness: harness.to_string(),
+            model: Some(model.to_string()),
+            ..RoleSetting::default()
+        }
+    }
+
+    #[test]
+    fn a_setting_replaces_the_role_and_the_project_wins() {
+        let paths = FactoryPaths::with_home("/nonexistent-factory-home");
+        let mut settings = Settings::default();
+        settings
+            .defaults
+            .insert("build".to_string(), setting("claude-code", "opus"));
+        settings.projects.insert(
+            "shop".to_string(),
+            BTreeMap::from([("build".to_string(), setting("claude-code", "haiku"))]),
+        );
+        let build = |project: &str| {
+            let mut factory = specs::load_factory_spec(None, &paths).unwrap();
+            settings.overlay(project, &mut factory);
+            assert!(specs::validate_factory(&factory, &paths).is_empty());
+            specs::resolve_all_seats(&factory, &paths)
+                .unwrap()
+                .into_iter()
+                .find(|seat| seat.member.id == "build")
+                .unwrap()
+                .member
+        };
+        assert_eq!(build("shop").model.as_deref(), Some("haiku"));
+        assert_eq!(build("other").model.as_deref(), Some("opus"));
+        // The spec's retry effort is not mixed into a person's setting.
+        assert_eq!(build("other").retry_effort, None);
+    }
+
+    #[test]
+    fn odd_settings_are_refused() {
+        let ok = setting("codex", "gpt-6-astra");
+        assert!(check("build", &ok).is_ok());
+        for bad in [
+            setting("cursor", "x"),
+            setting("codex", "--config"),
+            setting("codex", "a b"),
+            setting("codex", "claude-opus-5-6"),
+            setting("claude-code", "gpt-6-astra"),
+            RoleSetting {
+                effort: Some("huge".to_string()),
+                ..ok.clone()
+            },
+            RoleSetting {
+                capacity: Some(0),
+                ..ok.clone()
+            },
+        ] {
+            assert!(check("build", &bad).is_err(), "{bad:?}");
+        }
+    }
+}

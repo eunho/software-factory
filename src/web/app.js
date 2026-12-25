@@ -399,7 +399,37 @@ const PAGES = {
       h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
   },
   agents() {
-    return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working'), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(s.runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? when(s.job.run.started_at) : null)))];
+    return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working', h('a.act', {href: '#/settings'}, 'Settings')), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(s.runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? when(s.job.run.started_at) : null)))];
+  },
+  settings([, project]) {
+    const s = extra.agents;
+    if (!s) return [h('p.empty', null, 'Loading…')];
+    if (s.error) return [heading('Agent settings', s.error)];
+    const mine = project ? s.projects[project] : Object.values(s.projects).find(p => p.roles);
+    if (!mine || mine.error) return [heading('Agent settings', mine ? mine.error : project ? 'Project not found.' : 'Add a repository first.')];
+    const scope = 'team-' + (project || '') + '-', FIELDS = ['harness', 'model', 'effort', 'retry_model', 'retry_effort', 'capacity'];
+    // For every project, a role without a setting is up to each team.
+    const shown = mine.roles.map(r => project ? r : {...r, setting: s.defaults[r.role] || r.setting, from: s.defaults[r.role] ? 'default' : typed.has(scope + r.role + '-harness') ? 'new' : 'team'});
+    const now = (r, f) => { const kept = typed.get(scope + r.role + '-' + f); return String(kept != null ? kept : r.setting[f] || (f === 'capacity' ? 1 : '')).trim(); };
+    const changed = shown.filter(r => r.from === 'new' || FIELDS.some(f => now(r, f) !== String(r.setting[f] || (f === 'capacity' ? 1 : ''))));
+    const entry = r => ({harness: now(r, 'harness'), model: now(r, 'model') || null, effort: now(r, 'effort') || null, ...(r.per_run ? {retry_model: now(r, 'retry_model') || null, retry_effort: now(r, 'retry_effort') || null, capacity: Number(now(r, 'capacity')) || 1} : {})});
+    const save = (roles, prefix) => async () => { const got = await post('agents', {project: project || null, roles}); forget(prefix); return got.waiting.length ? 'Saved. ' + 'It counts when ' + got.waiting.map(seatName).join(', ') + ' next ' + (got.waiting.length > 1 ? 'start.' : 'starts.') : 'Saved. It counts from the next run.'; };
+    const put = (r, f, words, tag, props, ...kids) => { const name = scope + r.role + '-' + f; const el = field(tag, name, {'aria-label': r.role + ' ' + words, value: r.setting[f] || (f === 'capacity' ? 1 : ''), disabled: locked_, ...props}, ...kids); el.addEventListener('change', () => { if (f === 'harness') for (const m of ['model', 'retry_model']) typed.set(scope + r.role + '-' + m, ''); render(); }); return el; };
+    const efforts = first => [h('option', {value: ''}, first), s.efforts.map(e => h('option', {value: e}, e))];
+    const rows = shown.map(r => {
+      const list = 'models-' + (now(r, 'harness') || 'claude-code');
+      if (r.from === 'team' && !project) return h('div.role', null, h('div', {title: r.about}, h('b', null, r.role)), h('p.dim.span', null, 'Each project\'s team decides.'), h('div', null, !locked_ && h('button.act', {type: 'button', onclick: () => { for (const f of FIELDS) typed.set(scope + r.role + '-' + f, String(r.setting[f] || (f === 'capacity' ? 1 : ''))); render(); }}, 'Set')));
+      return h('div.role' + (changed.includes(r) ? '.changed' : ''), null, h('div', {title: r.about}, h('b', null, r.role), h('small', null, {project: 'set here', default: project ? 'as every project' : 'set here', team: 'from the team', new: 'not saved'}[r.from])),
+        put(r, 'harness', 'harness', 'select', {}, h('option', {value: 'claude-code'}, 'Claude Code'), h('option', {value: 'codex'}, 'Codex')),
+        put(r, 'model', 'model', 'input', {list, placeholder: 'its default', autocomplete: 'off', spellcheck: 'false'}), put(r, 'effort', 'effort', 'select', {}, efforts('its default')),
+        r.per_run ? [put(r, 'retry_model', 'model on a second try', 'input', {list, placeholder: 'same', autocomplete: 'off', spellcheck: 'false'}), put(r, 'retry_effort', 'effort on a second try', 'select', {}, efforts('same')), put(r, 'capacity', 'at once', 'input', {type: 'number', min: 1, max: s.max_at_once})] : [h('i'), h('i'), h('i')],
+        h('div', null, !locked_ && (r.from === (project ? 'project' : 'default') ? button('Reset', 'team', save({[r.role]: null}, scope + r.role + '-')) : r.from === 'new' ? h('button.act', {type: 'button', onclick: () => { forget(scope + r.role + '-'); render(); }}, 'Leave out') : null)));
+    });
+    return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › Settings'), heading(project ? 'Agent settings for ' + project : 'Agent settings for every project', project ? 'What is set here counts for ' + project + ' only. The rest follows the settings for every project, then the team ' + mine.team + '.' : 'A project can still set its own.'),
+      unlock(), Object.entries(s.models).map(([k, names]) => h('datalist', {id: 'models-' + k}, names.map(n => h('option', {value: n})))),
+      h('div.card.roles', null, h('div.role.head', null, ['Role', 'Harness', 'Model', 'Effort', 'Second try: model', 'Second try: effort', 'At once', ''].map(w => h('span', null, w))), rows),
+      h('p.sub.rule', null, 'The agents that verify and review must use a different harness from the one that builds.'),
+      locked_ ? null : actions('team', button(changed.length ? 'Save ' + many(changed.length, 'change') : 'Save', 'team', () => { if (!changed.length) throw new Error('Nothing changed.'); return save(Object.fromEntries(changed.map(r => [r.role, entry(r)])), scope)(); }, 'main'))];
   },
   agent([, instance, address]) {
     const s = seats().find(seat => seat.instance === instance && seat.address === address);
@@ -426,12 +456,13 @@ function down() {
 }
 function render() {
   if (!data) return;
-  const r = route(), page = pageName(r), place = {ticket: 'work', new: 'work', agent: 'agents', add: 'projects'}[page] || page, count = needs();
+  const r = route(), page = pageName(r), place = {ticket: 'work', new: 'work', agent: 'agents', settings: 'agents', add: 'projects'}[page] || page, count = needs();
   const running = data.board.instances.map(i => i.name + ' ' + (i.paused ? 'paused' : i.status)).join(' · ') || 'no project yet';
   $('top').replaceChildren(icon('mark', 'mark'), h('b', null, 'SDLC Software Factory'), h('span.sub', null, data.board.instances.length > 3 ? many(data.board.instances.length, 'project') : running), h('span.right', null, down(), data.board.machine));
   $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['projects', 'Projects'], ['agents', 'Agents']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
   const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.filter(w => w.instance === r[1]).map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
     : page === 'work' && data.board.instances.length > 1 ? [h('h2', null, 'Projects'), h('a', {href: '#/work', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'All projects')), data.board.instances.map(i => h('a', {href: '#/work/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name), h('span.when', null, String(data.work.filter(w => w.instance === i.name && w.column !== 'done').length || ''))))]
+    : page === 'settings' ? [h('h2', null, 'Settings for'), h('a', {href: '#/settings', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'Every project')), data.board.instances.map(i => h('a', {href: '#/settings/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name)))]
     : place === 'agents' ? data.board.instances.map(i => [h('h2', null, i.name), seats().filter(s => s.instance === i.name).map(s => h('a', {href: agentLink(s), 'aria-current': s.address === r[2] ? 'page' : null}, brand(s.runtime), h('span.name', null, seatName(s.address)), h('span.dot.' + s.state, {title: SEAT_WORDS[s.state]})))]) : [];
   document.body.classList.toggle('wide', !side.length);
   $('side').replaceChildren(...side.flat(9));
@@ -458,6 +489,7 @@ async function details() {
     ask(r[1] + '/' + r[2], '/api/ticket?' + query({instance: r[1], ticket: r[2]}));
     if (r[3] === 'files' && r[4]) { const name = r.slice(4).join('/'); want[r[1] + '/' + r[2] + '/' + name] = get('/api/artifact?' + query({instance: r[1], ticket: r[2], name})).then(String, error => error.message); }
   } else if (page === 'agent') ask('terminal/' + r[2], '/api/terminal?' + query({instance: r[1], seat: r[2]}));
+  else if (page === 'settings') ask('agents', '/api/agents');
   else if (page === 'projects' || page === 'add') ask('projects', '/api/projects');
   else if (page === 'needs') for (const a of data.board.attention) if (a.ticket) { const ref = a.ticket.toUpperCase(); ask(instanceOf(a) + '/' + ref, '/api/ticket?' + query({instance: instanceOf(a), ticket: ref})); }
   const got = {};
@@ -506,6 +538,6 @@ async function refresh() {
   if (document.hidden) next = 15000;
   wait = setTimeout(refresh, next);
 }
-addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if (note[1] === 'red' && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
+addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if ((note[1] === 'red' || place === 'team') && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();

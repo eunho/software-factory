@@ -171,6 +171,13 @@ struct TicketMove {
     to: String,
 }
 
+#[derive(Deserialize)]
+struct TeamChange {
+    /// None: every project.
+    project: Option<String>,
+    roles: std::collections::BTreeMap<String, Option<crate::team::RoleSetting>>,
+}
+
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).context("the request is not complete")
 }
@@ -261,6 +268,13 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown ticket action"),
             }
             json!({"ticket": ticket})
+        }
+        "agents" => {
+            let TeamChange { project, roles } = parse(body)?;
+            if let Some(project) = &project {
+                known(paths, project)?;
+            }
+            json!({"waiting": crate::team::change(paths, project.as_deref(), roles)?})
         }
         _ => return Ok(None),
     };

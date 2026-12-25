@@ -20,6 +20,7 @@ pub mod skills;
 pub mod specs;
 pub mod state;
 pub mod supervise;
+pub mod team;
 pub mod tickets;
 pub mod util;
 pub mod watchdog;

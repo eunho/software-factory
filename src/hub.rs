@@ -1026,6 +1026,10 @@ pub fn respond(
                 HttpResponse::json(500, &json!({"error": error.to_string()}))
             }
         },
+        "/api/agents" => match crate::team::view(&context.paths) {
+            Ok(view) => HttpResponse::json(200, &view),
+            Err(error) => HttpResponse::json(500, &json!({"error": format!("{error:#}")})),
+        },
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),

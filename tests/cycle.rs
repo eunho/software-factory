@@ -3190,6 +3190,41 @@ fn a_person_runs_a_project_from_the_page() {
     hub.done("ticket", ticket("reopen"));
     eventually("triage starts afresh", || session("run-q-0003-r1"));
 
+    // A role's model changes from the next run, for this project only.
+    let build = |harness: &str| json!({"project": "shop", "roles": {"build": {"harness": harness, "model": "x1", "effort": "low"}}});
+    hub.done("agents", build("claude-code"));
+    let seat = |name: &str| {
+        let file = cycle.home().join("instances/shop/instance.json");
+        let state: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        let seats = state["seats"].as_array().unwrap().clone();
+        seats
+            .into_iter()
+            .find(|seat| seat["member"] == name)
+            .unwrap()
+    };
+    assert_eq!(seat("build")["run_template"]["model"], "x1");
+    assert_eq!(seat("plan")["run_template"]["model"], Value::Null);
+    // The author is not its own judge, and a refused change leaves no trace.
+    let (status, refused) = hub.post("agents", build("codex"));
+    assert_eq!(status, 400, "{refused}");
+    assert_eq!(seat("build")["run_template"]["runtime"], "claude-code");
+    // Both sides may swap, but not under a ticket that is already built.
+    let swap = json!({"project": "shop", "roles": {
+        "build": {"harness": "codex"}, "verify": {"harness": "claude-code"}, "review": {"harness": "claude-code"}}});
+    let built = cycle.home().join("instances/shop/runs/q-0900-r1.json");
+    fs::write(&built, json!({"id": "q-0900-r1", "item": "q-0900", "ticket": "t-1", "phase": "build",
+        "seat": "delivery-build@shop", "runtime": "claude-code", "outcome": "done",
+        "started_at": "2026-01-01T00:00:00Z", "heartbeat_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:01:00Z"}).to_string()).unwrap();
+    let (status, refused) = hub.post("agents", swap.clone());
+    assert_eq!(status, 400, "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("T-1"),
+        "{refused}"
+    );
+    fs::remove_file(&built).unwrap();
+    hub.done("agents", swap);
+    assert_eq!(seat("review")["run_template"]["runtime"], "claude-code");
+
     // Stop asks before it drops work, and start brings the team back.
     assert_eq!(hub.post("project", shop("stop")).0, 400);
     hub.done(
@@ -3199,4 +3234,9 @@ fn a_person_runs_a_project_from_the_page() {
     assert!(!session("run-q-0003-r1"));
     hub.done("project", shop("start"));
     eventually("work resumes", || session("run-q-0003-r2"));
+    assert_eq!(
+        seat("build")["run_template"]["runtime"],
+        "codex",
+        "kept by up"
+    );
 }

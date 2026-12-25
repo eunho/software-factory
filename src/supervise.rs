@@ -1,9 +1,7 @@
 use crate::agent::{build_launch_plan, LaunchPlan};
 use crate::queue::{self, QueueCounts, QueueStatus};
 use crate::skills;
-use crate::specs::{
-    culture_text, load_factory_spec, resolve_all_seats, validate_factory, ResolvedSeat,
-};
+use crate::specs::{culture_text, resolve_all_seats, validate_factory, ResolvedSeat};
 use crate::state::{
     emit_event, list_instances, load_instance, resolve_destination, resolve_instance,
     save_instance, FactoryPaths, InstanceState, NewEvent, ResolvedDestination, SeatState,
@@ -655,7 +653,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
     if !cwd.is_dir() {
         bail!("cwd '{}' is not a directory", cwd.display());
     }
-    let factory = load_factory_spec(options.spec.as_deref(), paths)?;
+    let factory = crate::team::load_team(paths, options.spec.as_deref(), options.name.as_deref())?;
     let errors = validate_factory(&factory, paths);
     if !errors.is_empty() {
         bail!(
@@ -1295,6 +1293,8 @@ pub(crate) fn start_seat(
     if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
         return Ok(None);
     }
+    // Settings changed while its last session was live count from here.
+    crate::team::refresh(paths, &crate::team::load(paths)?, &mut state)?;
     let cwd = PathBuf::from(&state.cwd);
     let Some(seat) = state.seats.iter_mut().find(|seat| seat.address == address) else {
         return Ok(None);
@@ -1489,6 +1489,7 @@ pub fn whoami(paths: &FactoryPaths, seat_override: Option<&str>) -> Result<WhoAm
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::specs::load_factory_spec;
     use crate::state::SeatState;
 
     fn temp_home(tag: &str) -> PathBuf {
