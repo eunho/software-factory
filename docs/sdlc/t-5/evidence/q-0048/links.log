@@ -1,0 +1,121 @@
+$ python3 -u docs/sdlc/t-5/evidence/q-0046/links.py
+GET /api/projects 200
+{
+  "projects": [],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "own",
+      "path": "<scratch>/records/specs/factories/own/factory.yaml",
+      "seats": 8,
+      "source": "user"
+    },
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+same file True
+. FACTORY_HOME=records factory api /api/projects 0 b''
+{
+  "projects": [],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "own",
+      "path": "<scratch>/records/specs/factories/own/factory.yaml",
+      "seats": 8,
+      "source": "user"
+    },
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+
+same file True
+child FACTORY_HOME=records factory api /api/projects 0 b''
+{
+  "projects": [],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "own",
+      "path": "<scratch>/records/specs/factories/own/factory.yaml",
+      "seats": 8,
+      "source": "user"
+    },
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+
+same file True
+sibling FACTORY_HOME=records factory api /api/projects 0 b''
+{
+  "projects": [],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "own",
+      "path": "<scratch>/records/specs/factories/own/factory.yaml",
+      "seats": 8,
+      "source": "user"
+    },
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+
+same file True
+AC13 identical environment and arguments, child == sibling True
+child FACTORY_HOME=<scratch>/records factory api /api/projects 0 b''
+{
+  "projects": [],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "own",
+      "path": "<scratch>/records/specs/factories/own/factory.yaml",
+      "seats": 8,
+      "source": "user"
+    },
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+
+same file True
+absolute control matches hub and root True
+AC2 hub == child True
+AC13 root == child True
+after resolving only teams[].path True
+exit 0

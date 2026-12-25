@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking 15 criteria and four prior findings",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC2 failed twice at first startup. Reopened v4. Other 14 criteria passed.",
   "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-25T15:27:26Z",
-    "heartbeat_at": "2026-12-25T15:27:26Z"
+    "heartbeat_at": "2026-12-25T15:30:00Z"
   },
   "findings": [
     {
@@ -44,9 +44,9 @@
     {
       "id": "v4",
       "severity": "major",
-      "title": "User team paths in /api/projects depend on the caller's directory",
-      "evidence": "docs/sdlc/t-5/evidence/q-0046/links.log",
-      "open": false
+      "title": "Hub and CLI disagree on user team paths after first startup",
+      "evidence": "docs/sdlc/t-5/evidence/q-0048/fresh.log",
+      "open": true
     }
   ],
   "questions": [],
