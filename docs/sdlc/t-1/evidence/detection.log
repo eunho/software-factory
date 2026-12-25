@@ -1,5 +1,5 @@
 $ git archive a0f06ae | tar -x -C "$base"  # extracted before AC1
-$ cd /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base && cargo build --locked
+$ cd $TMPDIR/tmp.qScwurYVxS/base && cargo build --locked
    Compiling utf8parse v0.2.2
    Compiling anstyle v1.0.15
    Compiling is_terminal_polyfill v1.70.2
@@ -15,7 +15,7 @@ $ cd /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base && car
    Compiling zmij v1.0.23
    Compiling ryu v1.0.23
    Compiling num-traits v0.2.19
-   Compiling sdlc-factory v0.1.0 (/private/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base)
+   Compiling sdlc-factory v0.1.0 ($TMPDIR/tmp.qScwurYVxS/base)
    Compiling unsafe-libyaml v0.2.11
    Compiling memchr v2.8.4
    Compiling anstyle-parse v1.0.1
@@ -63,10 +63,10 @@ with tempfile.TemporaryDirectory() as folder:
    results.append(config)
   assert results[0]==results[1]
   print(lock,'PASS')
-$ python3 /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/compare.py
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/none
+$ python3 $TMPDIR/tmp.qScwurYVxS/compare.py
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/none
 skills: installed 39 bundled skills for Claude Code and Codex
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/none/docs/sdlc/config.json created
+$TMPDIR/tmpgabdpwa5/base/none/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -77,8 +77,8 @@ commands:
   typecheck: npm run typecheck
 exit 0
 {'install': 'npm install', 'lint': 'npm run lint', 'test': 'npm run test', 'typecheck': 'npm run typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/none
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/none/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/none
+$TMPDIR/tmpgabdpwa5/candidate/none/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -90,8 +90,8 @@ commands:
 exit 0
 {'install': 'npm install', 'lint': 'npm run lint', 'test': 'npm run test', 'typecheck': 'npm run typecheck'}
 none PASS
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/package-lock.json
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/package-lock.json/docs/sdlc/config.json created
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/package-lock.json
+$TMPDIR/tmpgabdpwa5/base/package-lock.json/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -102,8 +102,8 @@ commands:
   typecheck: npm run typecheck
 exit 0
 {'install': 'npm ci', 'lint': 'npm run lint', 'test': 'npm run test', 'typecheck': 'npm run typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/package-lock.json
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/package-lock.json/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/package-lock.json
+$TMPDIR/tmpgabdpwa5/candidate/package-lock.json/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -115,8 +115,8 @@ commands:
 exit 0
 {'install': 'npm ci', 'lint': 'npm run lint', 'test': 'npm run test', 'typecheck': 'npm run typecheck'}
 package-lock.json PASS
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/pnpm-lock.yaml
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/pnpm-lock.yaml/docs/sdlc/config.json created
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/pnpm-lock.yaml
+$TMPDIR/tmpgabdpwa5/base/pnpm-lock.yaml/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -127,8 +127,8 @@ commands:
   typecheck: pnpm typecheck
 exit 0
 {'install': 'pnpm install', 'lint': 'pnpm lint', 'test': 'pnpm test', 'typecheck': 'pnpm typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/pnpm-lock.yaml
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/pnpm-lock.yaml/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/pnpm-lock.yaml
+$TMPDIR/tmpgabdpwa5/candidate/pnpm-lock.yaml/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -140,8 +140,8 @@ commands:
 exit 0
 {'install': 'pnpm install', 'lint': 'pnpm lint', 'test': 'pnpm test', 'typecheck': 'pnpm typecheck'}
 pnpm-lock.yaml PASS
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/yarn.lock
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/yarn.lock/docs/sdlc/config.json created
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/yarn.lock
+$TMPDIR/tmpgabdpwa5/base/yarn.lock/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -152,8 +152,8 @@ commands:
   typecheck: yarn typecheck
 exit 0
 {'install': 'yarn install', 'lint': 'yarn lint', 'test': 'yarn test', 'typecheck': 'yarn typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/yarn.lock
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/yarn.lock/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/yarn.lock
+$TMPDIR/tmpgabdpwa5/candidate/yarn.lock/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -165,8 +165,8 @@ commands:
 exit 0
 {'install': 'yarn install', 'lint': 'yarn lint', 'test': 'yarn test', 'typecheck': 'yarn typecheck'}
 yarn.lock PASS
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/bun.lock
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/bun.lock/docs/sdlc/config.json created
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/bun.lock
+$TMPDIR/tmpgabdpwa5/base/bun.lock/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -177,8 +177,8 @@ commands:
   typecheck: bun run typecheck
 exit 0
 {'install': 'bun install', 'lint': 'bun run lint', 'test': 'bun run test', 'typecheck': 'bun run typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/bun.lock
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/bun.lock/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/bun.lock
+$TMPDIR/tmpgabdpwa5/candidate/bun.lock/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -190,8 +190,8 @@ commands:
 exit 0
 {'install': 'bun install', 'lint': 'bun run lint', 'test': 'bun run test', 'typecheck': 'bun run typecheck'}
 bun.lock PASS
-$ /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmp.qScwurYVxS/base/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/bun.lockb
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/base/bun.lockb/docs/sdlc/config.json created
+$ $TMPDIR/tmp.qScwurYVxS/base/target/debug/factory init $TMPDIR/tmpgabdpwa5/base/bun.lockb
+$TMPDIR/tmpgabdpwa5/base/bun.lockb/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout
@@ -202,8 +202,8 @@ commands:
   typecheck: bun run typecheck
 exit 0
 {'install': 'bun install', 'lint': 'bun run lint', 'test': 'bun run test', 'typecheck': 'bun run typecheck'}
-$ /Users/eunho/Documents/code/software-factory.t-1/target/debug/factory init /var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/bun.lockb
-/var/folders/z4/hs9t9bt55m97qr6g3f144llh0000gn/T/tmpgabdpwa5/candidate/bun.lockb/docs/sdlc/config.json created
+$ ~/Documents/code/software-factory.t-1/target/debug/factory init $TMPDIR/tmpgabdpwa5/candidate/bun.lockb
+$TMPDIR/tmpgabdpwa5/candidate/bun.lockb/docs/sdlc/config.json created
 - wrote docs/sdlc/config.json with gates.define=auto and gates.merge=auto
 - the file is not committed; commit it on the base branch when ready
 - commit and push this file to the base branch: the factory gate reads it there, not from the checkout

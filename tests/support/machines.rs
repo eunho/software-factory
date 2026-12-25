@@ -32,12 +32,22 @@ impl Fake {
     /// An `ssh` that logs its arguments and answers by destination.
     fn ssh(&self, limit: Duration) -> Ssh {
         let calls = self.root.join("calls");
+        let asked = self.root.join("asked");
         let program = self.script(
             "ssh",
             &format!(
-                r#"printf '%s\n' "$*" >>'{calls}'
+                r#"for word; do destination=$last; last=$word; done
+case " $* " in *" -G "*)
+  printf '%s\n' "$*" >>'{asked}'
+  case $destination in
+    jumped) printf '%s\n' 'user me' 'proxyjump relay.internal' ;;
+    badconfig) echo '/c: line 3: Bad configuration option: nope' >&2; exit 255 ;;
+    *) echo 'user me' ;;
+  esac
+  exit 0 ;;
+esac
+printf '%s\n' "$*" >>'{calls}'
 case " $* " in *" -O exit "*) exit 0 ;; esac
-for word; do destination=$last; last=$word; done
 cat >/dev/null
 case $destination in
   hang*) exec sleep 30 ;;
@@ -53,7 +63,8 @@ case $destination in
      for t in factory tmux git claude codex gh; do echo "@factory@ tool $t /bin/$t"; done
      printf '@factory@ %s\n' 'version factory factory 0.1.0' 'version tmux tmux 3.5' 'version git git version 2.4' 'auth claude yes' 'auth codex yes' 'auth gh yes' end ;;
 esac"#,
-                calls = calls.display()
+                calls = calls.display(),
+                asked = asked.display()
             ),
         );
         Ssh {
@@ -68,7 +79,11 @@ esac"#,
     }
 
     fn calls(&self) -> Vec<String> {
-        fs::read_to_string(self.root.join("calls"))
+        self.log("calls")
+    }
+
+    fn log(&self, name: &str) -> Vec<String> {
+        fs::read_to_string(self.root.join(name))
             .unwrap_or_default()
             .lines()
             .map(str::to_string)
@@ -122,11 +137,45 @@ fn every_call_is_batch_strict_shared_and_ends_options_before_the_destination() {
     ] {
         assert!(calls[0].contains(wanted), "{wanted}: {}", calls[0]);
     }
+    // The settings are asked for first, with the options of the connection.
+    let asked = fake.log("asked");
+    assert_eq!(asked[0], calls[0].replace(" -- good", " -G -- good"));
     let folder = fake.paths.home.join("ssh");
     assert!(calls[0].contains(&format!("-S {}/", folder.display())));
     let mode = fs::metadata(&folder).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
-    remove(&fake.paths, "good").unwrap();
+    remove_with(&fake.paths, &fake.ssh(LONG), "good").unwrap();
+    let closed = fake.calls().pop().unwrap();
+    assert!(closed.ends_with(" -O exit -- good"), "{closed}");
+}
+
+#[test]
+fn a_machine_behind_a_jump_host_is_refused_before_connecting() {
+    let fake = Fake::new("home");
+    for destination in ["jumped", "badconfig", "good"] {
+        fake.add(destination);
+    }
+    let report = fake.check(LONG);
+    assert!(!report.ok);
+    let jumped = one(&report, "jumped");
+    assert!(
+        !jumped.reachable && jumped.state == "jump-host",
+        "{jumped:?}"
+    );
+    assert!(jumped.problem.as_deref().unwrap().contains("ProxyJump"));
+    assert!(jumped.fix.is_some());
+    assert!(!render_check(&report).contains("relay.internal"));
+    // Settings that cannot be read are not taken to be free of a jump.
+    let bad = one(&report, "badconfig");
+    assert!(bad
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("Bad configuration"));
+    assert!(one(&report, "good").ok);
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].ends_with(" -- good sh -s"), "{calls:?}");
 }
 
 #[test]
@@ -260,10 +309,10 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
         fix(linux, "gh"),
         Some(r#"ssh -t linux 'env PATH="/usr/bin:$PATH" gh auth login'"#)
     );
-    // A folder a shell would still read is left out of the command.
+    // A folder a shell would still read is quoted as it is.
     assert_eq!(
         fix(linux, "codex"),
-        Some("ssh -t linux 'codex login --device-auth'")
+        Some(r#"ssh -t linux 'env PATH='\''/a$b'\'':"$PATH" codex login --device-auth'"#)
     );
     assert!(fix(linux, "factory")
         .unwrap()
@@ -292,6 +341,41 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
         assert!(
             !call.contains("login") && !call.contains("install"),
             "{call}"
+        );
+    }
+}
+
+/// The printed command, run as a person pastes it, through an `ssh` whose
+/// other side has none of the tool folders on its `PATH`.
+#[test]
+fn a_sign_in_command_runs_the_tool_from_whatever_folder_holds_it() {
+    let fake = Fake::new("home");
+    fake.script("near/ssh", "exec env -i PATH=/usr/bin:/bin sh -c \"$3\"");
+    let path = format!("{}:/usr/bin:/bin", fake.root.join("near").display());
+    for folder in [
+        "tools$local",
+        "a \"b\"",
+        "back\\slash",
+        "`false`",
+        "$(false)",
+        "it's $HOME",
+        "x y",
+    ] {
+        fake.script(&format!("{folder}/codex"), "echo \"ran $*\"");
+        let mut probe = Probe::default();
+        let found = format!("{}/{folder}/codex", fake.root.display());
+        probe.found.insert("codex".to_string(), found);
+        let command = sign_in_fix("example", "codex", &probe);
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "ran login --device-auth\n",
+            "{folder}: {command}: {}",
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 }

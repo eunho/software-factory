@@ -1581,8 +1581,8 @@ read or parsed is an error naming it, and is never overwritten.
   `check` `{"ok", "machines": [{name, destination, ok, reachable, state,
   problem, fix, tools: [{name, installed, version, signed_in, fix}]}],
   "note"}`. `state` is `ready`, `incomplete`, `unreachable`,
-  `unknown-host-key`, `changed-host-key`, `login-refused`, `not-checkable`, or
-  `refused`.
+  `unknown-host-key`, `changed-host-key`, `login-refused`, `jump-host`,
+  `not-checkable`, or `refused`.
 - `check` exits 0 when every checked machine is reachable and nothing is
   missing (also with none), else 1. A sign-in that is `unknown` is not missing.
 
@@ -1596,6 +1596,14 @@ connection (`ControlMaster=auto`, `ControlPersist=300`) through
 `-S $FACTORY_HOME/ssh/<hash of name and destination>`; when that path is too
 long for a socket, holds `${`, or the system has no sockets, they are not
 shared and `check` says so once.
+
+Jump hosts are not supported. Before connecting, `check` runs `ssh -G` with the
+same options and destination; when the settings it prints hold `proxyjump`, the
+machine is `jump-host` and no connection is made. The jump's own settings are
+not touched. A failing `ssh -G` also stops there. Known limit: a custom
+`ProxyCommand` in the person's config runs as written, and an `ssh` or other
+program it starts is outside these options, so it may prompt until the time
+limit ends the call.
 
 Machines are checked at once. One gets 25 s; then `ssh` is killed, the shared
 connection ended (3 s at most) and its socket removed. `ssh`'s exit 255 is
@@ -1616,10 +1624,6 @@ with `sudo`, else `doas`, else `su -c` (`brew` takes none); with none of them,
 the command installs Homebrew first. Without `cargo`, the `factory` command
 installs it with rustup first; without `npm`, `codex` uses its own installer.
 The install scripts need `curl` on the machine.
-
-Known limit: a `ProxyJump` host in the person's `ssh` config is reached by a
-second `ssh` that does not inherit these options; its own settings decide
-whether it may ask.
 
 ## 13. Invariants
 

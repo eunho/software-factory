@@ -198,12 +198,16 @@ fn unknown(name: &str) -> anyhow::Error {
 }
 
 pub fn remove(paths: &FactoryPaths, name: &str) -> Result<()> {
+    remove_with(paths, &Ssh::from_env(), name)
+}
+
+fn remove_with(paths: &FactoryPaths, ssh: &Ssh, name: &str) -> Result<()> {
     let entry = change(paths, |file| {
         safe(paths, name)?;
         file.machines.remove(name).ok_or_else(|| unknown(name))
     })?;
     if valid_destination(&entry.destination).is_ok() {
-        Ssh::from_env().close(paths, name, &entry.destination);
+        ssh.close(paths, name, &entry.destination);
     }
     Ok(())
 }
@@ -529,9 +533,13 @@ fn remote(destination: &str, program: Option<&String>, command: &str) -> String 
     let folder = program
         .and_then(|path| path.rsplit_once('/'))
         .map(|(folder, _)| folder)
-        // What a double-quoted word would still read.
-        .filter(|folder| !folder.is_empty() && !folder.contains(['"', '$', '\\', '`']));
+        .filter(|folder| !folder.is_empty());
     let command = match folder {
+        // What a double-quoted word would still read goes in single quotes.
+        Some(folder) if folder.contains(['"', '$', '\\', '`']) => {
+            let folder = util::shell_quote(folder);
+            format!("env PATH={folder}:\"$PATH\" {command}")
+        }
         Some(folder) => format!("env PATH=\"{folder}:$PATH\" {command}"),
         None => command.to_string(),
     };
@@ -760,9 +768,54 @@ fn check_one(
         );
         return report;
     };
-    let mut command = ssh.command(socket);
-    command.args(["--", destination, "sh -s"]);
-    let said = match within(command, script, ssh.limit) {
+    let started = Instant::now();
+    let call = |words: &[&str], input: &str| {
+        let mut command = ssh.command(socket);
+        command
+            .args(words)
+            .args(["--", destination.as_str(), "sh -s"]);
+        within(command, input, ssh.limit.saturating_sub(started.elapsed()))
+    };
+    let silent = format!("unreachable: no answer within {} s", ssh.limit.as_secs());
+    // A jump is made by a second `ssh` that these options do not reach, so it
+    // could prompt. `-G` prints the settings and connects nowhere.
+    let settings = match call(&["-G"], "") {
+        Ok(settings) => settings,
+        Err(error) => {
+            failed(&mut report, "unreachable", format!("{error:#}"), None);
+            return report;
+        }
+    };
+    match settings.status {
+        Some(status) if status.success() => {}
+        Some(_) => {
+            not_connected(&mut report, destination, &settings.err);
+            return report;
+        }
+        None => {
+            failed(&mut report, "unreachable", silent, None);
+            return report;
+        }
+    }
+    if settings
+        .out
+        .lines()
+        .any(|line| line.starts_with("proxyjump "))
+    {
+        failed(
+            &mut report,
+            "jump-host",
+            "refused: your ssh settings reach it through a jump host (ProxyJump), \
+             which is not supported",
+            Some(
+                "name a destination that `ssh` reaches directly, or set `ProxyJump none` \
+                 for it in your ssh config if it can be reached that way"
+                    .to_string(),
+            ),
+        );
+        return report;
+    }
+    let said = match call(&[], script) {
         Ok(said) => said,
         Err(error) => {
             failed(&mut report, "unreachable", format!("{error:#}"), None);
@@ -772,8 +825,7 @@ fn check_one(
     let Some(status) = said.status else {
         // A dead shared connection would hold up the next check as well.
         ssh.close(paths, &machine.name, destination);
-        let problem = format!("unreachable: no answer within {} s", ssh.limit.as_secs());
-        failed(&mut report, "unreachable", problem, None);
+        failed(&mut report, "unreachable", silent, None);
         return report;
     };
     if let Some(probe) = parse(&said.out) {
