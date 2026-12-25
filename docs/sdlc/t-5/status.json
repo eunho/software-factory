@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes reviewed. One minor test gap, no major or blocker.",
+  "summary": "Ship started",
   "artifact": "docs/sdlc/t-5/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,15 @@
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0053-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-25T18:33:24Z",
-    "heartbeat_at": "2026-12-25T18:35:47Z"
+    "id": "q-0054-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T18:36:20Z",
+    "heartbeat_at": "2026-12-25T18:36:20Z"
   },
   "findings": [
     {
