@@ -153,6 +153,38 @@ impl Cycle {
     }
 
     fn run(&self, seat: Option<&str>, args: &[&str]) -> Output {
+        self.command(seat, args).output().unwrap()
+    }
+
+    /// `factory api --do <action>` with `body` on standard input.
+    fn act(&self, seat: Option<&str>, action: &str, body: &Value) -> (i32, Value) {
+        use std::io::Write as _;
+        let mut child = self
+            .command(seat, &["api", "--do", action])
+            // As in a shell a run's session left its mark on.
+            .env("FACTORY_RUN_SESSION", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(body.to_string().as_bytes());
+        let output = child.wait_with_output().unwrap();
+        let answer = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+            panic!(
+                "{action}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        });
+        (output.status.code().unwrap(), answer)
+    }
+
+    fn command(&self, seat: Option<&str>, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
         command
             .args(args)
@@ -183,7 +215,7 @@ impl Cycle {
             Some(seat) => command.env("FACTORY_SEAT", seat),
             None => command.env_remove("FACTORY_SEAT"),
         };
-        command.output().unwrap()
+        command
     }
 
     /// Run `seat` as a per-run seat with real tmux on a private server and
@@ -3634,6 +3666,34 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
         (output.status.success(), text)
     };
     let pid = || fs::read_to_string(cycle.home().join("state/hub.pid")).ok();
+    // `api --do` returns with its answer while the update it starts goes on.
+    let (marker, finished) = (cycle.root.join("go"), cycle.root.join("finished"));
+    let slow = cycle.root.join("slow-cargo");
+    script(
+        &slow,
+        &format!(
+            "#!/bin/sh\ni=0\nwhile [ ! -f '{}' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done\ntouch '{}'\nexit 1\n",
+            marker.display(),
+            finished.display()
+        ),
+    );
+    let body = cycle.root.join("update-now.json");
+    fs::write(&body, r#"{"project": "demo", "to": "now"}"#).unwrap();
+    let started = command(&["api", "--do", "update"])
+        .env("FACTORY_CARGO_BIN", &slow)
+        .stdin(fs::File::open(&body).unwrap())
+        .output()
+        .unwrap();
+    assert!(!finished.exists(), "the command waited for the update");
+    let answer: Value = serde_json::from_slice(&started.stdout).expect("one JSON document");
+    assert_eq!(answer, json!({"project": "demo"}));
+    fs::write(&marker, "").unwrap();
+    eventually("the update ends", || {
+        fs::read_to_string(cycle.home().join("state/update.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|value| value["error"].is_string())
+    });
     let hub_runs = || run(&["daemon", "status"]).1.contains("running: yes");
     let (ok, text) = run(&["daemon", "start"]);
     assert!(ok, "{text}");
@@ -3817,4 +3877,97 @@ fn api_reads_answer_as_the_hub_does() {
             parse(&output.stdout) == parse(&body)
         });
     }
+}
+
+/// What an action leaves on record, without ids of runs and times.
+fn records(cycle: &Cycle) -> Value {
+    let tickets = cycle.json(None, &["ticket", "list"]);
+    let items = cycle.json(None, &["queue", "list"]);
+    let pick = |list: &Value, keys: &[&str]| -> Vec<Value> {
+        let list = list.as_array().unwrap();
+        list.iter()
+            .map(|entry| keys.iter().map(|key| entry[*key].clone()).collect())
+            .collect()
+    };
+    let instance: Value = serde_json::from_str(
+        &fs::read_to_string(cycle.home().join("instances/demo/instance.json")).unwrap(),
+    )
+    .unwrap();
+    let answers = fs::read_dir(cycle.home().join("instances/demo/tickets/t-1.answers"))
+        .map(|files| files.count())
+        .unwrap_or(0);
+    json!({
+        "tickets": pick(&tickets, &["id", "state"]),
+        "items": pick(&items, &["destination", "status", "ticket", "phase"]),
+        "paused": instance["paused"].as_bool().unwrap_or(false),
+        "answers": answers,
+    })
+}
+
+#[test]
+fn api_actions_do_what_the_page_does() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    // Two factories in the same state: one is acted on through its hub, the
+    // other through the command.
+    let asked = |tag: &str| {
+        let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}))
+            .with_per_run_seat("intake-triage@demo");
+        triaged(&cycle, "Ask");
+        cycle.seat_run("delivery-define@demo", |work| {
+            status(
+                work,
+                json!({"ticket": "t-1", "phase": "define", "status": "blocked", "next": "human",
+                       "questions": [{"id": "q1", "question": "scope", "recommendation": "small", "why_human": "product"}]}),
+            );
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+        cycle
+    };
+    let (page, shell) = (asked("api-page"), asked("api-shell"));
+    let question = |cycle: &Cycle| cycle.open_item("human@demo")["id"].clone();
+    assert_eq!(question(&page), question(&shell));
+    let question = question(&page);
+    let hub = Hub::start(&page);
+    let same = |what: &str| {
+        eventually(what, || records(&page) == records(&shell));
+    };
+    let both = |action: &str, body: Value| {
+        let (status, from_page) = hub.post(action, body.clone());
+        let (code, from_shell) = shell.act(None, action, &body);
+        assert_eq!(code, i32::from(status != 200), "{action}: {from_shell}");
+        assert_eq!(from_shell, from_page, "{action}");
+        same(action);
+        status
+    };
+    let project = |to: &str| json!({"project": "demo", "to": to});
+    let ticket = |to: &str| json!({"project": "demo", "ticket": "T-2", "to": to});
+
+    // Paused, so the hub starts no agent of its own.
+    assert_eq!(both("project", project("pause")), 200);
+    assert_eq!(records(&shell)["paused"], true);
+    let answer = json!({"project": "demo", "ticket": "T-1", "question": question, "text": "small"});
+    assert_eq!(both("answer", answer), 200);
+    assert_eq!(records(&shell)["answers"], 1);
+    let filed = json!({"project": "demo", "title": "Greet", "text": "Say hello"});
+    assert_eq!(both("add-ticket", filed.clone()), 200);
+    assert_eq!(records(&shell)["tickets"].as_array().unwrap().len(), 2);
+    assert_eq!(both("ticket", ticket("cancel")), 200);
+
+    // Refused from both, with nothing changed.
+    let before = records(&shell);
+    assert_eq!(both("ticket", ticket("cancel")), 400);
+    assert_eq!(
+        both("project", json!({"project": "nope", "to": "pause"})),
+        400
+    );
+    let (code, refused) = shell.act(Some("delivery-build@demo"), "add-ticket", &filed);
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(records(&shell), before);
+
+    assert_eq!(both("project", project("resume")), 200);
+    assert_eq!(records(&shell)["paused"], false);
+    assert!(!shell.home().join("state/page.key").exists());
 }

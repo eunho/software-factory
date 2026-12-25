@@ -123,8 +123,17 @@ pub fn respond(path: &str, caller: &Caller<'_>, body: &[u8], context: &HubContex
     if let Some((status, why)) = refused(caller, context) {
         return HttpResponse::json(status, &json!({"error": why}));
     }
-    let name = path.trim_start_matches("/api/do/");
-    match act(name, body, &context.paths) {
+    perform(path.trim_start_matches("/api/do/"), body, &context.paths)
+}
+
+/// The answer to a body over `MAX_BODY`.
+pub fn too_long() -> HttpResponse {
+    HttpResponse::json(413, &json!({"error": "too long"}))
+}
+
+/// Do action `name` as the person. The caller has already shown to be one.
+pub fn perform(name: &str, body: &[u8], paths: &FactoryPaths) -> HttpResponse {
+    match act(name, body, paths) {
         Ok(Some(value)) => {
             WAKE.store(true, Ordering::Relaxed);
             HttpResponse::json(200, &value)

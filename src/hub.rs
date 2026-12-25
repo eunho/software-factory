@@ -645,7 +645,7 @@ fn read_body(
     length: usize,
 ) -> Result<Vec<u8>, HttpResponse> {
     if length > crate::actions::MAX_BODY {
-        return Err(HttpResponse::json(413, &json!({"error": "too long"})));
+        return Err(crate::actions::too_long());
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut chunk = [0u8; 8192];

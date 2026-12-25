@@ -3,8 +3,9 @@ mod clean_env;
 
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn temp_root(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -55,8 +56,28 @@ impl Sandbox {
     }
 
     fn command_in(&self, dir: &Path, args: &[&str]) -> Output {
+        self.prepared(dir, args).output().unwrap()
+    }
+
+    /// `factory <args>` with `body` on standard input.
+    fn fed(&self, args: &[&str], envs: &[(&str, &str)], body: &[u8]) -> Output {
+        let mut child = self
+            .prepared(&self.root, args)
+            .envs(envs.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A refused body may be left unread, which closes the pipe.
+        let _ = child.stdin.take().unwrap().write_all(body);
+        child.wait_with_output().unwrap()
+    }
+
+    fn prepared(&self, dir: &Path, args: &[&str]) -> Command {
         let binary = env!("CARGO_BIN_EXE_factory");
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(args)
             .current_dir(dir)
             .env("HOME", self.user_home())
@@ -66,9 +87,8 @@ impl Sandbox {
             .env_remove("FACTORY_INSTANCE")
             .env_remove("FACTORY_SEAT")
             .env_remove("FACTORY_YOLO")
-            .env_remove("FACTORY_SKILLS_AUTO")
-            .output()
-            .unwrap()
+            .env_remove("FACTORY_SKILLS_AUTO");
+        command
     }
 }
 
@@ -361,7 +381,9 @@ fn api_reads_refuse_as_the_hub_does() {
         "/api/queue?instance=a&instance=b",
         "parameter 'instance' must appear exactly once",
     );
-    assert_eq!(sandbox.command(&["api"]).status.code(), Some(2));
+    for args in [&["api"][..], &["api", "/api/board", "--do", "ticket"][..]] {
+        assert_eq!(sandbox.command(args).status.code(), Some(2), "{args:?}");
+    }
 }
 
 #[test]
@@ -377,4 +399,51 @@ fn api_reads_do_not_depend_on_the_directory() {
         assert_eq!(plain.status.code(), Some(0), "{}", stdout(&plain));
         assert_eq!(stdout(&plain), stdout(&there), "{path}");
     }
+}
+
+#[test]
+fn api_actions_refuse_what_the_page_would() {
+    let sandbox = Sandbox::new("api-do");
+    let act = |action: &str, body: &[u8]| {
+        let output = sandbox.fed(&["api", "--do", action], &[], body);
+        assert_eq!(output.status.code(), Some(1), "{action}");
+        answer(&output)["error"].as_str().unwrap().to_string()
+    };
+    assert_eq!(act("nope", b"{}"), "not found");
+    assert_eq!(act("/api/do/ticket", b"{}"), "not found");
+    assert!(act("add-ticket", b"{").starts_with("the request is not complete"));
+    let limit = sdlc_factory::actions::MAX_BODY;
+    assert_eq!(act("add-ticket", &vec![b' '; limit + 1]), "too long");
+    assert!(act("add-ticket", &vec![b' '; limit]).starts_with("the request is not complete"));
+    assert!(!sandbox.home().join("state/page.key").exists());
+}
+
+#[test]
+fn api_actions_are_for_a_person() {
+    let sandbox = Sandbox::new("api-agent");
+    let body = br#"{"project": "none", "to": "pause"}"#;
+    let pause = ["api", "--do", "project"];
+    let run_flag = ["--run", "q-0002-r1", "api", "--do", "project"];
+    let seat = [("FACTORY_SEAT", "delivery-build@demo")];
+    let own = [("FACTORY_RUN", "q-0001-r1")];
+    let refused = [
+        (&pause[..], &seat[..]),
+        (&pause[..], &own[..]),
+        (&run_flag[..], &[][..]),
+        // Still the refusal, not an error about the other run.
+        (&run_flag[..], &own[..]),
+    ];
+    for (args, envs) in refused {
+        let output = sandbox.fed(args, envs, body);
+        assert_eq!(output.status.code(), Some(1), "{args:?} {envs:?}");
+        let error = answer(&output)["error"].as_str().unwrap().to_string();
+        assert!(error.contains("for a person"), "{error}");
+    }
+    let read = sandbox.fed(&["api", "/api/board"], &seat, b"");
+    assert_eq!(read.status.code(), Some(0), "{}", stderr(&read));
+    // A blank value marks no agent: the action reaches its own checks.
+    let blank = [("FACTORY_SEAT", " "), ("FACTORY_RUN", "")];
+    let output = sandbox.fed(&pause, &blank, body);
+    let error = answer(&output)["error"].as_str().unwrap().to_string();
+    assert!(!error.contains("for a person"), "{error}");
 }

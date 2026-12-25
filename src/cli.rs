@@ -1,3 +1,4 @@
+use crate::actions;
 use crate::checks;
 use crate::hub::{self, HubOptions};
 use crate::queue::{self, NewQueueItem};
@@ -15,7 +16,7 @@ use clap::{Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -208,10 +209,14 @@ pub enum Commands {
     },
     /// Print a terminal summary of instances, queues, and attention items
     Status,
-    /// Print what the hub answers for a GET path, with or without a hub
+    /// Read and act as the page does, with or without a hub: `api <PATH>` or `api --do <ACTION>`
     Api {
         /// A read path with its query, such as /api/board
-        path: String,
+        #[arg(required_unless_present = "action", conflicts_with = "action")]
+        path: Option<String>,
+        /// Do a page action, with its JSON body on standard input (for a person)
+        #[arg(long = "do", value_name = "ACTION")]
+        action: Option<String>,
     },
     /// Git's filter for a ticket's notes: standard input without this computer's name and folders
     #[command(hide = true)]
@@ -469,6 +474,26 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
     print_answer(&hub::respond("GET", target, None, &context))
 }
 
+/// `POST /api/do/<action>` for the person at the keyboard: no page key, and
+/// the same size limit, checks, and refusals.
+fn api_do(paths: &FactoryPaths, action: &str, run: Option<&str>) -> Result<i32> {
+    if tickets::by_an_agent() || run.is_some_and(|run| !run.trim().is_empty()) {
+        let body =
+            serde_json::json!({"error": "actions are for a person; a seat uses the commands"});
+        return print_answer(&hub::HttpResponse::json(403, &body));
+    }
+    let mut body = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(actions::MAX_BODY as u64 + 1)
+        .read_to_end(&mut body)?;
+    if body.len() > actions::MAX_BODY {
+        return print_answer(&actions::too_long());
+    }
+    hub::act_as_the_person();
+    print_answer(&actions::perform(action, &body, paths))
+}
+
 pub fn run(cli: Cli) -> Result<i32> {
     let Cli {
         json,
@@ -477,8 +502,12 @@ pub fn run(cli: Cli) -> Result<i32> {
         command,
     } = cli;
     // Ahead of the rest: it answers as the hub does, and installs nothing.
-    if let Commands::Api { path } = &command {
-        return api_read(&FactoryPaths::discover()?, path);
+    if let Commands::Api { path, action } = &command {
+        let paths = FactoryPaths::discover()?;
+        return match action {
+            Some(action) => api_do(&paths, action, run.as_deref()),
+            None => api_read(&paths, path.as_deref().unwrap_or_default()),
+        };
     }
     if let Some(run) = run.filter(|run| !run.trim().is_empty()) {
         // `--run` presents the claim's run the way a per-run session's
