@@ -1,23 +1,23 @@
 {
   "ticket": "t-8",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v1 and v2 fixed; gate passes",
-  "artifact": "docs/sdlc/t-8/build.md",
+  "summary": "Independent verification round 2",
+  "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0062-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T21:20:09Z",
-    "heartbeat_at": "2026-12-25T21:27:06Z"
+    "id": "q-0063-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2026-12-25T21:30:24Z",
+    "heartbeat_at": "2026-12-25T21:30:24Z"
   },
   "findings": [
     {
