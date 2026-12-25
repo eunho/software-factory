@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Pull request 4 is ready; merge gate is human",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; shipping pull request 4",
   "artifact": "docs/sdlc/t-2/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0028-r1",
+    "id": "q-0031-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T06:51:03Z",
-    "heartbeat_at": "2026-12-25T06:55:38Z"
+    "started_at": "2026-12-25T08:50:39Z",
+    "heartbeat_at": "2026-12-25T08:50:39Z"
   },
   "findings": [
     {
@@ -37,13 +37,6 @@
       "open": false
     }
   ],
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Approve the merge of pull request 4 (https://github.com/eunho/software-factory/pull/4)?",
-      "recommendation": "Approve. Gate green, verify and review pass; the change adds clippy to lint and lengthens one test wait.",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 0
+  "questions": [],
+  "answers_consumed": 1
 }
