@@ -1,23 +1,24 @@
 {
   "ticket": "t-5",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "15 criteria passed on 0ddcd5a. Confirmed v1 through v4 closed under answer 3.",
-  "artifact": "docs/sdlc/t-5/verify.md",
+  "summary": "Review in progress",
+  "artifact": "docs/sdlc/t-5/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0052-r1",
+    "id": "q-0053-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-25T18:30:12Z",
-    "heartbeat_at": "2026-12-25T18:32:35Z"
+    "started_at": "2026-12-25T18:33:24Z",
+    "heartbeat_at": "2026-12-25T18:33:24Z"
   },
   "findings": [
     {
