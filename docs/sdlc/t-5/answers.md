@@ -25,3 +25,12 @@ Do not support a relative factory home at all. Refuse a relative `FACTORY_HOME` 
 Source: factory answer inbox, t-5.answers/004.md, q-0051 (factory for the operator)
 
 Run verify again on the answer 3 build (0ddcd5a). Written authority: the person's answer 3 (q-0049) directed this change and said how verify judges it: another spelling of the same path is a known limit, not a failure. Build passed with v1 to v4 closed; the cap is only verify's earlier count. Judge against the narrowed spec.md.
+
+Source: ~/.factory/instances/software-factory/tickets/t-5.answers/005.md (factory answer inbox, question q-0055)
+
+<!-- factory:question q-0055 -->
+## Answer 5: eunho at 2026-12-25T20:58:09Z
+
+<!-- factory:human-answer -->
+
+Go with the recommendation: approved. Merge pull request 10.
