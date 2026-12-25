@@ -1,3 +1,4 @@
 date	phase	decision	why	authority
 2026-12-25	triage	ready-for-agent with recorded assumptions	clear outcome and checks; open points are reversible	factory
 2026-12-25	define	pass to plan with recorded assumptions; /api/artifact stays text, reads stay open to agents	no question needs a person; choices are reversible	factory
+2026-12-25	plan	reads run with current directory / when FACTORY_HOME is absolute; actions keep the caller's	a spec name that exists in the current directory is read as a path; AC13 covers reads	factory default
