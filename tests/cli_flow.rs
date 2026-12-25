@@ -3,8 +3,9 @@ mod clean_env;
 
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn temp_root(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -51,10 +52,34 @@ impl Sandbox {
     }
 
     fn command(&self, args: &[&str]) -> Output {
+        self.command_in(&self.root, args)
+    }
+
+    fn command_in(&self, dir: &Path, args: &[&str]) -> Output {
+        self.prepared(dir, args).output().unwrap()
+    }
+
+    /// `factory <args>` with `body` on standard input.
+    fn fed(&self, args: &[&str], envs: &[(&str, &str)], body: &[u8]) -> Output {
+        let mut child = self
+            .prepared(&self.root, args)
+            .envs(envs.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A refused body may be left unread, which closes the pipe.
+        let _ = child.stdin.take().unwrap().write_all(body);
+        child.wait_with_output().unwrap()
+    }
+
+    fn prepared(&self, dir: &Path, args: &[&str]) -> Command {
         let binary = env!("CARGO_BIN_EXE_factory");
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(args)
-            .current_dir(&self.root)
+            .current_dir(dir)
             .env("HOME", self.user_home())
             .env("FACTORY_HOME", self.home())
             .env("FACTORY_CLAUDE_SKILLS_DIR", self.claude_skills())
@@ -62,9 +87,8 @@ impl Sandbox {
             .env_remove("FACTORY_INSTANCE")
             .env_remove("FACTORY_SEAT")
             .env_remove("FACTORY_YOLO")
-            .env_remove("FACTORY_SKILLS_AUTO")
-            .output()
-            .unwrap()
+            .env_remove("FACTORY_SKILLS_AUTO");
+        command
     }
 }
 
@@ -309,4 +333,135 @@ fn help_and_specs_list_are_branded_and_offline() {
     let preview: Value = serde_json::from_str(&stdout(&preview)).unwrap();
     assert_eq!(preview["errors"].as_array().unwrap().len(), 0);
     assert_eq!(preview["seats"].as_array().unwrap().len(), 8);
+}
+
+fn answer(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("not one JSON document: {}", stdout(output)))
+}
+
+#[test]
+fn api_reads_work_with_no_hub_and_leave_nothing() {
+    let sandbox = Sandbox::new("api-read");
+    let output = sandbox.command(&["api", "/api/board"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(answer(&output)["instances"].is_array());
+    assert_eq!(stderr(&output), "");
+    for made in [
+        sandbox.home().join("state/page.key"),
+        sandbox.home().join("state/hub.pid"),
+        sandbox.home().join("skills"),
+        sandbox.claude_skills(),
+        sandbox.agents_skills(),
+    ] {
+        assert!(!made.exists(), "a read made {}", made.display());
+    }
+}
+
+#[test]
+fn api_reads_refuse_as_the_hub_does() {
+    let sandbox = Sandbox::new("api-refuse");
+    let refused = |path: &str, error: &str| {
+        let output = sandbox.command(&["api", path]);
+        assert_eq!(output.status.code(), Some(1), "{path}");
+        assert_eq!(answer(&output)["error"], error, "{path}");
+    };
+    for path in [
+        "/",
+        "/app.js",
+        "/healthz",
+        "/api/do/ticket",
+        "api/board",
+        "/api/nope",
+    ] {
+        refused(path, "not found");
+    }
+    refused("/api/ticket", "missing parameter 'instance'");
+    refused(
+        "/api/queue?instance=a&instance=b",
+        "parameter 'instance' must appear exactly once",
+    );
+    for args in [&["api"][..], &["api", "/api/board", "--do", "ticket"][..]] {
+        assert_eq!(sandbox.command(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn api_reads_do_not_depend_on_the_directory() {
+    let sandbox = Sandbox::new("api-cwd");
+    let odd = sandbox.root.join("odd");
+    fs::create_dir_all(&odd).unwrap();
+    // A file named like the bundled team.
+    fs::write(odd.join("sdlc-factory"), "not a spec").unwrap();
+    for path in ["/api/agents", "/api/projects"] {
+        let plain = sandbox.command(&["api", path]);
+        assert_eq!(plain.status.code(), Some(0), "{}", stdout(&plain));
+        let there = sandbox.command_in(&odd, &["api", path]);
+        assert_eq!(stdout(&plain), stdout(&there), "{path}");
+    }
+}
+
+#[test]
+fn a_relative_factory_home_is_refused() {
+    let sandbox = Sandbox::new("relative-home");
+    for args in [&["api", "/api/board"][..], &["status"][..]] {
+        let output = sandbox
+            .prepared(&sandbox.root, args)
+            .env("FACTORY_HOME", "factory-home")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        let error = stderr(&output);
+        assert!(error.contains("FACTORY_HOME"), "{error}");
+        assert!(error.contains("absolute path"), "{error}");
+    }
+    assert!(!sandbox.home().exists());
+}
+
+#[test]
+fn api_actions_refuse_what_the_page_would() {
+    let sandbox = Sandbox::new("api-do");
+    let act = |action: &str, body: &[u8]| {
+        let output = sandbox.fed(&["api", "--do", action], &[], body);
+        assert_eq!(output.status.code(), Some(1), "{action}");
+        answer(&output)["error"].as_str().unwrap().to_string()
+    };
+    assert_eq!(act("nope", b"{}"), "not found");
+    assert_eq!(act("/api/do/ticket", b"{}"), "not found");
+    assert!(act("add-ticket", b"{").starts_with("the request is not complete"));
+    let limit = sdlc_factory::actions::MAX_BODY;
+    assert_eq!(act("add-ticket", &vec![b' '; limit + 1]), "too long");
+    assert!(act("add-ticket", &vec![b' '; limit]).starts_with("the request is not complete"));
+    assert!(!sandbox.home().join("state/page.key").exists());
+}
+
+#[test]
+fn api_actions_are_for_a_person() {
+    let sandbox = Sandbox::new("api-agent");
+    let body = br#"{"project": "none", "to": "pause"}"#;
+    let pause = ["api", "--do", "project"];
+    let run_flag = ["--run", "q-0002-r1", "api", "--do", "project"];
+    let seat = [("FACTORY_SEAT", "delivery-build@demo")];
+    let own = [("FACTORY_RUN", "q-0001-r1")];
+    let refused = [
+        (&pause[..], &seat[..]),
+        (&pause[..], &own[..]),
+        (&run_flag[..], &[][..]),
+        // Still the refusal, not an error about the other run.
+        (&run_flag[..], &own[..]),
+    ];
+    for (args, envs) in refused {
+        let output = sandbox.fed(args, envs, body);
+        assert_eq!(output.status.code(), Some(1), "{args:?} {envs:?}");
+        let error = answer(&output)["error"].as_str().unwrap().to_string();
+        assert!(error.contains("for a person"), "{error}");
+    }
+    let read = sandbox.fed(&["api", "/api/board"], &seat, b"");
+    assert_eq!(read.status.code(), Some(0), "{}", stderr(&read));
+    // A blank value marks no agent: the action reaches its own checks.
+    let blank = [("FACTORY_SEAT", " "), ("FACTORY_RUN", "")];
+    let output = sandbox.fed(&pause, &blank, body);
+    let error = answer(&output)["error"].as_str().unwrap().to_string();
+    assert!(!error.contains("for a person"), "{error}");
 }

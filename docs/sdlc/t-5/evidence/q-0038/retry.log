@@ -1,0 +1,356 @@
+$ NO_PROXY=127.0.0.1 python3 docs/sdlc/t-5/evidence/probe.py
+plain ('/api/board',) [] 0 0
+{
+  "attention": [],
+  "columns": [
+    "queue",
+    "triage",
+    "define",
+    "plan",
+    "build",
+    "verify",
+    "review",
+    "ship",
+    "human",
+    "done"
+  ],
+  "dispatcher": null,
+  "events": [],
+  "generated_at": "2026-12-25T09:42:57Z",
+  "instances": [],
+  "machine": "<machine>",
+  "product": "SDLC Software Factory",
+  "proposals": [],
+  "version": "0.1.0",
+  "yolo_default": true
+}
+plain ('/',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('/app.js',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('/healthz',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('/api/do/ticket',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('api/board',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('/api/nope',) [] 0 1
+{
+  "error": "not found"
+}
+plain ('--do', 'nope') [] 2 1
+{
+  "error": "not found"
+}
+offline files []
+plain ('/api/board',) [] 0 0
+{
+  "attention": [],
+  "columns": [
+    "queue",
+    "triage",
+    "define",
+    "plan",
+    "build",
+    "verify",
+    "review",
+    "ship",
+    "human",
+    "done"
+  ],
+  "dispatcher": null,
+  "events": [],
+  "generated_at": "2026-12-25T09:42:57Z",
+  "instances": [
+    {
+      "cwd": "<scratch>/plain",
+      "name": "demo",
+      "paused": false,
+      "queue": {
+        "blocked": 0,
+        "claimed": 0,
+        "done": 0,
+        "failed": 0,
+        "queued": 0,
+        "total": 0
+      },
+      "seats": [],
+      "spec": "sdlc-factory",
+      "status": "running",
+      "ticket_list": [],
+      "tickets": {
+        "blocked": 0,
+        "done": 0,
+        "open": 0,
+        "total": 0
+      },
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "machine": "<machine>",
+  "product": "SDLC Software Factory",
+  "proposals": [],
+  "version": "0.1.0",
+  "yolo_default": true
+}
+plain ('--do', 'project') ['FACTORY_RUN'] 31 1
+{
+  "error": "actions are for a person; a seat uses the commands"
+}
+plain ('/api/board',) ['FACTORY_RUN'] 0 0
+{
+  "attention": [],
+  "columns": [
+    "queue",
+    "triage",
+    "define",
+    "plan",
+    "build",
+    "verify",
+    "review",
+    "ship",
+    "human",
+    "done"
+  ],
+  "dispatcher": null,
+  "events": [],
+  "generated_at": "2026-12-25T09:42:57Z",
+  "instances": [
+    {
+      "cwd": "<scratch>/plain",
+      "name": "demo",
+      "paused": false,
+      "queue": {
+        "blocked": 0,
+        "claimed": 0,
+        "done": 0,
+        "failed": 0,
+        "queued": 0,
+        "total": 0
+      },
+      "seats": [],
+      "spec": "sdlc-factory",
+      "status": "running",
+      "ticket_list": [],
+      "tickets": {
+        "blocked": 0,
+        "done": 0,
+        "open": 0,
+        "total": 0
+      },
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "machine": "<machine>",
+  "product": "SDLC Software Factory",
+  "proposals": [],
+  "version": "0.1.0",
+  "yolo_default": true
+}
+plain ('--do', 'project') ['FACTORY_SEAT'] 31 1
+{
+  "error": "actions are for a person; a seat uses the commands"
+}
+plain ('/api/board',) ['FACTORY_SEAT'] 0 0
+{
+  "attention": [],
+  "columns": [
+    "queue",
+    "triage",
+    "define",
+    "plan",
+    "build",
+    "verify",
+    "review",
+    "ship",
+    "human",
+    "done"
+  ],
+  "dispatcher": null,
+  "events": [],
+  "generated_at": "2026-12-25T09:42:57Z",
+  "instances": [
+    {
+      "cwd": "<scratch>/plain",
+      "name": "demo",
+      "paused": false,
+      "queue": {
+        "blocked": 0,
+        "claimed": 0,
+        "done": 0,
+        "failed": 0,
+        "queued": 0,
+        "total": 0
+      },
+      "seats": [],
+      "spec": "sdlc-factory",
+      "status": "running",
+      "ticket_list": [],
+      "tickets": {
+        "blocked": 0,
+        "done": 0,
+        "open": 0,
+        "total": 0
+      },
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "machine": "<machine>",
+  "product": "SDLC Software Factory",
+  "proposals": [],
+  "version": "0.1.0",
+  "yolo_default": true
+}
+plain ('--do', 'project') [] 262145 1
+{
+  "error": "too long"
+}
+plain ('--do', 'project') [] 262144 0
+{
+  "project": "demo"
+}
+plain ('--do', 'project') [] 32 0
+{
+  "project": "demo"
+}
+plain ('--do', 'project') ['FACTORY_INSTANCE', 'FACTORY_RUN_SESSION'] 31 0
+{
+  "project": "demo"
+}
+plain ('/api/projects',) ['FACTORY_HOME'] 0 0
+{
+  "projects": [
+    {
+      "base": null,
+      "issues": {
+        "at": null,
+        "label": "factory",
+        "on": false,
+        "problems": [],
+        "repository": null
+      },
+      "name": "demo",
+      "path": "<scratch>/plain",
+      "problem": null,
+      "repository": null,
+      "team": "sdlc-factory",
+      "update": null
+    }
+  ],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+odd ('/api/projects',) ['FACTORY_HOME'] 0 0
+{
+  "projects": [
+    {
+      "base": null,
+      "issues": {
+        "at": null,
+        "label": "factory",
+        "on": false,
+        "problems": [],
+        "repository": null
+      },
+      "name": "demo",
+      "path": "<scratch>/plain",
+      "problem": null,
+      "repository": null,
+      "team": "sdlc-factory",
+      "update": null
+    }
+  ],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+AC13 relative equal True
+plain ('/api/projects',) [] 0 0
+{
+  "projects": [
+    {
+      "base": null,
+      "issues": {
+        "at": null,
+        "label": "factory",
+        "on": false,
+        "problems": [],
+        "repository": null
+      },
+      "name": "demo",
+      "path": "<scratch>/plain",
+      "problem": null,
+      "repository": null,
+      "team": "sdlc-factory",
+      "update": null
+    }
+  ],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+odd ('/api/projects',) [] 0 0
+{
+  "projects": [
+    {
+      "base": null,
+      "issues": {
+        "at": null,
+        "label": "factory",
+        "on": false,
+        "problems": [],
+        "repository": null
+      },
+      "name": "demo",
+      "path": "<scratch>/plain",
+      "problem": null,
+      "repository": null,
+      "team": "sdlc-factory",
+      "update": null
+    }
+  ],
+  "teams": [
+    {
+      "description": "The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.\n",
+      "kind": "factory",
+      "name": "sdlc-factory",
+      "seats": 8,
+      "source": "builtin"
+    }
+  ]
+}
+Traceback (most recent call last):
+  File "docs/sdlc/t-5/evidence/probe.py", line 69, in <module>
+    display("GET "+target+" "+json.dumps(page))
+                                         ^^^^
+NameError: name 'page' is not defined. Did you mean: 'pause'?
+exit=1

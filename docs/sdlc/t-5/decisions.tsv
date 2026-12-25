@@ -1,0 +1,20 @@
+date	phase	decision	why	authority
+2026-12-25	triage	ready-for-agent with recorded assumptions	clear outcome and checks; open points are reversible	factory
+2026-12-25	define	pass to plan with recorded assumptions; /api/artifact stays text, reads stay open to agents	no question needs a person; choices are reversible	factory
+2026-12-25	plan	reads run with current directory / when FACTORY_HOME is absolute; actions keep the caller's	a spec name that exists in the current directory is read as a path; AC13 covers reads	factory default
+2026-12-25	verify	Return to build for v1	Same team lookup breaks AC2 and AC13 in scratch runs	spec.md AC2 and AC13
+2026-12-25	build	builtin:<name> is always a team name; a name or path a person gives is read as before	fixes v1 in the shared loader without changing how up reads a path	factory default
+2026-12-25	verify	Keep v1 closed and return to Build for v2	Relative agent paths independently break read parity and directory independence	spec.md AC2 and AC13
+2026-12-25	build	a recorded team reads relative path: agents from the project folder; factory up is unchanged	fixes v2 with a base every caller shares and keeps project-relative launches	factory default
+2026-12-25	verify	Keep v1 and v2 closed and return to Build for v3	A relative team manifest changes the roles seen by the hub and CLI	spec.md AC2 and AC13
+2026-12-25	build	make the factory home absolute when read; do not handle earlier relative records; narrow AC2 and AC13	answer 1 to q-0041 on v3	person
+2026-12-25	verify	Keep v1 through v3 closed and return v4 to Build	User team JSON varies between sibling callers without any legacy instance	AC2 and AC13 after answers 1 and 2
+2026-12-25	build	the factory home drops .., resolving the folder before it; a name without .. is kept	fixes v4 at the source without changing how other homes are spelled	answer 1 (q-0041) and factory default
+2026-12-25	verify	Reopen v4 and return to Build	Linked homes reproduce the same mismatch without legacy records	AC2 and AC13 after answers 1 and 2
+2026-12-25	build	a relative factory home is named without links once it is there; absolute values keep their spelling	fixes v4 and every other home-derived path without changing existing command output	answer 1 (q-0041) and factory default
+2026-12-25	verify	Reopen v4 for AC2 only	Two fresh starts gave unequal team paths with identical environment and working directory	AC2 after answers 1 and 2
+2026-12-25	build	refuse a relative FACTORY_HOME and remove the handling for one; close v4	the person chose not to support a relative home	person (answer 3, q-0049)
+2026-12-25	verify	Keep v1 through v4 closed and route to review	Absolute home comparisons and relative refusal passed	Answers 3 and 4, q-0052 evidence
+2026-12-25	review	Pass to Ship with r1 open	Minor test coverage gap only, current code covered by Verify	factory-review and answer 3
+2026-12-25	ship	hold the merge of pull request 10 for approval	gates.merge is human on the base branch	docs/sdlc/config.json
+2026-12-25	ship	merge pull request 10	the person approved the held merge	person (answer 5, q-0055)

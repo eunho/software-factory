@@ -256,6 +256,22 @@ pub struct LoadedFactory {
     pub manifest: String,
 }
 
+impl LoadedFactory {
+    /// Read relative `path:` agents from `dir`. A project's team is its
+    /// folder's: it must not change with where the process asking runs.
+    pub fn read_agents_from(&mut self, dir: &Path) -> Result<()> {
+        for member in self.spec.pods.iter_mut().flat_map(|pod| &mut pod.members) {
+            if let Some(rest) = member.agent_ref.trim().strip_prefix("path:") {
+                let path = expand_tilde(rest)?;
+                if path.is_relative() {
+                    member.agent_ref = format!("path:{}", dir.join(path).display());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LoadedAgent {
     pub spec: AgentSpec,
@@ -295,11 +311,16 @@ fn bundled_entries(prefix: &str, file_name: &str) -> Vec<(String, String)> {
 
 pub fn load_factory_spec(input: Option<&str>, paths: &FactoryPaths) -> Result<LoadedFactory> {
     let input = input.unwrap_or("sdlc-factory").trim();
-    let looks_like_path = input.ends_with(".yaml")
-        || input.ends_with(".yml")
-        || input.contains('/')
-        || input.contains('\\')
-        || Path::new(input).exists();
+    // `builtin:<name>` is how an instance records its team: a name, whatever
+    // files are lying where this runs.
+    let named = input.strip_prefix("builtin:");
+    let looks_like_path = named.is_none()
+        && (input.ends_with(".yaml")
+            || input.ends_with(".yml")
+            || input.contains('/')
+            || input.contains('\\')
+            || Path::new(input).exists());
+    let input = named.unwrap_or(input);
 
     if looks_like_path {
         let candidate = expand_tilde(input)?;
@@ -901,7 +922,7 @@ pub fn culture_text(factory: &LoadedFactory) -> Option<String> {
 pub fn list_factory_specs(paths: &FactoryPaths) -> Result<Vec<SpecSummary>> {
     let mut out = Vec::new();
     for (name, _) in bundled_entries("specs/factories/", "factory.yaml") {
-        let loaded = load_factory_spec(Some(&name), paths);
+        let loaded = load_factory_spec(Some(&format!("builtin:{name}")), paths);
         match loaded {
             Ok(loaded) => out.push(SpecSummary {
                 name: loaded.spec.name.clone(),

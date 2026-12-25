@@ -83,7 +83,7 @@ the truth.
 ## 4. Home layout and config
 
 ```
-$FACTORY_HOME/                     # default ~/.factory
+$FACTORY_HOME/                     # default ~/.factory; must be an absolute path
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers
@@ -139,7 +139,7 @@ Environment variables:
 
 | Variable | Meaning |
 | --- | --- |
-| `FACTORY_HOME` | state directory; default `~/.factory` |
+| `FACTORY_HOME` | state directory, an absolute path (a relative one is refused); default `~/.factory` |
 | `FACTORY_YOLO` | launch posture switch; on unless `0`/`false`/`no`/`off` |
 | `FACTORY_SEAT` | calling seat address for `whoami`, queue defaults, events |
 | `FACTORY_INSTANCE` | default instance when `--instance` is absent |
@@ -239,6 +239,16 @@ Discovery:
 - bundled: `specs/factories/<name>/factory.yaml`;
 - user: `$FACTORY_HOME/specs/factories/<name>/factory.yaml`;
 - direct path: `factory up path/to/factory.yaml`.
+
+A bare name given to `up` that is also a file where it runs is read as that
+file. `builtin:<name>`, as an instance records its team, is always a name (the
+user spec of that name, else the bundled one), and so are the bundled teams the
+hub lists: neither depends on the current directory.
+
+A relative `path:` agent in a recorded team is read from the project's folder:
+by the hub and `factory api`, when seats are brought in line with the settings,
+and when a project is added or started from the page or `api --do`. `factory
+up` reads it from where it runs, as before.
 
 Validation (`specs::validate_factory`):
 
@@ -1312,8 +1322,9 @@ through the same function, as the operator:
   page. This keeps out other web sites and other accounts. It does not keep
   out an agent that runs as the same user and reads the file (Known limits).
 - A hub that listens beyond this machine refuses every action.
-- Bodies are at most 256 KB. The hub drops `FACTORY_SEAT` and `FACTORY_RUN`
-  from its own environment, so an action is never taken for an agent's.
+- Bodies are at most 256 KB. The hub drops `FACTORY_SEAT`, `FACTORY_RUN`,
+  `FACTORY_RUN_SESSION`, and `FACTORY_INSTANCE` from its own environment, so
+  an action is never taken for an agent's.
 - Each ticket move names the state it is for; one that comes late is refused.
 - `cancel` closes the ticket as `wontfix`, takes its item back, withdraws it,
   closes its open questions, and stops its per-run session. The branch stays.
@@ -1381,6 +1392,32 @@ Artifact rules:
 Every response carries `X-Content-Type-Options: nosniff` and
 `Referrer-Policy: no-referrer`; `/api/` responses add `Cache-Control: no-store`.
 The page adds a same-origin CSP without inline script or style and `X-Frame-Options: DENY`.
+
+### The same from the command line
+
+`factory api` is a second door to the code that answers the hub. It makes no
+HTTP call and works from the records on disk, with or without a running hub.
+
+- `factory api <path>` prints what the hub answers for that `GET`: the read
+  paths under `/api/` above, with their query strings. `/`, the page files,
+  `/healthz`, and any other path are `{"error": "not found"}`.
+  `/api/artifact` prints the artifact's exact bytes; every other answer is one
+  JSON document. A read installs no skill, starts no hub, and makes no page
+  key, and its answer does not depend on the current directory.
+- `factory api --do <action>` reads the JSON body from standard input and does
+  what `POST /api/do/<action>` does, as the person at the keyboard. The checks
+  that guard the port (token, `Host`, origin, content type, page key, the
+  refusal beyond this machine) do not apply: whoever can run the command
+  already is that person. The action's own checks and the 256 KB limit do. A
+  relative folder in `inspect` or `add-project` is read from the current
+  directory.
+- `--do` is refused when `FACTORY_SEAT` or `FACTORY_RUN` (or `--run`) is set:
+  actions are for a person. Reads are allowed to agents. Like the page key,
+  this does not stop an agent that clears its own environment.
+- Exit code 0 is success. A refusal prints the hub's error JSON on standard
+  output and exits 1. Naming both a path and `--do`, or neither, is a usage
+  error (exit 2). `--json` and `--instance` change nothing here.
+- A running hub sees an action at its next poll, not at once.
 
 ### Dispatcher loop
 
@@ -1496,6 +1533,8 @@ another run).
 - `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
   missing)
 - `init [path]`
+- `api <path>` | `api --do <action>`: read or act as the page does (see The
+  same from the command line). It skips the first-run skill install.
 - `open [--print]`: start the daemon if needed and open the dashboard with its
   buttons unlocked. Refused for a seat.
 - `update [--project P]`
@@ -1619,3 +1658,15 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
 - When the factory dies while it records an answer and another answer is given
   before its next tick, the first question can stay open.
 - A gate check that refuses to be killed is taken for stopped after a crash.
+
+Records written by an earlier version:
+
+- An instance brought up with a relative `FACTORY_HOME` may hold a relative
+  path to its team file. It is read from the folder of whoever asks, so the hub
+  and `factory api` may answer differently, and by folder. `down`, then `up`
+  with the team again, records the absolute path.
+
+Other spellings of one folder:
+
+- A hub and a caller given `FACTORY_HOME` through different names for one folder
+  (a link, `..`) may answer with different spellings of the same path.

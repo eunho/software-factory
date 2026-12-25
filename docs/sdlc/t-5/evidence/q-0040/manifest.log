@@ -1,0 +1,14 @@
+$ python3 docs/sdlc/t-5/evidence/q-0040/manifest.py
+. records up own --name demo --no-daemon exit 0
+recorded records/specs/factories/own/factory.yaml
+. records api /api/agents exit 0
+roles 8 error None
+sub ../records api /api/agents exit 0
+roles 0 error factory spec '/private<scratch>/sub/records/specs/factories/own/factory.yaml' does not exist
+. <scratch>/records api /api/agents exit 0
+roles 0 error factory spec '/records/specs/factories/own/factory.yaml' does not exist
+AC13 equal False
+GET /api/agents 200
+roles 8 error None
+AC2 equal False
+exit=0

@@ -275,6 +275,7 @@ The factory is built so a person mostly does not need to be there.
 | `factory init [path]` | write `docs/sdlc/config.json` |
 | `factory queue create\|list\|show\|claim\|complete\|block\|handoff\|transitions` | durable queue |
 | `factory open` | open the dashboard in a browser with its buttons unlocked |
+| `factory api <path>` \| `factory api --do <action>` | what the dashboard reads and does, from the command line; `--do` takes a JSON body on standard input and is for a person |
 | `factory update` | build and switch to what was merged in the factory's own repository |
 | `factory serve [--once]` | hub and dispatcher loop |
 | `factory daemon start\|stop\|status` | background hub |
@@ -383,7 +384,7 @@ Environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `FACTORY_HOME` | state directory; default `~/.factory` |
+| `FACTORY_HOME` | state directory, an absolute path; default `~/.factory` |
 | `FACTORY_YOLO` | `0`, `false`, `no`, or `off` turns YOLO off for default-policy seats |
 | `FACTORY_SEAT` | calling seat address for `whoami`, queue defaults, and events |
 | `FACTORY_INSTANCE` | default instance when `--instance` is absent |

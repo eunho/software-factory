@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::collections::hash_map::DefaultHasher;
@@ -64,9 +64,20 @@ pub fn home_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("HOME is not set"))
 }
 
+/// The factory's home folder. A relative one is refused: what is recorded from
+/// it (a team file's path) must mean the same to a caller in another folder.
 pub fn factory_home() -> Result<PathBuf> {
     match std::env::var_os("FACTORY_HOME") {
-        Some(value) if !value.is_empty() => Ok(PathBuf::from(value)),
+        Some(value) if !value.is_empty() => {
+            let home = PathBuf::from(value);
+            if home.is_relative() {
+                bail!(
+                    "FACTORY_HOME is the relative path '{}'; set it to an absolute path",
+                    home.display()
+                );
+            }
+            Ok(home)
+        }
         _ => Ok(home_dir()?.join(".factory")),
     }
 }

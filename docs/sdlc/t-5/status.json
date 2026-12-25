@@ -1,0 +1,63 @@
+{
+  "ticket": "t-5",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved (answer 5); clearing the commit to merge",
+  "artifact": "docs/sdlc/t-5/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0056-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T20:58:34Z",
+    "heartbeat_at": "2026-12-25T20:58:34Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Team lookup breaks hub parity and directory independence",
+      "evidence": "docs/sdlc/t-5/evidence/ac2-13.log",
+      "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Relative agent paths change the roles returned by /api/agents",
+      "evidence": "docs/sdlc/t-5/evidence/q-0038/control.log",
+      "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Relative team manifests lose all roles across callers",
+      "evidence": "docs/sdlc/t-5/evidence/q-0040/control.log",
+      "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "major",
+      "title": "Hub and CLI disagree on user team paths after first startup",
+      "evidence": "docs/sdlc/t-5/evidence/q-0048/fresh.log",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Update test can pass before the fake build runs",
+      "evidence": "tests/cycle.rs:3682-3696",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 5
+}

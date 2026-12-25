@@ -1,0 +1,12 @@
+$ python3 docs/sdlc/t-5/evidence/q-0038/team.py
+('api /api/agents', 'a', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'b', '../records', 0) ['error'] demo: no agent.yaml found for agent spec 'path:leader'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead' 0
+AC13 equal False
+('GET /api/agents', 'a', 'absolute', 200) ['roles', 'team'] None 8
+('api /api/agents', 'a', 'absolute', 0) ['error'] demo: no agent.yaml found for agent spec 'path:leader'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead'; top-level edge starts at unknown seat 'control-lead' 0
+AC2 equal False
+Control with absolute agent reference
+('api /api/agents', 'a', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'b', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'a', 'absolute', 0) ['roles', 'team'] None 8
+exit=0

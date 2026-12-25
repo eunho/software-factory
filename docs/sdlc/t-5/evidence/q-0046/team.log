@@ -1,0 +1,12 @@
+$ python3 -u docs/sdlc/t-5/evidence/q-0038/team.py
+('api /api/agents', 'a', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'b', '../records', 0) ['roles', 'team'] None 8
+AC13 equal True
+('GET /api/agents', 'a', 'absolute', 200) ['roles', 'team'] None 8
+('api /api/agents', 'a', 'absolute', 0) ['roles', 'team'] None 8
+AC2 equal True
+Control with absolute agent reference
+('api /api/agents', 'a', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'b', '../records', 0) ['roles', 'team'] None 8
+('api /api/agents', 'a', 'absolute', 0) ['roles', 'team'] None 8
+exit 0

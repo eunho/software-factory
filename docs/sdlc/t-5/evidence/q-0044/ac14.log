@@ -1,0 +1,71 @@
+$ cargo run -- api --help
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running `target/debug/factory api --help`
+Read and act as the page does, with or without a hub: `api <PATH>` or `api --do <ACTION>`
+
+Usage: factory api [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  A read path with its query, such as /api/board
+
+Options:
+      --do <ACTION>          Do a page action, with its JSON body on standard input (for a person)
+      --json                 Print JSON output where supported
+      --instance <INSTANCE>  Factory instance name
+      --run <RUN>            The run you hold (from `queue claim`); a seat closes, blocks, hands off, and renews only with it
+  -h, --help                 Print help
+exit=0
+$ FACTORY_HOME=$(mktemp -d) FACTORY_SKILLS_AUTO=0 cargo run -- specs preview sdlc-factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running `target/debug/factory specs preview sdlc-factory`
+Factory: sdlc-factory (builtin:sdlc-factory)
+The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.
+
+SEAT                         POD            RUNTIME        POLICY       SKILLS
+control-lead                 control        claude-code    default      factory-skills, factory-sdlc, factory-human, factory-triage, orchestration-team, verification-before-completion
+intake-triage                intake         claude-code    default      factory-skills, factory-sdlc, factory-triage, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-define              delivery       claude-code    default      factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-plan                delivery       claude-code    default      factory-skills, factory-sdlc, factory-plan, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-build               delivery       claude-code    default      factory-skills, factory-sdlc, factory-build, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
+exit=0
+$ sed -n "1397,1422p;1537,1538p;1663,1668p" docs/DESIGN.md
+### The same from the command line
+
+`factory api` is a second door to the code that answers the hub. It makes no
+HTTP call and works from the records on disk, with or without a running hub.
+
+- `factory api <path>` prints what the hub answers for that `GET`: the read
+  paths under `/api/` above, with their query strings. `/`, the page files,
+  `/healthz`, and any other path are `{"error": "not found"}`.
+  `/api/artifact` prints the artifact's exact bytes; every other answer is one
+  JSON document. A read installs no skill, starts no hub, and makes no page
+  key, and its answer does not depend on the current directory.
+- `factory api --do <action>` reads the JSON body from standard input and does
+  what `POST /api/do/<action>` does, as the person at the keyboard. The checks
+  that guard the port (token, `Host`, origin, content type, page key, the
+  refusal beyond this machine) do not apply: whoever can run the command
+  already is that person. The action's own checks and the 256 KB limit do. A
+  relative folder in `inspect` or `add-project` is read from the current
+  directory.
+- `--do` is refused when `FACTORY_SEAT` or `FACTORY_RUN` (or `--run`) is set:
+  actions are for a person. Reads are allowed to agents. Like the page key,
+  this does not stop an agent that clears its own environment.
+- Exit code 0 is success. A refusal prints the hub's error JSON on standard
+  output and exits 1. Naming both a path and `--do`, or neither, is a usage
+  error (exit 2). `--json` and `--instance` change nothing here.
+- A running hub sees an action at its next poll, not at once.
+
+- `api <path>` | `api --do <action>`: read or act as the page does (see The
+  same from the command line). It skips the first-run skill install.
+Records written by an earlier version:
+
+- An instance brought up with a relative `FACTORY_HOME` may hold a relative
+  path to its team file. It is read from the folder of whoever asks, so the hub
+  and `factory api` may answer differently, and by folder. `down`, then `up`
+  with the team again, records the absolute path.
+exit=0

@@ -1,3 +1,4 @@
+use crate::actions;
 use crate::checks;
 use crate::hub::{self, HubOptions};
 use crate::queue::{self, NewQueueItem};
@@ -15,6 +16,7 @@ use clap::{Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
+use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -207,6 +209,15 @@ pub enum Commands {
     },
     /// Print a terminal summary of instances, queues, and attention items
     Status,
+    /// Read and act as the page does, with or without a hub: `api <PATH>` or `api --do <ACTION>`
+    Api {
+        /// A read path with its query, such as /api/board
+        #[arg(required_unless_present = "action", conflicts_with = "action")]
+        path: Option<String>,
+        /// Do a page action, with its JSON body on standard input (for a person)
+        #[arg(long = "do", value_name = "ACTION")]
+        action: Option<String>,
+    },
     /// Git's filter for a ticket's notes: standard input without this computer's name and folders
     #[command(hide = true)]
     Scrub,
@@ -421,6 +432,66 @@ fn print_advance(result: &sdlc::AdvanceResult) {
     );
 }
 
+/// The hub's answer on standard output: its JSON or artifact text, and
+/// nothing else. A refusal exits 1.
+fn print_answer(response: &hub::HttpResponse) -> Result<i32> {
+    let mut out = std::io::stdout().lock();
+    out.write_all(&response.body)?;
+    if response
+        .header_value("Content-Type")
+        .is_some_and(|kind| kind.starts_with("application/json"))
+    {
+        out.write_all(b"\n")?;
+    }
+    out.flush()?;
+    Ok(if (200..300).contains(&response.status) {
+        0
+    } else {
+        1
+    })
+}
+
+fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
+    // The pages and the health check are the hub's, not reads.
+    if !target.starts_with("/api/") {
+        let body = serde_json::json!({"error": "not found"});
+        return print_answer(&hub::HttpResponse::json(404, &body));
+    }
+    let config = paths.load_config()?;
+    let context = hub::HubContext {
+        paths: paths.clone(),
+        host: config.daemon.host,
+        port: config.daemon.port,
+        token: None,
+        require_token: false,
+    };
+    hub::act_as_the_person();
+    // Nothing relative is meant to be read from wherever the caller is; leave
+    // that folder. The factory home is absolute.
+    std::env::set_current_dir("/")?;
+    print_answer(&hub::respond("GET", target, None, &context))
+}
+
+/// `POST /api/do/<action>` for the person at the keyboard: no page key, and
+/// the same size limit, checks, and refusals.
+fn api_do(paths: &FactoryPaths, action: &str, run: Option<&str>) -> Result<i32> {
+    if tickets::by_an_agent() || run.is_some_and(|run| !run.trim().is_empty()) {
+        let body =
+            serde_json::json!({"error": "actions are for a person; a seat uses the commands"});
+        return print_answer(&hub::HttpResponse::json(403, &body));
+    }
+    let mut body = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(actions::MAX_BODY as u64 + 1)
+        .read_to_end(&mut body)?;
+    if body.len() > actions::MAX_BODY {
+        return print_answer(&actions::too_long());
+    }
+    hub::act_as_the_person();
+    print_answer(&actions::perform(action, &body, paths))
+}
+
 pub fn run(cli: Cli) -> Result<i32> {
     let Cli {
         json,
@@ -428,6 +499,14 @@ pub fn run(cli: Cli) -> Result<i32> {
         run,
         command,
     } = cli;
+    // Ahead of the rest: it answers as the hub does, and installs nothing.
+    if let Commands::Api { path, action } = &command {
+        let paths = FactoryPaths::discover()?;
+        return match action {
+            Some(action) => api_do(&paths, action, run.as_deref()),
+            None => api_read(&paths, path.as_deref().unwrap_or_default()),
+        };
+    }
     if let Some(run) = run.filter(|run| !run.trim().is_empty()) {
         // `--run` presents the claim's run the way a per-run session's
         // environment does; it cannot name a different run than that.
@@ -443,6 +522,7 @@ pub fn run(cli: Cli) -> Result<i32> {
         auto_install(&paths);
     }
     match command {
+        Commands::Api { .. } => unreachable!("answered above"),
         Commands::Setup { dry_run } => {
             let report = checks::setup(&paths, dry_run)?;
             if json {
@@ -711,6 +791,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                     name: name.or(instance),
                     dry_run,
                     no_daemon,
+                    agents_from_cwd: false,
                 },
             )?;
             if json {
