@@ -1,0 +1,40 @@
+$ git diff origin/main 77104bab00d608404a3746914cb4e8b640eeb67a -- . ':!docs/sdlc/t-2'
+diff --git a/docs/sdlc/config.json b/docs/sdlc/config.json
+index a19e9c9..9ffe4c1 100644
+--- a/docs/sdlc/config.json
++++ b/docs/sdlc/config.json
+@@ -3,7 +3,7 @@
+   "artifact_dir": "docs/sdlc",
+   "tracker": "local",
+   "commands": {
+-    "lint": "cargo fmt --check",
++    "lint": "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings",
+     "test": "cargo test --locked"
+   },
+   "gates": {
+diff --git a/tests/cycle.rs b/tests/cycle.rs
+index f4a3073..85ca290 100644
+--- a/tests/cycle.rs
++++ b/tests/cycle.rs
+@@ -3036,9 +3036,17 @@ impl Hub {
+             port,
+             key: String::new(),
+         };
+-        eventually("the hub answers", || {
+-            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+-        });
++        // A first-run hub installs the bundled skills before it listens, which
++        // can outlast `eventually` while the rest of the suite is running.
++        let started = std::time::Instant::now();
++        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
++            assert!(
++                started.elapsed() < std::time::Duration::from_secs(60),
++                "the hub did not answer after {:?}",
++                started.elapsed()
++            );
++            std::thread::sleep(std::time::Duration::from_millis(100));
++        }
+         // Any refused action makes the key.
+         assert_eq!(hub.post("project", json!({})).0, 403);
+         hub.key = fs::read_to_string(cycle.home().join("state/page.key")).unwrap();
+exit 0
