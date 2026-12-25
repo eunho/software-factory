@@ -1,10 +1,10 @@
 {
   "ticket": "t-8",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build started",
-  "artifact": "docs/sdlc/t-8/plan.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "factory machine add, list, remove, and check built; gate passes",
+  "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T21:05:35Z",
-    "heartbeat_at": "2026-12-25T21:05:35Z"
+    "heartbeat_at": "2026-12-25T21:13:52Z"
   },
   "findings": [],
   "questions": [],
