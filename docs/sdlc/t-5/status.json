@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review in progress",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes reviewed. One minor test gap, no major or blocker.",
   "artifact": "docs/sdlc/t-5/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-25T18:33:24Z",
-    "heartbeat_at": "2026-12-25T18:33:24Z"
+    "heartbeat_at": "2026-12-25T18:35:47Z"
   },
   "findings": [
     {
@@ -48,6 +48,13 @@
       "title": "Hub and CLI disagree on user team paths after first startup",
       "evidence": "docs/sdlc/t-5/evidence/q-0048/fresh.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Update test can pass before the fake build runs",
+      "evidence": "tests/cycle.rs:3682-3696",
+      "open": true
     }
   ],
   "questions": [],
