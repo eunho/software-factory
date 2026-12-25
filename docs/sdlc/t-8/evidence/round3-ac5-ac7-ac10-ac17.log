@@ -1,0 +1,200 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q65/ac5-ac7-ac10-ac17.log
+set -ex
+export HOME=$(mktemp -d /tmp/q65.XXXXXX)
+export FACTORY_HOME=$HOME/local FACTORY_SSH_BIN=$HOME/ssh
+mkdir -p "$HOME/.cargo/bin" "$HOME/.local/bin" "$HOME/login"
+cat > "$HOME/ssh" <<'SH'
+#!/bin/sh
+exec env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL="$HOME/profile" /bin/sh -s
+SH
+cat > "$HOME/profile" <<'SH'
+#!/bin/sh
+echo welcome
+export PATH="$HOME/login:$PATH"
+exec sh -s
+SH
+for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh; do
+cat > "$HOME/$t" <<'SH'
+#!/bin/sh
+case "$*" in
+ *--help) echo "$*";;
+ *status) echo fixture-private; echo fixture-private >&2; exit 0;;
+ *) echo "${0##*/} 9.2";;
+esac
+SH
+chmod +x "$HOME/$t"
+done
+chmod +x "$HOME/ssh" "$HOME/profile"
+f=target/debug/factory
+$f machine add one user@host
+FACTORY_SEAT=seat $f machine check
+FACTORY_RUN=run $f --json machine check one
+$f --run r1 machine check
+if grep -r fixture-private "$FACTORY_HOME"; then exit 1; else echo no-marker; fi
+sed -n '/^## Machines$/,/^## 13/p' docs/DESIGN.md
+--- combined output ---
+++ mktemp -d /tmp/q65.XXXXXX
++ export HOME=/tmp/q65.L5kXne
++ HOME=/tmp/q65.L5kXne
++ export FACTORY_HOME=/tmp/q65.L5kXne/local FACTORY_SSH_BIN=/tmp/q65.L5kXne/ssh
++ FACTORY_HOME=/tmp/q65.L5kXne/local
++ FACTORY_SSH_BIN=/tmp/q65.L5kXne/ssh
++ mkdir -p /tmp/q65.L5kXne/.cargo/bin /tmp/q65.L5kXne/.local/bin /tmp/q65.L5kXne/login
++ cat
++ cat
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/.cargo/bin/factory
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/.local/bin/tmux
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/login/git
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/login/claude
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/login/codex
++ for t in .cargo/bin/factory .local/bin/tmux login/git login/claude login/codex login/gh
++ cat
++ chmod +x /tmp/q65.L5kXne/login/gh
++ chmod +x /tmp/q65.L5kXne/ssh /tmp/q65.L5kXne/profile
++ f=target/debug/factory
++ target/debug/factory machine add one user@host
+added one (user@host)
++ FACTORY_SEAT=seat
++ target/debug/factory machine check
+one  user@host  ready
+  factory  factory 9.2
+  tmux     tmux 9.2
+  git      git 9.2
+  claude   installed, signed in: yes
+  codex    installed, signed in: yes
+  gh       installed, signed in: yes
++ FACTORY_RUN=run
++ target/debug/factory --json machine check one
+{
+  "ok": true,
+  "machines": [
+    {
+      "name": "one",
+      "destination": "user@host",
+      "ok": true,
+      "reachable": true,
+      "state": "ready",
+      "tools": [
+        {
+          "name": "factory",
+          "installed": true,
+          "version": "factory 9.2"
+        },
+        {
+          "name": "tmux",
+          "installed": true,
+          "version": "tmux 9.2"
+        },
+        {
+          "name": "git",
+          "installed": true,
+          "version": "git 9.2"
+        },
+        {
+          "name": "claude",
+          "installed": true,
+          "signed_in": "yes"
+        },
+        {
+          "name": "codex",
+          "installed": true,
+          "signed_in": "yes"
+        },
+        {
+          "name": "gh",
+          "installed": true,
+          "signed_in": "yes"
+        }
+      ]
+    }
+  ]
+}
++ target/debug/factory --run r1 machine check
+one  user@host  ready
+  factory  factory 9.2
+  tmux     tmux 9.2
+  git      git 9.2
+  claude   installed, signed in: yes
+  codex    installed, signed in: yes
+  gh       installed, signed in: yes
++ grep -r fixture-private /tmp/q65.L5kXne/local
++ echo no-marker
+no-marker
++ sed -n '/^## Machines$/,/^## 13/p' docs/DESIGN.md
+## Machines
+
+A person names the machines this factory may reach over SSH; `check` says
+whether each is ready. Nothing else runs on them yet.
+
+`$FACTORY_HOME/machines.json` is
+`{"machines": {"<name>": {"destination": "..."}}}`. `add` and `remove` hold
+`machines.json.lock`. A missing file is an empty list; a file that cannot be
+read or parsed is an error naming it, and is never overwritten.
+
+- `add <name> <destination>`: the name is a safe name and new. A destination is
+  whatever `ssh` accepts (alias, host, `user@host`, `ssh://` address), except:
+  empty, a leading `-`, white space or a control character, or a password
+  before the `@`. No refusal repeats the destination. A stored entry that
+  breaks a rule is listed as refused without it, and is never handed to `ssh`.
+- `remove <name>` also ends the machine's shared connection.
+- `remove` and `check <name>` take only a safe name, even when the file holds
+  another: that entry stays as it is until a person corrects the file, which
+  `check` of every machine says.
+- `list`, `check [name]`: open to agents. `add` and `remove` are for a person:
+  refused when `FACTORY_SEAT` or `FACTORY_RUN` is set (or `--run` given), the
+  same test, with the same limit, as `api --do`.
+- `--json` gives `list` `{"machines": [{name, destination | refused}]}` and
+  `check` `{"ok", "machines": [{name, destination, ok, reachable, state,
+  problem, fix, tools: [{name, installed, version, signed_in, fix}]}],
+  "note"}`. `state` is `ready`, `incomplete`, `unreachable`,
+  `unknown-host-key`, `changed-host-key`, `login-refused`, `not-checkable`, or
+  `refused`.
+- `check` exits 0 when every checked machine is reachable and nothing is
+  missing (also with none), else 1. A sign-in that is `unknown` is not missing.
+
+The program is `FACTORY_SSH_BIN`, else `ssh` from `PATH`; the person's `ssh`
+config still applies. Every call carries `-T -a -x`, `BatchMode=yes`,
+`ConnectTimeout=10`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
+`ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`,
+`RemoteCommand=none`, and server-alive limits, and passes the destination after
+`--`. Standard input is the factory's script, never the person's. Calls share a
+connection (`ControlMaster=auto`, `ControlPersist=300`) through
+`-S $FACTORY_HOME/ssh/<hash of name and destination>`; when that path is too
+long for a socket, holds `${`, or the system has no sockets, they are not
+shared and `check` says so once.
+
+Machines are checked at once. One gets 25 s; then `ssh` is killed, the shared
+connection ended (3 s at most) and its socket removed. `ssh`'s exit 255 is
+read from its error text: changed host key, unknown host key, sign-in refused,
+or unreachable with its first reason line.
+
+The check is one `sh -s` script. It asks in the person's login shell (plain
+`sh` if that shell cannot run it), with `~/.cargo/bin`, `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`, and `/home/linuxbrew/.linuxbrew/bin`
+added to `PATH`, and only its marked lines come back. A sign-in is the exit status of `claude auth status`, `codex
+login status`, or `gh auth status` (0 yes, 1 no, else or without that command
+unknown); everything they print is discarded on the machine. Fix commands are
+printed for the person and never run.
+
+Every gap gets a command. `tmux`, `git`, and `gh` use the first of `brew`,
+`apt-get`, `dnf`, `yum`, `apk`, `pacman`, `zypper`, or `pkg` the check finds,
+with `sudo`, else `doas`, else `su -c` (`brew` takes none); with none of them,
+the command installs Homebrew first. Without `cargo`, the `factory` command
+installs it with rustup first; without `npm`, `codex` uses its own installer.
+The install scripts need `curl` on the machine.
+
+Known limit: a `ProxyJump` host in the person's `ssh` config is reached by a
+second `ssh` that does not inherit these options; its own settings decide
+whether it may ask.
+
+## 13. Invariants
