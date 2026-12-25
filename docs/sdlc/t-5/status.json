@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "Writing the spec",
+  "status": "pass",
+  "next": "plan",
+  "summary": "Spec ready: 15 criteria for factory api; no open questions",
   "artifact": "docs/sdlc/t-5/spec.md",
   "attempts": {
     "triage": 1,
@@ -14,7 +14,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T09:00:32Z",
-    "heartbeat_at": "2026-12-25T09:00:32Z"
+    "heartbeat_at": "2026-12-25T09:00:52Z"
   },
   "findings": [],
   "questions": [],

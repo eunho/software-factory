@@ -1,2 +1,3 @@
 date	phase	decision	why	authority
 2026-12-25	triage	ready-for-agent with recorded assumptions	clear outcome and checks; open points are reversible	factory
+2026-12-25	define	pass to plan with recorded assumptions; /api/artifact stays text, reads stay open to agents	no question needs a person; choices are reversible	factory
