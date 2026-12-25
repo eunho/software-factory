@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "build",
-  "status": "running",
-  "next": "verify",
-  "summary": "investigating a red factory gate (test) at 59723ba",
+  "status": "fail",
+  "next": "define",
+  "summary": "gate test fails under load: a hub test allows 15s for startup, measured up to 16.2s; spec allows no test change",
   "artifact": "docs/sdlc/t-2/build.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,17 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T06:12:06Z",
-    "heartbeat_at": "2026-12-25T06:12:06Z"
+    "heartbeat_at": "2026-12-25T06:26:41Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "b1",
+      "severity": "blocker",
+      "title": "Gate test step fails under load: hub startup exceeds the 15s wait in one test",
+      "evidence": "docs/sdlc/t-2/evidence/hub-startup.txt",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }

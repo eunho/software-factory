@@ -26,3 +26,34 @@ head passes with the variables unset, as the plan recorded before this change.
 
 ## Findings fixed
 None were open.
+
+## Run 2: red factory gate at 59723ba (finding b1, still open)
+The gate failed `test`: `a_person_runs_a_project_from_the_page` panicked with
+"not within 15 seconds: the hub answers". The other tests passed.
+
+Root cause: the test gives a first-run `factory serve` 15s to answer. Startup
+installs the bundled skills and takes 5.4-6.2s alone. While the rest of the
+suite runs it took 9.9s and 16.2s in two measured runs, with the hub alive and
+no error. Timings: `evidence/hub-startup.txt`. Last gate log:
+`evidence/gate-test.log`.
+
+This ticket did not cause it. The factory gate reads its commands from the base
+branch, so clippy did not run in the red gate, and no code differs from base.
+
+Not fixed here: the fix is in `tests/cycle.rs`, and the spec (AC4, "Must stay
+the same") allows no test change. Build routes to `define`.
+
+Recommended change for `define` (factory default):
+- Allow one test-only change in `tests/cycle.rs`: `Hub::start` waits up to 60s
+  for the hub to answer. Keep the 15s limit of `eventually` for every other
+  wait, and keep every assertion.
+- Amend AC4 and "Must stay the same" to permit exactly that.
+
+A new gate run without this change can pass by luck; 3 of 4 full runs on the
+unmodified branch failed.
+
+On this head the new `lint` command still exits 0.
+
+## Follow-ups
+- A first-run `factory serve` installs skills before it listens. Listening
+  first would shorten the wait for a person too.

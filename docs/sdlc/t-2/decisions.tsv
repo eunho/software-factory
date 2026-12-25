@@ -3,3 +3,4 @@ date	phase	decision	why	authority
 2026-12-25	define	Change commands in config.json on the ticket branch	Ticket asks for it; gates and limits unchanged	ticket
 2026-12-25	plan	One slice: edit only commands.lint	One observable change covers AC1-AC4	factory default
 2026-12-25	plan	Run checks without seat FACTORY_* and GIT_* variables	Tests and git archive fail inside a seat environment for unrelated reasons	factory default
+2026-12-25	build	Route to define to permit a longer hub-startup wait in one test	The gate is red from a test timeout under load; the spec allows no test change	factory default
