@@ -11,3 +11,4 @@ date	phase	decision	why	authority
 2026-12-25	verify	Keep v1 through v3 closed and return v4 to Build	User team JSON varies between sibling callers without any legacy instance	AC2 and AC13 after answers 1 and 2
 2026-12-25	build	the factory home drops .., resolving the folder before it; a name without .. is kept	fixes v4 at the source without changing how other homes are spelled	answer 1 (q-0041) and factory default
 2026-12-25	verify	Reopen v4 and return to Build	Linked homes reproduce the same mismatch without legacy records	AC2 and AC13 after answers 1 and 2
+2026-12-25	build	a relative factory home is named without links once it is there; absolute values keep their spelling	fixes v4 and every other home-derived path without changing existing command output	answer 1 (q-0041) and factory default

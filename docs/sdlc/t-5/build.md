@@ -220,3 +220,44 @@ gate: pass
 **Note.** A hub given an absolute home through a link, and a caller that names
 the same home relative to a folder, spell it differently: the first keeps the
 name it was given, the second starts from the folder's real name.
+
+## Rework: finding v4, reopened (run q-0047-r1)
+
+**Cause.** A relative `FACTORY_HOME` can name a link in the caller's folder
+(`records` pointing at one shared home). The earlier fix resolved a link only
+before a `..`, so the home, and every path an answer builds from it, kept the
+spelling of the caller's folder.
+
+**Fix** (5d86473). At the source, as answer 1 asked: `util::factory_home` also
+resolves the links of a relative value once the folder is there. That covers
+the team paths in `/api/projects` and any other path taken from the home, such
+as one in an error message. An absolute value, the default included, keeps its
+spelling, and a folder that is not there yet is left by its name. Verify
+suggested resolving the manifest path in the team listing instead; that would
+also change what `specs list` prints for an absolute home behind a link.
+
+**Test**, failing before the fix:
+`api_reads_name_a_users_team_file_alike_from_every_folder` (`tests/cycle.rs`)
+now also names the home through a link in each caller's folder.
+
+**Proof** on 5d86473:
+
+```
+$ python3 -u docs/sdlc/t-5/evidence/q-0046/links.py
+AC13 identical environment and arguments, child == sibling True
+AC2 hub == child True
+AC13 root == child True
+$ python3 -u docs/sdlc/t-5/evidence/q-0044/projects.py    # AC13 and AC2 True
+$ python3 -u docs/sdlc/t-5/evidence/q-0040/manifest.py    # AC13 and AC2 True
+$ python3 docs/sdlc/t-5/evidence/q-0038/team.py           # AC13 and AC2 True
+$ python3 docs/sdlc/t-5/evidence/probe.py                 # AC13 and AC2 True
+$ cargo run -q --locked -- specs preview sdlc-factory     # exit 0, scratch homes
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+**Not covered.** A hub and a caller given different values of `FACTORY_HOME`,
+one of them an absolute name through a link, can still spell the same file two
+ways.
