@@ -1,6 +1,7 @@
 use crate::actions;
 use crate::checks;
 use crate::hub::{self, HubOptions};
+use crate::machines;
 use crate::queue::{self, NewQueueItem};
 use crate::runs;
 use crate::sdlc;
@@ -179,6 +180,11 @@ pub enum Commands {
         #[arg(long)]
         print: bool,
     },
+    /// Name other machines and check them over SSH
+    Machine {
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
     /// Run the read-only hub and the ticket dispatcher loop
     Serve {
         #[arg(long)]
@@ -353,6 +359,22 @@ pub enum TicketCommand {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum MachineCommand {
+    /// Name a machine by its `ssh` destination (for a person)
+    Add {
+        #[arg(allow_hyphen_values = true)]
+        name: String,
+        // Taken whatever it starts with, so the factory's own rule refuses it.
+        #[arg(allow_hyphen_values = true)]
+        destination: String,
+    },
+    /// List the machines
+    List,
+    /// Forget a machine (for a person)
+    Remove { name: String },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum DaemonCommand {
     Start,
     Stop,
@@ -380,6 +402,7 @@ fn auto_install_enabled(command: &Commands) -> bool {
             | Commands::Up { dry_run: true, .. }
             | Commands::Heartbeat { .. }
             | Commands::Scrub
+            | Commands::Machine { .. }
             | Commands::Update { .. }
             | Commands::Daemon {
                 command: DaemonCommand::Stop | DaemonCommand::Status
@@ -1185,6 +1208,35 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
         },
         Commands::Events { lines, follow } => run_events(&paths, lines, follow, json),
+        Commands::Machine { command } => match command {
+            MachineCommand::Add { name, destination } => {
+                machines::add(&paths, &name, &destination)?;
+                if json {
+                    output_json(&json!({"added": name, "destination": destination}))?;
+                } else {
+                    println!("added {name} ({destination})");
+                }
+                Ok(0)
+            }
+            MachineCommand::List => {
+                let list = machines::list(&paths)?;
+                if json {
+                    output_json(&json!({"machines": list}))?;
+                } else {
+                    print!("{}", machines::render_list(&list));
+                }
+                Ok(0)
+            }
+            MachineCommand::Remove { name } => {
+                machines::remove(&paths, &name)?;
+                if json {
+                    output_json(&json!({"removed": name}))?;
+                } else {
+                    println!("removed {name}");
+                }
+                Ok(0)
+            }
+        },
         Commands::Update { project } => {
             println!("{}", crate::update::run(&paths, project.as_deref())?);
             Ok(0)

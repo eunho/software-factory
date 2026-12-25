@@ -1,0 +1,196 @@
+//! `factory machine`, through the built binary. `ssh` is always a stand-in;
+//! no test touches the network.
+
+#[path = "support/clean_env.rs"]
+mod clean_env;
+
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+struct Sandbox {
+    root: PathBuf,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        // Short: the sockets live under the home, and their paths are limited.
+        let root = PathBuf::from("/tmp").join(format!("fm-{tag}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        Self { root }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+
+    fn list_file(&self) -> PathBuf {
+        self.home().join("machines.json")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
+        command
+            .args(args)
+            .current_dir(&self.root)
+            .env("HOME", self.root.join("user"))
+            .env("FACTORY_HOME", self.home())
+            .env("FACTORY_SSH_BIN", self.root.join("ssh"))
+            .env_remove("FACTORY_SEAT")
+            .env_remove("FACTORY_RUN");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let output = self.run(args);
+        assert!(output.status.success(), "{args:?}: {}", text(&output));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    /// Exit 1, one line, and the list unchanged.
+    fn refused(&self, args: &[&str]) -> String {
+        let before = fs::read(self.list_file()).ok();
+        let output = self.run(args);
+        let said = text(&output);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {said}");
+        assert_eq!(said.trim_end().lines().count(), 1, "{args:?}: {said}");
+        assert_eq!(fs::read(self.list_file()).ok(), before, "{args:?}");
+        said
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn machine_list_add_and_remove() {
+    let sandbox = Sandbox::new("list");
+    assert!(sandbox.ok(&["machine", "list"]).contains("no machines"));
+    sandbox.ok(&["machine", "add", "zed", "me@zed.example"]);
+    sandbox.ok(&["machine", "add", "abe", "abe-alias"]);
+    let listed = sandbox.ok(&["machine", "list"]);
+    assert!(listed.find("abe-alias").unwrap() < listed.find("me@zed.example").unwrap());
+    let json: Value = serde_json::from_str(&sandbox.ok(&["machine", "list", "--json"])).unwrap();
+    assert_eq!(json["machines"][0]["name"], "abe");
+    assert_eq!(json["machines"][1]["destination"], "me@zed.example");
+    sandbox.ok(&["machine", "remove", "abe"]);
+    assert!(!sandbox.ok(&["machine", "list"]).contains("abe"));
+}
+
+#[test]
+fn machine_refusals_change_nothing() {
+    let sandbox = Sandbox::new("refuse");
+    sandbox.ok(&["machine", "add", "one", "one.example"]);
+    for name in ["Bad", "a b", "-x", "a/b", ""] {
+        sandbox.refused(&["machine", "add", name, "h"]);
+    }
+    sandbox.refused(&["machine", "add", "one", "other.example"]);
+    sandbox.refused(&["machine", "remove", "two"]);
+    for destination in ["", "-oProxyCommand=x", "-x", "a b", "a\tb", "a\nb", "a\u{7}b"] {
+        sandbox.refused(&["machine", "add", "two", destination]);
+    }
+    for destination in [
+        "me:hunter2@host",
+        "ssh://me:hunter2@host:22",
+        "ssh://me%3Ahunter2@host",
+        "me:hun@ter2@host",
+    ] {
+        let said = sandbox.refused(&["machine", "add", "two", destination]);
+        assert!(!said.contains("hunter2") && !said.contains("ter2"), "{said}");
+        // Swapped arguments do not print it either.
+        let said = sandbox.refused(&["machine", "add", destination, "two"]);
+        assert!(!said.contains("hunter2") && !said.contains("ter2"), "{said}");
+    }
+    sandbox.ok(&["machine", "add", "uri", "ssh://me@host:2222"]);
+}
+
+#[test]
+fn machine_agents_read_but_do_not_change() {
+    let sandbox = Sandbox::new("agent");
+    sandbox.ok(&["machine", "add", "one", "one.example"]);
+    let before = fs::read(sandbox.list_file()).unwrap();
+    for variable in ["FACTORY_SEAT", "FACTORY_RUN"] {
+        for args in [["add", "two", "h"].as_slice(), &["remove", "one"]] {
+            let mut command = sandbox.command(&["machine"]);
+            let output = command.args(args).env(variable, "x").output().unwrap();
+            assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+        }
+        let output = sandbox
+            .command(&["machine", "list"])
+            .env(variable, "x")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+    }
+    sandbox.refused(&["--run", "r1", "machine", "add", "two", "h"]);
+    sandbox.refused(&["--run", "r1", "machine", "remove", "one"]);
+    assert_eq!(fs::read(sandbox.list_file()).unwrap(), before);
+}
+
+#[test]
+fn machine_file_survives_two_writers_and_is_never_overwritten_when_broken() {
+    let sandbox = Sandbox::new("file");
+    let writers: Vec<_> = (0..8)
+        .map(|n| {
+            let name = format!("m{n}");
+            sandbox
+                .command(&["machine", "add", &name, "h"])
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut writer in writers {
+        assert!(writer.wait().unwrap().success());
+    }
+    let json: Value = serde_json::from_str(&sandbox.ok(&["machine", "list", "--json"])).unwrap();
+    assert_eq!(json["machines"].as_array().unwrap().len(), 8);
+
+    for broken in ["not json", "{\"machines\": \"me:hunter2@host\"}", "{\"x\":1}"] {
+        fs::write(sandbox.list_file(), broken).unwrap();
+        for args in [
+            ["machine", "list"].as_slice(),
+            &["machine", "add", "a", "h"],
+            &["machine", "remove", "m1"],
+        ] {
+            let said = sandbox.refused(args);
+            assert!(said.contains("machines.json"), "{said}");
+            assert!(!said.contains("hunter2"), "{said}");
+        }
+    }
+}
+
+#[test]
+fn machine_entries_edited_by_hand_are_held_to_the_rules() {
+    let sandbox = Sandbox::new("hand");
+    fs::create_dir_all(sandbox.home()).unwrap();
+    fs::write(
+        sandbox.list_file(),
+        r#"{"machines":{"bad":{"destination":"me:hunter2@host"}}}"#,
+    )
+    .unwrap();
+    for args in [["machine", "list"].as_slice(), &["machine", "list", "--json"]] {
+        let listed = sandbox.ok(args);
+        assert!(listed.contains("bad") && listed.contains("refused"), "{listed}");
+        assert!(!listed.contains("hunter2"), "{listed}");
+    }
+}
