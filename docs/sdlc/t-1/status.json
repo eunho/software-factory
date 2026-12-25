@@ -1,21 +1,22 @@
 {
   "ticket": "t-1",
-  "phase": "define",
-  "status": "pass",
-  "next": "plan",
-  "summary": "Spec ready: 5 acceptance criteria, no open questions",
-  "artifact": "docs/sdlc/t-1/spec.md",
+  "phase": "plan",
+  "status": "running",
+  "next": "build",
+  "summary": "Planning T-1",
+  "artifact": "docs/sdlc/t-1/plan.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0002-r1",
+    "id": "q-0003-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "host": "mp.local",
-    "started_at": "2026-12-25T04:34:31Z",
-    "heartbeat_at": "2026-12-25T04:34:53Z"
+    "started_at": "2026-12-25T04:35:20Z",
+    "heartbeat_at": "2026-12-25T04:35:20Z"
   },
   "findings": [],
   "questions": [],
