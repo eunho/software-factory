@@ -1,9 +1,9 @@
 {
   "ticket": "t-1",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1-AC5",
+  "status": "pass",
+  "next": "review",
+  "summary": "5 criteria passed, 171 tests passed, 6 CLI comparisons matched",
   "artifact": "docs/sdlc/t-1/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "model": "gpt-6",
     "host": "mp.local",
     "started_at": "2026-12-25T04:49:32Z",
-    "heartbeat_at": "2026-12-25T04:49:32Z"
+    "heartbeat_at": "2026-12-25T04:52:01Z"
   },
   "findings": [],
   "questions": [],

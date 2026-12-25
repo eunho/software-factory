@@ -1,0 +1,2 @@
+$ git diff --exit-code a0f06ae ab300fd -- Cargo.toml Cargo.lock build.rs docs/DESIGN.md docs/sdlc/config.json skills specs tests
+exit 0
