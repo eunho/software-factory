@@ -1,11 +1,13 @@
 {
   "ticket": "t-8",
   "phase": "triage",
-  "status": "running",
-  "next": "triage",
-  "summary": "Triage in progress",
+  "status": "pass",
+  "next": "define",
+  "summary": "Ready for an agent: enhancement, no blockers",
   "artifact": "docs/sdlc/t-8/ticket.md",
-  "attempts": { "triage": 1 },
+  "attempts": {
+    "triage": 1
+  },
   "run": {
     "id": "q-0057-r1",
     "agent": "claude-code",
