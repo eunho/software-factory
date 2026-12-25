@@ -1,7 +1,7 @@
 {
   "ticket": "t-5",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
   "summary": "AC2 and AC13 fail on user team paths in /api/projects. v1 through v3 confirmed closed.",
   "artifact": "docs/sdlc/t-5/verify.md",
@@ -9,15 +9,15 @@
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1
   },
   "run": {
-    "id": "q-0044-r1",
-    "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-25T15:07:40Z",
-    "heartbeat_at": "2026-12-25T15:10:02Z"
+    "id": "q-0045-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T15:10:50Z",
+    "heartbeat_at": "2026-12-25T15:10:50Z"
   },
   "findings": [
     {
