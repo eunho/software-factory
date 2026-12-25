@@ -1,35 +1,37 @@
-# T-5 independent verification, attempt 3
+# T-5 independent verification · q-0044-r1
 
-**Fail. AC2 and AC13 fail for a named user team installed under a relative factory home.** Return to Build for v3, subject to the factory attempt cap. Judged `e239ef4b4fdcedc72dcf3ec67d080f138f81c5ef` against `ed39fc5`. No answers were supplied. Only T-5 verification artifacts changed.
+**Fail — return to Build for v4.** Judged `af06a43f9a4cdc3ba7497f2d48d717002eae8e68` against `ed39fc5`. Answer 2 resets Verify to attempt 1. Answer 1 excludes old records with relative team references from AC2 and AC13. The failure below requires no instance record.
 
-## v3 · major · open · Relative team manifests lose all roles
+## v4 · major · open · User team paths in /api/projects depend on the caller's directory
 
-Run `python3 -u docs/sdlc/t-5/evidence/q-0040/manifest.py` after building the debug binary. The [probe](evidence/q-0040/manifest.py) uses an isolated home and a copy of the bundled team. It creates the record with the real command `FACTORY_HOME=records factory up own --name demo --no-daemon`. The [first run](evidence/q-0040/manifest.log) and [repeat with control](evidence/q-0040/control.log) both report False for both comparisons. Exit 0 indicates probe completion.
+Run `python3 -u docs/sdlc/t-5/evidence/q-0044/projects.py` after `cargo build --locked`. The [probe](evidence/q-0044/projects.py) installs a copy of the starter team as own under a scratch home. The [responses](evidence/q-0044/projects.log) show HTTP 200 and CLI exit 0. Probe exit 0 means it completed. Both equality checks print False.
 
-- AC2. From the launch directory, with the same absolute home, GET /api/agents returns eight roles. The CLI exits 0 with a project error naming missing /records/specs/factories/own/factory.yaml.
-- AC13. With the same records, the CLI finds eight roles from the launch directory using records and none from its child using ../records. Changing only the stored spec_ref to its absolute path restores eight identical roles in all three calls.
-- The named user lookup stores the relative user_file at src/specs.rs:361 and src/supervise.rs:864. On read, src/team.rs:156 passes it to src/specs.rs:330, which joins it to the process directory. The CLI changes that directory to / for an absolute home at src/cli.rs:472. Resolve named team references against a stable factory location when recording them and handle existing relative user-team records consistently. Test a real launch with a relative home, then compare hub and CLI from different directories.
+- AC2. The hub reports `<scratch>/records/specs/factories/own/factory.yaml`. From child with FACTORY_HOME=../records the CLI reports `<scratch>/child/../records/specs/factories/own/factory.yaml`.
+- AC13. Keeping the arguments and environment identical and changing only the working directory to sibling replaces child with sibling in the JSON. A consumer comparing team paths sees different identifiers for the same file.
+- All five paths pass samefile. The absolute-home control matches the hub. Resolving just teams[].path makes every response identical.
 
-**v1 and v2 remain closed.** The [replays](evidence/q-0040/ac1-13.log) show equality for the bundled-name collision and the relative agent reference with all eight roles. v3 affects the team manifest itself before any member lookup.
+At src/util.rs:74 making the home absolute retains parent components. src/specs.rs:964,972 prints that spelling in the team list returned by src/hub.rs:1061. Give existing user manifests a stable path in the shared listing, respecting symlinks and preserving reads of absent homes. Add a hub comparison with a user team and two sibling callers using ../records.
 
-## Proofs
+**v1, v2 and v3 stay closed.** The [runtime log](evidence/q-0044/ac1-13.log) replays probe.py, q-0038/team.py and q-0040/manifest.py. The name collision and relative agent comparisons match. With a relative home, real up stores an absolute team path and all callers and the hub return eight roles. Scratch prefixes and machine names are masked.
 
-The [runtime log](evidence/q-0040/ac1-13.log) records the commands for both prior probes. Only the first probe's startup polling window was extended. The [suite log](evidence/q-0040/ac15.log) records commands, outputs and exits for the tests below, including real loopback HTTP comparisons with tmux present.
+## Criterion evidence
 
-| Criterion | Verdict | Evidence |
+The [suite log](evidence/q-0044/ac15.log) records the configured commands and named tests below. The runtime and [documentation](evidence/q-0044/ac14.log) logs include command lines and exits.
+
+| Criterion | Verdict | Proof |
 | --- | --- | --- |
 | AC1 | Pass | Runtime log shows offline board before and after adding demo. |
-| AC2 | Fail | api_reads_answer_as_the_hub_does compares ten paths and queries. The additional user team case fails under v3. |
-| AC3 | Pass | Same cycle test compares artifact bytes including an unterminated final line. |
-| AC4 | Pass | Runtime log and api_reads_refuse_as_the_hub_does cover excluded paths and missing or repeated parameters. Cycle reads compare four missing records and exit codes. |
-| AC5 | Pass | api_actions_do_what_the_page_does compares ticket creation, cancellation, answers, pause and resume with HTTP, including stored state and absence of a CLI page key. |
-| AC6 | Pass | Same test checks late cancellation and unknown project errors and unchanged state. CLI flow covers incomplete input. |
-| AC7 | Pass | Unknown action exits 1 with not found and leaves the scratch home empty. |
-| AC8 | Pass | Runtime log shows 262145 bytes refused unchanged and 262144 accepted. src/cli.rs uses take with the shared MAX_BODY plus one. |
-| AC9 | Pass | Runtime log and api_actions_are_for_a_person check reads and refusals under seat, run and --run including conflicts. |
-| AC10 | Pass | Runtime probe compares pause response and persisted flag with and without both ambient variables. |
-| AC11 | Pass | Whole stdout parses. the_factory_updates_itself_and_goes_back_when_it_must receives the response before releasing the worker. |
-| AC12 | Pass | Empty offline home and api_reads_work_with_no_hub_and_leave_nothing cover skills, key and hub pid. |
-| AC13 | Fail | v3 changes the result when the caller moves to a child directory. |
-| AC14 | Pass | [CLI help, design sections 11 and 12 and successful specs preview](evidence/q-0040/ac14.log). |
-| AC15 | Pass | Configured lint and cargo test --locked exited 0 with 109 library, 11 CLI and 68 cycle tests passing. |
+| AC2 | Fail | api_reads_answer_as_the_hub_does covers ten paths and queries. The user team case above fails. |
+| AC3 | Pass | Same test compares raw artifact bytes with no final newline. |
+| AC4 | Pass | Runtime log and api_reads_refuse_as_the_hub_does cover excluded paths and parameter errors. Cycle reads compare four missing records with HTTP. |
+| AC5 | Pass | api_actions_do_what_the_page_does compares HTTP and CLI results and records for add-ticket, ticket, answer and pause/resume. No CLI page key appears. |
+| AC6 | Pass | Same test compares stale cancellation and unknown project refusals and preserved records. api_actions_refuse_what_the_page_would covers incomplete input. |
+| AC7 | Pass | Runtime log shows unknown action, exit 1, not found and empty home. |
+| AC8 | Pass | Runtime log shows 262145 refused unchanged and 262144 accepted. cli::api_do bounds stdin at shared MAX_BODY plus one. |
+| AC9 | Pass | Runtime log and api_actions_are_for_a_person cover seat, run, conflicting --run, blank values and allowed reads. |
+| AC10 | Pass | Runtime probe compares pause response and persisted state with and without both ambient variables. |
+| AC11 | Pass | Full stdout parses. the_factory_updates_itself_and_goes_back_when_it_must reads one JSON answer before releasing the update worker. |
+| AC12 | Pass | Empty offline home and api_reads_work_with_no_hub_and_leave_nothing check skills, page key and hub pid. |
+| AC13 | Fail | Sibling comparison above isolates the working directory. |
+| AC14 | Pass | Documentation log shows help, DESIGN sections 11 and 12, legacy limit and specs preview. |
+| AC15 | Pass | Configured lint and cargo test --locked exited 0 with 109 library, 11 CLI and 69 cycle tests passing. tmux 3.8a was present. |
