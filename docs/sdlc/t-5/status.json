@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "T-5 verification attempt 3",
+  "status": "fail",
+  "next": "build",
+  "summary": "T-5 verify failed AC2 and AC13 with one open major finding v3",
   "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-25T09:56:32Z",
-    "heartbeat_at": "2026-12-25T09:56:32Z"
+    "heartbeat_at": "2026-12-25T10:00:49Z"
   },
   "findings": [
     {
@@ -33,6 +33,13 @@
       "title": "Relative agent paths change the roles returned by /api/agents",
       "evidence": "docs/sdlc/t-5/evidence/q-0038/control.log",
       "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Relative team manifests lose all roles across callers",
+      "evidence": "docs/sdlc/t-5/evidence/q-0040/control.log",
+      "open": true
     }
   ],
   "questions": [],
