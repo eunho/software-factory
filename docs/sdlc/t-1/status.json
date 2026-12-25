@@ -1,9 +1,9 @@
 {
   "ticket": "t-1",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review in progress",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes passed, 171 tests passed, zero findings",
   "artifact": "docs/sdlc/t-1/review.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "model": "gpt-6",
     "host": "mp.local",
     "started_at": "2026-12-25T04:52:49Z",
-    "heartbeat_at": "2026-12-25T04:52:49Z"
+    "heartbeat_at": "2026-12-25T04:54:50Z"
   },
   "findings": [],
   "questions": [],
