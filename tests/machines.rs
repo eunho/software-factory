@@ -285,3 +285,37 @@ echo '@factory@ end'
     sandbox.refused(&["machine", "check", "nowhere"]);
     assert!(sandbox.ok(&["--help"]).contains("machine"));
 }
+
+#[cfg(unix)]
+#[test]
+fn machine_unsafe_stored_names_are_refused_and_left_for_the_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let sandbox = Sandbox::new("stored");
+    let ssh = sandbox.root.join("ssh");
+    let calls = sandbox.root.join("calls");
+    let body = format!("#!/bin/sh\necho \"$*\" >>'{}'\n", calls.display());
+    fs::write(&ssh, body).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(sandbox.home()).unwrap();
+    for name in ["-bad", "Bad", "a\nb"] {
+        let file = serde_json::json!({"machines": {name: {"destination": "example"}}});
+        fs::write(sandbox.list_file(), file.to_string()).unwrap();
+        for verb in ["check", "remove"] {
+            sandbox.refused(&["machine", verb, name]);
+            let before = fs::read(sandbox.list_file()).unwrap();
+            let output = sandbox.run(&["machine", verb, name, "--json"]);
+            assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+            let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(said["error"].is_string(), "{said}");
+            assert_eq!(fs::read(sandbox.list_file()).unwrap(), before);
+        }
+        // The check of every machine sends the person to the file, since
+        // `remove` does not take such a name.
+        let output = sandbox.run(&["machine", "check"]);
+        let said = text(&output);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(said.contains("machines.json"), "{said}");
+        assert!(!said.contains("factory machine remove"), "{said}");
+    }
+    assert!(!calls.exists(), "{:?}", fs::read_to_string(&calls));
+}

@@ -1571,6 +1571,9 @@ read or parsed is an error naming it, and is never overwritten.
   before the `@`. No refusal repeats the destination. A stored entry that
   breaks a rule is listed as refused without it, and is never handed to `ssh`.
 - `remove <name>` also ends the machine's shared connection.
+- `remove` and `check <name>` take only a safe name, even when the file holds
+  another: that entry stays as it is until a person corrects the file, which
+  `check` of every machine says.
 - `list`, `check [name]`: open to agents. `add` and `remove` are for a person:
   refused when `FACTORY_SEAT` or `FACTORY_RUN` is set (or `--run` given), the
   same test, with the same limit, as `api --do`.

@@ -178,16 +178,28 @@ pub fn add(paths: &FactoryPaths, name: &str, destination: &str) -> Result<()> {
     })
 }
 
-fn unknown(name: &str) -> anyhow::Error {
-    if util::is_safe_name(name) {
-        anyhow::anyhow!("no machine '{name}'")
-    } else {
-        anyhow::anyhow!("no machine by that name")
+/// A name a person gives for a stored machine. It is held to the rule before the
+/// list is searched, so a key typed into the file by hand is neither checked nor
+/// removed by it.
+fn safe(paths: &FactoryPaths, name: &str) -> Result<()> {
+    // Not echoed: it may hold anything, a line break included.
+    if !util::is_safe_name(name) {
+        bail!(
+            "a machine name holds lower-case letters, digits, and inner dashes only; \
+             correct any other in {}",
+            list_file(paths).display()
+        );
     }
+    Ok(())
+}
+
+fn unknown(name: &str) -> anyhow::Error {
+    anyhow::anyhow!("no machine '{name}'")
 }
 
 pub fn remove(paths: &FactoryPaths, name: &str) -> Result<()> {
     let entry = change(paths, |file| {
+        safe(paths, name)?;
         file.machines.remove(name).ok_or_else(|| unknown(name))
     })?;
     if valid_destination(&entry.destination).is_ok() {
@@ -731,10 +743,15 @@ fn check_one(
     };
     let Some(destination) = &machine.destination else {
         let reason = machine.refused.as_deref().unwrap_or_default();
-        let fix = format!(
-            "run `factory machine remove {}`, then add it again",
-            util::shell_quote(&machine.name)
-        );
+        // `remove` takes only a safe name.
+        let fix = if util::is_safe_name(&machine.name) {
+            format!(
+                "run `factory machine remove {}`, then add it again",
+                machine.name
+            )
+        } else {
+            format!("correct its name in {}", list_file(paths).display())
+        };
         failed(
             &mut report,
             "refused",
@@ -789,6 +806,9 @@ fn check_one(
 }
 
 fn check_with(paths: &FactoryPaths, ssh: &Ssh, only: Option<&str>) -> Result<CheckReport> {
+    if let Some(name) = only {
+        safe(paths, name)?;
+    }
     let mut machines = list(paths)?;
     if let Some(name) = only {
         machines.retain(|machine| machine.name == name);
