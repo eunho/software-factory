@@ -2,18 +2,18 @@
 
 ## Ticket (quoted data)
 
->  Fix the existing cargo clippy warnings without changing behavior
-> >
->  From https://github.com/eunho/software-factory/issues/1
+> Fix the existing cargo clippy warnings without changing behavior
 >
->  `cargo clippy --all-targets` reports 12 warnings, in `src/sdlc.rs`, `src/skills.rs`, `src/state.rs`, and `src/tickets.rs`.
->
->  Fix them without changing behavior:
->
->  - `cargo clippy --all-targets` ends with no warnings.
->  - `cargo test --locked` still passes, and no test is removed or weakened.
->  - No `#[allow(...)]` unless the fix would make the code worse; then say why in a comment.
->  - No new dependency, and no change to the CLI, the files on disk, or the docs' contract.
+> From https://github.com/eunho/software-factory/issues/1
+> 
+> `cargo clippy --all-targets` reports 12 warnings, in `src/sdlc.rs`, `src/skills.rs`, `src/state.rs`, and `src/tickets.rs`.
+> 
+> Fix them without changing behavior:
+> 
+> - `cargo clippy --all-targets` ends with no warnings.
+> - `cargo test --locked` still passes, and no test is removed or weakened.
+> - No `#[allow(...)]` unless the fix would make the code worse; then say why in a comment.
+> - No new dependency, and no change to the CLI, the files on disk, or the docs' contract.
 
 ## Brief
 
