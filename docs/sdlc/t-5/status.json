@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "T-5 verification in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "T-5 verification failed AC2 and AC13, one open major v2",
   "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0038-r1",
     "agent": "codex",
     "started_at": "2026-12-25T09:41:49Z",
-    "heartbeat_at": "2026-12-25T09:41:49Z"
+    "heartbeat_at": "2026-12-25T09:46:05Z"
   },
   "findings": [
     {
@@ -25,6 +25,13 @@
       "title": "Team lookup breaks hub parity and directory independence",
       "evidence": "docs/sdlc/t-5/evidence/ac2-13.log",
       "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Relative agent paths change the roles returned by /api/agents",
+      "evidence": "docs/sdlc/t-5/evidence/q-0038/control.log",
+      "open": true
     }
   ],
   "questions": [],

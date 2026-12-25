@@ -4,3 +4,4 @@ date	phase	decision	why	authority
 2026-12-25	plan	reads run with current directory / when FACTORY_HOME is absolute; actions keep the caller's	a spec name that exists in the current directory is read as a path; AC13 covers reads	factory default
 2026-12-25	verify	Return to build for v1	Same team lookup breaks AC2 and AC13 in scratch runs	spec.md AC2 and AC13
 2026-12-25	build	builtin:<name> is always a team name; a name or path a person gives is read as before	fixes v1 in the shared loader without changing how up reads a path	factory default
+2026-12-25	verify	Keep v1 closed and return to Build for v2	Relative agent paths independently break read parity and directory independence	spec.md AC2 and AC13
