@@ -1,10 +1,10 @@
 {
   "ticket": "t-2",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Spec now allows one test-only change: a longer hub startup wait in Hub::start (finding b1, open until build fixes it)",
-  "artifact": "docs/sdlc/t-2/spec.md",
+  "status": "pass",
+  "next": "build",
+  "summary": "Plan adds slice 2: Hub::start waits 60s for the hub (fixes b1); slice 1 is already built",
+  "artifact": "docs/sdlc/t-2/plan.md",
   "attempts": {
     "triage": 1,
     "define": 2,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T06:28:16Z",
-    "heartbeat_at": "2026-12-25T06:28:16Z"
+    "heartbeat_at": "2026-12-25T06:28:18Z"
   },
   "findings": [
     {
