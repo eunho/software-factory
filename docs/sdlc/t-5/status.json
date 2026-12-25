@@ -1,9 +1,9 @@
 {
   "ticket": "t-5",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "T-5 build: fixing v1",
+  "status": "pass",
+  "next": "verify",
+  "summary": "T-5 build: v1 fixed, gate passed",
   "artifact": "docs/sdlc/t-5/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T09:18:51Z",
-    "heartbeat_at": "2026-12-25T09:18:51Z"
+    "heartbeat_at": "2026-12-25T09:38:51Z"
   },
   "findings": [
     {
@@ -25,7 +25,7 @@
       "severity": "major",
       "title": "Team lookup breaks hub parity and directory independence",
       "evidence": "docs/sdlc/t-5/evidence/ac2-13.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

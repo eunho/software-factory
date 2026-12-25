@@ -1,6 +1,6 @@
 # T-5 build
 
-All three slices of `plan.md` are built. No findings were open.
+All three slices of `plan.md` are built. Verify's finding v1 is fixed (below).
 
 ## Slices
 
@@ -48,3 +48,47 @@ gate: pass
 In a fresh worktree, four committed files under `docs/sdlc/t-1/` show as
 modified: the `factory scrub` clean filter rewrites paths that were committed
 unscrubbed. They were left unstaged.
+
+## Rework: finding v1 (run q-0037-r1)
+
+**Cause.** `load_factory_spec` reads a bare name as a file when one of that name
+is in the current directory. The reads passed it team names that are not user
+input: the bundled names for `/api/projects`, and each instance's recorded
+`builtin:<name>`, stripped of its prefix, for `/api/agents`. The command hid
+this only for an absolute `FACTORY_HOME`, by changing directory, so it differed
+from a hub started beside such a file.
+
+**Fix** (dc936b7). `builtin:<name>` is always a team name (user spec of that
+name, else the bundled one), never a file. The listed bundled teams and the
+recorded team are passed in that form. A bare name or path given by a person is
+read as before. The command still changes directory for an absolute home, so a
+relative path written in a user's team spec is not read from the caller's.
+
+**Same cause, one action.** `--do project` with `to: start` passed the recorded
+team the same way and failed beside such a file. The same fix covers it.
+
+**Tests**, failing before the fix:
+
+- `api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name`
+  (`tests/cycle.rs`): a real hub started beside the file; the command with an
+  absolute home, a relative home, and a relative home from a sibling folder.
+- `api_reads_do_not_depend_on_the_directory` (`tests/cli_flow.rs`): now also a
+  relative home.
+- `api_starts_a_project_beside_a_file_named_like_its_team` (`tests/cycle.rs`).
+
+**Proof** on dc936b7:
+
+```
+$ python3 docs/sdlc/t-5/evidence/probe.py
+AC13 relative equal True
+AC2 absolute equal True
+$ factory specs preview sdlc-factory      # exit 0, scratch homes
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+**Follow-up (not part of this ticket).** A team name a person types, to `up` or
+in an `add-project` body (or left out there), is still read as a file when one
+of that name is where the process runs. That is the existing rule for `up`.
