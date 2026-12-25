@@ -1,10 +1,10 @@
 {
   "ticket": "t-5",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "T-5 verification in progress",
-  "artifact": "docs/sdlc/t-5/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "T-5 verify failed AC2 and AC13 with one major finding v1",
+  "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,9 +16,17 @@
     "id": "q-0036-r1",
     "agent": "codex",
     "started_at": "2026-12-25T09:12:22Z",
-    "heartbeat_at": "2026-12-25T09:12:22Z"
+    "heartbeat_at": "2026-12-25T09:18:29Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Team lookup breaks hub parity and directory independence",
+      "evidence": "docs/sdlc/t-5/evidence/ac2-13.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
