@@ -70,8 +70,9 @@ pub fn git_config(paths: &FactoryPaths) -> Result<PathBuf> {
         let file = quoted(&file.display().to_string());
         text.push_str(&format!("[include]\n\tpath = {file}\n"));
     }
+    // `required` also asks for a way back, or no checkout works.
     text.push_str(&format!(
-        "[core]\n\tattributesFile = {}\n[filter \"factory-private\"]\n\tclean = {}\n\trequired = true\n",
+        "[core]\n\tattributesFile = {}\n[filter \"factory-private\"]\n\tclean = {}\n\tsmudge = cat\n\trequired = true\n",
         quoted(&attributes.display().to_string()),
         quoted(&format!("{} scrub", shell_quote(&program.display().to_string()))),
     ));

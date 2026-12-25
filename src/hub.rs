@@ -294,6 +294,9 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
             ) {
                 Ok(result) => {
                     if result.action == "gate-pending" {
+                        if crate::update::holding(paths) {
+                            continue;
+                        }
                         if let Some(head) = result.queue_item.as_deref() {
                             let job = format!("{}@{}", result.ticket, &head[..head.len().min(12)]);
                             // Earlier tries that could not run count against
@@ -516,6 +519,21 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
             let due = Instant::now() + crate::issues::EVERY;
             while Instant::now() < due
                 && !crate::issues::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
+    // The factory's own repository, when it is a project that updates this.
+    {
+        let paths = paths.clone();
+        thread::spawn(move || loop {
+            if let Err(error) = crate::update::look(&paths) {
+                eprintln!("hub update error: {error:#}");
+            }
+            let due = Instant::now() + crate::update::EVERY;
+            while Instant::now() < due
+                && !crate::update::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
             {
                 thread::sleep(Duration::from_millis(250));
             }

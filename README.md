@@ -275,6 +275,7 @@ The factory is built so a person mostly does not need to be there.
 | `factory init [path]` | write `docs/sdlc/config.json` |
 | `factory queue create\|list\|show\|claim\|complete\|block\|handoff\|transitions` | durable queue |
 | `factory open` | open the dashboard in a browser with its buttons unlocked |
+| `factory update` | build and switch to what was merged in the factory's own repository |
 | `factory serve [--once]` | hub and dispatcher loop |
 | `factory daemon start\|stop\|status` | background hub |
 | `factory events [-n N] [--follow]` | event stream |
@@ -423,6 +424,7 @@ src/                     Rust package modules
 src/dashboard.rs         work, ticket, and terminal data for the page
 src/actions.rs           what the page's buttons do, and the key that guards them
 src/team.rs              harness, model, and effort per role
+src/update.rs            the factory updates itself from its own repository
 src/private.rs           keeps this computer out of pushed notes
 src/issues.rs            GitHub issues labelled `factory`
 src/projects.rs          adding a repository, pause, start

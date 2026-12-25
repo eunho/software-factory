@@ -187,6 +187,12 @@ pub enum Commands {
         #[arg(long)]
         once: bool,
     },
+    /// Build and switch to what was merged in the factory's own repository
+    Update {
+        /// The project to update from (default: the one that is the factory's source)
+        #[arg(long)]
+        project: Option<String>,
+    },
     /// Background hub lifecycle
     Daemon {
         #[command(subcommand)]
@@ -363,6 +369,7 @@ fn auto_install_enabled(command: &Commands) -> bool {
             | Commands::Up { dry_run: true, .. }
             | Commands::Heartbeat { .. }
             | Commands::Scrub
+            | Commands::Update { .. }
             | Commands::Daemon {
                 command: DaemonCommand::Stop | DaemonCommand::Status
             }
@@ -1097,6 +1104,10 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
         },
         Commands::Events { lines, follow } => run_events(&paths, lines, follow, json),
+        Commands::Update { project } => {
+            println!("{}", crate::update::run(&paths, project.as_deref())?);
+            Ok(0)
+        }
         Commands::Scrub => {
             use std::io::{Read as _, Write as _};
             let mut bytes = Vec::new();

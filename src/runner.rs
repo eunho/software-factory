@@ -133,7 +133,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
     if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
         return report;
     }
-    if supervise::tmux_available() {
+    // The factory is about to replace itself.
+    let held = crate::update::holding(paths);
+    if !held && supervise::tmux_available() {
         start_on_demand(paths, state, &mut report);
     }
     if !state.seats.iter().any(|seat| seat.run_template.is_some()) {
@@ -169,6 +171,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
         report.errors.push(format!(
             "{instance}: tmux is not available; per-run seats cannot start"
         ));
+        return report;
+    }
+    if held {
         return report;
     }
     let items = match queue::load_all_items(paths, instance) {

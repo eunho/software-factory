@@ -3091,13 +3091,14 @@ impl Hub {
 }
 
 fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
-    for _ in 0..150 {
+    // Long, for a machine that is busy with other tests.
+    for _ in 0..600 {
         if holds() {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    panic!("not within 15 seconds: {what}");
+    panic!("not within a minute: {what}");
 }
 
 /// A person adds a repository and runs a ticket from the page alone.
@@ -3509,5 +3510,211 @@ fn notes_an_agent_commits_do_not_name_this_computer() {
     assert_eq!(as_agent(&["show", "HEAD:product.txt"]), note);
     assert_eq!(as_agent(&["status", "--porcelain"]), "");
     assert_eq!(as_agent(&["log", "-1", "--format=%an"]).trim(), "Ann");
+    // Another checkout of the branch works too.
+    let second = cycle.root.join("second");
+    as_agent(&[
+        "worktree",
+        "add",
+        "--quiet",
+        "--detach",
+        second.to_str().unwrap(),
+    ]);
+    let copy = fs::read_to_string(second.join(place)).unwrap();
+    assert_eq!(copy, "ran ~/code/x for (email)\n");
     assert!(as_agent(&["check-attr", "custom", "--", place]).contains("custom: set"));
+}
+
+/// The factory replaces itself with what was merged in its own repository:
+/// only with a version that works, and only while no agent does.
+#[cfg(unix)]
+#[test]
+fn the_factory_updates_itself_and_goes_back_when_it_must() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let script = |path: &Path, text: &str| {
+        fs::write(path, text).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let cycle = Cycle::new(
+        "update",
+        json!({"commands": {"test": "true"}, "gates": {"merge": "human"}}),
+    );
+    let seed = cycle.root.join("seed");
+    fs::write(
+        seed.join("Cargo.toml"),
+        "[package]\nname = \"sdlc-factory\"\n",
+    )
+    .unwrap();
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "--quiet", "-m", "source"]);
+    git(&seed, &["push", "--quiet", "origin", "main"]);
+    git(&cycle.root.join("repo"), &["pull", "--quiet"]);
+
+    // Copies: the program under test is never the one replaced.
+    let bin = cycle.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let (installed, real) = (bin.join("factory"), cycle.root.join("real/factory"));
+    fs::create_dir_all(real.parent().unwrap()).unwrap();
+    for copy in [&installed, &real] {
+        fs::copy(env!("CARGO_BIN_EXE_factory"), copy).unwrap();
+    }
+    let first = fs::read(&installed).unwrap();
+    let next = cycle.root.join("next-version");
+    let cargo = cycle.root.join("cargo");
+    script(
+        &cargo,
+        &format!(
+            "#!/bin/sh\nmkdir -p \"$CARGO_TARGET_DIR/release\"\ncp '{}' \"$CARGO_TARGET_DIR/release/factory\"\n",
+            next.display()
+        ),
+    );
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    fs::write(
+        cycle.home().join("config.json"),
+        json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
+    )
+    .unwrap();
+    let command = |args: &[&str]| {
+        let mut command = Command::new(&installed);
+        command
+            .args(args)
+            .current_dir(&cycle.root)
+            .env("HOME", cycle.root.join("user-home"))
+            .env("FACTORY_HOME", cycle.home())
+            .env(
+                "FACTORY_CLAUDE_SKILLS_DIR",
+                cycle.root.join("claude-skills"),
+            )
+            .env(
+                "FACTORY_AGENTS_SKILLS_DIR",
+                cycle.root.join("agents-skills"),
+            )
+            .env("FACTORY_CARGO_BIN", &cargo)
+            .env("FACTORY_TMUX", "0")
+            .env_remove("FACTORY_SEAT")
+            .env_remove("FACTORY_RUN");
+        command
+    };
+    struct Stop<F: Fn()>(F);
+    impl<F: Fn()> Drop for Stop<F> {
+        fn drop(&mut self) {
+            (self.0)();
+        }
+    }
+    let _stop = Stop(|| {
+        let _ = command(&["daemon", "stop"]).output();
+    });
+    let run = |args: &[&str]| {
+        let output = command(args).output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), text)
+    };
+    let pid = || fs::read_to_string(cycle.home().join("state/hub.pid")).ok();
+    let hub_runs = || run(&["daemon", "status"]).1.contains("running: yes");
+    let (ok, text) = run(&["daemon", "start"]);
+    assert!(ok, "{text}");
+    let old_hub = pid();
+
+    // An agent does not decide this.
+    let seat = command(&["update"])
+        .env("FACTORY_SEAT", "delivery-build@demo")
+        .output()
+        .unwrap();
+    assert!(!seat.status.success());
+
+    // One that does not even start is never put in place.
+    script(&next, "#!/bin/sh\necho broken >&2\nexit 1\n");
+    let (ok, text) = run(&["update"]);
+    assert!(!ok && text.contains("does not work"), "{text}");
+    assert_eq!(fs::read(&installed).unwrap(), first);
+    assert_eq!(pid(), old_hub, "the hub was not touched");
+
+    // One whose hub fails is taken back out.
+    let real = real.display();
+    script(
+        &next,
+        &format!("#!/bin/sh\n[ \"$1\" = daemon ] && exit 1\nexec '{real}' \"$@\"\n"),
+    );
+    let (ok, text) = run(&["update"]);
+    assert!(!ok && text.contains("the old version is back"), "{text}");
+    assert_eq!(fs::read(&installed).unwrap(), first);
+    assert!(hub_runs());
+
+    // A good one waits for the work at hand, and nothing new starts.
+    let good = format!("#!/bin/sh\nexec '{real}' \"$@\"\n");
+    script(&next, &good);
+    let seat = "delivery-build@demo";
+    let item = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            seat,
+            "--summary",
+            "Work",
+        ],
+    );
+    let id = item["id"].as_str().unwrap();
+    let claimed = cycle.json(Some(seat), &["queue", "claim", id, "--by", seat]);
+    let held = claimed["run"].as_str().unwrap();
+    let mut update = command(&["update"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Not left waiting when a check below fails.
+    let update_pid = update.id().to_string();
+    let _end = Stop(|| {
+        let _ = Command::new("kill")
+            .arg(&update_pid)
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+    let stage = || {
+        fs::read_to_string(cycle.home().join("state/update.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .map(|value| value["stage"].as_str().unwrap_or("").to_string())
+            .unwrap_or_default()
+    };
+    eventually("it waits", || stage() == "waiting");
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(stage(), "waiting");
+    assert_eq!(fs::read(&installed).unwrap(), first);
+    cycle.ok(
+        Some(seat),
+        &["queue", "complete", id, "--outcome", "done", "--run", held],
+    );
+    let before = pid();
+    assert!(update.wait().unwrap().success());
+    assert_eq!(fs::read_to_string(&installed).unwrap(), good);
+    assert!(hub_runs());
+    assert_ne!(pid(), before);
+    let (ok, text) = run(&["update"]);
+    assert!(ok && text.contains("already up to date"), "{text}");
+    // Nothing is left behind in the repository.
+    let repo = cycle.root.join("repo");
+    assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
+
+    // Where merges need no person, the factory does not take them.
+    fs::write(
+        seed.join("docs/sdlc/config.json"),
+        json!({"commands": {"test": "true"}}).to_string(),
+    )
+    .unwrap();
+    git(&seed, &["commit", "--quiet", "-am", "merge by itself"]);
+    git(&seed, &["push", "--quiet", "origin", "main"]);
+    let (ok, text) = run(&["update"]);
+    assert!(
+        !ok && text.contains("a person approves each merge"),
+        "{text}"
+    );
 }

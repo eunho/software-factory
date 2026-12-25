@@ -73,6 +73,7 @@ the truth.
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
+| `src/update.rs` | the factory replaces itself with what was merged in its own repository |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
 | `src/checks.rs` | `setup` and `doctor` reports |
@@ -307,7 +308,8 @@ such a file, git passes it through `factory scrub` (hidden command):
   `this-computer`, and the git email `(email)`; a computer name that is also a
   plain word is left alone;
 - files that are not UTF-8 text are left as they are;
-- the filter is `required`: when it cannot run, staging fails.
+- the filter is `required`: when it cannot run, staging fails. Checking a
+  file out leaves it as it is.
 
 The repository's own config, attributes, and hooks are not touched, and code
 outside those folders is never changed. Commit messages, pull request text,
@@ -341,6 +343,33 @@ agent's process never does).
   the comment ids, the last look, and why issues were left alone (number and
   reason only). Neither routes work.
 - Two machines that both take issues of one repository would both file them.
+
+### Updating itself
+
+When a project's base branch holds this program's own source (`Cargo.toml`
+names the package), the factory can replace itself with what was merged. A
+person turns it on (`update.json`), or runs `factory update`. It is refused
+unless `gates.merge` is `human` there: merged code runs on this machine as
+the person. An agent cannot start it.
+
+The hub looks at the base branch every two minutes. For a commit it has not
+tried, whose changes reach beyond `docs/` and `tests/`, it starts
+`factory update` as a process of its own, which:
+
+1. builds the commit in a worktree under `$FACTORY_HOME/update`;
+2. tries the program: it reads the real records with `status`, and its hub
+   answers on an empty home;
+3. holds `state/update-hold.lock`, so no agent and no check starts, and waits
+   up to two hours until no run, claimed item, or check is left;
+4. keeps the old program as `update/previous`, puts the new one in its place,
+   and starts the hub from it;
+5. waits until the new hub finished a dispatcher tick.
+
+If step 4 or 5 fails, the old program and its hub come back. A commit that
+failed is not tried again by itself. `state/update.json` holds the stage, the
+installed commit, and the error; `logs/update.log` the output. The locks end
+with the process, so an update that dies holds nothing back. Running
+instances keep their team spec until the next `up`.
 
 ### Agent settings
 
@@ -1271,6 +1300,7 @@ through the same function, as the operator:
 | `add-ticket` | `project, title, text` | `factory add` |
 | `answer` | `project, ticket, question, text` | `factory answer --question` |
 | `issues` | `project, on` | take GitHub issues, or stop (see GitHub issues) |
+| `update` | `project, to: on\|off\|now` | `now` is `factory update` (see Updating itself) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
 
@@ -1468,6 +1498,7 @@ another run).
 - `init [path]`
 - `open [--print]`: start the daemon if needed and open the dashboard with its
   buttons unlocked. Refused for a seat.
+- `update [--project P]`
 - `serve [--host H] [--port P] [--once]`
 - `daemon start|stop|status`
 - `events [-n N] [--follow]`

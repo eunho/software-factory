@@ -280,6 +280,16 @@ function issuesPart(i, s) {
     s.problems.map(p => h('p.yellow', null, p[0].toUpperCase() + p.slice(1) + '.')),
     locked_ ? null : actions(place, s.on ? button('Stop taking issues', place, turn(false)) : button('Take GitHub issues', place, turn(true), '', 'Open issues in ' + s.repository + ' that you label "' + s.label + '" will start work. The factory posts its progress on the issue as your GitHub account, visible to anyone who can see the repository, and closes the issue when the work is done. Turn on?')));
 }
+// The factory's own repository: what is merged there can replace the factory.
+const STAGES = {building: 'Building the new version.', waiting: 'The new version is ready. Nothing new starts until the agents at work finish; then it switches.', switching: 'Switching to the new version.'};
+function updatePart(i, u) {
+  if (!u) return null;
+  const place = 'update-' + i.name, to = (step, said) => () => post('update', {project: i.name, to: step}).then(() => said), busy = STAGES[u.stage];
+  return h('div.issues', null, h('div.row', null, h('span.text.wrap', null, h('b', null, 'This is the factory itself. '), u.on ? 'It updates itself after each merge.' : 'Merged changes are not installed by themselves.'), h('span.when', null, u.current ? 'up to date' : 'merged: ' + u.head.slice(0, 8))),
+    busy && h('p.sub', null, busy), u.stage === 'failed' && h('p.yellow', null, 'The last update failed, and the version before it stays: ' + u.error),
+    locked_ ? null : actions(place, u.on ? button('Stop updating by itself', place, to('off', 'Off.')) : button('Update by itself', place, to('on', 'On.'), '', 'After each merge you approve here, the factory builds the new version, waits until no agent is working, and switches to it. If the new version does not start, the old one comes back. Turn on?'),
+      busy || u.current ? null : button('Update now', place, to('now', 'Started.'))));
+}
 const PAGES = {
   home() {
     const all = seats(), busy = all.filter(s => s.job), open = data.work.filter(w => !['done', 'proposed'].includes(w.column));
@@ -321,7 +331,7 @@ const PAGES = {
         const more = info.projects.find(p => p.name === i.name) || {}, open = data.work.filter(w => w.instance === i.name && w.column !== 'done');
         return h('div.card', null, h('div.row', null, h('a.big', {href: '#/work/' + encodeURIComponent(i.name)}, i.name), projectPill(i), h('span.text', null, ''), h('span.when', null, many(open.length, 'open ticket') + ' · ' + many(open.filter(w => w.run).length, 'agent') + ' working')),
           h('p.sub', null, [more.repository || i.cwd, more.base && 'into ' + more.base, 'team ' + i.spec].filter(Boolean).join(' · ')),
-          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i), issuesPart(i, more.issues));
+          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i), issuesPart(i, more.issues), updatePart(i, more.update));
       }) : h('div.card', null, h('p.empty', null, 'No repository yet. Add one, then give it tickets.'))];
   },
   add() {
