@@ -1,20 +1,21 @@
 {
   "ticket": "t-5",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
   "summary": "Spec ready: 15 criteria for factory api; no open questions",
   "artifact": "docs/sdlc/t-5/spec.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0033-r1",
+    "id": "q-0034-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T09:00:32Z",
-    "heartbeat_at": "2026-12-25T09:00:52Z"
+    "started_at": "2026-12-25T09:01:15Z",
+    "heartbeat_at": "2026-12-25T09:01:15Z"
   },
   "findings": [],
   "questions": [],
