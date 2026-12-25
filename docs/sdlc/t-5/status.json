@@ -1,23 +1,23 @@
 {
   "ticket": "t-5",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v4 fixed: the factory home has no .., so team paths are the same from every folder. Gate passes.",
-  "artifact": "docs/sdlc/t-5/build.md",
+  "summary": "Rechecking AC1 through AC15 and v1 through v4",
+  "artifact": "docs/sdlc/t-5/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0045-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T15:10:50Z",
-    "heartbeat_at": "2026-12-25T15:14:26Z"
+    "id": "q-0046-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-25T15:17:34Z",
+    "heartbeat_at": "2026-12-25T15:17:34Z"
   },
   "findings": [
     {
