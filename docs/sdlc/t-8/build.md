@@ -81,3 +81,32 @@ Test: `machine_unsafe_stored_names_are_refused_and_left_for_the_file` covers
 Proof: `evidence/build3-v3.log` (built binary, stand-in `ssh`). On the final
 product code, `factory gate t-8` passed lint and test, and
 `cargo run -- specs preview sdlc-factory` said `Validation: ok`.
+
+Round 4, the one extra round the human answer allowed (`answers.md`). The new
+and changed tests ran red (4 failed) before the code changed.
+
+- **r1** (tests use stand-ins). Cause: `remove` built its own `ssh` client.
+  `remove_with` now takes it, and the test asserts that the stand-in got the
+  `-O exit` call. The whole suite, with a recording `ssh` first on `PATH`, made
+  no call to it.
+- **r2** (AC11). As the answer says, jump hosts are not supported. Before
+  connecting, `check` runs `ssh -G` with the same options and destination and
+  refuses a `proxyjump` line with state `jump-host`. A failing `ssh -G` stops
+  there too. The jump's settings are not touched. Both calls share the one time
+  limit. A custom `ProxyCommand` is a known limit in `docs/DESIGN.md`, which
+  replaces the earlier `ProxyJump` limit.
+- **r3** (AC8). Cause: a folder holding `"`, `$`, a backslash, or a backtick
+  was dropped from the fix. It is now single-quoted into `PATH`. The new test
+  runs the printed command against a harmless fixture in such folders, with
+  none of them on the far `PATH`.
+
+For verify and review: the answer overrides the spec's line that the person's
+jump hosts still apply. It covers these two phases too.
+
+Tests changed: the expectation that accepted a bare command for a `$` folder
+now asserts the quoted folder. The `ssh` stand-in answers `-G` and logs it
+apart, so the connection assertions are unchanged.
+
+Proof: `evidence/build4-r1-r3.log`. On the final product code,
+`factory gate t-8` passed lint and test, and
+`cargo run -- specs preview sdlc-factory` said `Validation: ok`.

@@ -8,3 +8,4 @@ date	phase	decision	why	authority
 2026-12-25	build	check <name> and remove refuse every unsafe name, stored or not; such a key is corrected in the file	AC3 wants exit 1, one line and an unchanged file	spec
 2026-12-25	verify	Route to review	All 17 criteria passed offline and v3 no longer reproduces	spec
 2026-12-25	review	Return to Build for r1 through r3 and repeat Verify	Offline reproductions failed test isolation, AC11 and AC8	spec
+2026-12-25	build	Refuse on a proxyjump line from ssh -G; stop too when ssh -G fails	The answer asks for refusal before connecting; unreadable settings cannot show there is no jump	human (q-0067)
