@@ -1,23 +1,24 @@
 {
   "ticket": "t-3",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "7 criteria passed at ed9bf85, 176 tests passed in each full run, 0 ignored",
-  "artifact": "docs/sdlc/t-3/verify.md",
+  "summary": "T-3 review in progress",
+  "artifact": "docs/sdlc/t-3/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0019-r1",
+    "id": "q-0020-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-25T06:11:27Z",
-    "heartbeat_at": "2026-12-25T06:21:29Z"
+    "started_at": "2026-12-25T06:22:23Z",
+    "heartbeat_at": "2026-12-25T06:22:23Z"
   },
   "findings": [],
   "questions": [],
