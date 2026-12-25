@@ -1,10 +1,10 @@
 {
   "ticket": "t-2",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Plan run in progress",
-  "artifact": "docs/sdlc/t-2/spec.md",
+  "status": "pass",
+  "next": "build",
+  "summary": "Plan ready: one slice extends the lint gate command with clippy",
+  "artifact": "docs/sdlc/t-2/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -15,7 +15,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-25T05:33:15Z",
-    "heartbeat_at": "2026-12-25T05:33:15Z"
+    "heartbeat_at": "2026-12-25T05:43:54Z"
   },
   "findings": [],
   "questions": [],

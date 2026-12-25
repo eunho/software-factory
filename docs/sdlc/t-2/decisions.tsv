@@ -1,3 +1,5 @@
 date	phase	decision	why	authority
 2026-12-25	define	Extend lint with clippy (preferred, not required)	Clippy is a lint; && keeps both failures fatal	factory default
 2026-12-25	define	Change commands in config.json on the ticket branch	Ticket asks for it; gates and limits unchanged	ticket
+2026-12-25	plan	One slice: edit only commands.lint	One observable change covers AC1-AC4	factory default
+2026-12-25	plan	Run checks without seat FACTORY_* and GIT_* variables	Tests and git archive fail inside a seat environment for unrelated reasons	factory default
