@@ -1,9 +1,9 @@
 {
   "ticket": "t-1",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Merge approved; clearing and merging PR 2",
+  "status": "pass",
+  "next": "done",
+  "summary": "Merged PR 2",
   "artifact": "docs/sdlc/t-1/ship.md",
   "attempts": {
     "triage": 1,
@@ -20,9 +20,10 @@
     "model": "claude-sonnet-5-6",
     "host": "mp.local",
     "started_at": "2026-12-25T05:10:00Z",
-    "heartbeat_at": "2026-12-25T05:10:00Z"
+    "heartbeat_at": "2026-12-25T05:10:20Z"
   },
   "findings": [],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "ebeb1f1b5bcad57e53f86587da138091b03c66c9"
 }
