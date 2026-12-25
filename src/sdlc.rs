@@ -467,12 +467,7 @@ pub fn detect_commands(repo: &Path) -> BTreeMap<String, String> {
             if let Some(scripts) = scripts {
                 for name in ["typecheck", "lint", "test"] {
                     if scripts.contains_key(name) {
-                        let command = if pm == "pnpm" || pm == "yarn" {
-                            format!("{run_prefix} {name}")
-                        } else {
-                            format!("{run_prefix} {name}")
-                        };
-                        commands.insert(name.to_string(), command);
+                        commands.insert(name.to_string(), format!("{run_prefix} {name}"));
                     }
                 }
             }
