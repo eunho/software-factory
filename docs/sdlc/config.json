@@ -3,7 +3,7 @@
   "artifact_dir": "docs/sdlc",
   "tracker": "local",
   "commands": {
-    "lint": "cargo fmt --check",
+    "lint": "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings",
     "test": "cargo test --locked"
   },
   "gates": {
