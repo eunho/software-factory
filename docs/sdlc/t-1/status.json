@@ -1,25 +1,26 @@
 {
   "ticket": "t-1",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes passed, 171 tests passed, zero findings",
-  "artifact": "docs/sdlc/t-1/review.md",
+  "summary": "Ship started",
+  "artifact": "docs/sdlc/t-1/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0006-r1",
-    "agent": "codex",
-    "model": "gpt-6",
+    "id": "q-0007-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
     "host": "mp.local",
-    "started_at": "2026-12-25T04:52:49Z",
-    "heartbeat_at": "2026-12-25T04:54:50Z"
+    "started_at": "2026-12-25T04:55:42Z",
+    "heartbeat_at": "2026-12-25T04:55:42Z"
   },
   "findings": [],
   "questions": [],
