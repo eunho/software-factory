@@ -133,6 +133,68 @@ pub fn temp_sibling(path: &Path) -> PathBuf {
     parent.join(format!(".{}.tmp-{}-{}", name, std::process::id(), nanos))
 }
 
+/// Run a command that never asks anything, with a time limit. Its output is
+/// the result; its error output, shortened, is the error.
+pub(crate) fn output_within(
+    mut command: std::process::Command,
+    what: &str,
+    limit: Duration,
+) -> Result<String> {
+    // Files, not pipes: a chatty command cannot fill one and hang.
+    let scratch = |name: &str| -> Result<(PathBuf, fs::File)> {
+        let path = temp_sibling(&std::env::temp_dir().join(format!("factory-run-{name}")));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let file = options.open(&path)?;
+        Ok((path, file))
+    };
+    let (out_path, out) = scratch("out")?;
+    let (err_path, err) = scratch("err")?;
+    let read = |path: &Path| {
+        let text = String::from_utf8_lossy(&fs::read(path).unwrap_or_default())
+            .trim()
+            .to_string();
+        let _ = fs::remove_file(path);
+        text
+    };
+    let started = Instant::now();
+    let spawned = command
+        .stdin(std::process::Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            read(&out_path);
+            read(&err_path);
+            return Err(error).with_context(|| format!("run {what}"));
+        }
+    };
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let (out, err) = (read(&out_path), read(&err_path));
+    match status {
+        Some(status) if status.success() => Ok(out),
+        Some(_) => Err(anyhow!("{what}: {}", truncate_chars(&err, 600))),
+        None => Err(anyhow!("{what} took longer than {} s", limit.as_secs())),
+    }
+}
+
 pub fn hostname() -> String {
     if let Ok(value) = std::env::var("FACTORY_HOST") {
         if !value.trim().is_empty() {

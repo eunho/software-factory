@@ -172,6 +172,12 @@ struct TicketMove {
 }
 
 #[derive(Deserialize)]
+struct IssuesMove {
+    project: String,
+    on: bool,
+}
+
+#[derive(Deserialize)]
 struct TeamChange {
     /// None: every project.
     project: Option<String>,
@@ -268,6 +274,12 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown ticket action"),
             }
             json!({"ticket": ticket})
+        }
+        "issues" => {
+            let IssuesMove { project, on } = parse(body)?;
+            known(paths, &project)?;
+            crate::issues::choose(paths, &project, on)?;
+            json!({"project": project, "on": on})
         }
         "agents" => {
             let TeamChange { project, roles } = parse(body)?;

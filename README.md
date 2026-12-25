@@ -423,6 +423,7 @@ src/                     Rust package modules
 src/dashboard.rs         work, ticket, and terminal data for the page
 src/actions.rs           what the page's buttons do, and the key that guards them
 src/team.rs              harness, model, and effort per role
+src/issues.rs            GitHub issues labelled `factory`
 src/projects.rs          adding a repository, pause, start
 src/web/                 the dashboard page
 skills/                  bundled skills (installed automatically)

@@ -25,6 +25,7 @@ pub struct Work {
     pub state: String,
     pub category: Option<String>,
     pub parent: Option<String>,
+    pub issue: Option<tickets::IssueLink>,
     pub repo: String,
     /// Where it stands: `proposed`, `triage`, a phase, `human`, or `done`.
     pub column: String,
@@ -109,6 +110,7 @@ fn place(
         state: ticket.state.clone(),
         category: ticket.category.clone(),
         parent: ticket.parent.as_deref().map(str::to_ascii_uppercase),
+        issue: ticket.issue.clone(),
         repo: ticket.repo.clone(),
         attempts: runs_of(runs, &ticket.id)
             .filter(|run| run.phase == phase && run.outcome.as_deref() != Some("launch-failed"))
@@ -130,14 +132,20 @@ fn place(
 pub fn work(paths: &FactoryPaths) -> Result<Vec<Work>> {
     let mut all = Vec::new();
     for state in state::list_instances(paths)? {
-        let items = queue::load_all_items(paths, &state.name)?;
-        let runs = runs::list(paths, &state.name);
-        for ticket in tickets::list_tickets(paths, &state.name)? {
-            all.push(place(paths, &state.name, &ticket, &items, &runs));
-        }
+        all.extend(work_of(paths, &state.name)?);
     }
     all.sort_by(|left, right| right.created_at.cmp(&left.created_at));
     Ok(all)
+}
+
+/// Every ticket of one instance.
+pub(crate) fn work_of(paths: &FactoryPaths, instance: &str) -> Result<Vec<Work>> {
+    let items = queue::load_all_items(paths, instance)?;
+    let runs = runs::list(paths, instance);
+    Ok(tickets::list_tickets(paths, instance)?
+        .iter()
+        .map(|ticket| place(paths, instance, ticket, &items, &runs))
+        .collect())
 }
 
 /// The JSON files of a directory, by file name without the extension.

@@ -452,7 +452,10 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         );
     }
     if options.once {
-        return Ok(Some(tick_with(paths, true)?));
+        let issues = crate::issues::sync_all(paths);
+        let mut report = tick_with(paths, true)?;
+        report.errors.extend(issues);
+        return Ok(Some(report));
     }
     if let Err(error) = crate::skills::ensure_installed(paths, false) {
         eprintln!("warning: could not install bundled skills: {error}");
@@ -500,6 +503,21 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
                     }
                 }
                 Err(error) => eprintln!("hub tick error: {error}"),
+            }
+        });
+    }
+    // GitHub answers in its own time, so it has its own thread too.
+    {
+        let paths = paths.clone();
+        thread::spawn(move || loop {
+            for error in crate::issues::sync_all(&paths) {
+                eprintln!("hub issues error: {error}");
+            }
+            let due = Instant::now() + crate::issues::EVERY;
+            while Instant::now() < due
+                && !crate::issues::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(250));
             }
         });
     }
@@ -1459,6 +1477,7 @@ mod tests {
             answers_released: None,
             accepted_head: None,
             hold: None,
+            issue: None,
             history: vec![],
         };
         write_json(&ctx.paths.tickets_dir(instance).join("t-1.json"), &ticket).unwrap();

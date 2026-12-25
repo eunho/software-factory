@@ -272,6 +272,14 @@ function controls(i) {
     button('Stop', place, to('stop', working), '', working ? many(working, 'agent') + ' working on ' + i.name + ' will be stopped. Their unfinished step starts over later. Stop now?' : null)],
     i.paused && h('span.dim', null, 'Agents finish what they are on. Nothing new starts.'));
 }
+// GitHub issues as a way in, for a repository on github.com.
+function issuesPart(i, s) {
+  if (!s || !(s.repository || s.on)) return null;
+  const place = 'issues-' + i.name, turn = on => () => post('issues', {project: i.name, on}).then(() => on ? 'On. Labelled issues show up within a minute.' : 'Off.');
+  return h('div.issues', null, h('div.row', null, h('span.text.wrap', null, h('b', null, 'GitHub issues '), s.on ? ['labelled ', h('code', null, s.label), ' become tickets.'] : 'do not start work here.'), s.on && s.at && h('span.when', null, 'looked ', when(s.at))),
+    s.problems.map(p => h('p.yellow', null, p[0].toUpperCase() + p.slice(1) + '.')),
+    locked_ ? null : actions(place, s.on ? button('Stop taking issues', place, turn(false)) : button('Take GitHub issues', place, turn(true), '', 'Open issues in ' + s.repository + ' that you label "' + s.label + '" will start work. The factory posts its progress on the issue as your GitHub account, visible to anyone who can see the repository, and closes the issue when the work is done. Turn on?')));
+}
 const PAGES = {
   home() {
     const all = seats(), busy = all.filter(s => s.job), open = data.work.filter(w => !['done', 'proposed'].includes(w.column));
@@ -313,7 +321,7 @@ const PAGES = {
         const more = info.projects.find(p => p.name === i.name) || {}, open = data.work.filter(w => w.instance === i.name && w.column !== 'done');
         return h('div.card', null, h('div.row', null, h('a.big', {href: '#/work/' + encodeURIComponent(i.name)}, i.name), projectPill(i), h('span.text', null, ''), h('span.when', null, many(open.length, 'open ticket') + ' · ' + many(open.filter(w => w.run).length, 'agent') + ' working')),
           h('p.sub', null, [more.repository || i.cwd, more.base && 'into ' + more.base, 'team ' + i.spec].filter(Boolean).join(' · ')),
-          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i));
+          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i), issuesPart(i, more.issues));
       }) : h('div.card', null, h('p.empty', null, 'No repository yet. Add one, then give it tickets.'))];
   },
   add() {
@@ -394,7 +402,7 @@ const PAGES = {
         h('div.card', null, h('h2', null, 'Request'), markdown(d.text.replace(/^# .*\n/, '').replace(/^> ?/gm, ''))),
         h('div.card', null, h('h2', null, 'History'), [...d.history].reverse().map(e => h('div.row', null, h('span.text.wrap', null, h('b', null, e.state), h('span.dim', null, e.note ? ' ' + e.note : '')), h('span.when', null, seatName(e.actor)), when(e.at))))];
     }
-    return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › ' + ref), heading(w.title, [ref, w.category, w.parent && 'part of ' + w.parent, w.repo.split('/').pop()].filter(Boolean).join(' · ') + inst(instance), pill(w.column === 'human' ? 'needs you' : w.state)), steps,
+    return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › ' + ref), heading(w.title, [ref, w.category, w.parent && 'part of ' + w.parent, w.repo.split('/').pop()].filter(Boolean).join(' · ') + inst(instance), w.issue && h('a.act', {href: w.issue.url, target: '_blank', rel: 'noopener noreferrer'}, 'Issue #' + w.issue.number), pill(w.column === 'human' ? 'needs you' : w.state)), steps,
       ticketActions(w),
       h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
   },

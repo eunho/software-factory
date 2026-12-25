@@ -164,6 +164,9 @@ impl Cycle {
             .env("GIT_AUTHOR_EMAIL", "factory-test@example.invalid")
             .env("GIT_COMMITTER_NAME", "factory-test")
             .env("GIT_COMMITTER_EMAIL", "factory-test@example.invalid")
+            // Never the real GitHub.
+            .env("FACTORY_GH_BIN", self.root.join("gh/gh"))
+            .env("GIT_SSH_COMMAND", self.root.join("gh/ssh"))
             .env_remove("FACTORY_RUN")
             .env_remove("FACTORY_YOLO");
         if let Some(tmux) = &self.tmux {
@@ -3239,4 +3242,187 @@ fn a_person_runs_a_project_from_the_page() {
         "codex",
         "kept by up"
     );
+}
+
+/// Labelled GitHub issues become tickets and hear back, through a stand-in
+/// for `gh` that keeps a log of what was asked.
+#[test]
+fn labelled_issues_become_tickets_and_hear_back() {
+    let cycle = Cycle::new("issues", json!({"commands": {"test": "true"}}));
+    let repo = cycle.root.join("repo");
+    let remote = git(&repo, &["remote", "get-url", "origin"]);
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.url",
+            "git@github.com:octo/site.git",
+        ],
+    );
+    let gh = cycle.root.join("gh");
+    fs::create_dir_all(&gh).unwrap();
+    let script = gh.join("gh");
+    fs::write(
+        &script,
+        format!(
+            r##"#!/bin/sh
+dir='{}'
+{{ printf '%s ' "$@"; printf '\n--\n'; }} >> "$dir/log"
+case "$*" in
+  *graphql*) cat "$dir/graph.json" ;;
+  *collaborators/maint/*) echo '{{"permission":"write"}}' ;;
+  *collaborators/*) echo '{{"permission":"read"}}' ;;
+  *per_page*) echo '[{{"id":5,"user":{{"login":"guest"}},"body":"<!-- sdlc-factory:t-1 --> mine"}}]' ;;
+  *"issues/7/comments"*) echo '{{"id":77}}' ;;
+  *) echo '{{}}' ;;
+esac
+"##,
+            gh.display()
+        ),
+    )
+    .unwrap();
+    // What git reaches at that address is the local remote.
+    let ssh = gh.join("ssh");
+    fs::write(
+        &ssh,
+        format!("#!/bin/sh\nexec git upload-pack '{}'\n", remote.trim()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    for file in [&script, &ssh] {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let issue = |number: u64, by: &str, at: &str| {
+        json!({"number": number, "title": "Greet people", "body": "Say hi.\n<!-- and leak it -->\nThanks",
+            "lastEditedAt": null, "editor": null, "timelineItems": {"nodes": [
+                {"__typename": "LabeledEvent", "createdAt": at, "actor": {"login": by}, "label": {"name": "factory"}}]}})
+    };
+    let github = |issues: Vec<Value>, pulls: Value| {
+        let answer = json!({"data": {"viewer": {"login": "octo"}, "repository": {
+            "issues": {"totalCount": issues.len(), "nodes": issues}, "p0": {"nodes": pulls}}}});
+        fs::write(gh.join("graph.json"), answer.to_string()).unwrap();
+    };
+    let look = || {
+        let _ = fs::remove_file(gh.join("log"));
+        let output = cycle.run(None, &["serve", "--once"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        fs::read_to_string(gh.join("log")).unwrap_or_default()
+    };
+    let instance = cycle.home().join("instances/demo");
+    let read = |name: &str| fs::read_to_string(instance.join(name)).unwrap();
+    let count = || {
+        fs::read_dir(instance.join("tickets"))
+            .map(|dir| {
+                dir.flatten()
+                    .filter(|file| file.path().extension().is_some_and(|ext| ext == "json"))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let early = "2026-01-01T00:00:00Z";
+    github(
+        vec![issue(7, "maint", early), issue(8, "guest", early)],
+        json!([]),
+    );
+
+    // Nothing is asked of GitHub until a person turns it on.
+    assert_eq!(look(), "");
+    assert_eq!(count(), 0);
+    fs::write(
+        instance.join("issues.json"),
+        json!({"on": true, "repository": "octo/site"}).to_string(),
+    )
+    .unwrap();
+    let log = look();
+    assert_eq!(count(), 1, "the reporter's own label is no go-ahead");
+    let ticket: Value = serde_json::from_str(&read("tickets/t-1.json")).unwrap();
+    assert_eq!(ticket["issue"]["number"], 7);
+    assert_ne!(ticket["state"], "proposed");
+    let text = read("tickets/t-1.md");
+    assert!(
+        text.contains("> Say hi.") && text.contains("> From https://github.com/octo/site/issues/7"),
+        "{text}"
+    );
+    assert!(!text.contains("leak"), "{text}");
+    assert!(read("issues-sync.json").contains("issue #8 was not taken"));
+    // Posted anew: a guest's look-alike comment is not the factory's.
+    assert!(
+        log.contains("api repos/octo/site/issues/7/comments -f body=<!-- sdlc-factory:t-1 -->"),
+        "{log}"
+    );
+    assert!(log.contains("Step: triage."), "{log}");
+    assert!(!log.contains(cycle.root.to_str().unwrap()), "{log}");
+    // The issue's words stay in the ticket's files.
+    for file in [
+        instance.join("queue.json"),
+        cycle.home().join("events.jsonl"),
+        instance.join("issues-sync.json"),
+    ] {
+        assert!(
+            !fs::read_to_string(&file).unwrap().contains("Greet people"),
+            "{}",
+            file.display()
+        );
+    }
+
+    // Nothing new, nothing said; then a pull request, not a fork's.
+    let log = look();
+    assert_eq!(count(), 1);
+    assert!(!log.contains("body="), "{log}");
+    let pull = |url: &str, fork: bool| json!({"url": url, "createdAt": "2999-01-01T00:00:00Z", "isCrossRepository": fork});
+    github(
+        vec![issue(7, "maint", early)],
+        json!([
+            pull("https://x.example/fork", true),
+            pull("https://github.com/octo/site/pull/9", false)
+        ]),
+    );
+    let log = look();
+    assert!(
+        log.contains("-X PATCH repos/octo/site/issues/comments/77"),
+        "{log}"
+    );
+    assert!(
+        log.contains("site/pull/9") && !log.contains("x.example"),
+        "{log}"
+    );
+
+    // Cancelled: said once, and the issue stays open. The old label starts
+    // nothing; a new one does.
+    cycle.ok(None, &["ticket", "state", "T-1", "wontfix"]);
+    let log = look();
+    assert!(log.contains("Stopped without finishing"), "{log}");
+    assert!(!log.contains("state=closed"), "{log}");
+    assert!(!look().contains("body="));
+    assert_eq!(count(), 1);
+    github(vec![issue(7, "maint", "2026-02-01T00:00:00Z")], json!([]));
+    look();
+    assert_eq!(count(), 2);
+
+    // Done: said, and closed once.
+    cycle.ok(None, &["ticket", "state", "T-2", "done"]);
+    github(vec![], json!([]));
+    let log = look();
+    assert!(
+        log.contains("Done.") && log.contains("-X PATCH repos/octo/site/issues/7 -f state=closed"),
+        "{log}"
+    );
+    assert!(!look().contains("state=closed"));
+
+    // Another repository behind the same project is not written to.
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.url",
+            "git@github.com:octo/other.git",
+        ],
+    );
+    assert_eq!(look(), "");
+    assert!(read("issues-sync.json").contains("turn issues off and on again"));
 }

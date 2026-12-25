@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 /// What a person sees before a repository becomes a project.
 #[derive(Debug, Clone, Serialize)]
@@ -44,60 +44,16 @@ pub struct AddProject {
 
 /// Run git with a time limit; its error output is the error.
 fn git(dir: &Path, args: &[&str], limit: Duration) -> Result<String> {
-    // Files, not pipes: a chatty command cannot fill one and hang.
-    let scratch = |name: &str| -> Result<(PathBuf, fs::File)> {
-        let path =
-            crate::util::temp_sibling(&std::env::temp_dir().join(format!("factory-git-{name}")));
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        Ok((path, file))
-    };
-    let (out_path, out) = scratch("out")?;
-    let (err_path, err) = scratch("err")?;
     let mut command = Command::new("git");
     command
         .arg("-C")
         .arg(dir)
         .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err);
+        .env("GIT_TERMINAL_PROMPT", "0");
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
-    let read = |path: &Path| {
-        let text = String::from_utf8_lossy(&fs::read(path).unwrap_or_default())
-            .trim()
-            .to_string();
-        let _ = fs::remove_file(path);
-        text
-    };
-    let started = Instant::now();
-    let mut child = command.spawn().context("run git")?;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
-        }
-        if started.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let (out, err) = (read(&out_path), read(&err_path));
-    match status {
-        Some(status) if status.success() => Ok(out),
-        Some(_) => bail!(
-            "git {}: {}",
-            args[0],
-            crate::util::truncate_chars(&err, 600)
-        ),
-        None => bail!("git {} took longer than {} s", args[0], limit.as_secs()),
-    }
+    crate::util::output_within(command, &format!("git {}", args[0]), limit)
 }
 
 /// The address to clone, when `source` is one: an `https://`, `ssh://`, or
@@ -132,7 +88,7 @@ fn clone_address(source: &str) -> Result<Option<String>> {
     }
 }
 
-fn origin(repo: &Path) -> Option<String> {
+pub(crate) fn origin(repo: &Path) -> Option<String> {
     branch::git_output(repo, &["remote", "get-url", "origin"])
         .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
         .filter(|url| !url.is_empty())
@@ -453,6 +409,8 @@ pub struct ProjectView {
     pub team: String,
     /// Why no ticket can pass its checks yet.
     pub problem: Option<String>,
+    /// Whether it takes GitHub issues (`issues::view`).
+    pub issues: serde_json::Value,
 }
 
 /// The projects as last fetched; no remote is contacted.
@@ -484,6 +442,7 @@ pub fn list(paths: &FactoryPaths) -> Result<Vec<ProjectView>> {
                     });
             ProjectView {
                 repository: origin(&repo).map(|url| shown_address(&url)),
+                issues: crate::issues::view(paths, &instance.name),
                 name: instance.name,
                 path: instance.cwd,
                 team: instance.spec_name,

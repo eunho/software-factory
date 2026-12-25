@@ -71,6 +71,7 @@ the truth.
 | `src/actions.rs` | what a person can do from the page, and the key that guards it |
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
+| `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
 | `src/checks.rs` | `setup` and `doctor` reports |
@@ -292,6 +293,34 @@ runs no agent.
 `CULTURE.md` sets the team contract. Each agent's
 `guidance/role.md` states ownership, prohibitions, commands, done condition,
 and escalation. The factory never hardcodes seat guidance; it comes from specs.
+
+### GitHub issues
+
+Off until a person turns it on for a project whose `origin` is on github.com.
+Then the hub looks at the repository every 60 seconds, on its own thread,
+through `gh api` as the signed-in account (`serve --once` looks once; an
+agent's process never does).
+
+- An open issue labelled `factory` becomes a ticket. `issue` on the ticket
+  holds the number, the address, and when the label was added, so an issue is
+  filed once. Removing the label and adding it again after the ticket closed
+  files a new ticket.
+- The label is the go-ahead. It counts only when someone with write access
+  added it, since an issue template can label anyone's issue. When someone
+  without write access changed the title or text at or after that moment, the
+  issue is left alone until it is labelled again. Hidden HTML comments are
+  left out and marked, as whoever added the label did not see them.
+- Text changed after the ticket was filed, and comments, are not read.
+- Each ticket has one comment, changed in place: the ticket, its step, its
+  pull requests, or that it waits for a maintainer. No question, summary,
+  path, or host is posted. A deleted comment is not posted again.
+- The issue is closed when the ticket and everything split from it is closed
+  and work was done; a cancelled ticket leaves it open.
+- Closing the issue or removing the label does not stop its ticket; cancel it.
+- `instances/<name>/issues.json` holds the choice; `issues-sync.json` holds
+  the comment ids, the last look, and why issues were left alone (number and
+  reason only). Neither routes work.
+- Two machines that both take issues of one repository would both file them.
 
 ### Agent settings
 
@@ -1221,6 +1250,7 @@ through the same function, as the operator:
 | `project` | `project, to: pause\|resume\|stop\|start, force?` | `factory down`, `factory up` |
 | `add-ticket` | `project, title, text` | `factory add` |
 | `answer` | `project, ticket, question, text` | `factory answer --question` |
+| `issues` | `project, on` | take GitHub issues, or stop (see GitHub issues) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
 

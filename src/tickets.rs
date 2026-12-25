@@ -72,8 +72,19 @@ pub struct Ticket {
     /// lane included (the `head` of the question they answered).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_head: Option<String>,
+    /// The GitHub issue it was filed from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<IssueLink>,
     #[serde(default)]
     pub history: Vec<TicketEvent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IssueLink {
+    pub number: u64,
+    pub url: String,
+    /// When the label it was filed for was put on: a later one asks again.
+    pub labelled_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -271,7 +282,7 @@ pub fn ticket_add(
 pub const PROPOSED: &str = "proposed";
 
 /// Whether this process acts for an agent: a seat, or a claim's run.
-fn by_an_agent() -> bool {
+pub(crate) fn by_an_agent() -> bool {
     ["FACTORY_SEAT", "FACTORY_RUN"]
         .iter()
         .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()))
@@ -375,6 +386,30 @@ pub fn ticket_add_with(
     body: &str,
     repo_override: Option<&Path>,
     parent: Option<&str>,
+) -> Result<(Ticket, Option<QueueItem>)> {
+    file_ticket(paths, instance, title, body, repo_override, parent, None)
+}
+
+/// File a ticket for a GitHub issue a person labelled. The link is saved
+/// with the ticket, so the issue is never filed twice.
+pub(crate) fn ticket_add_for_issue(
+    paths: &FactoryPaths,
+    instance: &str,
+    title: &str,
+    body: &str,
+    issue: IssueLink,
+) -> Result<(Ticket, Option<QueueItem>)> {
+    file_ticket(paths, instance, Some(title), body, None, None, Some(issue))
+}
+
+fn file_ticket(
+    paths: &FactoryPaths,
+    instance: &str,
+    title: Option<&str>,
+    body: &str,
+    repo_override: Option<&Path>,
+    parent: Option<&str>,
+    issue: Option<IssueLink>,
 ) -> Result<(Ticket, Option<QueueItem>)> {
     let instance_state = load_instance(paths, instance)?;
     let triage = seat_for_role(&instance_state, "triage").context(
@@ -489,6 +524,7 @@ pub fn ticket_add_with(
         answers_released: None,
         accepted_head: None,
         parent: parent.map(|parent| parent.id),
+        issue,
         history: vec![TicketEvent {
             at: now.clone(),
             actor: "factory".to_string(),
