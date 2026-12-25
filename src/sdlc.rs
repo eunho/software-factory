@@ -1660,7 +1660,7 @@ fn advance_ticket_locked(
                     },
                 )?;
             }
-            return Ok(AdvanceResult {
+            Ok(AdvanceResult {
                 ticket: reference_display,
                 action: "done".to_string(),
                 phase: None,
@@ -1668,30 +1668,26 @@ fn advance_ticket_locked(
                 queue_item: None,
                 reason: route.reason,
                 ticket_state: ticket.state,
-            });
+            })
         }
-        RouteKind::Waiting { reason } => {
-            return Ok(AdvanceResult {
-                ticket: reference_display,
-                action: "waiting".to_string(),
-                phase: None,
-                seat: None,
-                queue_item: None,
-                reason: reason.clone(),
-                ticket_state: ticket.state,
-            });
-        }
-        RouteKind::Gate { head } => {
-            return Ok(AdvanceResult {
-                ticket: reference_display,
-                action: "gate-pending".to_string(),
-                phase: Some("gate".to_string()),
-                seat: None,
-                queue_item: Some(head.clone()),
-                reason: route.reason,
-                ticket_state: ticket.state,
-            });
-        }
+        RouteKind::Waiting { reason } => Ok(AdvanceResult {
+            ticket: reference_display,
+            action: "waiting".to_string(),
+            phase: None,
+            seat: None,
+            queue_item: None,
+            reason: reason.clone(),
+            ticket_state: ticket.state,
+        }),
+        RouteKind::Gate { head } => Ok(AdvanceResult {
+            ticket: reference_display,
+            action: "gate-pending".to_string(),
+            phase: Some("gate".to_string()),
+            seat: None,
+            queue_item: Some(head.clone()),
+            reason: route.reason,
+            ticket_state: ticket.state,
+        }),
         RouteKind::Human { reason } => {
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
@@ -1847,7 +1843,7 @@ fn advance_ticket_locked(
             if let Some(seat) = &seat {
                 let _ = crate::supervise::nudge_item(paths, instance, &seat.address, &item.id);
             }
-            return Ok(AdvanceResult {
+            Ok(AdvanceResult {
                 ticket: reference_display,
                 action: "human".to_string(),
                 phase: Some("answer".to_string()),
@@ -1855,7 +1851,7 @@ fn advance_ticket_locked(
                 queue_item: Some(item.id),
                 reason: route.reason,
                 ticket_state: ticket.state,
-            });
+            })
         }
         RouteKind::Triage => {
             let mut open_triage =
@@ -2007,11 +2003,10 @@ fn advance_ticket_locked(
                         "{reference_display} triage -> {} ({})",
                         seat.address, item.id
                     ),
-                    ..NewEvent::default()
                 },
             )?;
             let _ = crate::supervise::nudge_item(paths, instance, &seat.address, &item.id);
-            return Ok(AdvanceResult {
+            Ok(AdvanceResult {
                 ticket: reference_display,
                 action: "queued".to_string(),
                 phase: Some("triage".to_string()),
@@ -2019,7 +2014,7 @@ fn advance_ticket_locked(
                 queue_item: Some(item.id),
                 reason: route.reason,
                 ticket_state: ticket.state,
-            });
+            })
         }
         RouteKind::Phase { phase, takeover } => {
             let mut existing =
@@ -2189,11 +2184,10 @@ fn advance_ticket_locked(
                         "{reference_display} {phase} -> {} ({})",
                         seat.address, item.id
                     ),
-                    ..NewEvent::default()
                 },
             )?;
             let _ = crate::supervise::nudge_item(paths, instance, &seat.address, &item.id);
-            return Ok(AdvanceResult {
+            Ok(AdvanceResult {
                 ticket: reference_display,
                 action: "queued".to_string(),
                 phase: Some(phase.clone()),
@@ -2201,7 +2195,7 @@ fn advance_ticket_locked(
                 queue_item: Some(item.id),
                 reason: route.reason,
                 ticket_state: ticket.state,
-            });
+            })
         }
     }
 }
