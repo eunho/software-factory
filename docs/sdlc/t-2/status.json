@@ -1,23 +1,24 @@
 {
   "ticket": "t-2",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "T-2 verification passed 6/6 criteria across three full runs and two negative controls",
-  "artifact": "docs/sdlc/t-2/verify.md",
+  "summary": "Independent review of 9c4287a",
+  "artifact": "docs/sdlc/t-2/review.md",
   "attempts": {
     "triage": 1,
     "define": 2,
     "plan": 2,
     "build": 3,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0026-r1",
+    "id": "q-0027-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-25T06:41:07Z",
-    "heartbeat_at": "2026-12-25T06:47:25Z"
+    "started_at": "2026-12-25T06:48:20Z",
+    "heartbeat_at": "2026-12-25T06:48:20Z"
   },
   "findings": [
     {
