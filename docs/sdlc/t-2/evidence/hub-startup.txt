@@ -1,0 +1,18 @@
+How long `factory serve` takes to answer with a fresh FACTORY_HOME.
+Test: a_person_runs_a_project_from_the_page (tests/cycle.rs), which allows 15s.
+All runs had the seat's FACTORY_* and GIT_* variables unset.
+
+Hub alone, nothing from this run competing (load average about 7):
+  6.2s, 5.4s, 5.5s
+First `factory skills install` alone (part of hub startup): 2.36s real, 0.11s cpu
+
+Full `cargo test --locked` on the branch, unmodified:
+  factory gate at 59723ba     FAIL  "not within 15 seconds: the hub answers"  (cycle 190s)
+  by hand                     pass                                            (cycle 95s)
+  factory gate T-2, run 1     FAIL  same line                                 (cycle 135s)
+  factory gate T-2, run 2     FAIL  same line                                 (cycle 149s)
+
+Throwaway copy, only change: log the wait, allow up to 90s, keep hub stderr:
+  full suite      pass  answered after 9.9s, hub still running
+  cycle tests     pass  answered after 16.2s, hub still running
+Hub stderr both times: only "skills: installed 39 bundled skills for Claude Code and Codex".

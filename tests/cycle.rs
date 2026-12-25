@@ -3043,9 +3043,17 @@ impl Hub {
             port,
             key: String::new(),
         };
-        eventually("the hub answers", || {
-            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-        });
+        // A first-run hub installs the bundled skills before it listens, which
+        // can outlast `eventually` while the rest of the suite is running.
+        let started = std::time::Instant::now();
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "the hub did not answer after {:?}",
+                started.elapsed()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         // Any refused action makes the key.
         assert_eq!(hub.post("project", json!({})).0, 403);
         hub.key = fs::read_to_string(cycle.home().join("state/page.key")).unwrap();

@@ -1,0 +1,157 @@
+set -e
+mkdir "$d/probe"
+git archive "$sha" | tar -x -C "$d/probe"
+cd "$d/probe"
+lint=$(python3 -c 'import json;print(json.load(open("docs/sdlc/config.json"))["commands"]["lint"])')
+printf '\npub fn clippy_probe() -> u8 {\n    return 1;\n}\n' >> src/lib.rs
+cargo fmt --check
+echo "fmt exit $?"
+r=0
+sh -c "$lint" || r=$?
+echo "lint exit $r"
+cp ../clean/src/lib.rs src/lib.rs
+sed -i '' 's/\.arg("serve")/.arg("--version")/' tests/cycle.rs
+diff -u ../clean/tests/cycle.rs tests/cycle.rs || :
+r=0
+cargo test --locked --test cycle a_person_runs_a_project_from_the_page -- --nocapture || r=$?
+echo "page exit $r"
+
++ set -e
++ mkdir $d/probe
++ git archive 77104bab00d608404a3746914cb4e8b640eeb67a
++ tar -x -C $d/probe
++ cd $d/probe
+++ python3 -c 'import json;print(json.load(open("docs/sdlc/config.json"))["commands"]["lint"])'
++ lint='cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings'
++ printf '\npub fn clippy_probe() -> u8 {\n    return 1;\n}\n'
++ cargo fmt --check
++ echo 'fmt exit 0'
+fmt exit 0
++ r=0
++ sh -c 'cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings'
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+    Checking utf8parse v0.2.2
+   Compiling serde v1.0.230
+   Compiling autocfg v1.5.2
+    Checking is_terminal_polyfill v1.70.2
+    Checking colorchoice v1.0.6
+    Checking anstyle-query v1.1.6
+    Checking anstyle v1.0.15
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.157
+   Compiling anyhow v1.0.105
+    Checking itoa v1.0.19
+   Compiling heck v0.5.0
+    Checking strsim v0.11.1
+    Checking clap_lex v1.1.2
+    Checking hashbrown v0.17.2
+    Checking equivalent v1.0.3
+    Checking anstyle-parse v1.0.1
+    Checking core-foundation-sys v0.8.7
+    Checking memchr v2.8.4
+   Compiling sdlc-factory v0.1.0 ($d/probe)
+    Checking unsafe-libyaml v0.2.11
+    Checking ryu v1.0.23
+    Checking anstream v1.0.1
+   Compiling num-traits v0.2.19
+    Checking iana-time-zone v0.1.65
+    Checking indexmap v2.15.0
+    Checking clap_builder v4.6.10
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+    Checking clap v4.6.10
+    Checking chrono v0.4.46
+    Checking serde_yaml v0.9.34+deprecated
+error: unneeded `return` statement
+  --> src/lib.rs:38:5
+   |
+38 |     return 1;
+   |     ^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+   = note: `-D clippy::needless-return` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+   |
+38 -     return 1;
+38 +     1
+   |
+
+error: could not compile `sdlc-factory` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `sdlc-factory` (lib test) due to 1 previous error
++ r=101
++ echo 'lint exit 101'
+lint exit 101
++ cp ../clean/src/lib.rs src/lib.rs
++ sed -i '' 's/\.arg("serve")/.arg("--version")/' tests/cycle.rs
++ diff -u ../clean/tests/cycle.rs tests/cycle.rs
+--- ../clean/tests/cycle.rs	2026-12-24 22:41:17
++++ tests/cycle.rs	2026-12-24 22:41:33
+@@ -3004,7 +3004,7 @@
+         .unwrap();
+         let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
+         command
+-            .arg("serve")
++            .arg("--version")
+             .current_dir(&cycle.root)
+             .env("HOME", cycle.root.join("user-home"))
+             .env("FACTORY_HOME", cycle.home())
++ :
++ r=0
++ cargo test --locked --test cycle a_person_runs_a_project_from_the_page -- --nocapture
+   Compiling utf8parse v0.2.2
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling anstyle v1.0.15
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.2
+   Compiling itoa v1.0.19
+   Compiling core-foundation-sys v0.8.7
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling serde_core v1.0.230
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.4
+   Compiling num-traits v0.2.19
+   Compiling sdlc-factory v0.1.0 ($d/probe)
+   Compiling unsafe-libyaml v0.2.11
+   Compiling ryu v1.0.23
+   Compiling anstyle-parse v1.0.1
+   Compiling anyhow v1.0.105
+   Compiling iana-time-zone v0.1.65
+   Compiling anstream v1.0.1
+   Compiling clap_builder v4.6.10
+   Compiling indexmap v2.15.0
+   Compiling serde v1.0.230
+   Compiling serde_json v1.0.157
+   Compiling clap v4.6.10
+   Compiling chrono v0.4.46
+   Compiling serde_yaml v0.9.34+deprecated
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.94s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 1 test
+test a_person_runs_a_project_from_the_page has been running for over 60 seconds
+
+thread 'a_person_runs_a_project_from_the_page' (222680225) panicked at tests/cycle.rs:3043:13:
+the hub did not answer after 60.045736916s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test a_person_runs_a_project_from_the_page ... FAILED
+
+failures:
+
+failures:
+    a_person_runs_a_project_from_the_page
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 59 filtered out; finished in 62.36s
+
+error: test failed, to rerun pass `--test cycle`
++ r=101
++ echo 'page exit 101'
+page exit 101

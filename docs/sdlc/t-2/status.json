@@ -1,0 +1,42 @@
+{
+  "ticket": "t-2",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; shipping pull request 4",
+  "artifact": "docs/sdlc/t-2/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 2,
+    "plan": 2,
+    "build": 3,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0031-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T08:50:39Z",
+    "heartbeat_at": "2026-12-25T08:50:39Z"
+  },
+  "findings": [
+    {
+      "id": "b1",
+      "severity": "blocker",
+      "title": "Gate test step fails under load: hub startup exceeds the 15s wait in one test",
+      "evidence": "docs/sdlc/t-2/evidence/hub-startup.txt",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Local home path in retained output",
+      "evidence": "docs/sdlc/t-2/evidence/gate-test.log:2",
+      "open": false
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1
+}
