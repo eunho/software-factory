@@ -1,22 +1,23 @@
 {
   "ticket": "t-2",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Both slices built: clippy in the lint gate, 60s hub startup wait (b1); three full test runs and the gate pass on 09811b0",
-  "artifact": "docs/sdlc/t-2/build.md",
+  "summary": "T-2 verification in progress",
+  "artifact": "docs/sdlc/t-2/verify.md",
   "attempts": {
     "triage": 1,
     "define": 2,
     "plan": 2,
-    "build": 3
+    "build": 3,
+    "verify": 1
   },
   "run": {
-    "id": "q-0024-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T06:29:03Z",
-    "heartbeat_at": "2026-12-25T06:38:21Z"
+    "id": "q-0026-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-25T06:41:07Z",
+    "heartbeat_at": "2026-12-25T06:41:07Z"
   },
   "findings": [
     {
