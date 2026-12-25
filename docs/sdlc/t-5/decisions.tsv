@@ -7,3 +7,4 @@ date	phase	decision	why	authority
 2026-12-25	verify	Keep v1 closed and return to Build for v2	Relative agent paths independently break read parity and directory independence	spec.md AC2 and AC13
 2026-12-25	build	a recorded team reads relative path: agents from the project folder; factory up is unchanged	fixes v2 with a base every caller shares and keeps project-relative launches	factory default
 2026-12-25	verify	Keep v1 and v2 closed and return to Build for v3	A relative team manifest changes the roles seen by the hub and CLI	spec.md AC2 and AC13
+2026-12-25	build	make the factory home absolute when read; do not handle earlier relative records; narrow AC2 and AC13	answer 1 to q-0041 on v3	person

@@ -141,3 +141,42 @@ gate: pass
 another folder still reads a relative agent path from that folder, while the
 record it leaves is read from the project. They agree when `up` runs in the
 project's folder.
+
+## Rework: finding v3 (run q-0042-r1)
+
+**Cause.** With a relative `FACTORY_HOME`, a user's team file was recorded as a
+relative path (`instance.json`'s `spec_ref`), so each caller read it from its
+own folder.
+
+**Fix**, as answered (answer 1, q-0041). `util::factory_home` returns an
+absolute path, so `up` records the team file's absolute path. A path given to
+`up` was already made absolute. `factory api` reads now always leave the
+caller's folder, since the home is never relative. Records written earlier with
+a relative path are not handled: a known limit in `docs/DESIGN.md`, and AC2 and
+AC13 are narrowed to match.
+
+**Test** (`tests/cycle.rs`, real tmux), failing before the fix:
+`a_relative_home_leaves_a_record_every_caller_reads_alike`.
+
+**Proof** on the fix commit:
+
+```
+$ python3 -u docs/sdlc/t-5/evidence/q-0040/manifest.py
+AC13 equal True
+AC2 equal True
+$ python3 docs/sdlc/t-5/evidence/q-0038/team.py
+AC13 equal True
+AC2 equal True
+$ python3 docs/sdlc/t-5/evidence/probe.py
+AC13 relative equal True
+AC2 absolute equal True
+$ factory specs preview sdlc-factory      # Validation: ok, scratch homes
+$ factory gate T-5
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+**Not checked.** Whether a seat that inherits a relative `FACTORY_HOME` in its
+environment, and runs in another folder, finds the same home. This change does
+not rewrite the variable.
