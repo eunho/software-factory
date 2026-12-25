@@ -1,23 +1,24 @@
 {
   "ticket": "t-8",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "17 criteria passed offline, 206 tests passed, v1 through v3 confirmed closed.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "summary": "Review in progress",
+  "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 3
+    "verify": 3,
+    "review": 1
   },
   "run": {
-    "id": "q-0065-r1",
+    "id": "q-0066-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-25T21:39:18Z",
-    "heartbeat_at": "2026-12-25T21:42:23Z"
+    "started_at": "2026-12-25T21:43:07Z",
+    "heartbeat_at": "2026-12-25T21:43:07Z"
   },
   "findings": [
     {
