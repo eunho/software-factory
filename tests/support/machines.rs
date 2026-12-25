@@ -1,0 +1,377 @@
+//! Tests of `src/machines.rs`. `ssh` and every tool it would reach are
+//! stand-ins in a temp folder; the network and the host's tools are never used.
+
+use super::*;
+use std::os::unix::fs::PermissionsExt as _;
+
+struct Fake {
+    root: PathBuf,
+    paths: FactoryPaths,
+}
+
+impl Fake {
+    fn new(home: &str) -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Short: socket paths are limited.
+        let root = PathBuf::from("/tmp").join(format!("fmu-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let paths = FactoryPaths::with_home(root.join(home));
+        Self { root, paths }
+    }
+
+    fn script(&self, name: &str, body: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// An `ssh` that logs its arguments and answers by destination.
+    fn ssh(&self, limit: Duration) -> Ssh {
+        let calls = self.root.join("calls");
+        let program = self.script(
+            "ssh",
+            &format!(
+                r#"printf '%s\n' "$*" >>'{calls}'
+case " $* " in *" -O exit "*) exit 0 ;; esac
+for word; do destination=$last; last=$word; done
+cat >/dev/null
+case $destination in
+  hang*) exec sleep 30 ;;
+  unknown) printf '%s\n' 'No ED25519 host key is known for x and you have requested strict checking.' 'Host key verification failed.' >&2; exit 255 ;;
+  changed) printf '%s\n' '@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @' 'Host key verification failed.' >&2; exit 255 ;;
+  denied) echo 'me@denied: Permission denied (publickey).' >&2; exit 255 ;;
+  down) printf 'Warning: something\nssh: connect to host down: \033[31mrefused\nmore\n' >&2; exit 255 ;;
+  windows) echo "'sh' is not recognized" >&2; exit 1 ;;
+  mac) printf '@factory@ %s\n' 'os Darwin' 'pm brew' 'tool brew /opt/homebrew/bin/brew' 'tool npm /opt/homebrew/bin/npm' 'tool claude /x y/bin/claude' 'auth claude no' 'tool codex /o/codex' 'auth codex unknown' end ;;
+  linux) printf '@factory@ %s\n' 'os Linux' 'pm apt-get' 'tool cargo /home/me/.cargo/bin/cargo' 'tool gh /usr/bin/gh' 'auth gh no' 'tool codex /a$b/codex' 'auth codex no' end ;;
+  bare) printf '@factory@ %s\n' 'os Linux' end ;;
+  *) printf '@factory@ %s\n' 'os Linux'
+     for t in factory tmux git claude codex gh; do echo "@factory@ tool $t /bin/$t"; done
+     printf '@factory@ %s\n' 'version factory factory 0.1.0' 'version tmux tmux 3.5' 'version git git version 2.4' 'auth claude yes' 'auth codex yes' 'auth gh yes' end ;;
+esac"#,
+                calls = calls.display()
+            ),
+        );
+        Ssh {
+            program: program.into(),
+            limit,
+        }
+    }
+
+    fn add(&self, destination: &str) {
+        let name = destination.replace(['@', '.'], "-");
+        add(&self.paths, &name, destination).unwrap();
+    }
+
+    fn calls(&self) -> Vec<String> {
+        fs::read_to_string(self.root.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn check(&self, limit: Duration) -> CheckReport {
+        check_with(&self.paths, &self.ssh(limit), None).unwrap()
+    }
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+const LONG: Duration = Duration::from_secs(20);
+
+fn one<'a>(report: &'a CheckReport, name: &str) -> &'a MachineReport {
+    report.machines.iter().find(|m| m.name == name).unwrap()
+}
+
+fn fix<'a>(machine: &'a MachineReport, tool: &str) -> Option<&'a str> {
+    let tool = machine.tools.iter().find(|t| t.name == tool).unwrap();
+    tool.fix.as_deref()
+}
+
+#[test]
+fn every_call_is_batch_strict_shared_and_ends_options_before_the_destination() {
+    let fake = Fake::new("home");
+    fake.add("good");
+    assert!(fake.check(LONG).ok);
+    assert!(fake.check(LONG).ok);
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[0], calls[1],
+        "the second check shares the first's socket"
+    );
+    for wanted in [
+        "-T -a -x ",
+        "-o BatchMode=yes ",
+        "-o ConnectTimeout=10 ",
+        "-o StrictHostKeyChecking=yes ",
+        "-o ForwardAgent=no ",
+        "-o ForwardX11=no ",
+        "-o ClearAllForwardings=yes ",
+        "-o ControlMaster=auto -o ControlPersist=300 -S ",
+        " -- good sh -s",
+    ] {
+        assert!(calls[0].contains(wanted), "{wanted}: {}", calls[0]);
+    }
+    let folder = fake.paths.home.join("ssh");
+    assert!(calls[0].contains(&format!("-S {}/", folder.display())));
+    let mode = fs::metadata(&folder).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    remove(&fake.paths, "good").unwrap();
+}
+
+#[test]
+fn each_failure_to_connect_has_its_own_message() {
+    let fake = Fake::new("home");
+    for destination in ["unknown", "changed", "denied", "down", "windows", "good"] {
+        fake.add(destination);
+    }
+    let report = fake.check(LONG);
+    assert!(!report.ok);
+    let unknown = one(&report, "unknown");
+    assert_eq!(unknown.state, "unknown-host-key");
+    let how = unknown.fix.as_deref().unwrap();
+    assert!(
+        how.contains("`ssh unknown`") && how.contains("fingerprint"),
+        "{how}"
+    );
+    let changed = one(&report, "changed");
+    assert_eq!(changed.state, "changed-host-key");
+    assert!(changed
+        .fix
+        .as_deref()
+        .unwrap()
+        .contains("verify the machine"));
+    let denied = one(&report, "denied");
+    assert!(denied.fix.as_deref().unwrap().contains("key login"));
+    assert_eq!(
+        one(&report, "down").problem.as_deref(),
+        Some("unreachable: ssh: connect to host down: [31mrefused")
+    );
+    let windows = one(&report, "windows");
+    assert!(windows.reachable && windows.state == "not-checkable");
+    assert!(one(&report, "good").ok);
+    assert!(!render_check(&report).contains('\u{1b}'));
+}
+
+#[test]
+fn a_hanging_machine_costs_one_limit_and_has_its_connection_closed() {
+    let fake = Fake::new("home");
+    for destination in ["hang1", "hang2", "hang3", "good", "mac"] {
+        fake.add(destination);
+    }
+    let started = Instant::now();
+    let report = fake.check(Duration::from_secs(2));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(one(&report, "good").ok);
+    assert!(one(&report, "mac").reachable);
+    let hung = one(&report, "hang1");
+    assert!(hung
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("no answer within 2 s"));
+    let closed = |call: &String| call.contains(" -O exit -- hang1");
+    assert!(fake.calls().iter().any(closed), "{:?}", fake.calls());
+}
+
+#[test]
+fn homes_with_spaces_and_percents_share_and_a_long_one_says_once_that_it_cannot() {
+    let fake = Fake::new("a home 100%");
+    fake.add("good");
+    let report = fake.check(LONG);
+    assert!(report.ok && report.note.is_none());
+    assert!(
+        fake.calls()[0].contains("a home 100%%/ssh/"),
+        "{:?}",
+        fake.calls()
+    );
+
+    let fake = Fake::new(&"long".repeat(30));
+    fake.add("good");
+    fake.add("mac");
+    let report = fake.check(LONG);
+    assert!(one(&report, "good").ok);
+    assert!(report.note.unwrap().contains("too long"));
+    for call in fake.calls() {
+        assert!(call.contains("-o ControlMaster=no -S none"), "{call}");
+    }
+}
+
+#[test]
+fn a_stored_destination_that_breaks_the_rules_is_never_called() {
+    let fake = Fake::new("home");
+    fs::create_dir_all(&fake.paths.home).unwrap();
+    fs::write(
+        fake.paths.home.join("machines.json"),
+        r#"{"machines":{"bad":{"destination":"-oProxyCommand=x"}}}"#,
+    )
+    .unwrap();
+    let report = fake.check(LONG);
+    assert_eq!(one(&report, "bad").state, "refused");
+    assert!(!report.ok);
+    remove(&fake.paths, "bad").unwrap();
+    assert!(fake.calls().is_empty());
+}
+
+#[test]
+fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
+    let fake = Fake::new("home");
+    for destination in ["mac", "linux", "bare", "good"] {
+        fake.add(destination);
+    }
+    let report = fake.check(LONG);
+    let mac = one(&report, "mac");
+    assert_eq!(
+        fix(mac, "tmux"),
+        Some(r#"ssh -t mac 'env PATH="/opt/homebrew/bin:$PATH" brew install tmux'"#)
+    );
+    assert_eq!(
+        fix(mac, "claude"),
+        Some(r#"ssh -t mac 'env PATH="/x y/bin:$PATH" claude auth login'"#)
+    );
+    assert_eq!(fix(mac, "codex"), None);
+    assert_eq!(
+        fix(mac, "factory"),
+        Some("ssh -t mac 'cargo install --locked --git https://github.com/eunho/software-factory'")
+    );
+    let linux = one(&report, "linux");
+    assert_eq!(
+        fix(linux, "git"),
+        Some("ssh -t linux 'sudo apt-get install git'")
+    );
+    assert_eq!(
+        fix(linux, "gh"),
+        Some(r#"ssh -t linux 'env PATH="/usr/bin:$PATH" gh auth login'"#)
+    );
+    // A folder a shell would still read is left out of the command.
+    assert_eq!(
+        fix(linux, "codex"),
+        Some("ssh -t linux 'codex login --device-auth'")
+    );
+    assert!(fix(linux, "factory")
+        .unwrap()
+        .contains(r#"PATH="/home/me/.cargo/bin:$PATH""#));
+    let bare = one(&report, "bare");
+    assert!(fix(bare, "git").unwrap().contains("package manager"));
+    assert!(fix(bare, "codex")
+        .unwrap()
+        .contains("npm install -g @openai/codex"));
+    assert!(bare.tools.iter().all(|tool| tool.signed_in.is_none()));
+    // A sign-in nobody can tell is not a failure by itself.
+    let mut probe = Probe::default();
+    for (tool, _) in TOOLS {
+        probe.found.insert(tool.to_string(), format!("/bin/{tool}"));
+    }
+    assert!(tools("h", &probe).iter().all(|tool| tool.fix.is_none()));
+    for call in fake.calls() {
+        assert!(call.ends_with(" sh -s"), "{call}");
+        assert!(
+            !call.contains("login") && !call.contains("install"),
+            "{call}"
+        );
+    }
+}
+
+/// The real probe, run under `env -i` with a fake home, login shell, and
+/// tools. Only the few system programs the script itself needs are on `PATH`.
+#[test]
+fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
+    let fake = Fake::new("home");
+    let base = fake.root.join("base");
+    fs::create_dir_all(&base).unwrap();
+    for program in ["sh", "cat", "uname", "head", "grep"] {
+        let real = ["/bin", "/usr/bin"]
+            .iter()
+            .map(|folder| Path::new(folder).join(program))
+            .find(|path| path.exists())
+            .unwrap();
+        std::os::unix::fs::symlink(real, base.join(program)).unwrap();
+    }
+    fake.script("profile-bin/factory", "echo 'factory 9.9'");
+    fake.script(
+        "profile-bin/tmux",
+        "[ \"$1\" = -V ] && printf 'tmux \\0339.9\\n'",
+    );
+    fake.script("user/.local/bin/git", "echo 'git version 9'\necho second");
+    let status = |words: &str, code: u8| {
+        format!(
+            "case \"$*\" in *--help) echo 'Usage: {words}' ;; \
+             *) echo 'token sk-SECRET me@example.com'; echo sk-SECRET >&2; exit {code} ;; esac"
+        )
+    };
+    fake.script("profile-bin/claude", &status("claude auth status", 0));
+    fake.script("profile-bin/codex", &status("codex login status", 1));
+    fake.script("user/.local/bin/gh", &status("gh auth status", 2));
+    fake.script(
+        "login-shell",
+        "echo 'welcome to the machine'; printf 'no newline'\n. \"$HOME/.profile\"\n\
+         shift; eval \"$1\"",
+    );
+    let profile = format!(
+        "PATH=\"{}:$PATH\"; export PATH",
+        fake.root.join("profile-bin").display()
+    );
+    fs::write(fake.root.join("user/.profile"), profile).unwrap();
+
+    let program = fake.script(
+        "ssh",
+        &format!(
+            "case \" $* \" in *\" -O exit \"*) exit 0 ;; esac\n\
+             exec env -i HOME='{root}/user' PATH='{root}/base' SHELL=\"{root}/$(cat '{root}/shell')\" sh -s",
+            root = fake.root.display()
+        ),
+    );
+    let ssh = Ssh {
+        program: program.into(),
+        limit: LONG,
+    };
+    fake.add("real");
+    let run = || {
+        let paths = &fake.paths;
+        let machine = &list(paths).unwrap()[0];
+        let script = probe_script(&["\"$HOME/.local/bin\""]);
+        check_one(paths, &ssh, machine, None, &script)
+    };
+
+    fs::write(fake.root.join("shell"), "login-shell").unwrap();
+    let report = run();
+    assert!(report.reachable, "{report:?}");
+    let tool = |name: &str| report.tools.iter().find(|t| t.name == name).unwrap();
+    assert_eq!(tool("factory").version.as_deref(), Some("factory 9.9"));
+    assert_eq!(tool("tmux").version.as_deref(), Some("tmux 9.9"));
+    assert_eq!(tool("git").version.as_deref(), Some("git version 9"));
+    assert_eq!(tool("claude").signed_in, Some("yes"));
+    assert_eq!(tool("codex").signed_in, Some("no"));
+    assert_eq!(tool("gh").signed_in, Some("unknown"));
+    let all = format!("{report:?}{}", serde_json::to_string(&report).unwrap());
+    assert!(
+        !all.contains("SECRET") && !all.contains("example.com"),
+        "{all}"
+    );
+
+    // A login shell that cannot run it: plain `sh` still reports.
+    fs::write(fake.root.join("shell"), "no-such-shell").unwrap();
+    let report = run();
+    assert!(report.reachable, "{report:?}");
+    let found: Vec<_> = report
+        .tools
+        .iter()
+        .filter(|t| t.installed)
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(found, ["git", "gh"]);
+}

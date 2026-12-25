@@ -372,6 +372,8 @@ pub enum MachineCommand {
     List,
     /// Forget a machine (for a person)
     Remove { name: String },
+    /// Connect over `ssh` and report what is installed and signed in
+    Check { name: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1235,6 +1237,18 @@ pub fn run(cli: Cli) -> Result<i32> {
                     println!("removed {name}");
                 }
                 Ok(0)
+            }
+            MachineCommand::Check { name } => {
+                let report = machines::check(&paths, name.as_deref())?;
+                if json {
+                    output_json(&report)?;
+                } else {
+                    if let Some(note) = &report.note {
+                        eprintln!("note: {note}");
+                    }
+                    print!("{}", machines::render_check(&report));
+                }
+                Ok(if report.ok { 0 } else { 1 })
             }
         },
         Commands::Update { project } => {

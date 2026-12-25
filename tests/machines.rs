@@ -106,7 +106,15 @@ fn machine_refusals_change_nothing() {
     }
     sandbox.refused(&["machine", "add", "one", "other.example"]);
     sandbox.refused(&["machine", "remove", "two"]);
-    for destination in ["", "-oProxyCommand=x", "-x", "a b", "a\tb", "a\nb", "a\u{7}b"] {
+    for destination in [
+        "",
+        "-oProxyCommand=x",
+        "-x",
+        "a b",
+        "a\tb",
+        "a\nb",
+        "a\u{7}b",
+    ] {
         sandbox.refused(&["machine", "add", "two", destination]);
     }
     for destination in [
@@ -116,10 +124,16 @@ fn machine_refusals_change_nothing() {
         "me:hun@ter2@host",
     ] {
         let said = sandbox.refused(&["machine", "add", "two", destination]);
-        assert!(!said.contains("hunter2") && !said.contains("ter2"), "{said}");
+        assert!(
+            !said.contains("hunter2") && !said.contains("ter2"),
+            "{said}"
+        );
         // Swapped arguments do not print it either.
         let said = sandbox.refused(&["machine", "add", destination, "two"]);
-        assert!(!said.contains("hunter2") && !said.contains("ter2"), "{said}");
+        assert!(
+            !said.contains("hunter2") && !said.contains("ter2"),
+            "{said}"
+        );
     }
     sandbox.ok(&["machine", "add", "uri", "ssh://me@host:2222"]);
 }
@@ -165,7 +179,11 @@ fn machine_file_survives_two_writers_and_is_never_overwritten_when_broken() {
     let json: Value = serde_json::from_str(&sandbox.ok(&["machine", "list", "--json"])).unwrap();
     assert_eq!(json["machines"].as_array().unwrap().len(), 8);
 
-    for broken in ["not json", "{\"machines\": \"me:hunter2@host\"}", "{\"x\":1}"] {
+    for broken in [
+        "not json",
+        "{\"machines\": \"me:hunter2@host\"}",
+        "{\"x\":1}",
+    ] {
         fs::write(sandbox.list_file(), broken).unwrap();
         for args in [
             ["machine", "list"].as_slice(),
@@ -188,9 +206,62 @@ fn machine_entries_edited_by_hand_are_held_to_the_rules() {
         r#"{"machines":{"bad":{"destination":"me:hunter2@host"}}}"#,
     )
     .unwrap();
-    for args in [["machine", "list"].as_slice(), &["machine", "list", "--json"]] {
+    for args in [
+        ["machine", "list"].as_slice(),
+        &["machine", "list", "--json"],
+    ] {
         let listed = sandbox.ok(args);
-        assert!(listed.contains("bad") && listed.contains("refused"), "{listed}");
+        assert!(
+            listed.contains("bad") && listed.contains("refused"),
+            "{listed}"
+        );
         assert!(!listed.contains("hunter2"), "{listed}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_check_reports_and_exits_by_what_is_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let sandbox = Sandbox::new("check");
+    assert!(sandbox.ok(&["machine", "check"]).contains("no machines"));
+    let ssh = sandbox.root.join("ssh");
+    fs::write(
+        &ssh,
+        r#"#!/bin/sh
+case " $* " in *" -O exit "*) exit 0 ;; esac
+for word; do destination=$last; last=$word; done
+cat >/dev/null
+printf '@factory@ %s\n' 'os Linux'
+tools='factory tmux git claude codex gh'
+[ "$destination" = bare ] && tools=git
+for t in $tools; do echo "@factory@ tool $t /bin/$t"; done
+echo '@factory@ end'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    sandbox.ok(&["machine", "add", "full", "full"]);
+    sandbox.ok(&["machine", "add", "bare", "bare"]);
+
+    let output = sandbox.run(&["machine", "check"]);
+    let said = text(&output);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(said.contains("fix: ") && said.contains("missing"), "{said}");
+    let output = sandbox.run(&["machine", "check", "--json"]);
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["ok"], false);
+    assert_eq!(json["machines"][0]["name"], "bare");
+    assert_eq!(json["machines"][1]["ok"], true);
+
+    let one = sandbox.ok(&["machine", "check", "full"]);
+    assert!(one.contains("ready") && !one.contains("bare"), "{one}");
+    let output = sandbox
+        .command(&["machine", "check", "full"])
+        .env("FACTORY_SEAT", "x")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    sandbox.refused(&["machine", "check", "nowhere"]);
+    assert!(sandbox.ok(&["--help"]).contains("machine"));
 }

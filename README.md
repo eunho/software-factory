@@ -273,6 +273,8 @@ The factory is built so a person mostly does not need to be there.
 | `factory gate [ticket] [--dir DIR]` | run the deterministic gate |
 | `factory ship-check <ticket>` | gate the pushed branch and clear it for merging |
 | `factory init [path]` | write `docs/sdlc/config.json` |
+| `factory machine add <name> <ssh destination>`, `list`, `remove <name>` | name other machines (`add` and `remove` are for a person) |
+| `factory machine check [<name>]` | over SSH: reachable, tools, sign-ins, and the command that fixes each gap |
 | `factory queue create\|list\|show\|claim\|complete\|block\|handoff\|transitions` | durable queue |
 | `factory open` | open the dashboard in a browser with its buttons unlocked |
 | `factory api <path>` \| `factory api --do <action>` | what the dashboard reads and does, from the command line; `--do` takes a JSON body on standard input and is for a person |
@@ -394,6 +396,7 @@ Environment variables:
 | `FACTORY_AGENTS_SKILLS_DIR` | override the shared agents skill target |
 | `FACTORY_TMUX` | `0` runs without tmux checks or session starts |
 | `FACTORY_CLAUDE_BIN` / `FACTORY_CODEX_BIN` | replace the harness program |
+| `FACTORY_SSH_BIN` | replace `ssh` for `factory machine` |
 
 ## Troubleshooting
 
