@@ -1,19 +1,20 @@
 {
   "ticket": "t-8",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: enhancement, no blockers",
-  "artifact": "docs/sdlc/t-8/ticket.md",
+  "summary": "Writing the spec",
+  "artifact": "docs/sdlc/t-8/spec.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0057-r1",
+    "id": "q-0058-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T21:01:24Z",
-    "heartbeat_at": "2026-12-25T21:01:24Z"
+    "started_at": "2026-12-25T21:02:06Z",
+    "heartbeat_at": "2026-12-25T21:02:06Z"
   },
   "findings": [],
   "questions": [],
