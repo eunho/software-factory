@@ -1,9 +1,9 @@
 {
   "ticket": "t-2",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review of 9c4287a",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes reviewed, 173 tests passed, one minor finding open (r1).",
   "artifact": "docs/sdlc/t-2/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-25T06:48:20Z",
-    "heartbeat_at": "2026-12-25T06:48:20Z"
+    "heartbeat_at": "2026-12-25T06:50:21Z"
   },
   "findings": [
     {
@@ -27,6 +27,13 @@
       "title": "Gate test step fails under load: hub startup exceeds the 15s wait in one test",
       "evidence": "docs/sdlc/t-2/evidence/hub-startup.txt",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Local home path in retained output",
+      "evidence": "docs/sdlc/t-2/evidence/gate-test.log:2",
+      "open": true
     }
   ],
   "questions": [],
