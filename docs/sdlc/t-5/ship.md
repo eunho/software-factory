@@ -1,6 +1,6 @@
 # T-5 ship
 
-**Held for a person.** `gates.merge` is `human` in `docs/sdlc/config.json` on the base branch.
+**Merged.** `gates.merge` is `human`; the merge was approved (answer 5, q-0055).
 
 Pull request: https://github.com/eunho/software-factory/pull/10
 
@@ -10,10 +10,10 @@ Pull request: https://github.com/eunho/software-factory/pull/10
 - `factory gate T-5` on `6ba9d29`: lint pass, test pass.
 - Verify and review: pass (Codex; build was Claude). No open blocker or major.
 - GitHub reports the pull request mergeable and clean, with no status checks configured.
-- `factory ship-check` was not run: a clearance is good for a merge right away, and none is allowed yet.
+- `factory ship-check T-5` cleared `098a288`.
 
 ## Merge
-Not merged. After approval, the next ship run syncs with the base, runs `factory ship-check T-5`, and merges the cleared commit. A merge made by hand has no clearance, so the ticket would not close.
+Merged `098a288` as `f9aa6da` with a merge commit.
 
 ## Rollback
 Revert the merge commit. No data format changes.
@@ -28,4 +28,4 @@ Revert the merge commit. No data format changes.
 Not filed: reaching this command over SSH is already covered by later GitHub issues.
 
 ## Left for a person
-- Approve the merge of the pull request.
+- Nothing for this ticket. T-6 and T-7 wait for approval.
