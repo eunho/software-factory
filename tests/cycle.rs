@@ -3,6 +3,9 @@
 //! the ticket branch, and complete their items. The dispatcher runs as
 //! `factory serve --once` (gate jobs run inline). No tmux, no harness.
 
+#[path = "support/clean_env.rs"]
+mod clean_env;
+
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -3002,6 +3005,10 @@ impl Hub {
             json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
         )
         .unwrap();
+        // A first start installs the bundled skills before it listens, which
+        // takes most of the wait below when the other tests are busy. Install
+        // them first, so that wait is for the hub alone.
+        cycle.ok(None, &["skills", "install"]);
         let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
         command
             .arg("serve")

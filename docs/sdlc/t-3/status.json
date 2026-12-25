@@ -1,0 +1,42 @@
+{
+  "ticket": "t-3",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; getting clearance",
+  "artifact": "docs/sdlc/t-3/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0030-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-25T08:49:45Z",
+    "heartbeat_at": "2026-12-25T08:49:45Z"
+  },
+  "findings": [
+    {
+      "id": "r1",
+      "title": "Non-UTF-8 suffix survives cleanup",
+      "severity": "minor",
+      "evidence": "tests/support/clean_env.rs:19, docs/sdlc/t-3/review.md r1",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "title": "Multiline values look like extra keys",
+      "severity": "minor",
+      "evidence": "tests/support/clean_env.rs:35, docs/sdlc/t-3/review.md r2",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1
+}

@@ -1,0 +1,39 @@
+$ cargo test --locked -- --exact clean_env::inherited_variables_reach_no_test_or_child
+exit 0
+stdout
+
+running 1 test
+test clean_env::inherited_variables_reach_no_test_or_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 108 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test clean_env::inherited_variables_reach_no_test_or_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+running 1 test
+test clean_env::inherited_variables_reach_no_test_or_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+stderr
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (target/debug/build/sdlc-factory/e949b36871c525d7/out/sdlc_factory-e949b36871c525d7)
+     Running unittests src/main.rs (target/debug/build/sdlc-factory/a8d98180c16d83e9/out/factory-a8d98180c16d83e9)
+     Running tests/cli_flow.rs (target/debug/build/sdlc-factory/285249e7b8829525/out/cli_flow-285249e7b8829525)
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+   Doc-tests sdlc_factory

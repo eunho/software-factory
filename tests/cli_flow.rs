@@ -1,3 +1,6 @@
+#[path = "support/clean_env.rs"]
+mod clean_env;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};

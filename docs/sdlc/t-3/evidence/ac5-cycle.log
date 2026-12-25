@@ -1,0 +1,13 @@
+$ cargo test --locked --test cycle -- --exact a_person_runs_a_project_from_the_page
+exit 0
+stdout
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 15.10s
+
+
+stderr
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
