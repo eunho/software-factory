@@ -4,3 +4,4 @@ date	phase	decision	why	authority
 2026-12-25	plan	five slices in a new machines module; an unknown sign-in state is reported but does not alone fail check	AC16 says nothing missing; unknown is not known to be missing	factory
 2026-12-25	verify	Return to Build for v1 and v2	The AC8 command requirement governs the planned prose fallback, and AC3 requires one line and exit 1	spec
 2026-12-25	build	Without a known package manager, install Homebrew first; also cover missing cargo, npm and sudo	AC8 wants a command for every gap; the commands are only printed	factory
+2026-12-25	verify	Return to Build for v3	AC3 requires rejection even if an unsafe name already exists in the file	spec

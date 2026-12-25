@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification round 2",
+  "status": "fail",
+  "next": "build",
+  "summary": "16 of 17 pass. AC3 fails on unsafe stored names. v1 and v2 confirmed fixed, v3 open.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-25T21:30:24Z",
-    "heartbeat_at": "2026-12-25T21:30:24Z"
+    "heartbeat_at": "2026-12-25T21:32:52Z"
   },
   "findings": [
     {
@@ -33,6 +33,13 @@
       "title": "Leading-dash names on check and remove give multiline usage and exit 2",
       "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
       "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Unsafe stored names allow deletion and multiline check errors",
+      "evidence": "docs/sdlc/t-8/evidence/round2-names.log",
+      "open": true
     }
   ],
   "questions": [],

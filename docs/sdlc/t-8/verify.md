@@ -1,34 +1,38 @@
-# T-8 independent verification
+# T-8 independent verification, round 2
 
-**Fail → Build** at `57f8253217f89a52d981b76397e662717a5803fd`. The two deviations below reproduce outside the test suite.
+**Fail → Build** on `9458c5fd50847c2bd312ccc6beb9ff88bac75b41`. AC3 fails when the file already contains an unsafe name.
 
-## Open findings
+## Findings
 
-- **v1 · major · AC8 · Missing tools get no runnable fix** (open). With no brew, apt-get or dnf, `src/machines.rs:547` prints “install git with that machine's package manager” and similar advice for tmux and gh. This leaves users without the promised commands. The plan mentions the fallback, but AC8 still requires a command. Detect additional managers and supply actionable, quoted commands for the remaining gaps. Replace the test that accepts generic prose with command assertions. See [CLI output](evidence/ac3-ac8-ac13.log) and [executed probe](evidence/ac8-ac9.log).
-- **v2 · major · AC3 · Unsafe names bypass the one-line error contract** (open). `machine check -bad` and `machine remove -bad` both print multiline usage and exit 2. The same name on add exits 1 with one line. Scripts cannot rely on the specified exit code. Handle leading hyphens on these positionals at `src/cli.rs:374-376` while preserving valid options. Test both commands for exit 1, one line and unchanged bytes. See [CLI output](evidence/ac3-ac8-ac13.log).
+**v3 · major · open · AC3 — Unsafe stored names allow deletion and multiline check errors.** [Reproduction](evidence/round2-names.log) starts with one hand-written entry named `-bad` or `Bad` and a valid destination. For each, named check gives two lines including advice to remove the entry. Remove succeeds, rewrites the list to empty and calls the SSH stand-in with `-O exit`. AC3 requires exit 1, one line and unchanged bytes for an unsafe name. Scripts can lose an entry on an input they expect to be rejected.
+
+At `src/machines.rs:189–195` remove looks up the raw key before validating the name. At `src/machines.rs:791–797` named check matches a refused record and renders a full report. Validate explicit names before lookup or mutation. For check-all, direct users to correct invalid keys in the file. Test both spellings on stored entries and assert one line, exit 1, identical bytes and no SSH calls.
+
+- v1 confirmed closed. Each missing tool now has a command even with no manager detected. The stand-in reporting a tool named apk without a manager record exercises fallback. The suite also runs the probe with apk and pacman.
+- v2 confirmed closed. Unknown leading-dash names now reach the domain error, including JSON. v3 requires an existing invalid key and occurs with uppercase names too.
 
 ## Proofs
 
-The logs include commands, fixtures and combined output. S = [suite and baseline](evidence/suite.log), C = [CLI and clock](evidence/ac3-ac8-ac13.log), P = [profile and auth](evidence/ac5-ac7-ac10-ac17.log), F = [fallback paths](evidence/ac8-ac9.log).
+Commands, fixtures and output are in [S, baseline and suite](evidence/round2-suite.log), [C, CLI and timing](evidence/round2-ac3-ac8-ac13.log), [P, profile and auth](evidence/round2-ac5-ac7-ac10-ac17.log), [F, fallback paths](evidence/round2-ac8-ac9.log) and [N, stored names](evidence/round2-names.log). S includes the offline locked Cargo test, preview and help. Local source and temp roots are abbreviated.
 
-| ID | Verdict | Evidence |
+| ID | Verdict | Observation |
 |---|---|---|
-| AC1 | pass | S base f9aa6da rejects machine with exit 2. C empty list succeeds. |
-| AC2 | pass | S machine_list_add_and_remove and machine_check_reports_and_exits_by_what_is_missing, C sorted JSON, P check JSON |
-| AC3 | fail | C v2. S machine_refusals_change_nothing covers ordinary invalid names, duplicates and unknown names. |
-| AC4 | pass | S refusal and hand-edit tests, C all logged destinations follow -- |
-| AC5 | pass | S machine_agents_read_but_do_not_change, P successful checks in all three agent contexts |
-| AC6 | pass | S machine_file_survives_two_writers_and_is_never_overwritten_when_broken exercises eight writers and damaged input |
-| AC7 | pass | C all and single selection, P versions and sign-ins, S probe and absent-tool assertions |
-| AC8 | fail | C and F v1. S each_gap_has_its_command_and_unknown_is_not_a_gap covers supported managers and login commands. |
-| AC9 | pass | P noisy profile, cargo and local folders. F captures the actual script and maps the two absolute directories to isolated fixtures before running it. |
-| AC10 | pass | P fake status stdout and stderr absent from results and persisted state, F captured probe discards both streams and opens no credential files, S marker assertions |
-| AC11 | pass | C check and close argv, F script stdin, S every_call_is_batch_strict_shared_and_ends_options_before_the_destination |
-| AC12 | pass | S each_failure_to_connect_has_its_own_message exercises both key cases, refused login, sanitized failure and missing shell |
-| AC13 | pass | C two 60-second stand-ins and a complete ready result in 25.115 s, exit 1 |
-| AC14 | pass | S private directory and matching socket, C repeated alpha socket and -O exit for both timeouts and remove |
-| AC15 | pass | S long path fallback and single note, C space and escaped percent |
-| AC16 | pass | C empty, ready, timeout and incomplete exits, P ready JSON, S mixed results |
-| AC17 | pass | P DESIGN Machines section, S help and preview |
+| AC1 | pass | S base f9aa6da rejects machine, exit 2. C empty list succeeds. |
+| AC2 | pass | S list/add/remove flow, C sorted JSON, P single check document |
+| AC3 | fail | N and C reproduce v3. S covers duplicates, unknown and leading-dash names absent from storage. |
+| AC4 | pass | S destination refusals and hand-edited password rejection, C destination follows -- |
+| AC5 | pass | S agent write refusals, P successful checks with seat, run and CLI run |
+| AC6 | pass | S eight writers and malformed file preservation |
+| AC7 | pass | C all and single selection, P versions, S auth states and absent tools |
+| AC8 | pass | C and F fallback commands, S manager and terminal login assertions, only probe and close calls recorded |
+| AC9 | pass | P noisy shell and user folders, F maps absolute fallback folders to isolated fixtures in the captured probe |
+| AC10 | pass | P fake private output absent from reports and state, F remote redirections, S marker checks |
+| AC11 | pass | C probe and close options, F script input, S strict batch and forwarding assertions |
+| AC12 | pass | S distinct key errors, login refusal, sanitized reason and unsupported shell |
+| AC13 | pass | C two 60-second delays and a complete ready machine in 25.188 seconds |
+| AC14 | pass | S mode 0700 and same socket, C matching alpha path and close calls on removal and both timeouts |
+| AC15 | pass | S long path unshared with one note, C space and escaped percent |
+| AC16 | pass | C empty, ready, timeout and incomplete results, S mixed JSON |
+| AC17 | pass | P DESIGN Machines section, S CLI help and preview |
 
-Tests used detached snapshots to isolate existing T-1 edits. No product changes. SSH was simulated throughout. Socket reuse and closure were judged at the client invocation boundary. Live server behavior, jump-host settings and real accounts remain untested.
+Clean detached worktree to isolate existing unrelated edits. No product edits. SSH was simulated throughout. Sharing and closure were checked through client arguments. Live servers, jump hosts, actual sign-ins and execution of suggested installs were outside the offline proof.
