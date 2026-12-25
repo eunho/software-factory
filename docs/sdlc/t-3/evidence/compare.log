@@ -1,0 +1,4 @@
+ac1 passed 176 missing {} extra {'clean_env::inherited_variables_reach_no_test_or_child': 3}
+ac2 passed 176 missing {} extra {'clean_env::inherited_variables_reach_no_test_or_child': 3}
+ac6 passed 176 missing {} extra {'clean_env::inherited_variables_reach_no_test_or_child': 3}
+default passed 176 missing {} extra {'clean_env::inherited_variables_reach_no_test_or_child': 3}

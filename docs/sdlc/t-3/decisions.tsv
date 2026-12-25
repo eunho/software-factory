@@ -3,3 +3,4 @@ date	phase	decision	why	authority
 2026-12-25	define	Inherited GIT_CONFIG_GLOBAL is in scope; the seat filter product bug is a follow-up	The ticket goal is a passing test run; the filter bug is product behavior	spec
 2026-12-25	plan	Clear FACTORY_* and GIT_CONFIG_GLOBAL in a pre-main constructor shared by the three test binaries	Covers in-process and child tests with no thread race and no new dependency	factory default
 2026-12-25	build	Hub test installs the bundled skills before its 15 s wait	The start timeout recurred; the install took 11.1 s of the wait under load; no limit or assertion changed	spec non-goal condition
+2026-12-25	verify	Accept AC6 at 61 cycle tests	Base lists 60 and all were retained alongside the new probe	spec AC6 and evidence/base.log
