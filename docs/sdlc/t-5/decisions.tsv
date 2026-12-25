@@ -16,3 +16,4 @@ date	phase	decision	why	authority
 2026-12-25	build	refuse a relative FACTORY_HOME and remove the handling for one; close v4	the person chose not to support a relative home	person (answer 3, q-0049)
 2026-12-25	verify	Keep v1 through v4 closed and route to review	Absolute home comparisons and relative refusal passed	Answers 3 and 4, q-0052 evidence
 2026-12-25	review	Pass to Ship with r1 open	Minor test coverage gap only, current code covered by Verify	factory-review and answer 3
+2026-12-25	ship	hold the merge of pull request 10 for approval	gates.merge is human on the base branch	docs/sdlc/config.json
