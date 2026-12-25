@@ -5,7 +5,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -71,7 +71,27 @@ pub fn factory_home() -> Result<PathBuf> {
         Some(value) if !value.is_empty() => PathBuf::from(value),
         _ => home_dir()?.join(".factory"),
     };
-    std::path::absolute(&home).with_context(|| format!("resolve {}", home.display()))
+    let home = std::path::absolute(&home).with_context(|| format!("resolve {}", home.display()))?;
+    Ok(follow_parents(&home))
+}
+
+/// An absolute path without `..`, so that a folder has one name from wherever
+/// it was named. As the file system does, the folder before a `..` is resolved
+/// first: the parent of a link is the parent of what it points to. A folder
+/// that is not there yet is left by its name.
+fn follow_parents(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        if part != Component::ParentDir {
+            out.push(part);
+            continue;
+        }
+        if let Ok(real) = fs::canonicalize(&out) {
+            out = real;
+        }
+        out.pop();
+    }
+    out
 }
 
 pub fn expand_tilde(input: &str) -> Result<PathBuf> {
@@ -343,5 +363,30 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
         drop(held);
         assert!(FileLock::acquire(&path, Duration::from_millis(200), "x").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_is_followed_as_the_file_system_follows_it() {
+        let dir =
+            std::env::temp_dir().join(format!("sdlc-factory-util-path-{}", std::process::id()));
+        fs::create_dir_all(dir.join("deep/inner")).unwrap();
+        let dir = fs::canonicalize(&dir).unwrap();
+        std::os::unix::fs::symlink(dir.join("deep/inner"), dir.join("link")).unwrap();
+
+        assert_eq!(
+            follow_parents(&dir.join("link/../home")),
+            dir.join("deep/home")
+        );
+        assert_eq!(
+            follow_parents(&dir.join("absent/../home")),
+            dir.join("home")
+        );
+        // Without `..` the name stays as it was given.
+        assert_eq!(
+            follow_parents(&dir.join("link/home")),
+            dir.join("link/home")
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

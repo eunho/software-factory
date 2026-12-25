@@ -84,7 +84,7 @@ the truth.
 
 ```
 $FACTORY_HOME/                     # default ~/.factory; a relative value is
-                                   # made absolute when it is read
+                                   # made absolute, without `..`, when read
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   skills/                          # canonical installed skills + markers

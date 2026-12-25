@@ -3927,6 +3927,40 @@ fn api_reads_take_a_team_name_for_a_team_beside_a_file_of_that_name() {
 }
 
 #[test]
+fn api_reads_name_a_users_team_file_alike_from_every_folder() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let mut cycle = Cycle::new("api-paths", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    // A home named from a folder is under its real name; give the hub that one.
+    cycle.root = fs::canonicalize(&cycle.root).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/factories/sdlc-factory");
+    let team = cycle.home().join("specs/factories/own");
+    for file in ["factory.yaml", "CULTURE.md"] {
+        write(&team, file, &fs::read_to_string(source.join(file)).unwrap());
+    }
+    let hub = Hub::start(&cycle);
+    let (status, body) = hub.get("/api/projects");
+    assert_eq!(status, 200);
+    let page: Value = serde_json::from_slice(&body).unwrap();
+
+    for folder in ["child", "sibling"] {
+        let dir = cycle.root.join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        let output = cycle
+            .command(None, &["api", "/api/projects"])
+            .current_dir(&dir)
+            .env("FACTORY_HOME", "../factory-home")
+            .output()
+            .unwrap();
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(timeless(answer), timeless(page.clone()), "{folder}");
+    }
+}
+
+#[test]
 fn api_starts_a_project_beside_a_file_named_like_its_team() {
     if !tmux_present() {
         eprintln!("skipped: tmux is not installed");
