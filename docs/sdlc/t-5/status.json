@@ -1,22 +1,22 @@
 {
   "ticket": "t-5",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Built: factory api reads and --do actions, docs; gate green",
+  "summary": "T-5 verification in progress",
   "artifact": "docs/sdlc/t-5/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0035-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T09:03:27Z",
-    "heartbeat_at": "2026-12-25T09:09:36Z"
+    "id": "q-0036-r1",
+    "agent": "codex",
+    "started_at": "2026-12-25T09:12:22Z",
+    "heartbeat_at": "2026-12-25T09:12:22Z"
   },
   "findings": [],
   "questions": [],
