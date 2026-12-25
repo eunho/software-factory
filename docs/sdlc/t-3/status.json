@@ -1,19 +1,17 @@
 {
   "ticket": "t-3",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: reproduced; inherited factory and git variables both break tests",
-  "artifact": "docs/sdlc/t-3/ticket.md",
-  "attempts": {
-    "triage": 1
-  },
+  "summary": "Define in progress",
+  "artifact": "docs/sdlc/t-3/spec.md",
+  "attempts": { "triage": 1, "define": 1 },
   "run": {
-    "id": "q-0011-r1",
+    "id": "q-0014-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T05:43:31Z",
-    "heartbeat_at": "2026-12-25T05:43:32Z"
+    "started_at": "2026-12-25T05:44:12Z",
+    "heartbeat_at": "2026-12-25T05:44:12Z"
   },
   "findings": [],
   "questions": [],
