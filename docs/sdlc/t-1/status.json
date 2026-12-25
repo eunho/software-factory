@@ -1,23 +1,24 @@
 {
   "ticket": "t-1",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "3 slices built; clippy clean, fmt and tests pass",
-  "artifact": "docs/sdlc/t-1/build.md",
+  "summary": "Checking AC1-AC5",
+  "artifact": "docs/sdlc/t-1/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0004-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
+    "id": "q-0005-r1",
+    "agent": "codex",
+    "model": "gpt-6",
     "host": "mp.local",
-    "started_at": "2026-12-25T04:38:34Z",
-    "heartbeat_at": "2026-12-25T04:46:43Z"
+    "started_at": "2026-12-25T04:49:32Z",
+    "heartbeat_at": "2026-12-25T04:49:32Z"
   },
   "findings": [],
   "questions": [],
