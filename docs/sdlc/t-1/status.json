@@ -1,9 +1,9 @@
 {
   "ticket": "t-1",
   "phase": "plan",
-  "status": "running",
+  "status": "pass",
   "next": "build",
-  "summary": "Planning T-1",
+  "summary": "Plan ready: 3 slices; run tests with FACTORY_* seat variables unset",
   "artifact": "docs/sdlc/t-1/plan.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "model": "claude-sonnet-5-6",
     "host": "mp.local",
     "started_at": "2026-12-25T04:35:20Z",
-    "heartbeat_at": "2026-12-25T04:35:20Z"
+    "heartbeat_at": "2026-12-25T04:38:10Z"
   },
   "findings": [],
   "questions": [],
