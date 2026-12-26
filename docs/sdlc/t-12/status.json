@@ -1,22 +1,23 @@
 {
   "ticket": "t-12",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Built in 3 slices; gate passes",
+  "summary": "Checking AC1-AC10",
   "artifact": "docs/sdlc/t-12/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0127-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T18:28:42Z",
-    "heartbeat_at": "2026-12-26T18:45:54Z"
+    "id": "q-0132-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2026-12-26T18:49:22Z",
+    "heartbeat_at": "2026-12-26T18:49:22Z"
   },
   "findings": [],
   "questions": [],
