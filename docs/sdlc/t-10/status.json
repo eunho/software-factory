@@ -1,21 +1,22 @@
 {
   "ticket": "t-10",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: enhancement, no blockers",
+  "summary": "Define running",
   "artifact": "docs/sdlc/t-10/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0109-r1",
+    "id": "q-0112-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T10:47:24Z",
-    "heartbeat_at": "2026-12-26T10:47:27Z"
+    "started_at": "2026-12-26T10:51:18Z",
+    "heartbeat_at": "2026-12-26T10:51:18Z"
   },
   "findings": [],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }
