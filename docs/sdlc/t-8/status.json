@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Merge-ready; merge held for approval (gates.merge is human)",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved (answer 7); clearing and merging",
   "artifact": "docs/sdlc/t-8/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0086-r1",
+    "id": "q-0088-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T06:26:20Z",
-    "heartbeat_at": "2026-12-26T06:28:49Z"
+    "started_at": "2026-12-26T07:47:39Z",
+    "heartbeat_at": "2026-12-26T07:47:39Z"
   },
   "findings": [
     {
@@ -86,13 +86,6 @@
       "open": false
     }
   ],
-  "questions": [
-    {
-      "id": "merge",
-      "question": "Approve merging pull request https://github.com/eunho/software-factory/pull/12? It refuses destinations that use ProxyJump.",
-      "recommendation": "Approve: gate, verify and review pass, and no findings are open.",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 6
+  "questions": [],
+  "answers_consumed": 7
 }

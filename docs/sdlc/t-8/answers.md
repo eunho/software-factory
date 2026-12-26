@@ -51,3 +51,12 @@ Source: factory answer inbox, t-8.answers/006.md
 <!-- factory:answered -->
 
 Run verify again on the build (17ac03a), then review as usual. Written authority: the person's answer 5 (q-0078) directed this round and said it also covers the verify and review that follow. Build passed with all findings closed; the cap is only verify's earlier count. Judge as answer 5 says: r3 and r4 are known limits, AC8 is narrowed, and a further finding that only affects suggested commands on an unusual setup is a known limit, not a failure.
+
+Source: factory answer inbox, t-8.answers/007.md
+
+<!-- factory:question q-0087 -->
+## Answer 7: eunho at 2026-12-26T07:44:59Z
+
+<!-- factory:human-answer -->
+
+Go with the recommendation: approved. Merge pull request 12.
