@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing v3",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed v3: a stopped fast-forward puts the files back",
   "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "sonnet",
     "started_at": "2026-12-26T08:32:26Z",
-    "heartbeat_at": "2026-12-26T08:32:26Z"
+    "heartbeat_at": "2026-12-26T08:35:02Z"
   },
   "findings": [
     {
@@ -39,7 +39,7 @@
       "severity": "major",
       "title": "Failed checkout can remove or partially replace tracked files",
       "evidence": "docs/sdlc/t-9/evidence/filter.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

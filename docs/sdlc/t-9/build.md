@@ -13,8 +13,9 @@ the checkout may be behind and which commit to read.
 4. `docs/DESIGN.md`: module map, "Checkout update", queue and dispatcher text,
    known limits.
 
-The rework for v1 and v2 added a `git read-tree` step and `setsid`, both
-described under Findings.
+The rework for v1 and v2 added a `git read-tree` step and `setsid`, and the
+rework for v3 a record of the files the fast-forward touches, all described
+under Findings.
 
 Each slice's tests were run and failed before its code, except the hook and
 hanging-remote tests, which passed first time on the slice 1 update scope.
@@ -75,6 +76,37 @@ Test: `checkout_update_leaves_an_inherited_ssh_command_no_terminal` (the SSH
 command's session differs from the caller's); it failed before the fix. Also
 checked with the verifier's `probe.py` under a pseudo-terminal, with the fake SSH
 command also trying to open `/dev/tty`: it could not.
+
+### v3: a failed fast-forward could remove or partly replace tracked files
+Cause: git writes working files before it publishes the index, and the
+recovery for v1 ran only when the index held the target. A failing filter, an
+unwritable destination, or the time limit stops git before that. Fix, in
+`src/checkout.rs` (`fast_forward`):
+- before the merge, record what every path in `git diff-tree` of the
+  fast-forward holds (bytes, mode, or link); no record, no merge;
+- when HEAD stayed, take the index back with `git read-tree -m -i` if it holds
+  the target, then put back each path that is missing or holds the target's
+  content or the start of it. Other content is an independent edit and stays.
+  Untracked files are never removed;
+- nothing is read or written through a symlink, so a link that the merge turns
+  into a directory cannot lead the restore out of the checkout.
+
+Tests, each comparing files and `git status` before and after, then a clean
+retry: `checkout_is_unchanged_when_a_required_filter_fails`,
+`..._when_a_later_file_cannot_be_written`,
+`..._when_changed_shapes_cannot_be_committed`,
+`checkout_keeps_an_edit_made_while_the_fast_forward_failed`, and
+`checkout::tests::a_fast_forward_stopped_at_the_limit_changes_nothing`. All but
+the edit test failed before the code (the edit test guards the restore). Also
+rerun: the verifier's filter probe and `recheck.py readonly slow`; HEAD, index,
+and files stayed old.
+
+Left as known limits (`docs/DESIGN.md`): a filtered file cut off partly
+written, a path that cannot be written back, and the record's memory use.
+The plan's "killed mid-write" limit no longer applies otherwise.
+
+`factory gate T-9` after the fix: lint pass, test pass.
+`cargo run -- specs preview sdlc-factory`: exit 0.
 
 ## Follow-ups
 - Git fetches outside the checkout update (the router's) still run an inherited
