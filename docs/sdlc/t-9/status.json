@@ -1,23 +1,22 @@
 {
   "ticket": "t-9",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed v1 and v2 with regression tests. Gate lint and test pass.",
-  "artifact": "docs/sdlc/t-9/build.md",
+  "summary": "Recheck v1 and v2 and all acceptance criteria",
+  "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0094-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T08:14:48Z",
-    "heartbeat_at": "2026-12-26T08:19:33Z"
+    "id": "q-0095-r1",
+    "agent": "codex",
+    "started_at": "2026-12-26T08:22:53Z",
+    "heartbeat_at": "2026-12-26T08:22:53Z"
   },
   "findings": [
     {
