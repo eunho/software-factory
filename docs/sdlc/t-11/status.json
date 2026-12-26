@@ -1,24 +1,25 @@
 {
   "ticket": "t-11",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "5 axes reviewed, 236 tests passed, 2 minor findings",
-  "artifact": "docs/sdlc/t-11/review.md",
+  "summary": "Preparing the pull request",
+  "artifact": "docs/sdlc/t-11/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0129-r1",
-    "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-26T18:37:21Z",
-    "heartbeat_at": "2026-12-26T18:41:52Z"
+    "id": "q-0130-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T18:42:28Z",
+    "heartbeat_at": "2026-12-26T18:42:28Z"
   },
   "findings": [
     {
