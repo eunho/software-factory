@@ -1,9 +1,9 @@
 {
   "ticket": "t-12",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "One major finding r1. Return to Build, then Verify and Review.",
   "artifact": "docs/sdlc/t-12/review.md",
   "attempts": {
     "triage": 1,
@@ -18,9 +18,17 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-26T18:52:57Z",
-    "heartbeat_at": "2026-12-26T18:52:57Z"
+    "heartbeat_at": "2026-12-26T18:55:45Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Fresh triage errors can close the run",
+      "evidence": "docs/sdlc/t-12/review.md",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
