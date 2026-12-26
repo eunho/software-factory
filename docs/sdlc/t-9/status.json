@@ -1,23 +1,23 @@
 {
   "ticket": "t-9",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "229 tests passed. Confirmed r1 fixed. Minor r2 and v5 remain open.",
-  "artifact": "docs/sdlc/t-9/verify.md",
+  "summary": "Reviewing eb21f6c",
+  "artifact": "docs/sdlc/t-9/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 2,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0104-r1",
+    "id": "q-0105-r1",
     "agent": "codex",
-    "started_at": "2026-12-26T09:18:03Z",
-    "heartbeat_at": "2026-12-26T09:20:42Z"
+    "started_at": "2026-12-26T09:21:28Z",
+    "heartbeat_at": "2026-12-26T09:21:28Z"
   },
   "findings": [
     {
