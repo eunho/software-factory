@@ -1,6 +1,6 @@
 # T-8 ship
 
-**Held for a person.** `gates.merge` is `human` in `docs/sdlc/config.json` on the base branch.
+**Approved.** `gates.merge` is `human` on the base branch; the merge was approved in answer 7 (`answers.md`).
 
 Pull request: https://github.com/eunho/software-factory/pull/12
 
@@ -11,10 +11,9 @@ Pull request: https://github.com/eunho/software-factory/pull/12
 - `cargo run --locked -- specs preview sdlc-factory`: `Validation: ok`.
 - Verify and review: pass (Codex; build was Claude). No open findings.
 - GitHub reports the pull request mergeable and clean, with no status checks configured.
-- `factory ship-check` was not run: a clearance is good for a merge right away, and none is allowed yet.
 
 ## Merge
-Not merged. After approval, the next ship run syncs with the base, runs `factory ship-check T-8`, and merges the cleared commit. A merge made by hand has no clearance, so the ticket would not close.
+The head is merged only after `factory ship-check T-8` clears it.
 
 ## Rollback
 Revert the merge commit. No existing data changes; `machines.json` and `ssh/` under the factory home are new and left unused.
@@ -29,4 +28,4 @@ Revert the merge commit. No existing data changes; `machines.json` and `ssh/` un
 None filed. The page, remote projects, and remote actions are already GitHub issues #7 to #9.
 
 ## Left for a person
-- Approve the merge of the pull request.
+Nothing.
