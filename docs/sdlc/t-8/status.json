@@ -1,23 +1,23 @@
 {
   "ticket": "t-8",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "17 criteria passed offline. Confirmed r5 isolation. No open findings.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "summary": "Reviewing 462182a and r5 isolation",
+  "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 2,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0084-r1",
+    "id": "q-0085-r1",
     "agent": "codex",
-    "started_at": "2026-12-26T06:20:02Z",
-    "heartbeat_at": "2026-12-26T06:22:34Z"
+    "started_at": "2026-12-26T06:23:23Z",
+    "heartbeat_at": "2026-12-26T06:23:23Z"
   },
   "findings": [
     {
