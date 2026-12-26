@@ -1,33 +1,38 @@
-# T-9 independent verification, attempt 2
+# T-9 independent verification, attempt 3
 
-**Fail. Return to Build.** Candidate `fbaf88fdc060181543f5160941d7dbe454c7280e`, run `q-0095-r1`. The claim changed only status. No answers supplied.
+**Fail. Return to Build for v4.** Run `q-0097-r1` tested `57fe373e4ed3031da205ac8135dbae1c9d11c3fe` in a fresh worktree. The claim changed only status. No answers were supplied.
 
-## Findings
+## v4 · major · open — Recovery deletes an independently created untracked file
 
-**v3 · major · open — Failed checkout can remove or partially replace tracked files.** [filter.log](evidence/filter.log) reproduces this on a clean clone with one tracked file. A required smudge filter exits unsuccessfully while Git writes the new version. Claim succeeds with a warning. HEAD and the indexed blob stay old, but the working file is missing. [claims.log](evidence/claims.log) records a second case (`readonly`) where an unwritable destination for the later file leaves the earlier one changed. [timing.log](evidence/timing.log) shows the same mixed checkout after a filter timeout.
+Run `python3 docs/sdlc/t-9/evidence/late.py raw control prefix` after building the debug CLI. [Transcript](evidence/third-late.log) and [fixture](evidence/late.py).
 
-At `src/checkout.rs:229–238`, recovery requires the index to match the target. Git can change working files before committing the index. The resulting checkout can no longer build if a required file disappears, and subsequent updates skip the dirty tree. The old blob remains recoverable. This violates AC3 and AC4f even without a timeout or concurrent writer. Protect the pre-update files through failures before index publication, preserving independent edits and untracked files. Test a failing required filter and a failed second write with before/after snapshots and a clean retry.
+The incoming commit adds y and zz. A required smudge filter on y models a concurrent writer by creating zz only if absent, copying its bytes outside the checkout as a witness, then failing before Git reaches zz. Plain Git exits 128 and leaves zz untracked. Factory preserves the control content `local`. With `notes`, a prefix of `notes from upstream`, the witness confirms the write but zz disappears. Claim succeeds with the warning and a clean Git status. HEAD and the index remain old.
 
-- **v1 closed.** The held branch lock now leaves both copies old. The HEAD lock and late reflog failure tests also pass, including successful retry. See claims.log and recheck.log.
-- **v2 closed.** Under a pseudo-terminal the inherited SSH recorder retains its identity argument but cannot open /dev/tty. It reports `tty=no terminal=0 ask=never`. The session isolation test passes. No live SSH login was attempted.
+At `src/checkout.rs:411–415`, a byte prefix is enough to classify the file as a partial Git write. Recovery deletes it at line 365. The file had no indexed copy. This can lose local data even though the reproducer requires specific timing. Preserve files whose ownership is uncertain. Consider preparing writes in isolation and recording which paths the update actually created. Cover late untracked creation and independent tracked edits with prefix content alongside the existing different-content test.
+
+## Prior findings
+
+- v1 stays closed. Ref locks and late reflog failure preserve the original index and files.
+- v2 stays closed. Under a pseudo-terminal the inherited SSH recorder reports tty=no, terminal=0 and ask=never. No live SSH service was used.
+- v3 stays closed for the reported tracked-file failures. The required filter, unwritable destination and stopped write leave the original file and index intact. v4 concerns a separate untracked file created during recovery's observation window.
 
 ## Proof plan and results
 
-Run cargo test with inherited FACTORY_* and GIT_* variables cleared, including the private tmux dispatcher and offline bare-remote tests. Drive the debug CLI in isolated two-clone fixtures and inspect the design. Commands and output are in [evidence](evidence/). Probe arrays show HEAD, branch, indexed content and working content. Exit zero means triage claimed the item. Compare the values to judge preservation.
+Exercise the debug CLI against isolated local bare remotes and two clones, compare HEAD, branch, indexed and working content, then inspect the packet. Run the full Rust suite including private tmux dispatch. Compare the design diff with the spec. Commands and output are in [evidence](evidence/). Below, each short name denotes `third-<name>.log`.
 
 | Criterion | Verdict | Evidence |
 | --- | --- | --- |
-| AC1 | Pass | claims.log merged reaches the pushed merge with new content and no warning |
-| AC2 | Pass | recheck.log covers post-queue merge, dispatch, retry, reply, approval, claim and define exclusion |
-| AC3 | Fail | filter.log and claims.log readonly show mutation without branch movement |
-| AC4 | Fail | recheck.log covers a–e and lock cases. claims.log adds operation markers. directory.log preserves ignored directory contents. Failure before index publication violates f in all three v3 cases |
-| AC5 | Pass | recheck.log checks retained unrelated untracked content after update |
-| AC6 | Pass | recheck.log covers absent origin and plain directory |
-| AC7 | Pass | claims.log shows fixed reasons and full IDs. recheck.log checks git show content and excludes title and raw errors |
-| AC8 | Pass | claims.log unresolved base, timing.log stale ref and recheck.log unreachable with and without cached ref |
-| AC9 | Pass | timing.log bounds a 75 s fetch stall to 20.32 s and slow write to 21.02 s. claims.log SSH recorder and recheck.log hook and session tests. No live credential service tested |
-| AC10 | Pass | claims.log dirty at target, merged and ahead. recheck.log covers other branch |
-| AC11 | Pass | recheck.log checks repeated starts and removal of the warning on recovery |
-| AC12 | Pass | recheck.log checks dispatcher prompt, packet path, ticket reference and unchanged ticket bytes on retry |
-| AC13 | Pass | recheck.log full cargo test including tests/cycle.rs checkout coverage with local bare remotes |
-| AC14 | Pass | design.log covers trigger, exclusions, note, bound and main checkout wording. The failure guarantee exceeds observed behavior in v3 |
+| AC1 | Pass | claims merged reaches the exact merge and new bytes without a note |
+| AC2 | Pass | suite tests post-queue remote advance, claim, dispatch before harness, retry, reply, proposal approval and define exclusion |
+| AC3 | Fail | late shows removal outside a successful fast-forward |
+| AC4 | Fail | suite covers a–e and locks, claims covers operation markers and ignored directory. The failed update removes a late untracked file in late, violating f and untracked protection |
+| AC5 | Pass | suite retains unrelated untracked bytes on success |
+| AC6 | Pass | suite checks no origin and plain directory |
+| AC7 | Pass | claims shows fixed reasons and full IDs. suite reads content by ID and excludes raw errors and title |
+| AC8 | Pass | claims unresolved base, time stale ref, suite unreachable with and without cached ref |
+| AC9 | Pass | time bounds 75 s stalls to 20.37 s fetch and 20.93 s write. claims SSH recorder and suite session, deadline and hook tests |
+| AC10 | Pass | claims dirty at target, merged and ahead, suite other branch |
+| AC11 | Pass | suite checks a single warning across retries and removal after recovery |
+| AC12 | Pass | suite checks dispatcher prompt, packet path, ticket reference and unchanged ticket bytes |
+| AC13 | Pass | suite runs cargo test including offline checkout fixtures |
+| AC14 | Pass | design covers start, exclusions, note, bound and amended main checkout wording. The documented prefix rule causes v4 |

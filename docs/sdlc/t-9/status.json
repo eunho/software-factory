@@ -1,10 +1,10 @@
 {
   "ticket": "t-9",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1 through AC14 and three repairs",
-  "artifact": "docs/sdlc/t-9/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC3 and AC4 fail with one major finding v4",
+  "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "id": "q-0097-r1",
     "agent": "codex",
     "started_at": "2026-12-26T08:38:35Z",
-    "heartbeat_at": "2026-12-26T08:38:35Z"
+    "heartbeat_at": "2026-12-26T08:41:38Z"
   },
   "findings": [
     {
@@ -39,6 +39,13 @@
       "title": "Failed checkout can remove or partially replace tracked files",
       "evidence": "docs/sdlc/t-9/evidence/filter.log",
       "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "major",
+      "title": "Rollback deletes an independently created untracked file matching an incoming prefix",
+      "evidence": "docs/sdlc/t-9/evidence/third-late.log",
+      "open": true
     }
   ],
   "questions": [],

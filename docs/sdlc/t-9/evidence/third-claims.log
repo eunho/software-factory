@@ -1,0 +1,111 @@
+$ python3 docs/sdlc/t-9/evidence/recheck.py readonly lock ssh merged unresolved dirty ahead CHERRY_PICK_HEAD REVERT_HEAD rebase-merge
+readonly before ['956837c93c8c32c4020129a57eb58d59307ede55', 'main', 'old', 'old'] target 4d0b76531800327328d169920b877a95782a799e
+claim exit 0 1.31 seconds, after ['956837c93c8c32c4020129a57eb58d59307ede55', 'main', 'old', 'old']
+late exists False status
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `4d0b76531800327328d169920b877a95782a799e`
+- Read the code with `git show 4d0b76531800327328d169920b877a95782a799e:<path>` instead of the working tree.
+
+lock before ['5fd47a139fd8d69626a876c79f386819000ca051', 'main', 'old', 'old'] target 9c277fd175ae0f07aa3711644159a80893496a01
+claim exit 0 0.51 seconds, after ['5fd47a139fd8d69626a876c79f386819000ca051', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a git lock is held on HEAD or the base branch.
+
+- Remote base: `origin/main` at `9c277fd175ae0f07aa3711644159a80893496a01`
+- Read the code with `git show 9c277fd175ae0f07aa3711644159a80893496a01:<path>` instead of the working tree.
+
+ssh before ['dc3b8fbc17993163aaec8172f75dd227d2f3e1b5', 'main', 'old', 'old'] target fada914ac7ac7f788432efc355e92d15cccecd81
+claim exit 0 0.41 seconds, after ['dc3b8fbc17993163aaec8172f75dd227d2f3e1b5', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the remote could not be read.
+
+- Remote base: `origin/main` at `dc3b8fbc17993163aaec8172f75dd227d2f3e1b5` (last fetched; possibly stale)
+- Read the code with `git show dc3b8fbc17993163aaec8172f75dd227d2f3e1b5:<path>` instead of the working tree.
+
+-i dummy -o SendEnv=GIT_PROTOCOL example.invalid git-upload-pack 'fixture' tty=no terminal=0 ask=never
+
+merged before ['2d1e69a1180279648631e73bea1f3f81ecc06e53', 'main', 'old', 'old'] target c684321a6a58c6f54a0443171a2c89ff64444071
+claim exit 0 0.71 seconds, after ['c684321a6a58c6f54a0443171a2c89ff64444071', 'main', 'new', 'new']
+no packet line
+unresolved before ['1539ac6265aaf64c3be137a0a356164dff57e55f', 'main', 'old', 'old'] target a1ab09239172342498a36182c518d7b6d2a5a431
+claim exit 0 0.68 seconds, after ['1539ac6265aaf64c3be137a0a356164dff57e55f', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the base branch could not be resolved.
+
+- Remote base: `origin/main` at `1539ac6265aaf64c3be137a0a356164dff57e55f` (last fetched; possibly stale)
+- Read the code with `git show 1539ac6265aaf64c3be137a0a356164dff57e55f:<path>` instead of the working tree.
+
+dirty before ['fd6c958fcb9365dddab7da61ec46c02ea8f86d69', 'main', 'old', 'local'] target fd6c958fcb9365dddab7da61ec46c02ea8f86d69
+claim exit 0 0.37 seconds, after ['fd6c958fcb9365dddab7da61ec46c02ea8f86d69', 'main', 'old', 'local']
+no packet line
+ahead before ['0d5f5379f4af44ea3f7b3f3623b7f4f657104175', 'main', 'old', 'old'] target a74d5e97d55b32e51585cd96252c7036bdf7f61a
+claim exit 0 0.61 seconds, after ['0d5f5379f4af44ea3f7b3f3623b7f4f657104175', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the checkout has commits the remote base does not have.
+
+- Remote base: `origin/main` at `a74d5e97d55b32e51585cd96252c7036bdf7f61a`
+- Read the code with `git show a74d5e97d55b32e51585cd96252c7036bdf7f61a:<path>` instead of the working tree.
+
+CHERRY_PICK_HEAD before ['53f2b6fceae36bb0f75bcae9f902fb0559fd0431', 'main', 'old', 'old'] target f085990a73f3d8288b4449cf70b6791d0a85e27b
+claim exit 0 0.55 seconds, after ['53f2b6fceae36bb0f75bcae9f902fb0559fd0431', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `f085990a73f3d8288b4449cf70b6791d0a85e27b`
+- Read the code with `git show f085990a73f3d8288b4449cf70b6791d0a85e27b:<path>` instead of the working tree.
+
+REVERT_HEAD before ['96545ea112c07ff04fa8c0efd6fe01805c714bad', 'main', 'old', 'old'] target 528bdc7bbe6283f3ab38b213ed9c462358cae42f
+claim exit 0 0.67 seconds, after ['96545ea112c07ff04fa8c0efd6fe01805c714bad', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `528bdc7bbe6283f3ab38b213ed9c462358cae42f`
+- Read the code with `git show 528bdc7bbe6283f3ab38b213ed9c462358cae42f:<path>` instead of the working tree.
+
+rebase-merge before ['3818082ae90137e89fe68696d287879f90a18657', 'main', 'old', 'old'] target e7749967e1fcff1034bd0126d3edeae6ad31a4e8
+claim exit 0 0.69 seconds, after ['3818082ae90137e89fe68696d287879f90a18657', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `e7749967e1fcff1034bd0126d3edeae6ad31a4e8`
+- Read the code with `git show e7749967e1fcff1034bd0126d3edeae6ad31a4e8:<path>` instead of the working tree.
+
+$ python3 docs/sdlc/t-9/evidence/directory.py directory
+directory before ['07bd9862cb10ab677cfdbc9f607439b280786563', 'main', 'old', 'old'] target e5be9afc49e7d17d8b370d26686e037826373762
+claim exit 0 1.02 seconds, after ['07bd9862cb10ab677cfdbc9f607439b280786563', 'main', 'old', 'old']
+local data: local
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `e5be9afc49e7d17d8b370d26686e037826373762`
+- Read the code with `git show e5be9afc49e7d17d8b370d26686e037826373762:<path>` instead of the working tree.
+
+$ python3 - filter <<'PY'
+from pathlib import Path
+s=Path('docs/sdlc/t-9/evidence/probe.py').read_text()
+s=s.replace('    def state():',"""    (repo/'.git/info/attributes').write_text('file filter=required\\n')
+    git('config','filter.required.smudge','false')
+    git('config','filter.required.clean','cat')
+    git('config','filter.required.required','true')
+    def state():""").replace("(repo/'file').read_text()", "(repo/'file').read_text() if (repo/'file').exists() else 'MISSING'")
+exec(s)
+PY
+filter before ['37b9a011a67cbc44004e019a007928ba5a48c93b', 'main', 'old', 'old'] target 596af00736a3ee7df73d468307c3729c043363e9
+claim exit 0 0.75 seconds, after ['37b9a011a67cbc44004e019a007928ba5a48c93b', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `596af00736a3ee7df73d468307c3729c043363e9`
+- Read the code with `git show 596af00736a3ee7df73d468307c3729c043363e9:<path>` instead of the working tree.
