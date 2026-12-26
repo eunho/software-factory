@@ -1,24 +1,24 @@
 {
   "ticket": "t-8",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "r1, r2, r3 fixed; jump hosts are refused. Gate passes.",
-  "artifact": "docs/sdlc/t-8/build.md",
+  "summary": "Checking AC1-17 and r1-r3",
+  "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3,
+    "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0068-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-25T23:22:35Z",
-    "heartbeat_at": "2026-12-25T23:27:45Z"
+    "id": "q-0072-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2026-12-26T05:15:42Z",
+    "heartbeat_at": "2026-12-26T05:15:42Z"
   },
   "findings": [
     {
@@ -65,5 +65,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 4
 }

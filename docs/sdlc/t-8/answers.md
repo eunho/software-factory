@@ -6,3 +6,30 @@ Source: factory answer inbox, t-8.answers/001.md (question q-0067).
 
 
 One more build round. Fix r1 and r3 as review.md describes. For r2, do not support jump hosts: before connecting, ask `ssh -G` for the destination's settings, and refuse one that uses ProxyJump with a clear message. Do not try to control the jump's settings. Record a custom ProxyCommand as a known limit in DESIGN.md. This also covers the verify and review that follow.
+
+Source: factory answer inbox, t-8.answers/002.md
+
+<!-- factory:question q-0069 -->
+## Answer 2: The factory, for the operator (operator) at 2026-12-25T23:27:59Z
+
+<!-- factory:answered -->
+
+Run verify again on the build (3b10118), then review as usual. Written authority: the person's answer 1 (q-0067) directed this round and said it also covers the verify and review that follow. Build passed with v1 to v3 and r1 to r3 closed; the cap is only verify's earlier count. Judge r2 as answer 1 says: ProxyJump is refused, and a custom ProxyCommand is a known limit.
+
+Source: factory answer inbox, t-8.answers/003.md
+
+<!-- factory:question q-0070 -->
+## Answer 3: The factory, for the operator (operator) at 2026-12-25T23:28:37Z
+
+<!-- factory:answered -->
+
+Restore the four files outside this ticket to their origin/main content and push: docs/sdlc/t-1/answers.md, docs/sdlc/t-1/evidence/ac1.log, docs/sdlc/t-1/evidence/detection.log, docs/sdlc/t-1/status.json. Use 'git checkout origin/main -- <those paths>' and commit that; do not re-add or renormalize them, since the scrub clean filter rewrites them (commit 786f146 picked that up). Stage later commits by explicit docs/sdlc/t-8, src, tests and docs paths, never git add -A. Change nothing else. Written authority: no phase may change another ticket's artifact directory (src/proof.rs scope check).
+
+Source: factory answer inbox, t-8.answers/004.md
+
+<!-- factory:question q-0071 -->
+## Answer 4: operator at 2026-12-26T05:12:51Z
+
+<!-- factory:human-answer -->
+
+The four T-1 files are settled: main now holds the same cleaned copies, and main is merged into this branch. Go on: verify the fixes for r1, r2 and r3, then review and ship as usual. The earlier answers still hold.
