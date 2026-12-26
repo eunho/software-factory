@@ -71,9 +71,8 @@ and its task packet says which commit to read instead.
   cover AC1 (a merge followed by a new ticket), each case of AC4 a–e, AC5, AC6,
   and AC8. `cargo test` passes.
 - AC14: `docs/DESIGN.md` describes the update: when it runs, when it leaves the
-  checkout alone, the note, and the time bound. Its statement that the main
-  checkout only normally stays on the base branch, so the router reads fetched
-  refs, stays true and is amended where it now reads as "never updated".
+  checkout alone, the note, and the time bound. Its text about the main checkout
+  staying on the base branch is amended to match.
 
 ## Must stay the same
 - The router, gate, and verdicts read fetched refs and pushed branches, never the
