@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying AC1 through AC14",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC3, AC4f and AC9 failed. Two major findings in verify.md.",
   "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,24 @@
     "id": "q-0093-r1",
     "agent": "codex",
     "started_at": "2026-12-26T08:10:45Z",
-    "heartbeat_at": "2026-12-26T08:10:45Z"
+    "heartbeat_at": "2026-12-26T08:13:29Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Failed branch update leaves incoming changes staged",
+      "evidence": "docs/sdlc/t-9/evidence/merged.log",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Inherited SSH command permits interactive prompts",
+      "evidence": "docs/sdlc/t-9/evidence/merged.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }

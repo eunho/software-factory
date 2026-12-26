@@ -1,0 +1,11 @@
+$ python3 docs/sdlc/t-9/evidence/probe.py unresolved
+unresolved before ['b5a94bd85b0bb02d278ec81adb5e02df4e3655aa', 'main', 'old', 'old'] target b98c1ff75fff139d919a36b03c79bf54b6edeb3c
+claim exit 0 0.73 seconds, after ['b5a94bd85b0bb02d278ec81adb5e02df4e3655aa', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the base branch could not be resolved.
+
+- Remote base: `origin/main` at `b5a94bd85b0bb02d278ec81adb5e02df4e3655aa` (last fetched; possibly stale)
+- Read the code with `git show b5a94bd85b0bb02d278ec81adb5e02df4e3655aa:<path>` instead of the working tree.
+
+exit=0

@@ -1,0 +1,6 @@
+$ tmux -V && git --version && ssh -G -F /dev/null -i dummy example.invalid 2>&1 | grep -E "^(batchmode|stricthostkeychecking|numberofpasswordprompts) "
+tmux 3.8a
+git version 2.54.0 (Apple Git-157)
+batchmode no
+stricthostkeychecking ask
+numberofpasswordprompts 3

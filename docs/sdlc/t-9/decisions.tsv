@@ -9,3 +9,4 @@ date	phase	decision	why	authority
 2026-12-25	plan	a fast-forward killed mid-write is a known limit	needs an unusual setup; restoring would break AC3	factory default
 2026-12-26	build	one checkout update at a time per instance	two updates contend for the index and leave a false note	factory default
 2026-12-26	build	util::git_root uses the bounded git helper	every git command of an update is time-limited (AC9)	spec
+2026-12-26	verify	return to build for v1 and v2	ref lock changes index and files, inherited SSH command permits prompts	spec AC3 AC4f AC9
