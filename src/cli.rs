@@ -1504,6 +1504,10 @@ fn run_queue(
                         "pass --run {run} to heartbeat, complete, block, or hand off this item"
                     );
                 }
+                // The item may have been read before this claim.
+                if crate::checkout::has_note(&item) {
+                    println!("packet: {}", item.body_file.as_deref().unwrap_or("?"));
+                }
             }
             Ok(0)
         }

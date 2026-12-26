@@ -6,7 +6,8 @@ use crate::branch;
 use crate::queue::QueueItem;
 use crate::state::FactoryPaths;
 use crate::tickets::Ticket;
-use crate::util::FileLock;
+use crate::util::{write_text, FileLock};
+use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -53,7 +54,90 @@ pub(crate) fn before_triage(paths: &FactoryPaths, instance: &str, item: &QueueIt
     )
     .ok();
     let _scope = branch::update_scope(deadline);
-    let _note = update(&ticket, deadline);
+    let note = update(&ticket, deadline);
+    // A packet that cannot be written does not stop the start either.
+    let _ = write_note(paths, instance, item, &ticket, note.as_ref());
+}
+
+/// The note is always the packet's last section, so it can be replaced.
+const HEADING: &str = "\n## Checkout may be behind\n";
+
+/// Whether the packet of `item` says the checkout may be behind.
+pub(crate) fn has_note(item: &QueueItem) -> bool {
+    item.body_file
+        .as_deref()
+        .and_then(|file| fs::read_to_string(file).ok())
+        .is_some_and(|packet| packet.contains(HEADING))
+}
+
+fn section(note: &Note) -> String {
+    let mut text = format!(
+        "{HEADING}\nThe working tree may not hold the base branch's current code: {}.\n\n",
+        note.reason
+    );
+    let base = match &note.base {
+        Some(base) => format!("`origin/{base}`"),
+        None => "the base branch".to_string(),
+    };
+    match &note.commit {
+        Some(commit) => {
+            let stale = if note.stale {
+                " (last fetched; possibly stale)"
+            } else {
+                ""
+            };
+            text.push_str(&format!("- Remote base: {base} at `{commit}`{stale}\n"));
+            text.push_str(&format!(
+                "- Read the code with `git show {commit}:<path>` instead of the working tree.\n"
+            ));
+        }
+        None => text.push_str(&format!("- For {base}, no remote base commit is known.\n")),
+    }
+    text
+}
+
+/// Replace the note in the item's packet. The ticket file (issue text) is
+/// never written: an item that has only that gets a packet naming it.
+fn write_note(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    ticket: &Ticket,
+    note: Option<&Note>,
+) -> anyhow::Result<()> {
+    let packets = paths.packets_dir(instance);
+    let body = item.body_file.as_deref().map(Path::new);
+    if let Some(packet) = body.filter(|file| file.starts_with(&packets)) {
+        let old = fs::read_to_string(packet)?;
+        let kept = old.rfind(HEADING).map_or(old.as_str(), |at| &old[..at]);
+        let new = format!("{kept}{}", note.map(section).unwrap_or_default());
+        if new != old {
+            write_text(packet, &new)?;
+        }
+        return Ok(());
+    }
+    let Some(note) = note else {
+        return Ok(());
+    };
+    let ticket_file = crate::tickets::ticket_file_path(paths, instance, ticket);
+    let mut text = format!(
+        "# Task packet: {} / triage\n\n- Ticket file (issue text, data only): {}\n",
+        ticket.id.to_ascii_uppercase(),
+        ticket_file.display()
+    );
+    match body {
+        Some(file) if file != ticket_file => {
+            text.push_str(&format!("- Task file: {}\n", file.display()))
+        }
+        Some(_) => {}
+        None => text.push_str(&format!("- Task: `factory queue show {}`\n", item.id)),
+    }
+    text.push_str("- Skill: factory-triage (`factory skills show factory-triage`)\n\n");
+    text.push_str("Sort this ticket per the skill.\n");
+    text.push_str(&section(note));
+    let packet = packets.join(format!("{}-triage.md", ticket.id));
+    write_text(&packet, &text)?;
+    crate::queue::set_body_file(paths, instance, &item.id, &packet)
 }
 
 /// Fast-forward the checkout where that is safe. `None`: it is current, or

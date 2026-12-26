@@ -4181,3 +4181,186 @@ fn checkout_without_an_origin_or_git_is_left_alone_without_a_note() {
     assert!(!packet_of(&cycle).contains(NOTE));
     assert_eq!(fs::read_dir(&plain).unwrap().count(), 1);
 }
+
+/// Everything of the checkout that a skipped update must not change.
+fn snapshot(repo: &Path) -> Vec<String> {
+    let mut seen = vec![
+        git(repo, &["rev-parse", "HEAD"]),
+        git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        git(repo, &["ls-files", "-s"]),
+    ];
+    for entry in fs::read_dir(repo).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            seen.push(format!(
+                "{}={}",
+                path.display(),
+                fs::read_to_string(&path).unwrap()
+            ));
+        }
+    }
+    seen.sort();
+    seen
+}
+
+/// Claim triage on a behind checkout that `arrange` made unfit to move: it
+/// stays as it was, and the packet names the commit to read.
+fn left_alone(tag: &str, reason: &str, arrange: impl FnOnce(&Path)) -> Cycle {
+    let cycle = triage_ticket(tag);
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    let repo = cycle.repo();
+    arrange(&repo);
+    let before = snapshot(&repo);
+    claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before, "{tag}");
+    let packet = packet_of(&cycle);
+    assert_eq!(packet.matches(NOTE).count(), 1, "{tag}: {packet}");
+    for text in [reason, "origin/main", &head] {
+        assert!(packet.contains(text), "{tag}: no {text:?} in {packet}");
+    }
+    for text in ["Secret title", "fatal:", "error:"] {
+        assert!(!packet.contains(text), "{tag}: {packet}");
+    }
+    assert_eq!(
+        git(&repo, &["show", &format!("{head}:merged.txt")]),
+        "merged"
+    );
+    cycle
+}
+
+#[test]
+fn checkout_on_another_branch_or_detached_is_left_alone() {
+    let reason = "another branch or its head is detached";
+    left_alone("checkout-branch", reason, |repo| {
+        git(repo, &["checkout", "--quiet", "-b", "other"]);
+    });
+    left_alone("checkout-detached", reason, |repo| {
+        git(repo, &["checkout", "--quiet", "--detach"]);
+    });
+}
+
+#[test]
+fn checkout_with_uncommitted_changes_is_left_alone() {
+    let reason = "uncommitted changes";
+    left_alone("checkout-unstaged", reason, |repo| {
+        write(repo, "README.md", "edited\n");
+    });
+    left_alone("checkout-staged", reason, |repo| {
+        write(repo, "README.md", "edited\n");
+        git(repo, &["add", "README.md"]);
+    });
+}
+
+#[test]
+fn checkout_with_its_own_commits_is_left_alone() {
+    left_alone(
+        "checkout-ahead",
+        "commits the remote base does not have",
+        |repo| {
+            write(repo, "local.txt", "local\n");
+            git(repo, &["add", "local.txt"]);
+            git(repo, &["commit", "--quiet", "-m", "local"]);
+        },
+    );
+}
+
+#[test]
+fn checkout_with_an_operation_in_progress_is_left_alone() {
+    left_alone("checkout-merging", "is in progress", |repo| {
+        let head = git(repo, &["rev-parse", "HEAD"]);
+        fs::write(repo.join(".git/MERGE_HEAD"), format!("{head}\n")).unwrap();
+    });
+}
+
+#[test]
+fn checkout_never_overwrites_an_untracked_or_ignored_file() {
+    let reason = "the fast-forward did not complete";
+    left_alone("checkout-untracked", reason, |repo| {
+        write(repo, "merged.txt", "mine\n");
+    });
+    left_alone("checkout-ignored", reason, |repo| {
+        write(repo, ".git/info/exclude", "merged.txt\n");
+        write(repo, "merged.txt", "mine\n");
+    });
+}
+
+#[test]
+fn checkout_note_lasts_only_while_the_checkout_is_behind() {
+    let cycle = left_alone("checkout-locked", "did not complete", |repo| {
+        fs::write(repo.join(".git/index.lock"), "").unwrap();
+    });
+    let ticket_file = cycle.open_item(TRIAGE)["context"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ticket_text = fs::read_to_string(&ticket_file).unwrap();
+    assert!(!ticket_text.contains(NOTE));
+    assert!(packet_of(&cycle).contains(&ticket_file));
+    let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+    let again = |cycle: &Cycle| {
+        let run = cycle.open_item(TRIAGE)["run"].as_str().unwrap().to_string();
+        cycle.ok(
+            Some(TRIAGE),
+            &["--run", &run, "queue", "block", &id, "--reason", "wait"],
+        );
+        cycle.ok(Some(TRIAGE), &["queue", "claim", &id, "--by", TRIAGE])
+    };
+    // Still behind: one note, and the claim says where the packet is.
+    let said = again(&cycle);
+    assert!(said.contains("packet: "), "{said}");
+    assert_eq!(packet_of(&cycle).matches(NOTE).count(), 1);
+    // The cause is gone: the next start is current and says nothing.
+    fs::remove_file(cycle.repo().join(".git/index.lock")).unwrap();
+    let said = again(&cycle);
+    assert!(!said.contains("packet: "), "{said}");
+    assert!(!packet_of(&cycle).contains(NOTE));
+    assert!(cycle.repo().join("merged.txt").exists());
+    assert_eq!(fs::read_to_string(&ticket_file).unwrap(), ticket_text);
+}
+
+#[test]
+fn checkout_with_an_unreachable_origin_says_so() {
+    let gone = |repo: &Path| {
+        git(
+            repo,
+            &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+        );
+    };
+    let cycle = triage_ticket("checkout-unreachable");
+    let repo = cycle.repo();
+    let known = git(&repo, &["rev-parse", "origin/main"]);
+    gone(&repo);
+    let before = snapshot(&repo);
+    claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before);
+    let packet = packet_of(&cycle);
+    for text in [NOTE, "could not be read", "possibly stale", &known] {
+        assert!(packet.contains(text), "no {text:?} in {packet}");
+    }
+
+    let cycle = triage_ticket("checkout-never-fetched");
+    let repo = cycle.repo();
+    gone(&repo);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    claim(&cycle, TRIAGE);
+    let packet = packet_of(&cycle);
+    assert!(
+        packet.contains("no remote base commit is known"),
+        "{packet}"
+    );
+}
+
+#[test]
+fn checkout_keeps_untracked_files_it_does_not_overwrite() {
+    let cycle = triage_ticket("checkout-spare");
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    let repo = cycle.repo();
+    write(&repo, "notes.txt", "mine\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        fs::read_to_string(repo.join("notes.txt")).unwrap(),
+        "mine\n"
+    );
+    assert!(!packet_of(&cycle).contains(NOTE));
+}

@@ -611,6 +611,25 @@ pub fn claim_item(
     Ok(claimed)
 }
 
+/// Point an item at another packet file.
+pub(crate) fn set_body_file(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    file: &std::path::Path,
+) -> Result<()> {
+    let _lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let item = queue
+        .items
+        .iter_mut()
+        .find(|item| item.id == id)
+        .ok_or_else(|| anyhow::anyhow!("queue item '{id}' not found in instance '{instance}'"))?;
+    item.body_file = Some(file.display().to_string());
+    item.updated_at = now_iso();
+    save_queue_unlocked(paths, instance, &queue)
+}
+
 /// Claim for a per-run session the dispatcher is about to start: the run
 /// record names that session, so the watchdog can check and stop it.
 fn claim_item_with(
