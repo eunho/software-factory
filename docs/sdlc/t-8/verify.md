@@ -1,37 +1,42 @@
-# T-8 independent verification, round 4
+# T-8 independent verification, round 5
 
-**Fail → Build.** Judged `5921b3bc8a06a5b0e81e0fe412b198b0c20c3c13` on the pushed ticket branch. The packet records a green gate. Answers 1, 2 and 4 require refusal of ProxyJump and accept the documented custom ProxyCommand limitation. Answer 4 settles answer 3. The T-1 diff against origin/main is empty.
+**Fail → Build.** AC8 failed on pushed candidate `a5062cfd2eeba6aa0f3405f380fc92b8d378f01a`. The packet records a green gate. Answers 1–4 apply, including refusal of ProxyJump and the documented custom ProxyCommand limit. The T-1 diff against origin/main is empty.
 
-## Open findings
+## r3 · major · The sign-in command can run a different executable
 
-- **r2 · major · ProxyJump can be missed in large settings output.** [Offline configuration comparison](evidence/round4-jump.log). The ordinary configuration was refused before connection. Adding 900 SendEnv entries moved the same `proxyjump relay` line to byte 91853 in successful system `ssh -G` output. The stand-in then received a connection request. No connection was made. At src/machines.rs:369 the reader keeps only 65536 bytes, and :800 checks that prefix as if complete. Scan the full settings stream within the deadline or refuse incomplete output before connecting. Include a late ProxyJump regression.
-- **r3 · major · Long discovered paths break sign-in commands.** [Shell replay](evidence/round4-login.log). The literal dollar sign works in a short folder. With a 349-character folder the same probe found Codex signed out, but the printed fix exited 127. Restoring the discovered directory ran the fixture successfully. At src/machines.rs:471 the path is shortened to 300 characters before :530–545 takes its parent. Preserve the full path for command construction and test the printed command with nested directories.
-- **v4 · major · Settings timeout leaves an existing shared connection behind.** [Two consecutive checks](evidence/round4-timeout.log). After a ready result, the next settings lookup timed out in 25.057 seconds. No close call followed and the simulated socket remained. The return at src/machines.rs:795 omits the bounded cleanup used at :827. Apply the same cleanup to both timeout paths and assert close plus socket removal after a stalled second lookup.
+[Two-directory replay](evidence/round5-tab.log) confirms the limitation noted in build.md and shows a silent wrong-program result. The login shell finds Codex under `tools<TAB>local` (byte 09). Only that fixture reports signed out. The JSON fix puts `toolslocal` on PATH. Running it with a stand-in for ssh prints `different fixture login --device-auth` and succeeds. Using the discovered directory prints `fixture login --device-auth`. A person following the fix can start a login with a program the check never examined.
 
-All 208 tests passed and preview validated. r1 stays closed. The PATH recorder received zero calls and the injected close assertion in `every_call_is_batch_strict_shared_and_ends_options_before_the_destination` passed. v1–v3 remain closed.
+At src/machines.rs lines 447–449 and 474, display cleanup deletes the tab before lines 535–554 construct the command. Preserve the path losslessly through the probe and shell quoting, with a printable representation that reconstructs the exact directory. Test the generated command with both directories present and assert which executable runs. The [long and dollar-sign cases](evidence/round5-login.log) now pass at 38 and 356 characters. Reopened r3 on the new evidence.
 
-## Criterion evidence
+## Other findings
 
-Each link includes the commands and combined output. The suite log omits local PATH expansion and abbreviates private paths. The fixture scripts run from the repository root in a fresh temporary directory.
+- r1 remains closed. The suite's PATH recorder received no SSH calls and the injected client assertion covers removal.
+- r2 remains closed. [Offline ssh -G](evidence/round5-jump.log) reported ProxyJump at offsets 4560 and 91860. Both checks refused before any connection request.
+- v4 remains closed. [Stalled settings lookup](evidence/round5-timeout.log) after a ready check took 25.170 seconds, issued `-O exit` and left the socket folder empty.
+- v1–v3 remain closed. Fallback installers, leading dashes and unsafe stored names passed their regression checks.
 
-| Criterion | Verdict | Observation |
+## Commands and results
+
+[Suite](evidence/round5-suite.log) includes the locked offline build and tests, preview, help, design section and baseline build. [CLI](evidence/round5-ac3-ac8-ac13.log) exercises mixed checks. [Probe](evidence/round5-ac5-ac7-ac10-ac17.log) runs the received script with isolated tools. Logs contain the scripts and combined output. All 209 tests passed and preview validated. Local PATH expansion and trailing whitespace are omitted.
+
+| Criterion | Verdict | Evidence |
 |---|---|---|
-| AC1 | pass | [Suite](evidence/round4-suite.log) baseline f9aa6da rejects machine. [CLI](evidence/round4-ac3-ac8-ac13.log) empty list succeeds. |
-| AC2 | pass | Suite list round trip and sorted JSON, mixed check JSON and named [probe](evidence/round4-ac5-ac7-ac10-ac17.log). |
-| AC3 | pass | [Stored names](evidence/round4-names.log) exit 1, identical bytes, zero calls. Suite checks one line, duplicates and unknown names. |
-| AC4 | pass | Suite rejects bad destinations and hand edits without disclosing passwords. CLI records option termination. |
-| AC5 | pass | Suite refuses writes. Probe succeeds with seat, run and explicit run flag. |
-| AC6 | pass | Suite concurrent writers and broken JSON. [Read error](evidence/round4-socket.log) names file and preserves data. |
-| AC7 | pass | CLI checks all and one. Probe shows versions. Suite exercises all sign-in states and absent tools. |
-| AC8 | fail | r3. Package and short-path cases pass, including [fallback commands](evidence/round4-ac8-ac9.log). |
-| AC9 | pass | Probe uses noisy login, cargo and local directories. Fallback substitutes isolated paths for both absolute directories. |
-| AC10 | pass | Probe marker absent in reports and state. Suite checks remote output. Fallback captures status redirection. |
-| AC11 | fail | r2. CLI shows strict batch options, disabled forwarding and time limits on direct calls. |
-| AC12 | pass | Suite each_failure_to_connect_has_its_own_message covers both key errors, denied login and sanitized reason. |
-| AC13 | pass | CLI returns two timeouts and a ready machine together in 25.064 seconds. Settings timeout also bounded. |
-| AC14 | fail | v4. [Socket fixture](evidence/round4-socket.log) records creation, reuse and removal. Suite checks mode 0700. CLI closes both stalled probes. |
-| AC15 | pass | Socket fixture uses spaces and percent. Suite verifies long-path fallback and single note. |
-| AC16 | pass | CLI empty and ready succeed, incomplete and timeout exit 1. Suite mixed report fails. |
-| AC17 | pass | Suite captures help, preview and DESIGN covering storage, agent restrictions, commands, exits, options and stand-in. |
+| AC1 | pass | Suite baseline f9aa6da rejects machine. CLI lists no machines successfully. |
+| AC2 | pass | Suite round trip, sorted list and JSON. Probe shows named check JSON. |
+| AC3 | pass | [Stored names](evidence/round5-names.log) exit 1 without writes or calls. Suite covers duplicates, unknowns and single-line errors. |
+| AC4 | pass | Suite rejects unsafe destinations including hand edits and suppresses passwords. CLI logs option termination. |
+| AC5 | pass | Suite refuses mutations. Probe permits reads with seat, run and explicit run flag. |
+| AC6 | pass | Suite concurrent adds and broken file. [Read failure](evidence/round5-socket.log) names file and preserves data. |
+| AC7 | pass | CLI all and named checks. Probe versions and suite yes, no, unknown and missing states. |
+| AC8 | fail | r3 above. [Fallback commands](evidence/round5-ac8-ac9.log) and suite package cases pass. |
+| AC9 | pass | Probe finds login, cargo and local tools despite shell noise. Fallback fixture substitutes isolated absolute directories. |
+| AC10 | pass | Probe reports and state omit private marker. Suite checks remote output. Captured script redirects status output. |
+| AC11 | pass | CLI logs strict batch, timeout and forwarding options. Suite checks settings and probe arguments. See r2. |
+| AC12 | pass | Suite each_failure_to_connect_has_its_own_message distinguishes both host key errors, login denial and sanitized failure. |
+| AC13 | pass | CLI reports two timeouts and one ready result in 25.201 seconds. |
+| AC14 | pass | [Socket fixture](evidence/round5-socket.log) records creation, reuse and close. Suite checks mode 0700. CLI closes both stalled probes. See v4. |
+| AC15 | pass | Socket fixture uses spaces and percent. Suite checks long-path fallback with one note. |
+| AC16 | pass | CLI empty and ready checks succeed. Timeouts and missing tools exit 1. |
+| AC17 | pass | Suite captures machine help and DESIGN coverage of module behavior, storage, options, agent restrictions, exits and stand-in. |
 
-No live server, actual multiplexed connection, account login or installation was exercised. Only offline configuration expansion used the system SSH client.
+Only offline configuration expansion used the system SSH client. No live server, actual multiplexing, real sign-in or installation was tested.

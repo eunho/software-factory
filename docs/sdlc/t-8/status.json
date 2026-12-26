@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1-AC17 and prior findings",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC8 failed. Reopened r3 after the printed sign-in command ran a different fixture.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0074-r1",
     "agent": "codex",
     "started_at": "2026-12-26T05:27:42Z",
-    "heartbeat_at": "2026-12-26T05:27:42Z"
+    "heartbeat_at": "2026-12-26T05:30:15Z"
   },
   "findings": [
     {
@@ -58,9 +58,9 @@
     {
       "id": "r3",
       "severity": "major",
-      "title": "Long tool paths lose the sign-in executable directory",
-      "evidence": "docs/sdlc/t-8/evidence/round4-login.log",
-      "open": false
+      "title": "Sign-in fix drops a tab from the discovered path and runs a different executable",
+      "evidence": "docs/sdlc/t-8/evidence/round5-tab.log",
+      "open": true
     },
     {
       "id": "v4",
