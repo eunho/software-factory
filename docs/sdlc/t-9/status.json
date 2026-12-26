@@ -1,23 +1,22 @@
 {
   "ticket": "t-9",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed v3: a stopped fast-forward puts the files back",
+  "summary": "Checking AC1 through AC14 and three repairs",
   "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2
+    "verify": 3
   },
   "run": {
-    "id": "q-0096-r1",
-    "agent": "claude-code",
-    "model": "sonnet",
-    "started_at": "2026-12-26T08:32:26Z",
-    "heartbeat_at": "2026-12-26T08:35:02Z"
+    "id": "q-0097-r1",
+    "agent": "codex",
+    "started_at": "2026-12-26T08:38:35Z",
+    "heartbeat_at": "2026-12-26T08:38:35Z"
   },
   "findings": [
     {
