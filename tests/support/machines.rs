@@ -363,7 +363,9 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
     // A sign-in nobody can tell is not a failure by itself.
     let mut probe = Probe::default();
     for (tool, _) in TOOLS {
-        probe.found.insert(tool.to_string(), format!("/bin/{tool}"));
+        probe
+            .found
+            .insert(tool.to_string(), format!("/bin/{tool}").into());
     }
     assert!(tools("h", &probe).iter().all(|tool| tool.fix.is_none()));
     for call in fake.calls() {
@@ -415,6 +417,107 @@ fn a_sign_in_command_runs_the_tool_from_whatever_folder_holds_it() {
     }
 }
 
+/// The real probe finds the tool, and the printed command is run. A folder
+/// with the same name less its control characters holds another program.
+#[test]
+fn a_sign_in_command_runs_the_program_the_check_examined() {
+    let fake = Fake::new("home");
+    let base = fake.root.join("base");
+    fs::create_dir_all(&base).unwrap();
+    for program in ["sh", "cat", "uname", "head", "grep", "od"] {
+        let real = ["/bin", "/usr/bin"]
+            .iter()
+            .map(|folder| Path::new(folder).join(program))
+            .find(|path| path.exists())
+            .unwrap();
+        std::os::unix::fs::symlink(real, base.join(program)).unwrap();
+    }
+    let program = fake.script(
+        "ssh",
+        &format!(
+            "case \" $* \" in *\" -G \"*) exit 0 ;; esac\n\
+             exec env -i HOME='{root}' PATH=\"$(cat '{root}/path')\" SHELL=/nonexistent sh -s",
+            root = fake.root.display()
+        ),
+    );
+    let ssh = Ssh {
+        program: program.into(),
+        limit: LONG,
+    };
+    fake.script("near/ssh", "exec env -i PATH=/usr/bin:/bin sh -c \"$3\"");
+    let near = format!("{}:/usr/bin:/bin", fake.root.join("near").display());
+    fake.add("real");
+    let script = probe_script(&["/nonexistent"]);
+    for folder in [
+        "tools\tlocal",
+        "two\nlines",
+        "ends\n",
+        "esc\u{1b}[31m",
+        "cr\rhere",
+        "100%s\t'q' \"r\" `false` \\n $HOME",
+        "Jos\u{e9}",
+    ] {
+        let lookalike: String = folder.chars().filter(|ch| !ch.is_control()).collect();
+        if lookalike != folder {
+            fake.script(&format!("{lookalike}/codex"), "echo 'another program'");
+        }
+        fake.script(
+            &format!("{folder}/codex"),
+            "case \"$*\" in *--help) echo 'login status' ;; *status) exit 1 ;; \
+             *) echo \"ran $*\" ;; esac",
+        );
+        let path = format!("{}/{folder}:{}", fake.root.display(), base.display());
+        fs::write(fake.root.join("path"), path).unwrap();
+
+        let machine = &list(&fake.paths).unwrap()[0];
+        let report = check_one(&fake.paths, &ssh, machine, None, &script);
+        let command = fix(&report, "codex").unwrap_or_else(|| panic!("{folder:?}: {report:?}"));
+        assert!(!command.contains(char::is_control), "{command:?}");
+        let output = Command::new("/bin/sh")
+            .args(["-c", command])
+            .env("PATH", &near)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "ran login --device-auth\n",
+            "{folder:?}: {command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+/// A folder name need not be text. Not every system here can make one, so the
+/// report is written by hand and `env` on the far side only says what it got.
+#[test]
+fn a_folder_that_is_not_utf_8_reaches_the_command_byte_for_byte() {
+    let fake = Fake::new("home");
+    fake.script("spy/env", "printf %s \"$1\"");
+    fake.script(
+        "near/ssh",
+        &format!(
+            "PATH='{}':/usr/bin:/bin exec /bin/sh -c \"$3\"",
+            fake.root.join("spy").display()
+        ),
+    );
+    // `/x<ff>` + `/codex`.
+    let report = format!("{MARK}bytes codex 2f 78 ff 2f 63 6f 64 65 78\n{MARK}end\n");
+    let command = sign_in_fix("example", "codex", &parse(&report).unwrap());
+    let output = Command::new("/bin/sh")
+        .args(["-c", &command])
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", fake.root.join("near").display()),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.stdout.starts_with(b"PATH=/x\xff:"),
+        "{command}: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 #[test]
 fn every_package_manager_gives_a_command_with_its_own_package_names() {
     let fix_of = |found: &[&str], manager: &str, tool: &str| {
@@ -425,7 +528,7 @@ fn every_package_manager_gives_a_command_with_its_own_package_names() {
         for name in found {
             probe
                 .found
-                .insert(name.to_string(), format!("/usr/bin/{name}"));
+                .insert(name.to_string(), format!("/usr/bin/{name}").into());
         }
         let tools = tools("h", &probe);
         tools.into_iter().find(|t| t.name == tool).unwrap().fix

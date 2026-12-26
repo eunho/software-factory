@@ -1625,6 +1625,12 @@ the command installs Homebrew first. Without `cargo`, the `factory` command
 installs it with rustup first; without `npm`, `codex` uses its own installer.
 The install scripts need `curl` on the machine.
 
+A command that starts with a tool the check found puts that tool's folder first
+on `PATH` there. A path that is not printable ASCII comes back from the probe as
+its bytes (`od`), and the command rebuilds the folder with `printf` inside
+`sh -c`: the printed line holds no control character and names that folder
+exactly.
+
 ## 13. Invariants
 
 - No step waits on a prompt. YOLO is on by default; locked policies still work.
