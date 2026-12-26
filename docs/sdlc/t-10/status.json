@@ -1,9 +1,9 @@
 {
   "ticket": "t-10",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing the pull request",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Merge-ready; merge held for approval (gates.merge is human)",
   "artifact": "docs/sdlc/t-10/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T11:19:28Z",
-    "heartbeat_at": "2026-12-26T11:19:28Z"
+    "heartbeat_at": "2026-12-26T11:20:13Z"
   },
   "findings": [
     {
@@ -37,6 +37,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Approve merging pull request https://github.com/eunho/software-factory/pull/15? A permanently stuck local tool could leave a process behind each check round (follow-up T-11).",
+      "recommendation": "Approve: gate, verify and review pass; only two minor findings are open.",
+      "why_human": "gates.merge is human on the base branch"
+    }
+  ],
   "answers_consumed": 1
 }
