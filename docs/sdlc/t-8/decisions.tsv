@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2026-12-26	review	Return r5 to Build and repeat Verify	Newline test exposes host tools to sign-in checks	plan.md and review.md r5
 2026-12-26	verify	Route to Review with r5 closed	Only the fixture was discovered and all 17 criteria passed offline	Round 8 evidence and answers 1, 5 and 6
 2026-12-26	review	Route to Ship with r5 closed	Isolated fixture and 211 offline tests passed across the verified code	review.md and answers 1, 5 and 6
+2026-12-26	ship	Hold the merge of pull request 12 for approval	gates.merge is human on the base branch	config
