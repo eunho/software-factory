@@ -131,6 +131,26 @@ stops a merge at the time limit.
 `factory gate T-9`: lint pass, test pass.
 `cargo run -- specs preview sdlc-factory`: exit 0.
 
+## Review round (r1)
+
+### r1: inherited Git paths could overwrite untracked data
+Cause: `git -C <repo>` still obeys `GIT_DIR`, `GIT_INDEX_FILE`, and the other
+repository selectors, so an update could check one repository's index and refs
+against another's files. Fix, in `src/branch.rs` (`git_run`): inside the update
+scope, which covers base resolution, those variables (`REPOSITORY_ENV`) are
+removed. SSH and configuration variables stay.
+
+Test: `checkout_update_ignores_inherited_repository_selectors` (two clones;
+`GIT_DIR` alone, an alternate index, and `GIT_DIR` with the work tree, common
+directory, object directory, and namespace). It failed before the fix on the
+first case.
+
+r2 and v5 are minor and stay open as known limits in `docs/DESIGN.md`.
+
+`factory gate T-9` on 6d9825f: lint pass, test pass. `cargo test --locked`:
+123, 12, 85, and 9 passed, none failed.
+`cargo run -- specs preview sdlc-factory`: exit 0.
+
 ## Follow-ups
 - Git fetches outside the checkout update (the router's) still run an inherited
   `GIT_SSH_COMMAND` with the caller's terminal. This predates T-9.
