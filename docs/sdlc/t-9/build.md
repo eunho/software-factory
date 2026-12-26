@@ -15,7 +15,8 @@ the checkout may be behind and which commit to read.
 
 The rework for v1 and v2 added a `git read-tree` step and `setsid`, and the
 rework for v3 a record of the files the fast-forward touches, all described
-under Findings.
+under Findings. Answer 1 then removed the recovery: the `read-tree` step and
+the record are gone (see "Simplification").
 
 Each slice's tests were run and failed before its code, except the hook and
 hanging-remote tests, which passed first time on the slice 1 update scope.
@@ -106,6 +107,28 @@ written, a path that cannot be written back, and the record's memory use.
 The plan's "killed mid-write" limit no longer applies otherwise.
 
 `factory gate T-9` after the fix: lint pass, test pass.
+`cargo run -- specs preview sdlc-factory`: exit 0.
+
+## Simplification (answer 1, closes v1, v3, v4)
+By human decision (`answers.md`), a failed `git merge --ff-only` is left as git
+left it. `fast_forward` in `src/checkout.rs` now only runs the merge; the file
+record, the index take-back, and the restore and delete code are removed. The
+checks before the merge stay, including the held ref lock check. Spec AC3 and
+AC4 are narrowed, and `docs/DESIGN.md` records that a failed update can leave
+files a person must tidy. Parts of the v1 and v3 text above describe removed
+code.
+
+Removed tests: the branch-move failure, required filter, unwritable
+destination, kept edit, changed shapes, and stopped-at-the-limit tests. Added:
+`checkout_is_left_as_git_left_it_when_the_fast_forward_fails`, which uses v4's
+late untracked file. It failed before the code (the file was deleted). It also
+covers AC4f: the note on the failed start and on the next one. No test now
+stops a merge at the time limit.
+
+- v1, v3: the files a failed update leaves are now allowed by AC4f.
+- v4: no code deletes a file.
+
+`factory gate T-9`: lint pass, test pass.
 `cargo run -- specs preview sdlc-factory`: exit 0.
 
 ## Follow-ups

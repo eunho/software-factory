@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build claimed: remove the failed-update recovery",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Removed the failed-update recovery per answer 1; closed v1, v3, v4",
   "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "sonnet",
     "started_at": "2026-12-26T08:51:52Z",
-    "heartbeat_at": "2026-12-26T08:51:52Z"
+    "heartbeat_at": "2026-12-26T08:55:10Z"
   },
   "findings": [
     {
@@ -46,7 +46,7 @@
       "severity": "major",
       "title": "Rollback deletes an independently created untracked file matching an incoming prefix",
       "evidence": "docs/sdlc/t-9/evidence/third-late.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

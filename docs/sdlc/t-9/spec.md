@@ -30,11 +30,13 @@ and its task packet says which commit to read instead.
   triage item from `factory add` (or from approving a proposed ticket), a
   re-triage after a reply, and a retry. A remote that advanced after the item was
   queued is picked up at the start.
-- AC3: only a fast-forward of the checked-out base branch ever changes the
-  checkout: no merge commit, rebase, reset, stash, branch switch, or file
-  removal outside what the fast-forward itself removes from tracked files.
-- AC4: the checkout's head, branch, index, and working files are unchanged, and
-  triage starts with a note, when the checkout is behind and any of these holds:
+- AC3: the factory changes the checkout only by running a fast-forward of the
+  checked-out base branch: no merge commit, rebase, reset, stash, branch
+  switch, or file removal of its own, and no repair after a failed
+  fast-forward.
+- AC4: triage starts with a note when the checkout is behind and any of these
+  holds. In a to e the checkout's head, branch, index, and working files are
+  unchanged:
   - a. it is on another branch, or its head is detached;
   - b. it has staged or unstaged changes to tracked files;
   - c. it has commits the remote base does not have;
@@ -42,7 +44,8 @@ and its task packet says which commit to read instead.
   - e. the fast-forward would overwrite an untracked file, including an ignored
     one;
   - f. the update fails for any other reason (for example an index lock held by
-    another process, or a time limit).
+    another process, or a time limit). What git wrote before it failed stays as
+    git left it, and may need a person to tidy it.
 - AC5: untracked files that the fast-forward would not overwrite do not stop the
   update, and are still there with the same content afterward.
 - AC6: with no `origin`, or for a ticket whose directory is not a git
@@ -104,6 +107,10 @@ and its task packet says which commit to read instead.
 | No remote: no note | There is no remote base commit to name | factory default |
 | Level but dirty: no note | The checkout is not behind | factory default |
 | Total delay bound is 60 seconds | Fits the existing 20 second limit per git read, with fetch plus update | factory default |
+
+## Changed by answer 1 (2026-12-26)
+The recovery after a failed fast-forward is removed, and AC3 and AC4 are
+narrowed to match (human answer, `answers.md`).
 
 ## Open questions
 None.
