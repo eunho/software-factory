@@ -1370,6 +1370,7 @@ through the same function, as the operator:
 | `update` | `project, to: on\|off\|now` | `now` is `factory update` (see Updating itself) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
+| `machine` | `name, to: add\|remove\|check, destination?` | `factory machine add\|remove`; `check` asks for a round; an empty `name` is this computer |
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in
   `state/page.key`, readable by its owner only. `factory open` passes it to the
@@ -1716,6 +1717,11 @@ is dropped, with that machine's shared connection; `remove` drops the stored
 result too. This computer is checked by the same script, run by the local `sh`
 without `ssh`; it is always online, and its fix commands are plain commands for
 a terminal here.
+
+The page's `add` and `remove` follow the CLI's rules. `add` and `check` have the
+next round start at once; a press while a round runs leads to one more round
+after it. `check` of an unknown name is refused. `factory api --do machine`
+with `check` has no round to start: a running hub covers it in its next one.
 
 ## 13. Invariants
 

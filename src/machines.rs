@@ -203,6 +203,15 @@ fn unknown(name: &str) -> anyhow::Error {
     anyhow::anyhow!("no machine '{name}'")
 }
 
+/// Refuse a name that is not a listed machine's.
+pub fn known(paths: &FactoryPaths, name: &str) -> Result<()> {
+    safe(paths, name)?;
+    if !load(paths)?.machines.contains_key(name) {
+        return Err(unknown(name));
+    }
+    Ok(())
+}
+
 pub fn remove(paths: &FactoryPaths, name: &str) -> Result<()> {
     remove_with(paths, &Ssh::from_env(), name)
 }

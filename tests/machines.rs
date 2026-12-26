@@ -4,7 +4,7 @@
 #[path = "support/clean_env.rs"]
 mod clean_env;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -298,7 +298,7 @@ fn machine_unsafe_stored_names_are_refused_and_left_for_the_file() {
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir_all(sandbox.home()).unwrap();
     for name in ["-bad", "Bad", "a\nb"] {
-        let file = serde_json::json!({"machines": {name: {"destination": "example"}}});
+        let file = json!({"machines": {name: {"destination": "example"}}});
         fs::write(sandbox.list_file(), file.to_string()).unwrap();
         for verb in ["check", "remove"] {
             sandbox.refused(&["machine", verb, name]);
@@ -345,7 +345,7 @@ fn machine_api_answers_from_stored_results_alone() {
 
     sandbox.ok(&["machine", "add", "zed", "zed.example"]);
     sandbox.ok(&["machine", "add", "abe", "me@abe.example"]);
-    let results = serde_json::json!({"machines": {
+    let results = json!({"machines": {
         "abe": {"id": result_id("abe", "me@abe.example"), "checked_at": "2026-01-02T00:00:00Z",
                 "reachable": false, "reached_at": "2026-01-01T00:00:00Z",
                 "problem": "unreachable: gone", "old": true,
@@ -441,7 +441,7 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
             .unwrap()
             .port();
         fs::create_dir_all(sandbox.home()).unwrap();
-        let config = serde_json::json!({"daemon": {"port": port, "poll_seconds": 1}});
+        let config = json!({"daemon": {"port": port, "poll_seconds": 1}});
         fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
         let child = sandbox
             .command(&["serve"])
@@ -492,6 +492,21 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
                 }
             })
             .cloned()
+    }
+
+    /// `POST /api/do/machine`, as the page sends it.
+    fn act(&self, sandbox: &Sandbox, body: Value) -> (u16, Value) {
+        let key = fs::read_to_string(sandbox.home().join("state/page.key")).unwrap_or_default();
+        self.post(&format!("X-Factory-Key: {}\r\n", key.trim()), body)
+    }
+
+    fn post(&self, extra: &str, body: Value) -> (u16, Value) {
+        let head = format!(
+            "POST /api/do/machine HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+             Content-Type: application/json\r\n{extra}",
+            self.port
+        );
+        self.send(&head, &body.to_string())
     }
 
     fn state(&self, name: &str) -> String {
@@ -614,4 +629,89 @@ fn machine_serve_once_checks_nothing() {
     sandbox.ok(&["serve", "--once"]);
     assert!(!sandbox.root.join("calls").exists());
     assert!(!sandbox.home().join("machine-checks.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_actions_add_check_and_remove_under_the_page_key() {
+    let sandbox = Sandbox::new("act");
+    sandbox.ok(&["open", "--print"]);
+    let hub = Hub::start(&sandbox);
+    eventually("the first round", || hub.state("") == "online");
+    let ok = |body: Value| {
+        let (status, said) = hub.act(&sandbox, body);
+        assert_eq!(status, 200, "{said}");
+    };
+
+    ok(json!({"to": "add", "name": "far", "destination": "far"}));
+    // At once, not at the next minute.
+    let asked = std::time::Instant::now();
+    eventually("a round after add", || hub.state("far") == "online");
+    assert!(asked.elapsed().as_secs() < 30);
+    fs::write(sandbox.root.join("down-far"), "").unwrap();
+    ok(json!({"to": "check", "name": "far"}));
+    eventually("a round after check", || hub.state("far") == "offline");
+    fs::remove_file(sandbox.root.join("down-far")).unwrap();
+    ok(json!({"to": "check", "name": ""}));
+    eventually("this computer's check", || hub.state("far") == "online");
+
+    let list = || fs::read(sandbox.list_file()).unwrap();
+    let before = list();
+    for body in [
+        json!({"to": "add", "name": "two", "destination": "me:hunter2@host"}),
+        json!({"to": "add", "name": "me:hunter2@host", "destination": "two"}),
+        json!({"to": "add", "name": "far", "destination": "other"}),
+        json!({"to": "add", "name": "", "destination": "h"}),
+        json!({"to": "remove", "name": "nowhere"}),
+        json!({"to": "remove", "name": ""}),
+        json!({"to": "check", "name": "nowhere"}),
+        json!({"to": "check", "name": "../x"}),
+        json!({"to": "reboot", "name": "far"}),
+        json!({"name": "far"}),
+    ] {
+        let (status, said) = hub.act(&sandbox, body.clone());
+        assert_eq!(status, 400, "{body}: {said}");
+        assert!(!said.to_string().contains("hunter2"), "{said}");
+    }
+    let remove = json!({"to": "remove", "name": "far"});
+    let key = fs::read_to_string(sandbox.home().join("state/page.key")).unwrap();
+    let elsewhere = format!(
+        "X-Factory-Key: {}\r\nOrigin: http://evil.example\r\n",
+        key.trim()
+    );
+    for extra in ["", "X-Factory-Key: wrong\r\n", elsewhere.as_str()] {
+        assert_eq!(hub.post(extra, remove.clone()).0, 403);
+    }
+    let api = |seat: bool| {
+        use std::io::Write as _;
+        use std::process::Stdio;
+        let mut command = sandbox.command(&["api", "--do", "machine"]);
+        if seat {
+            command.env("FACTORY_SEAT", "x");
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A refused caller may be gone before the body is written.
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(remove.to_string().as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    let output = api(true);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(text(&output).contains("person"), "{}", text(&output));
+    assert_eq!(list(), before);
+
+    ok(remove);
+    assert!(hub.machine("far").is_none());
+    assert!(stored(&sandbox)["machines"]["far"].is_null());
+    assert!(fs::read_to_string(sandbox.root.join("calls"))
+        .unwrap()
+        .contains("-O exit -- far"));
 }
