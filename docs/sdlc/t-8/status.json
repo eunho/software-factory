@@ -1,23 +1,25 @@
 {
   "ticket": "t-8",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes passed. Confirmed r5 closure. 211 offline tests passed, no open findings.",
-  "artifact": "docs/sdlc/t-8/review.md",
+  "summary": "Preparing the pull request.",
+  "artifact": "docs/sdlc/t-8/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 2,
-    "review": 2
+    "review": 2,
+    "ship": 1
   },
   "run": {
-    "id": "q-0085-r1",
-    "agent": "codex",
-    "started_at": "2026-12-26T06:23:23Z",
-    "heartbeat_at": "2026-12-26T06:25:39Z"
+    "id": "q-0086-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T06:26:20Z",
+    "heartbeat_at": "2026-12-26T06:26:20Z"
   },
   "findings": [
     {
