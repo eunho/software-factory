@@ -33,4 +33,33 @@
 
 ## Findings fixed
 
-None were open.
+### r1 · Fresh triage errors can close the run (round 2)
+
+- Reproduced with
+  `a_fresh_triage_result_is_checked_where_the_router_would_set_it_aside`
+  (`tests/cycle.rs`): before the fix it failed with "completion was accepted".
+- Cause: `completion_refusal` exempted everything `void_status` sets aside.
+  That rule reads ticket history and state, not who wrote the text, so a result
+  the run pushed on an approved proposal, or one asking a person once the
+  ticket was ready, was taken as old text.
+- Fix (`fix: check a fresh triage result the router would set aside`): the
+  exemption also needs the run to have started from that text. The test that
+  `settle_acknowledged` already used is now `held_at_start`, shared by both.
+  The router is unchanged.
+- The regression covers both cases: refusal, records unchanged, heartbeat,
+  correction and completion in the same run. The existing stale-text test
+  passes unchanged.
+
+## Round 2 commands
+
+- `factory gate t-12`: lint pass, test pass, `gate: pass`.
+- `cargo test --locked`: 243 passed (126 + 12 + 91 + 14), 0 failed.
+
+## Known limits and follow-ups
+
+- The router, unchanged here, still sets aside those two fresh triage results
+  when it reads them: an accepted `human` next on such a ticket goes to define
+  instead of a person. Follow-up, outside this ticket.
+- A triage run starts from the head its packet was written for. Text pushed
+  between then and the claim counts as the run's own and is checked; the run
+  can correct it.
