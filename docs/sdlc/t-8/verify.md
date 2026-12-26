@@ -1,37 +1,39 @@
-# T-8 independent verification, round 7
+# T-8 independent verification, round 8
 
-**Pass → Review.** All 17 criteria passed offline. The locked offline suite passed 211 tests with no unexpected SSH invocations. The bundled spec preview validated.
+Candidate `ee8a25dc1f4eecc0b0ac2139ebc2e39a2c6173e5` · run `q-0084-r1` · base `d4db31e`
 
-Candidate `17ac03ac808f00ce8aa1b7c27a309b4aa11f3e68`, run `q-0081-r1`. The packet records a green factory gate. Answer 6 authorizes this run under answer 5. Answer 1 still requires refusal of ProxyJump.
+**Pass. Route to Review.** All 17 criteria passed offline. No open findings. The packet records a green gate. Since the preceding verification, only `tests/support/machines.rs` changed outside the ticket artifacts.
 
-## Proofs
+## r5 isolation check
 
-Each log includes the invocation, script and combined output. The scripts run from the ticket root with isolated environments. Replay uses fresh temporary directories for fixtures from round 6. Logs omit expanded local PATH traces, abbreviate the home directory and mask the repository owner and trim trailing whitespace.
+The [control and replay](evidence/round8-isolation.log) captured the candidate's script and used the newline test's fallback path. The capture stub only saved stdin, so its initial check reported “not checkable” as expected. With a simulated system directory available, fake gh recorded both `auth status --help` and `auth status`. With the corrected fixture and five utility links, only fake codex appeared and the recorder stayed silent. The [targeted test and suite](evidence/round8-suite.log) passed the exact tool-set and plain-command assertions at tests/support/machines.rs lines 466–470. r5 stays closed.
+
+## Acceptance evidence
+
+Each linked log includes the command, script and combined output. Run from the ticket root with fresh scratch paths and an empty base directory for the archive. Logs omit expanded local PATH traces, mask the repository owner, abbreviate local paths and trim trailing whitespace.
 
 | Criterion | Verdict | Observation |
 |---|---|---|
-| AC1 | Pass | [Suite](evidence/round7-suite.log) builds f9aa6da and records the rejected subcommand. [CLI](evidence/round7-ac3-ac8-ac13.log) lists no machines successfully. |
-| AC2 | Pass | [List and errors](evidence/round7-errors.log) shows persisted entries, sorted text and JSON, then removal. [Probe](evidence/round7-ac5-ac7-ac10-ac17.log) shows check in both formats. |
-| AC3 | Pass | [Names](evidence/round7-names.log) shows one-line errors, exit 1, identical bytes and no calls. Suite covers duplicates, unsafe input and unknown names. |
-| AC4 | Pass | Suite tests empty, option-like, whitespace, control and password inputs, including manually edited state. CLI records the option terminator on settings, probe and cleanup. |
-| AC5 | Pass | Suite checks refused writes under all three agent indicators. Probe shows successful checks with each indicator. |
-| AC6 | Pass | List and errors retains both concurrent adds. [Socket and file](evidence/round7-socket.log) shows an unreadable file preserved. Suite exercises malformed JSON. |
-| AC7 | Pass | CLI checks all and one, with versions and sign-ins. Probe and suite cover installed, missing, yes, no and unknown. |
-| AC8 | Pass | [Folder cases](evidence/round7-paths.log) exercise the revised rule. [Fallback](evidence/round7-ac8-ac9.log) and suite show installer and package choices. |
-| AC9 | Pass | Probe finds login, cargo and local tools despite welcome text. Fallback redirects the two absolute search directories to isolated fixtures and finds both versions. |
-| AC10 | Pass | Probe finds no private marker in state or output. Suite checks remote output. The captured script in Fallback redirects both status streams and uses exit codes. |
-| AC11 | Pass | CLI and suite show strict batch options, connect limit, disabled forwarding and isolated stdin. [Jump](evidence/round7-jump.log) refuses both configurations before connecting. |
-| AC12 | Pass | List and errors distinguishes unknown and changed keys, denied login and a sanitized first line with distinct guidance. |
-| AC13 | Pass | CLI completes two stalled probes and a ready result in 25.053 seconds. |
-| AC14 | Pass | Socket and file records creation, reuse and close. Suite checks 0700 and finite persistence. CLI closes both stalled probes. [Settings timeout](evidence/round7-timeout.log) closes the previous connection after 25.038 seconds and leaves no socket. |
-| AC15 | Pass | Socket and file uses a space and percent. Suite checks one note and unshared operation for a long home. |
-| AC16 | Pass | CLI succeeds empty and ready, exits 1 for missing tools or timeouts. |
-| AC17 | Pass | Suite captures help and the Machines section. DESIGN.md also maps the module and state at lines 76 and 90. |
+| AC1 | Pass | [Suite](evidence/round8-suite.log) built f9aa6da and captured the unknown subcommand. [CLI](evidence/round8-ac3-ac8-ac13.log) succeeded with an empty list. |
+| AC2 | Pass | [List](evidence/round8-errors.log) shows persistence, sorted text and JSON, and removal. [Probe](evidence/round8-ac5-ac7-ac10-ac17.log) shows matching check results. |
+| AC3 | Pass | [Names](evidence/round8-names.log) shows one-line refusals, exit 1, unchanged files and no calls. Suite covers duplicates and unknown names. |
+| AC4 | Pass | Suite refused invalid destinations including edited entries and suppressed password text. CLI recorded option termination across settings, probe and close. |
+| AC5 | Pass | Suite refused mutations and allowed listing. Probe succeeded with each of the three agent indicators. |
+| AC6 | Pass | List retained both concurrent writes. [File and socket](evidence/round8-socket.log) preserved unreadable state. Suite preserved malformed files. |
+| AC7 | Pass | CLI distinguished all from named checks. Probe and suite covered versions, absence and all three sign-in states. |
+| AC8 | Pass | [Folders](evidence/round8-paths.log) verified the allowed prefix and six plain-command cases. [Fallback](evidence/round8-ac8-ac9.log) and suite covered installers, package choices and terminal commands. |
+| AC9 | Pass | Probe found login, cargo and local tools despite a greeting. Fallback found both versions in fixture equivalents of the absolute search directories. |
+| AC10 | Pass | Probe returned no private marker in output or state. Suite checked remote output. Fallback captured the status stream redirections. |
+| AC11 | Pass | CLI and suite confirmed batch, strict trust, time limit, forwarding restrictions and script input. [Jump](evidence/round8-jump.log) refused ProxyJump at offsets 4560 and 91860 before connecting. |
+| AC12 | Pass | List distinguished unknown key, changed key, denied login and sanitized first-line connection failure. |
+| AC13 | Pass | CLI returned a complete ready result alongside two stalled probes in 25.526 seconds. |
+| AC14 | Pass | File and socket recorded creation, reuse and close. Suite checked 0700 and finite persistence. CLI closed both delayed calls. [Settings timeout](evidence/round8-timeout.log) closed the prior connection after 25.295 seconds and left no socket. |
+| AC15 | Pass | File and socket exercised space and percent. Suite verified unshared operation and one notice for long homes. |
+| AC16 | Pass | CLI succeeded empty and ready, then returned 1 on gaps and timeouts. |
+| AC17 | Pass | Suite captured help and the Machines section. docs/DESIGN.md lines 76 and 90 map the module and state. |
 
-## Findings and limits
+## Coverage and limits
 
-No new findings. v1–v3 remain closed on fallback, dash and stored-name tests. v4 remains closed on settings timeout. r1 is covered by the injected close assertion and PATH recorder. For r2, offline OpenSSH configuration expansion placed ProxyJump at offsets 4560 and 91860. Neither case requested a connection.
+The offline suite passed 211 tests with no calls to the unexpected SSH recorder. The bundled spec preview validated. v1–v4 and r1–r2 remain closed on the fallback, refusal, cleanup and jump proofs above. Answer 1 governs jump hosts. Under answers 5 and 6, r3 and r4 remain accepted limits. Plain suggestions and package commands may depend on the remote PATH.
 
-r3 and r4 remain closed as accepted limits under answers 5 and 6. The allowed folder `A9.z_-+@` ran the intended sign-in fixture. Tab, newline, space, non-ASCII, dollar and percent cases each retained the installed and signed-out states and gave the plain command. Such a command depends on the remote shell finding the tool. Package commands can likewise miss a package manager or privilege tool outside PATH.
-
-All SSH connections and socket events were simulated. Only configuration expansion used the system SSH client offline. Live transport, custom ProxyCommand behavior, real credentials and installations were outside these proofs.
+Only offline configuration expansion used system SSH. Stand-ins simulated transport and multiplexing. Live hosts, custom ProxyCommand behavior, real accounts and installations were outside these checks.

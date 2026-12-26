@@ -18,3 +18,4 @@ date	phase	decision	why	authority
 2026-12-25	build	Read "letters" as ASCII letters and report a path with a line break as unknown	A narrower set only yields the plain command; a cut report line could name another folder	factory default
 2026-12-26	verify	Route to Review with r3 and r4 closed as known limits	All 17 criteria passed offline under revised AC8	Answers 5 and 6 and round 7 evidence
 2026-12-26	review	Return r5 to Build and repeat Verify	Newline test exposes host tools to sign-in checks	plan.md and review.md r5
+2026-12-26	verify	Route to Review with r5 closed	Only the fixture was discovered and all 17 criteria passed offline	Round 8 evidence and answers 1, 5 and 6

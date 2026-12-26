@@ -1,0 +1,55 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q84.srrvE6/paths
+set -eu
+export HOME=$(mktemp -d /tmp/q84.srrvE6.XXXXXX)
+mkdir "$HOME/base"
+for t in uname sh grep cat head; do ln -s "$(command -v "$t")" "$HOME/base/$t"; done
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat >"$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) exit 0;; esac
+sed "s|/opt/homebrew/bin|$HOME/opt/homebrew/bin|g;s|/usr/local/bin|$HOME/usr/local/bin|g;s|/home/linuxbrew/.linuxbrew/bin|$HOME/linuxbrew|g" | env -i HOME="$HOME" PATH="$HOME/base" SHELL="$HOME/profile" /bin/sh -s
+SH
+printf '%s\n' '#!/bin/sh' 'export PATH="$(cat "$HOME/folder"):$PATH"' 'exec sh -s' >"$HOME/profile"
+printf '%s\n' '#!/bin/sh' 'exec env -i PATH=/usr/bin:/bin sh -c "$3"' >"$HOME/ssh"
+chmod +x "$HOME/mock" "$HOME/profile" "$HOME/ssh"
+target/debug/factory machine add one example
+python3 - <<'PY'
+import pathlib,os,json,subprocess,shlex
+home=pathlib.Path.home()
+for i,name in enumerate(['A9.z_-+@','tab\there','line\nbreak','with space','é','a$b','a%']):
+    folder=home/name
+    folder.mkdir()
+    (home/'folder').write_text(str(folder))
+    tool=folder/'codex'
+    tool.write_text("""#!/bin/sh
+case "$*" in
+ "login status --help") echo login status;;
+ "login status") echo private-marker >&2; exit 1;;
+ *) echo "fixture $*";;
+esac
+""")
+    tool.chmod(0o700)
+    p=subprocess.run(['target/debug/factory','--json','machine','check'],capture_output=True)
+    assert p.returncode==1 and b'private-marker' not in p.stdout+p.stderr
+    row=next(t for t in json.loads(p.stdout)['machines'][0]['tools'] if t['name']=='codex')
+    print(repr(name),row,flush=True)
+    assert row['installed'] and row['signed_in']=='no'
+    cmd='codex login --device-auth'
+    if i==0: cmd=f'env PATH="{folder}:$PATH" '+cmd
+    assert shlex.split(row['fix'])==['ssh','-t','example',cmd]
+    if i==0:
+        out=subprocess.check_output([str(home/'ssh'),'-t','example',cmd],text=True)
+        print(out.strip(),flush=True)
+        assert out.strip()=='fixture login --device-auth'
+PY
+--- combined output ---
+added one (example)
+'A9.z_-+@' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': 'ssh -t example \'env PATH="/tmp/q84.srrvE6.IpiEuN/A9.z_-+@:$PATH" codex login --device-auth\''}
+fixture login --device-auth
+'tab\there' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+'line\nbreak' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+'with space' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+'é' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+'a$b' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+'a%' {'name': 'codex', 'installed': True, 'signed_in': 'no', 'fix': "ssh -t example 'codex login --device-auth'"}
+script_exit=0

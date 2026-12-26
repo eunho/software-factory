@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking 17 criteria and r5 offline",
+  "status": "pass",
+  "next": "review",
+  "summary": "17 criteria passed offline. Confirmed r5 isolation. No open findings.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0084-r1",
     "agent": "codex",
     "started_at": "2026-12-26T06:20:02Z",
-    "heartbeat_at": "2026-12-26T06:20:02Z"
+    "heartbeat_at": "2026-12-26T06:22:34Z"
   },
   "findings": [
     {
