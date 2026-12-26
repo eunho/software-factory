@@ -1,7 +1,7 @@
 {
   "ticket": "t-8",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
   "summary": "14 of 17 passed. AC8, AC11 and AC14 failed. Reopened r2 and r3, added v4.",
   "artifact": "docs/sdlc/t-8/verify.md",
@@ -9,16 +9,16 @@
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0072-r1",
-    "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-26T05:15:42Z",
-    "heartbeat_at": "2026-12-26T05:18:19Z"
+    "id": "q-0073-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T05:18:46Z",
+    "heartbeat_at": "2026-12-26T05:18:46Z"
   },
   "findings": [
     {
