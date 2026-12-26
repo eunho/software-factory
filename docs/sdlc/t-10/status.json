@@ -1,9 +1,9 @@
 {
   "ticket": "t-10",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing 000d333",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes reviewed, 235 tests passed, two minor findings open",
   "artifact": "docs/sdlc/t-10/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0116-r1",
     "agent": "codex",
     "started_at": "2026-12-26T11:16:04Z",
-    "heartbeat_at": "2026-12-26T11:16:04Z"
+    "heartbeat_at": "2026-12-26T11:18:54Z"
   },
   "findings": [
     {
@@ -25,6 +25,13 @@
       "severity": "minor",
       "title": "Rapid machine rechecks can share the previous whole-second timestamp",
       "evidence": "docs/sdlc/t-10/evidence/ac13.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Local probe descendants can outlive timeout and overlap a recheck",
+      "evidence": "docs/sdlc/t-10/review.md#r1",
       "open": true
     }
   ],
