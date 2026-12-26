@@ -4818,3 +4818,170 @@ fn a_triage_result_the_router_cannot_follow_is_refused() {
     cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
     assert_eq!(queued_phase(&cycle.tick()), ["queued:define"]);
 }
+
+/// Put the factory's records back to `saved`, so one claim serves many cases.
+fn restore(cycle: &Cycle, saved: &std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+    for path in cycle.records().keys() {
+        if !saved.contains_key(path) {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    for (path, bytes) in saved {
+        fs::write(path, bytes).unwrap();
+    }
+}
+
+#[test]
+fn completion_is_as_before_for_everything_else() {
+    let cycle = Cycle::new("accepted", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Export");
+    let seat = "delivery-build@demo";
+    let (_, id, run) = cycle.claim(seat);
+    let claimed = cycle.records();
+    let complete = ["queue", "complete", id.as_str(), "--run", run.as_str()];
+    let push = |value: Value| cycle.push_ticket(seat, |work| status(work, value));
+    let accepted = |case: &str| {
+        let output = cycle.run(Some(seat), &complete);
+        assert!(
+            output.status.success(),
+            "{case}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(cycle.item_status(&id), "done", "{case}");
+        restore(&cycle, &claimed);
+    };
+
+    // What the branch still holds of the phase before.
+    accepted("another phase");
+    push(result("build", "blocked", "anywhere"));
+    accepted("blocked");
+    push(result("build", "running", "anywhere"));
+    accepted("running");
+    push(result("build", "pass", "human"));
+    accepted("to a person");
+    push(result("build", "fail", ""));
+    accepted("a default next");
+    push(result(" Build ", " PASS ", " Verify "));
+    accepted("case and spaces");
+    let mut other = result("build", "pass", "ship");
+    other["ticket"] = json!("t-2");
+    push(other);
+    accepted("another ticket");
+    cycle.push_ticket(seat, |work| {
+        write(work, "docs/sdlc/t-1/status.json", "not JSON");
+    });
+    accepted("not JSON");
+    cycle.push_ticket(seat, |work| {
+        fs::remove_file(work.join("docs/sdlc/t-1/status.json")).unwrap();
+    });
+    accepted("no status");
+
+    // A result that is refused, to a seat that holds the run.
+    push(result("build", "pass", "ship"));
+    cycle.refused(seat, &id, &run);
+    // A status that names no ticket is checked as this one's.
+    let mut unnamed = result("build", "pass", "ship");
+    unnamed["ticket"] = json!("");
+    push(unnamed);
+    cycle.refused(seat, &id, &run);
+
+    // A run that was taken back hears that, not what the status holds.
+    let said = cycle.refused(seat, &id, "q-0000-r9");
+    assert!(said.contains("taken back"), "{said}");
+    assert!(!said.contains("`next`"), "{said}");
+
+    // A person, named or not.
+    cycle.ok(None, &["queue", "complete", &id]);
+    restore(&cycle, &claimed);
+    cycle.ok(None, &["queue", "complete", &id, "--actor", "operator"]);
+    restore(&cycle, &claimed);
+
+    // Other ways to close or move the item.
+    for other in [
+        &["queue", "fail"][..],
+        &["queue", "block", "--reason", "stuck", "--on", "human"],
+        &["queue", "handoff", "--to", "human"],
+    ] {
+        let mut args = other.to_vec();
+        args.insert(2, &id);
+        args.extend_from_slice(&["--run", &run]);
+        cycle.ok(Some(seat), &args);
+        restore(&cycle, &claimed);
+    }
+
+    // Work that routes nothing.
+    let made = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            seat,
+            "--ticket",
+            "T-1",
+            "--phase",
+            "build",
+            "--summary",
+            "by hand",
+        ],
+    );
+    let made = made["id"].as_str().unwrap();
+    let taken = cycle.json(Some(seat), &["queue", "claim", made, "--by", seat]);
+    cycle.ok(
+        Some(seat),
+        &[
+            "queue",
+            "complete",
+            made,
+            "--run",
+            taken["run"].as_str().unwrap(),
+        ],
+    );
+    restore(&cycle, &claimed);
+
+    // A remote that cannot be read.
+    fs::rename(
+        cycle.root.join("remote.git"),
+        cycle.root.join("remote.away"),
+    )
+    .unwrap();
+    accepted("unreadable remote");
+}
+
+#[test]
+fn a_judge_still_needs_a_readable_branch() {
+    let cycle = Cycle::new("unreadable-judge", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Export");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let judge = "assurance-verify@demo";
+    let (_, id, run) = cycle.claim(judge);
+    fs::rename(
+        cycle.root.join("remote.git"),
+        cycle.root.join("remote.away"),
+    )
+    .unwrap();
+    let said = cycle.refused(judge, &id, &run);
+    assert!(said.contains("could not read the pushed"), "{said}");
+}
+
+#[test]
+fn a_status_the_router_set_aside_does_not_hold_a_triage_run() {
+    let cycle = Cycle::new("refused-void", json!({"commands": {"test": "true"}}));
+    let path = cycle.repo().display().to_string();
+    cycle.ok(
+        Some("delivery-build@demo"),
+        &["add", "Proposed", "--repo", &path],
+    );
+    // The branch already held this before the factory worked on the ticket.
+    cycle.push_ticket("earlier", |work| {
+        status(work, result("triage", "pass", "ship"));
+    });
+    let approve = json!({"project": "demo", "ticket": "T-1", "to": "approve"});
+    let (code, answer) = cycle.act(None, "ticket", &approve);
+    assert_eq!(code, 0, "{answer}");
+    cycle.tick();
+    let seat = "intake-triage@demo";
+    let (_, id, run) = cycle.claim(seat);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+}
