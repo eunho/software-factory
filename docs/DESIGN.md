@@ -74,7 +74,7 @@ the truth.
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
-| `src/machines.rs` | the other machines a person named, and their check over `ssh` |
+| `src/machines.rs` | the other machines a person named, their check over `ssh`, and the hub's rounds and stored results |
 | `src/update.rs` | the factory replaces itself with what was merged in its own repository |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
@@ -89,6 +89,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   machines.json                    # the named machines; machines.json.lock guards it
+  machine-checks.json              # the hub's latest check results; its own .lock
   ssh/                             # mode 0700: shared-connection sockets
   skills/                          # canonical installed skills + markers
   specs/factories/<name>/          # user factory specs
@@ -1341,9 +1342,12 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
-The page has five places: Home, Needs you, Work (a board for all projects or
+The page has six places: Home, Needs you, Work (a board for all projects or
 one, a page per ticket, and a new-ticket form), Projects, and Agents (a list,
-and a page per agent with its terminal, which is read-only).
+and a page per agent with its terminal, which is read-only), and Machines (this
+computer and each added machine with online or offline, when it was last
+reached and checked, what the check found with a fix command to copy, and forms
+to add, remove, and check again).
 It is plain JavaScript without a build step or a library. It puts agent,
 ticket, and terminal text on the page only as text nodes, and its CSP allows
 no inline script.
@@ -1753,7 +1757,9 @@ with `check` has no round to start: a running hub covers it in its next one.
 
 - `machines::tests` (`tests/support/machines.rs`) and `tests/machines.rs` —
   the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
-  commands, and the real probe under a fake home; `ssh` is always a stand-in;
+  commands, and the real probe under a fake home; a served hub's rounds,
+  `/api/machines`, and the `machine` action; `ssh` and this computer's login
+  shell are always stand-ins;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
 - `skills::tests` — frontmatter, index consistency, no old brand;
 - `specs::tests` — starter team validity, eight seats, edge errors, family
@@ -1850,6 +1856,13 @@ Checkout update:
   switches branches in between has the new branch fast-forwarded, if it can be.
 - With unusually slow local git and a stalled remote, the note can say no
   remote base commit is known although one was fetched earlier.
+
+The hub's machine checks:
+
+- The hub checks with its own environment. A daemon without the person's ssh
+  agent can show "sign-in was refused" where a check in a terminal succeeds.
+- A custom `ProxyCommand` now runs about once a minute.
+- The shared connection to a reachable machine stays open while the hub runs.
 
 Records written by an earlier version:
 

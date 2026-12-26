@@ -635,8 +635,11 @@ fn machine_serve_once_checks_nothing() {
 #[test]
 fn machine_actions_add_check_and_remove_under_the_page_key() {
     let sandbox = Sandbox::new("act");
-    sandbox.ok(&["open", "--print"]);
     let hub = Hub::start(&sandbox);
+    // The hub makes the key when it first judges a request. `factory open`
+    // would start a second hub that outlives the test.
+    let keyless = hub.post("", json!({"name": "", "to": "check"}));
+    assert_eq!(keyless.0, 403, "{}", keyless.1);
     eventually("the first round", || hub.state("") == "online");
     let ok = |body: Value| {
         let (status, said) = hub.act(&sandbox, body);

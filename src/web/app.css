@@ -130,4 +130,6 @@ textarea { resize: vertical; margin-top: 10px; max-width: none; } .field textare
 .role.head { border: 0; padding-top: 0; color: var(--dim); font-size: 12px; } .role small { display: block; color: var(--dim); font-size: 12px; } .role .span { grid-column: 2 / 8; }
 .role input, .role select { padding: 6px 8px; min-width: 0; } .role.changed b { color: var(--orange); } .role .act { padding: 5px 10px; } .roles { overflow-x: auto; } .role { min-width: 860px; }
 .sub.rule { margin-bottom: 14px; }
+.machine .cmd { margin: 4px 0 8px; } .machine .cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.machine .tool { border-top: 1px solid var(--line); } .machine .tool .row { border: 0; padding: 6px 0; } .machine .tool .ref { width: 64px; }
 .issues { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
