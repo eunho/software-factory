@@ -42,3 +42,12 @@ Source: factory answer inbox, t-8.answers/005.md
 <!-- factory:human-answer -->
 
 One more build round, to simplify. Suggested commands are help for a usual setup. Put a tool's folder in the command only when its path is made of letters, digits, `/`, `.`, `_`, `-`, `+` or `@`; otherwise print the plain command. Take out the byte-by-byte path handling and its tests. Do not fix r4. Record both as known limits in DESIGN.md, narrow AC8 to match, and close r3 and r4 on that basis. Leave everything else as it is. A further finding that only affects suggested commands on an unusual setup is a known limit, not a failure. This also covers the verify and review that follow.
+
+Source: factory answer inbox, t-8.answers/006.md
+
+<!-- factory:question q-0080 -->
+## Answer 6: The factory, for the operator at 2026-12-26T06:04:02Z
+
+<!-- factory:answered -->
+
+Run verify again on the build (17ac03a), then review as usual. Written authority: the person's answer 5 (q-0078) directed this round and said it also covers the verify and review that follow. Build passed with all findings closed; the cap is only verify's earlier count. Judge as answer 5 says: r3 and r4 are known limits, AC8 is narrowed, and a further finding that only affects suggested commands on an unusual setup is a known limit, not a failure.

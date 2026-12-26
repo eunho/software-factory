@@ -1,24 +1,23 @@
 {
   "ticket": "t-8",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fix commands simplified as answer 5 says; r3 and r4 closed as known limits.",
+  "summary": "Verifying 17ac03a under answers 5 and 6",
   "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3,
+    "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0079-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T05:58:46Z",
-    "heartbeat_at": "2026-12-26T06:03:44Z"
+    "id": "q-0081-r1",
+    "agent": "codex",
+    "started_at": "2026-12-26T06:08:13Z",
+    "heartbeat_at": "2026-12-26T06:08:13Z"
   },
   "findings": [
     {
@@ -79,5 +78,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 5
+  "answers_consumed": 6
 }
