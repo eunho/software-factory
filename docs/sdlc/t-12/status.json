@@ -1,21 +1,22 @@
 {
   "ticket": "t-12",
-  "phase": "plan",
-  "status": "pass",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Plan ready: 3 slices, no questions",
+  "summary": "Build running",
   "artifact": "docs/sdlc/t-12/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
-    "plan": 1
+    "plan": 1,
+    "build": 1
   },
   "run": {
-    "id": "q-0125-r1",
+    "id": "q-0127-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T18:20:27Z",
-    "heartbeat_at": "2026-12-26T18:21:25Z"
+    "started_at": "2026-12-26T18:28:42Z",
+    "heartbeat_at": "2026-12-26T18:28:42Z"
   },
   "findings": [],
   "questions": [],
