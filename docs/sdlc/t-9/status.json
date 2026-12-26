@@ -1,0 +1,84 @@
+{
+  "ticket": "t-9",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merging after approval (answer 3)",
+  "artifact": "docs/sdlc/t-9/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 2,
+    "verify": 2,
+    "review": 2,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0108-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T10:44:00Z",
+    "heartbeat_at": "2026-12-26T10:44:00Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Failed branch update leaves incoming changes staged",
+      "evidence": "docs/sdlc/t-9/evidence/merged.log",
+      "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Inherited SSH command permits interactive prompts",
+      "evidence": "docs/sdlc/t-9/evidence/merged.log",
+      "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Failed checkout can remove or partially replace tracked files",
+      "evidence": "docs/sdlc/t-9/evidence/filter.log",
+      "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "major",
+      "title": "Rollback deletes an independently created untracked file matching an incoming prefix",
+      "evidence": "docs/sdlc/t-9/evidence/third-late.log",
+      "open": false
+    },
+    {
+      "id": "v5",
+      "severity": "minor",
+      "title": "Slow local origin checks can exhaust the time to report a cached base commit",
+      "evidence": "docs/sdlc/t-9/evidence/fifth-budget.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Inherited Git paths can overwrite untracked data",
+      "evidence": "docs/sdlc/t-9/review.md",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Branch switch during checks moves another branch",
+      "evidence": "docs/sdlc/t-9/evidence/fifth-switch.log",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "An unrelated claim can print a spurious packet path",
+      "evidence": "docs/sdlc/t-9/review.md",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 3
+}

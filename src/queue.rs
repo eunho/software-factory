@@ -602,7 +602,32 @@ pub fn claim_item(
         }
         _ => None,
     };
-    claim_item_with(paths, instance, id, by, None, _ticket.is_some())
+    let claimed = claim_item_with(paths, instance, id, by, None, _ticket.is_some())?;
+    // A triage run starts here, unless this repeats the claim it holds.
+    if item.status != QueueStatus::Claimed && crate::checkout::starts_triage(&claimed) {
+        crate::checkout::before_triage(paths, instance, &claimed);
+        return get_item(paths, instance, id);
+    }
+    Ok(claimed)
+}
+
+/// Point an item at another packet file.
+pub(crate) fn set_body_file(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    file: &std::path::Path,
+) -> Result<()> {
+    let _lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let item = queue
+        .items
+        .iter_mut()
+        .find(|item| item.id == id)
+        .ok_or_else(|| anyhow::anyhow!("queue item '{id}' not found in instance '{instance}'"))?;
+    item.body_file = Some(file.display().to_string());
+    item.updated_at = now_iso();
+    save_queue_unlocked(paths, instance, &queue)
 }
 
 /// Claim for a per-run session the dispatcher is about to start: the run

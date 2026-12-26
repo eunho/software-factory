@@ -4109,3 +4109,556 @@ fn api_actions_do_what_the_page_does() {
     assert_eq!(records(&shell)["paused"], false);
     assert!(!shell.home().join("state/page.key").exists());
 }
+
+/// Merge a ticket branch into the remote's `main` from the seat's clone, and
+/// return the new head of `main`.
+fn merge_on_remote(cycle: &Cycle, path: &str, text: &str) -> String {
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(
+        &work,
+        &["checkout", "--quiet", "-B", "merged", "origin/main"],
+    );
+    write(&work, path, text);
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "ticket work"]);
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    git(
+        &work,
+        &["merge", "--quiet", "--no-ff", "-m", "merge", "merged"],
+    );
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    git(&work, &["rev-parse", "HEAD"])
+}
+
+const NOTE: &str = "## Checkout may be behind";
+const TRIAGE: &str = "intake-triage@demo";
+
+fn packet_of(cycle: &Cycle) -> String {
+    let item = cycle.open_item(TRIAGE);
+    fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap()
+}
+
+fn triage_ticket(tag: &str) -> Cycle {
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Secret title", "--repo", &repo]);
+    cycle
+}
+
+#[test]
+fn checkout_is_current_when_a_claimed_triage_run_starts() {
+    let cycle = triage_ticket("checkout-current");
+    // The remote advances after the item was queued.
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    claim(&cycle, TRIAGE);
+    let repo = cycle.repo();
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(
+        fs::read_to_string(repo.join("merged.txt")).unwrap(),
+        "merged\n"
+    );
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+#[test]
+fn checkout_without_an_origin_or_git_is_left_alone_without_a_note() {
+    let cycle = triage_ticket("checkout-no-origin");
+    let repo = cycle.repo();
+    let before = git(&repo, &["rev-parse", "HEAD"]);
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    git(&repo, &["remote", "remove", "origin"]);
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
+    assert!(!packet_of(&cycle).contains(NOTE));
+
+    let cycle = Cycle::new("checkout-no-git", json!({"commands": {"test": "true"}}));
+    let plain = cycle.root.join("plain");
+    write(&plain, "file.txt", "kept\n");
+    cycle.ok(None, &["add", "Plain", "--repo", plain.to_str().unwrap()]);
+    claim(&cycle, TRIAGE);
+    assert!(!packet_of(&cycle).contains(NOTE));
+    assert_eq!(fs::read_dir(&plain).unwrap().count(), 1);
+}
+
+/// Everything of the checkout that a skipped update must not change.
+fn snapshot(repo: &Path) -> Vec<String> {
+    let mut seen = vec![
+        git(repo, &["rev-parse", "HEAD"]),
+        git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        git(repo, &["ls-files", "-s"]),
+    ];
+    for entry in fs::read_dir(repo).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            seen.push(format!(
+                "{}={}",
+                path.display(),
+                fs::read_to_string(&path).unwrap()
+            ));
+        }
+    }
+    seen.sort();
+    seen
+}
+
+/// Claim triage on a behind checkout that `arrange` made unfit to move: it
+/// stays as it was, and the packet names the commit to read.
+fn left_alone(tag: &str, reason: &str, arrange: impl FnOnce(&Path)) -> Cycle {
+    let cycle = triage_ticket(tag);
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    let repo = cycle.repo();
+    arrange(&repo);
+    let before = snapshot(&repo);
+    claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before, "{tag}");
+    let packet = packet_of(&cycle);
+    assert_eq!(packet.matches(NOTE).count(), 1, "{tag}: {packet}");
+    for text in [reason, "origin/main", &head] {
+        assert!(packet.contains(text), "{tag}: no {text:?} in {packet}");
+    }
+    for text in ["Secret title", "fatal:", "error:"] {
+        assert!(!packet.contains(text), "{tag}: {packet}");
+    }
+    assert_eq!(
+        git(&repo, &["show", &format!("{head}:merged.txt")]),
+        "merged"
+    );
+    cycle
+}
+
+#[test]
+fn checkout_on_another_branch_or_detached_is_left_alone() {
+    let reason = "another branch or its head is detached";
+    left_alone("checkout-branch", reason, |repo| {
+        git(repo, &["checkout", "--quiet", "-b", "other"]);
+    });
+    left_alone("checkout-detached", reason, |repo| {
+        git(repo, &["checkout", "--quiet", "--detach"]);
+    });
+}
+
+#[test]
+fn checkout_with_uncommitted_changes_is_left_alone() {
+    let reason = "uncommitted changes";
+    left_alone("checkout-unstaged", reason, |repo| {
+        write(repo, "README.md", "edited\n");
+    });
+    left_alone("checkout-staged", reason, |repo| {
+        write(repo, "README.md", "edited\n");
+        git(repo, &["add", "README.md"]);
+    });
+}
+
+#[test]
+fn checkout_with_its_own_commits_is_left_alone() {
+    left_alone(
+        "checkout-ahead",
+        "commits the remote base does not have",
+        |repo| {
+            write(repo, "local.txt", "local\n");
+            git(repo, &["add", "local.txt"]);
+            git(repo, &["commit", "--quiet", "-m", "local"]);
+        },
+    );
+}
+
+#[test]
+fn checkout_with_an_operation_in_progress_is_left_alone() {
+    left_alone("checkout-merging", "is in progress", |repo| {
+        let head = git(repo, &["rev-parse", "HEAD"]);
+        fs::write(repo.join(".git/MERGE_HEAD"), format!("{head}\n")).unwrap();
+    });
+}
+
+#[test]
+fn checkout_never_overwrites_an_untracked_or_ignored_file() {
+    let reason = "the fast-forward did not complete";
+    left_alone("checkout-untracked", reason, |repo| {
+        write(repo, "merged.txt", "mine\n");
+    });
+    left_alone("checkout-ignored", reason, |repo| {
+        write(repo, ".git/info/exclude", "merged.txt\n");
+        write(repo, "merged.txt", "mine\n");
+    });
+}
+
+#[test]
+fn checkout_note_lasts_only_while_the_checkout_is_behind() {
+    let cycle = left_alone("checkout-locked", "did not complete", |repo| {
+        fs::write(repo.join(".git/index.lock"), "").unwrap();
+    });
+    let ticket_file = cycle.open_item(TRIAGE)["context"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ticket_text = fs::read_to_string(&ticket_file).unwrap();
+    assert!(!ticket_text.contains(NOTE));
+    assert!(packet_of(&cycle).contains(&ticket_file));
+    let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+    let again = |cycle: &Cycle| {
+        let run = cycle.open_item(TRIAGE)["run"].as_str().unwrap().to_string();
+        cycle.ok(
+            Some(TRIAGE),
+            &["--run", &run, "queue", "block", &id, "--reason", "wait"],
+        );
+        cycle.ok(Some(TRIAGE), &["queue", "claim", &id, "--by", TRIAGE])
+    };
+    // Still behind: one note, and the claim says where the packet is.
+    let said = again(&cycle);
+    assert!(said.contains("packet: "), "{said}");
+    assert_eq!(packet_of(&cycle).matches(NOTE).count(), 1);
+    // The cause is gone: the next start is current and says nothing.
+    fs::remove_file(cycle.repo().join(".git/index.lock")).unwrap();
+    let said = again(&cycle);
+    assert!(!said.contains("packet: "), "{said}");
+    assert!(!packet_of(&cycle).contains(NOTE));
+    assert!(cycle.repo().join("merged.txt").exists());
+    assert_eq!(fs::read_to_string(&ticket_file).unwrap(), ticket_text);
+}
+
+#[test]
+fn checkout_with_an_unreachable_origin_says_so() {
+    let gone = |repo: &Path| {
+        git(
+            repo,
+            &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+        );
+    };
+    let cycle = triage_ticket("checkout-unreachable");
+    let repo = cycle.repo();
+    let known = git(&repo, &["rev-parse", "origin/main"]);
+    gone(&repo);
+    let before = snapshot(&repo);
+    claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before);
+    let packet = packet_of(&cycle);
+    for text in [NOTE, "could not be read", "possibly stale", &known] {
+        assert!(packet.contains(text), "no {text:?} in {packet}");
+    }
+
+    let cycle = triage_ticket("checkout-never-fetched");
+    let repo = cycle.repo();
+    gone(&repo);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    claim(&cycle, TRIAGE);
+    let packet = packet_of(&cycle);
+    assert!(
+        packet.contains("no remote base commit is known"),
+        "{packet}"
+    );
+}
+
+#[test]
+fn checkout_keeps_untracked_files_it_does_not_overwrite() {
+    let cycle = triage_ticket("checkout-spare");
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    let repo = cycle.repo();
+    write(&repo, "notes.txt", "mine\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        fs::read_to_string(repo.join("notes.txt")).unwrap(),
+        "mine\n"
+    );
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+/// The dispatcher's per-run start: the checkout is updated before the session
+/// runs, and the launch prompt names the current packet.
+#[test]
+fn checkout_is_updated_before_the_dispatcher_starts_triage() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("checkout-dispatch", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(TRIAGE);
+    let tmux = cycle.tmux.clone().unwrap();
+    fs::write(
+        tmux.join("fake-harness"),
+        format!(
+            "#!/bin/sh\nd=$(dirname \"$0\")\ngit -C '{}' rev-parse HEAD > \"$d/head\"\nfor a in \"$@\"; do echo \"$a\"; done > \"$d/prompt\"\necho 'bypass permissions on'\nexec sleep 300\n",
+            cycle.repo().display()
+        ),
+    )
+    .unwrap();
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Dispatched", "--repo", &repo]);
+    // Behind, and unfit to move: the packet the prompt names is a new one.
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    write(&cycle.repo(), "merged.txt", "mine\n");
+    cycle.tick();
+    let item = cycle.open_item(TRIAGE);
+    let packet = item["body_file"].as_str().unwrap();
+    assert!(packet.ends_with("-triage.md"), "{item}");
+    assert!(packet_of(&cycle).contains(NOTE));
+    let prompt = tmux.join("prompt");
+    for _ in 0..100 {
+        if fs::read_to_string(&prompt).is_ok_and(|text| text.contains(packet)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(fs::read_to_string(&prompt).unwrap().contains(packet));
+
+    // The cause is gone: the retry starts on the merged code.
+    fs::remove_file(cycle.repo().join("merged.txt")).unwrap();
+    let head = git(&cycle.work(), &["rev-parse", "origin/main"]);
+    let run = item["run"].as_str().unwrap().to_string();
+    assert!(cycle.tmux(&["kill-session", "-t", &format!("=factory-demo-run-{run}")]));
+    let run_file = cycle.home().join(format!("instances/demo/runs/{run}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&run_file).unwrap()).unwrap();
+    record["started_at"] = json!("2026-01-01T00:00:00Z");
+    fs::write(&run_file, record.to_string()).unwrap();
+    fs::remove_file(tmux.join("head")).unwrap();
+    cycle.tick();
+    for _ in 0..100 {
+        if fs::read_to_string(tmux.join("head")).is_ok_and(|text| text.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(fs::read_to_string(tmux.join("head")).unwrap().trim(), head);
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+#[test]
+fn checkout_follows_a_reply_and_an_approved_proposal_but_not_a_phase() {
+    let cycle = triage_ticket("checkout-reply");
+    let repo = cycle.repo();
+    let (id, run) = claim(&cycle, TRIAGE);
+    cycle.ok(
+        Some(TRIAGE),
+        &["--run", &run, "ticket", "state", "T-1", "needs-info"],
+    );
+    cycle.ok(Some(TRIAGE), &["queue", "complete", &id, "--run", &run]);
+    cycle.ok(None, &["answer", "T-1", "more"]);
+    let head = merge_on_remote(&cycle, "reply.txt", "reply\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+
+    // A proposal starts when it is approved.
+    let cycle = Cycle::new("checkout-approved", json!({"commands": {"test": "true"}}));
+    let path = cycle.repo().display().to_string();
+    cycle.ok(
+        Some("delivery-build@demo"),
+        &["add", "Proposed", "--repo", &path],
+    );
+    let approve = json!({"project": "demo", "ticket": "T-1", "to": "approve"});
+    let (code, answer) = cycle.act(None, "ticket", &approve);
+    assert_eq!(code, 0, "{answer}");
+    cycle.tick();
+    let head = merge_on_remote(&cycle, "approved.txt", "approved\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&cycle.repo(), &["rev-parse", "HEAD"]), head);
+
+    // Other phases leave a behind checkout behind.
+    let cycle = Cycle::new("checkout-phase", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Phase");
+    let before = git(&cycle.repo(), &["rev-parse", "HEAD"]);
+    merge_on_remote(&cycle, "later.txt", "later\n");
+    cycle.tick();
+    claim(&cycle, "delivery-define@demo");
+    assert_eq!(git(&cycle.repo(), &["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn checkout_update_runs_no_hook() {
+    let cycle = triage_ticket("checkout-hook");
+    let repo = cycle.repo();
+    let hook = repo.join(".git/hooks/post-merge");
+    fs::write(&hook, "#!/bin/sh\ntouch hooked\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    claim(&cycle, TRIAGE);
+    assert!(repo.join("merged.txt").exists());
+    assert!(!repo.join("hooked").exists());
+}
+
+#[test]
+fn checkout_with_a_held_ref_lock_is_left_alone() {
+    for (tag, lock) in [
+        ("checkout-branch-lock", ".git/refs/heads/main.lock"),
+        ("checkout-head-lock", ".git/HEAD.lock"),
+    ] {
+        left_alone(tag, "a git lock is held", |repo| {
+            fs::write(repo.join(lock), "").unwrap();
+        });
+    }
+}
+
+/// A fast-forward that fails is left as git left it: nothing is put back or
+/// removed, a file someone else wrote meanwhile included. Triage still starts.
+#[cfg(unix)]
+#[test]
+fn checkout_is_left_as_git_left_it_when_the_fast_forward_fails() {
+    let cycle = triage_ticket("checkout-failed");
+    let repo = cycle.repo();
+    let before = git(&repo, &["rev-parse", "HEAD"]);
+    write(&cycle.work(), "README.md", "merged\n");
+    write(&cycle.work(), "y.txt", "y\n");
+    let head = merge_on_remote(&cycle, "zz.txt", "notes from upstream\n");
+    // While git writes y.txt, someone else creates zz.txt; then git fails.
+    write(&repo, ".git/info/attributes", "y.txt filter=required\n");
+    git(
+        &repo,
+        &[
+            "config",
+            "filter.required.smudge",
+            "printf notes > zz.txt; false",
+        ],
+    );
+    git(&repo, &["config", "filter.required.clean", "cat"]);
+    git(&repo, &["config", "filter.required.required", "true"]);
+    let (id, run) = claim(&cycle, TRIAGE);
+    let read = |file: &str| fs::read_to_string(repo.join(file)).unwrap();
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
+    assert_eq!(read("zz.txt"), "notes");
+    assert_eq!(read("README.md"), "merged\n");
+    let packet = packet_of(&cycle);
+    for text in [NOTE, "did not complete", &head] {
+        assert!(packet.contains(text), "no {text:?} in {packet}");
+    }
+
+    // The next start finds the files git wrote and leaves them alone.
+    let left = snapshot(&repo);
+    cycle.ok(
+        Some(TRIAGE),
+        &["--run", &run, "queue", "block", &id, "--reason", "wait"],
+    );
+    cycle.ok(Some(TRIAGE), &["queue", "claim", &id, "--by", TRIAGE]);
+    assert_eq!(snapshot(&repo), left);
+    assert!(packet_of(&cycle).contains("uncommitted changes"));
+}
+
+/// An inherited SSH command is still used, in a session of its own: it has no
+/// terminal to ask a host key or passphrase question on.
+#[cfg(unix)]
+#[test]
+fn checkout_update_leaves_an_inherited_ssh_command_no_terminal() {
+    use std::os::unix::fs::PermissionsExt;
+    extern "C" {
+        fn getsid(pid: i32) -> i32;
+    }
+    let cycle = triage_ticket("checkout-ssh");
+    let repo = cycle.repo();
+    git(
+        &repo,
+        &["remote", "set-url", "origin", "example.invalid:fixture"],
+    );
+    let pid_file = cycle.root.join("ssh-pid");
+    // The harness's `GIT_SSH_COMMAND`.
+    let ssh = cycle.root.join("gh/ssh");
+    write(
+        &cycle.root,
+        "gh/ssh",
+        &format!(
+            "#!/bin/sh\necho $$ > '{0}.new'\nmv '{0}.new' '{0}'\nsleep 3\nexit 1\n",
+            pid_file.display()
+        ),
+    );
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+    let mut claiming = cycle
+        .command(Some(TRIAGE), &["queue", "claim", &id])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut sessions = None;
+    for _ in 0..200 {
+        if let Ok(pid) = fs::read_to_string(&pid_file) {
+            // SAFETY: `getsid` only reads; 0 is this process.
+            sessions = Some(unsafe { (getsid(pid.trim().parse().unwrap()), getsid(0)) });
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(claiming.wait().unwrap().success());
+    let (ssh_session, ours) = sessions.expect("the SSH command ran");
+    assert!(ssh_session > 0);
+    assert_ne!(ssh_session, ours);
+    assert!(packet_of(&cycle).contains("the remote could not be read"));
+}
+
+/// Git variables of the caller that select a repository, its index, or its
+/// objects never steer an update to another one.
+#[test]
+fn checkout_update_ignores_inherited_repository_selectors() {
+    // Each case names the variables, as paths below the other clone, and what
+    // makes the checkout unfit to move (`None`: it may be updated).
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<&'a str>);
+    let cases: [Case; 3] = [
+        (
+            "checkout-git-dir",
+            &[("GIT_DIR", ".git")],
+            Some("commits the remote base does not have"),
+        ),
+        (
+            "checkout-git-index",
+            &[("GIT_INDEX_FILE", ".git/index")],
+            Some("uncommitted changes"),
+        ),
+        (
+            "checkout-git-tree",
+            &[
+                ("GIT_DIR", ".git"),
+                ("GIT_WORK_TREE", ""),
+                ("GIT_COMMON_DIR", ".git"),
+                ("GIT_OBJECT_DIRECTORY", ".git/objects"),
+                ("GIT_NAMESPACE", "elsewhere"),
+            ],
+            None,
+        ),
+    ];
+    for (tag, selectors, unfit) in cases {
+        let cycle = triage_ticket(tag);
+        let repo = cycle.repo();
+        let other = cycle.root.join("other");
+        let remote = cycle.root.join("remote.git");
+        git(
+            &cycle.root,
+            &["clone", "--quiet", remote.to_str().unwrap(), "other"],
+        );
+        let head = merge_on_remote(&cycle, "README.md", "merged\n");
+        match tag {
+            // The file is untracked here, and tracked in the other clone.
+            "checkout-git-dir" => {
+                git(&repo, &["rm", "--quiet", "--cached", "README.md"]);
+                git(&repo, &["commit", "--quiet", "-m", "untrack"]);
+            }
+            // A staged change the other clone's index does not hold.
+            "checkout-git-index" => {
+                write(&repo, "staged.txt", "staged\n");
+                git(&repo, &["add", "staged.txt"]);
+            }
+            _ => {}
+        }
+        let before = snapshot(&repo);
+        let others = snapshot(&other);
+        let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+        let mut command = cycle.command(Some(TRIAGE), &["queue", "claim", &id]);
+        for (name, below) in selectors {
+            command.env(name, other.join(below));
+        }
+        assert!(command.output().unwrap().status.success(), "{tag}");
+        assert_eq!(snapshot(&other), others, "{tag}");
+        let packet = packet_of(&cycle);
+        match unfit {
+            Some(reason) => {
+                assert_eq!(snapshot(&repo), before, "{tag}");
+                assert!(packet.contains(reason), "{tag}: {packet}");
+                assert!(packet.contains(&head), "{tag}: {packet}");
+            }
+            None => {
+                assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head, "{tag}");
+                assert!(!packet.contains(NOTE), "{tag}: {packet}");
+            }
+        }
+    }
+}

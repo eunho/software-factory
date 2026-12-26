@@ -1,0 +1,18 @@
+$ python3 - filter <<'PY'
+from pathlib import Path
+s=Path('docs/sdlc/t-9/evidence/probe.py').read_text()
+s=s.replace('    def state():',"""    (repo/'.git/info/attributes').write_text('file filter=required\\n')
+    git('config','filter.required.smudge','false')
+    git('config','filter.required.clean','cat')
+    git('config','filter.required.required','true')
+    def state():""").replace("(repo/'file').read_text()", "(repo/'file').read_text() if (repo/'file').exists() else 'MISSING'")
+exec(s)
+PY
+filter before ['c41053e0f0c9e229394da2c5a8002a06c2347c9b', 'main', 'old', 'old'] target 525fe29b0eca26679de56268eb04103edf87451e
+claim exit 0 0.7 seconds, after ['c41053e0f0c9e229394da2c5a8002a06c2347c9b', 'main', 'old', 'MISSING']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `525fe29b0eca26679de56268eb04103edf87451e`
+- Read the code with `git show 525fe29b0eca26679de56268eb04103edf87451e:<path>` instead of the working tree.

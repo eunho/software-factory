@@ -2,9 +2,10 @@
 //! Every git call here is prompt-free and time-bounded.
 
 use crate::sdlc::status_path;
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +33,95 @@ const GIT_READ_TIMEOUT: Duration = Duration::from_secs(20);
 /// runaway listing) is a failed read, not an unbounded allocation.
 pub(crate) const GIT_OUTPUT_LIMIT: u64 = 64 * 1024 * 1024;
 
+thread_local! {
+    static UPDATE_DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// While this lives, every git call of this thread belongs to an unattended
+/// checkout update: it ends by the deadline, runs no hook, and asks nothing.
+pub(crate) struct UpdateScope(Option<Instant>);
+
+pub(crate) fn update_scope(deadline: Instant) -> UpdateScope {
+    UpdateScope(UPDATE_DEADLINE.replace(Some(deadline)))
+}
+
+impl Drop for UpdateScope {
+    fn drop(&mut self) {
+        UPDATE_DEADLINE.set(self.0);
+    }
+}
+
+const UPDATE_CONFIG: [&str; 7] = [
+    "core.hooksPath=/dev/null",
+    "core.fsmonitor=false",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "credential.interactive=false",
+    "submodule.recurse=false",
+    "fetch.recurseSubmodules=false",
+];
+
+/// What an update drops from the caller's environment, so that only `-C`
+/// chooses the repository, work tree, index, objects, and refs. Transport and
+/// configuration variables stay.
+const REPOSITORY_ENV: [&str; 13] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+];
+
+#[cfg(unix)]
+extern "C" {
+    fn setsid() -> i32;
+}
+
+/// Start `command` in a session of its own: it leads a process group that a
+/// timeout can stop whole, and it has no controlling terminal, so nothing it
+/// runs (an inherited SSH command included) can ask a question there.
+#[cfg(unix)]
+fn own_session(command: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: between fork and exec the closure only calls `setsid`, which is
+    // async-signal-safe, and reads `errno`.
+    unsafe {
+        command.pre_exec(|| match setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+/// Stop a git command of an update with its helpers. It is asked first, so
+/// git removes its lock files.
+fn stop_group(child: &mut Child) {
+    let group = format!("-{}", child.id());
+    let signal = |name: &str| {
+        let _ = Command::new("kill")
+            .args(["-s", name, "--", &group])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    };
+    signal("TERM");
+    let asked = Instant::now();
+    while asked.elapsed() < Duration::from_secs(1) && matches!(child.try_wait(), Ok(None)) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    signal("KILL");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Run git without ever waiting on a credential or passphrase prompt.
 pub(crate) fn git_output(repo: &Path, args: &[&str]) -> Option<Vec<u8>> {
     match git_run(repo, args) {
@@ -43,10 +133,34 @@ pub(crate) fn git_output(repo: &Path, args: &[&str]) -> Option<Vec<u8>> {
 /// Run git and return its exit code with its output. `None`: git could not
 /// run, timed out, or wrote more than the output limit.
 pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
+    let deadline = UPDATE_DEADLINE.get();
+    let limit = match deadline {
+        Some(deadline) => deadline
+            .saturating_duration_since(Instant::now())
+            .min(GIT_READ_TIMEOUT),
+        None => GIT_READ_TIMEOUT,
+    };
+    if limit.is_zero() {
+        return None;
+    }
     let mut command = Command::new("git");
+    command.arg("-C").arg(repo);
+    if deadline.is_some() {
+        for setting in UPDATE_CONFIG {
+            command.args(["-c", setting]);
+        }
+        for name in REPOSITORY_ENV {
+            command.env_remove(name);
+        }
+        command
+            .env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .env("GCM_INTERACTIVE", "never");
+        #[cfg(unix)]
+        own_session(&mut command);
+    }
     command
-        .arg("-C")
-        .arg(repo)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -72,8 +186,12 @@ pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if start.elapsed() < GIT_READ_TIMEOUT => {
+            Ok(None) if start.elapsed() < limit => {
                 thread::sleep(Duration::from_millis(20));
+            }
+            _ if deadline.is_some() => {
+                stop_group(&mut child);
+                break None;
             }
             _ => {
                 let _ = child.kill();
@@ -85,6 +203,12 @@ pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     // After a timeout a helper process may still hold the pipe; leave the
     // reader thread to finish on its own rather than block on it.
     let status = status?;
+    while deadline.is_some() && !reader.is_finished() {
+        if start.elapsed() >= limit {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
     let out = reader.join().unwrap_or_default();
     if out.len() as u64 > GIT_OUTPUT_LIMIT {
         return None;

@@ -344,6 +344,11 @@ fn launch(
     {
         anyhow::bail!("waiting for the session of {run} to stop");
     }
+    // Before the reservation, so the prompt names the packet as written and
+    // no lock is held while the checkout updates.
+    if crate::checkout::starts_triage(item) {
+        crate::checkout::before_triage(paths, instance, item);
+    }
     // `down` holds this lock from start to end: a session is either started
     // before it looks for sessions, or refused.
     let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {

@@ -1,0 +1,11 @@
+$ python3 docs/sdlc/t-9/evidence/probe.py hang
+hang before ['5e4eed3a41934fee90f32c37092472de222c72d0', 'main', 'old', 'old'] target 7ae466667ec7b38c8ed9bfc171468cf6d7428118
+claim exit 0 20.38 seconds, after ['5e4eed3a41934fee90f32c37092472de222c72d0', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the remote could not be read.
+
+- Remote base: `origin/main` at `5e4eed3a41934fee90f32c37092472de222c72d0` (last fetched; possibly stale)
+- Read the code with `git show 5e4eed3a41934fee90f32c37092472de222c72d0:<path>` instead of the working tree.
+
+exit=0

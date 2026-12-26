@@ -304,16 +304,8 @@ pub fn hash_str(value: &str) -> String {
 }
 
 pub fn git_root(start: &Path) -> Option<PathBuf> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(start)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let output = crate::branch::git_output(start, &["rev-parse", "--show-toplevel"])?;
+    let text = String::from_utf8_lossy(&output).trim().to_string();
     if text.is_empty() {
         None
     } else {

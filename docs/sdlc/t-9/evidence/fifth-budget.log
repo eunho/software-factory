@@ -1,0 +1,9 @@
+$ python3 docs/sdlc/t-9/evidence/budget.py hang
+hang before ['8ad628d6ccad519acfabc54efc6da4c1b9aeec89', 'main', 'old', 'old'] target a63bc261d7aa6006f25ae0654f02f684c6be3e94
+claim exit 0 55.38 seconds, after ['8ad628d6ccad519acfabc54efc6da4c1b9aeec89', 'main', 'old', 'old']
+delays: ['delayed', 'delayed', 'delayed']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the remote could not be read.
+
+- For `origin/main`, no remote base commit is known.

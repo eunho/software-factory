@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod agent;
 pub mod branch;
+pub mod checkout;
 pub mod checks;
 #[cfg(test)]
 #[path = "../tests/support/clean_env.rs"]

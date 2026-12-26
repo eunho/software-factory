@@ -1,0 +1,30 @@
+$ python3 docs/sdlc/t-9/evidence/late.py raw control prefix
+incoming zz: notes from upstream
+raw before ['4dc87476997f137563e50fecee9fa4ef3e1bdffb', 'main', 'old', 'old'] target 825508c8b9d8a1ffbe2ea6c20bb0991bb30c9c8a
+plain git merge exit 128 witness notes zz notes status M file
+?? zz
+incoming zz: notes from upstream
+control before ['7bbb17660cb85f20284aa49f26cd7fa40a42f282', 'main', 'old', 'old'] target 4af84ed7f0e78893b84a1426a2752a3fd031bdc2
+claim exit 0 1.0 seconds, after ['7bbb17660cb85f20284aa49f26cd7fa40a42f282', 'main', 'old', 'old']
+independent write to absent zz: local
+zz after claim: local
+status: ?? zz
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `4af84ed7f0e78893b84a1426a2752a3fd031bdc2`
+- Read the code with `git show 4af84ed7f0e78893b84a1426a2752a3fd031bdc2:<path>` instead of the working tree.
+
+incoming zz: notes from upstream
+prefix before ['564416b00086201dc0c1d1fdf254387ffa6a3ce4', 'main', 'old', 'old'] target 4826d33c25018ac984ff54c73e06dbaaeb40cd64
+claim exit 0 1.26 seconds, after ['564416b00086201dc0c1d1fdf254387ffa6a3ce4', 'main', 'old', 'old']
+independent write to absent zz: notes
+zz after claim: MISSING
+status:
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `4826d33c25018ac984ff54c73e06dbaaeb40cd64`
+- Read the code with `git show 4826d33c25018ac984ff54c73e06dbaaeb40cd64:<path>` instead of the working tree.

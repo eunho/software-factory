@@ -1,0 +1,10 @@
+$ python3 docs/sdlc/t-9/evidence/directory.py directory
+directory before ['5e519b8564f6208a4e48714fa62abe973e13431c', 'main', 'old', 'old'] target 46dc758108fd2bd75c026a4a7171cea8c9ab46b3
+claim exit 0 0.66 seconds, after ['5e519b8564f6208a4e48714fa62abe973e13431c', 'main', 'old', 'old']
+local data: local
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `46dc758108fd2bd75c026a4a7171cea8c9ab46b3`
+- Read the code with `git show 46dc758108fd2bd75c026a4a7171cea8c9ab46b3:<path>` instead of the working tree.

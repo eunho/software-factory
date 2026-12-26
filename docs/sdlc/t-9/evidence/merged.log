@@ -1,0 +1,64 @@
+$ python3 docs/sdlc/t-9/evidence/probe.py merged dirty ahead lock CHERRY_PICK_HEAD REVERT_HEAD rebase-merge ssh
+merged before ['5e4eed3a41934fee90f32c37092472de222c72d0', 'main', 'old', 'old'] target f0113f61627a78c4614acf7190e8e658f676f2af
+claim exit 0 0.56 seconds, after ['f0113f61627a78c4614acf7190e8e658f676f2af', 'main', 'new', 'new']
+no packet line
+dirty before ['9bfd0f33f440529bd15dee60d13cc0a2a5f77e75', 'main', 'old', 'local'] target 9bfd0f33f440529bd15dee60d13cc0a2a5f77e75
+claim exit 0 0.35 seconds, after ['9bfd0f33f440529bd15dee60d13cc0a2a5f77e75', 'main', 'old', 'local']
+no packet line
+ahead before ['0d25b22b5894f0c22d0b69ede0017bf3d4b48b3c', 'main', 'old', 'old'] target a810a73e4a4d652f7cca3b2ba3f07c26b1d5506c
+claim exit 0 0.54 seconds, after ['0d25b22b5894f0c22d0b69ede0017bf3d4b48b3c', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the checkout has commits the remote base does not have.
+
+- Remote base: `origin/main` at `a810a73e4a4d652f7cca3b2ba3f07c26b1d5506c`
+- Read the code with `git show a810a73e4a4d652f7cca3b2ba3f07c26b1d5506c:<path>` instead of the working tree.
+
+lock before ['d24ff8d03ae6a520549f6b24234ef50b3f590c2d', 'main', 'old', 'old'] target c07e2136ce0ba23654f114ede934b1b6a082fc26
+claim exit 0 0.92 seconds, after ['d24ff8d03ae6a520549f6b24234ef50b3f590c2d', 'main', 'new', 'new']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `c07e2136ce0ba23654f114ede934b1b6a082fc26`
+- Read the code with `git show c07e2136ce0ba23654f114ede934b1b6a082fc26:<path>` instead of the working tree.
+
+CHERRY_PICK_HEAD before ['d3f206bc321d6cfcef35873e8b796a40af7dee12', 'main', 'old', 'old'] target a957530e9308a91847b07298963ea74a010a2132
+claim exit 0 0.52 seconds, after ['d3f206bc321d6cfcef35873e8b796a40af7dee12', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `a957530e9308a91847b07298963ea74a010a2132`
+- Read the code with `git show a957530e9308a91847b07298963ea74a010a2132:<path>` instead of the working tree.
+
+REVERT_HEAD before ['8765641fd6473b3627171b44d1b154971cca630f', 'main', 'old', 'old'] target 79521542c664f64004d769413d10a886c3cf8275
+claim exit 0 0.6 seconds, after ['8765641fd6473b3627171b44d1b154971cca630f', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `79521542c664f64004d769413d10a886c3cf8275`
+- Read the code with `git show 79521542c664f64004d769413d10a886c3cf8275:<path>` instead of the working tree.
+
+rebase-merge before ['9d92627968368e2db075e173adb92c7b16c59013', 'main', 'old', 'old'] target b30c324c43f14a0b4d9d40abc7475b2c68322949
+claim exit 0 0.64 seconds, after ['9d92627968368e2db075e173adb92c7b16c59013', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: a merge, rebase, cherry-pick, or revert is in progress.
+
+- Remote base: `origin/main` at `b30c324c43f14a0b4d9d40abc7475b2c68322949`
+- Read the code with `git show b30c324c43f14a0b4d9d40abc7475b2c68322949:<path>` instead of the working tree.
+
+ssh before ['c9e1269174ef9c8cfb974efdd20758e9f171cb69', 'main', 'old', 'old'] target 82d1a161cd91328aed09dff4a4defbc445d58683
+claim exit 0 0.36 seconds, after ['c9e1269174ef9c8cfb974efdd20758e9f171cb69', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the remote could not be read.
+
+- Remote base: `origin/main` at `c9e1269174ef9c8cfb974efdd20758e9f171cb69` (last fetched; possibly stale)
+- Read the code with `git show c9e1269174ef9c8cfb974efdd20758e9f171cb69:<path>` instead of the working tree.
+
+-i dummy -o SendEnv=GIT_PROTOCOL example.invalid git-upload-pack 'fixture' terminal=0 ask=never
+
+exit=0

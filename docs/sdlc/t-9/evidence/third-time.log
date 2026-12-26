@@ -1,0 +1,19 @@
+$ python3 docs/sdlc/t-9/evidence/recheck.py slow hang
+slow before ['15131bebfc9d779926f8f4359bd60a4b049f5a2f', 'main', 'old', 'old'] target 02fb1c32cc8eb8140178a5c1cdc4f948b8fee2db
+claim exit 0 20.93 seconds, after ['15131bebfc9d779926f8f4359bd60a4b049f5a2f', 'main', 'old', 'old']
+late exists False status
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `02fb1c32cc8eb8140178a5c1cdc4f948b8fee2db`
+- Read the code with `git show 02fb1c32cc8eb8140178a5c1cdc4f948b8fee2db:<path>` instead of the working tree.
+
+hang before ['f702d196451c071036ad7869a99133a7c7977a74', 'main', 'old', 'old'] target dd1f03759744136b2e43c3a0d0ccd2f4a1ca7ef4
+claim exit 0 20.37 seconds, after ['f702d196451c071036ad7869a99133a7c7977a74', 'main', 'old', 'old']
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the remote could not be read.
+
+- Remote base: `origin/main` at `f702d196451c071036ad7869a99133a7c7977a74` (last fetched; possibly stale)
+- Read the code with `git show f702d196451c071036ad7869a99133a7c7977a74:<path>` instead of the working tree.
