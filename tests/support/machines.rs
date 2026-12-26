@@ -39,7 +39,14 @@ impl Fake {
                 r#"for word; do destination=$last; last=$word; done
 case " $* " in *" -G "*)
   printf '%s\n' "$*" >>'{asked}'
+  if [ -f '{stall}' ]; then exec sleep 30; fi
   case $destination in
+    latejump) i=0
+      while [ $i -lt 900 ]; do
+        echo 'sendenv FIXTURE_00000000000000000000000000000000000000000000000000000000000000000000000000000000'
+        i=$((i+1))
+      done
+      echo 'proxyjump relay.internal' ;;
     jumped) printf '%s\n' 'user me' 'proxyjump relay.internal' ;;
     badconfig) echo '/c: line 3: Bad configuration option: nope' >&2; exit 255 ;;
     *) echo 'user me' ;;
@@ -64,7 +71,8 @@ case $destination in
      printf '@factory@ %s\n' 'version factory factory 0.1.0' 'version tmux tmux 3.5' 'version git git version 2.4' 'auth claude yes' 'auth codex yes' 'auth gh yes' end ;;
 esac"#,
                 calls = calls.display(),
-                asked = asked.display()
+                asked = asked.display(),
+                stall = self.root.join("stall").display()
             ),
         );
         Ssh {
@@ -152,7 +160,7 @@ fn every_call_is_batch_strict_shared_and_ends_options_before_the_destination() {
 #[test]
 fn a_machine_behind_a_jump_host_is_refused_before_connecting() {
     let fake = Fake::new("home");
-    for destination in ["jumped", "badconfig", "good"] {
+    for destination in ["jumped", "latejump", "badconfig", "good"] {
         fake.add(destination);
     }
     let report = fake.check(LONG);
@@ -164,6 +172,8 @@ fn a_machine_behind_a_jump_host_is_refused_before_connecting() {
     );
     assert!(jumped.problem.as_deref().unwrap().contains("ProxyJump"));
     assert!(jumped.fix.is_some());
+    // Settings longer than any one report are still read to the end.
+    assert_eq!(one(&report, "latejump").state, "jump-host");
     assert!(!render_check(&report).contains("relay.internal"));
     // Settings that cannot be read are not taken to be free of a jump.
     let bad = one(&report, "badconfig");
@@ -235,6 +245,26 @@ fn a_hanging_machine_costs_one_limit_and_has_its_connection_closed() {
         .contains("no answer within 2 s"));
     let closed = |call: &String| call.contains(" -O exit -- hang1");
     assert!(fake.calls().iter().any(closed), "{:?}", fake.calls());
+}
+
+#[test]
+fn settings_that_time_out_close_the_connection_an_earlier_check_left() {
+    let fake = Fake::new("home");
+    fake.add("good");
+    assert!(fake.check(LONG).ok);
+    let socket = socket(&fake.paths, "good", "good").unwrap();
+    fs::write(&socket, "").unwrap();
+    fs::write(fake.root.join("stall"), "").unwrap();
+    let report = fake.check(Duration::from_secs(2));
+    let good = one(&report, "good");
+    assert!(good
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("no answer within 2 s"));
+    let closed = fake.calls().pop().unwrap();
+    assert!(closed.ends_with(" -O exit -- good"), "{closed}");
+    assert!(!socket.exists());
 }
 
 #[test]
@@ -352,7 +382,9 @@ fn a_sign_in_command_runs_the_tool_from_whatever_folder_holds_it() {
     let fake = Fake::new("home");
     fake.script("near/ssh", "exec env -i PATH=/usr/bin:/bin sh -c \"$3\"");
     let path = format!("{}:/usr/bin:/bin", fake.root.join("near").display());
+    let long = format!("{0}/{0}/tools$local", "n".repeat(200));
     for folder in [
+        long.as_str(),
         "tools$local",
         "a \"b\"",
         "back\\slash",
@@ -362,9 +394,12 @@ fn a_sign_in_command_runs_the_tool_from_whatever_folder_holds_it() {
         "x y",
     ] {
         fake.script(&format!("{folder}/codex"), "echo \"ran $*\"");
-        let mut probe = Probe::default();
-        let found = format!("{}/{folder}/codex", fake.root.display());
-        probe.found.insert("codex".to_string(), found);
+        // As the other machine reports it.
+        let report = format!(
+            "{MARK}tool codex {}/{folder}/codex\n{MARK}end\n",
+            fake.root.display()
+        );
+        let probe = parse(&report).unwrap();
         let command = sign_in_fix("example", "codex", &probe);
         let output = Command::new("/bin/sh")
             .args(["-c", &command])

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 /// One machine's whole check, without the short close after a time-out.
 const CHECK_LIMIT: Duration = Duration::from_secs(25);
 const CLOSE_LIMIT: Duration = Duration::from_secs(3);
+/// How much of what a call wrote is read, so a noisy machine cannot fill memory.
+const KEPT: u64 = 64 * 1024;
 /// The longest socket path Unix takes everywhere, and what `ssh` appends to
 /// the one it is given while opening it.
 const SOCKET_PATH_MAX: usize = 103;
@@ -321,15 +323,15 @@ impl Ssh {
         let mut command = self.command(Some(&socket));
         command.args(["-O", "exit", "--", destination]);
         // Nothing to close is the usual failure.
-        let _ = within(command, "", CLOSE_LIMIT);
+        let _ = within(command, "", CLOSE_LIMIT, KEPT);
         let _ = fs::remove_file(&socket);
     }
 }
 
 /// Run `command` with `input` on its standard input, never the person's, and
 /// kill it at the limit. Files, not pipes: a shared connection that stays open
-/// keeps a pipe open with it.
-fn within(mut command: Command, input: &str, limit: Duration) -> Result<Said> {
+/// keeps a pipe open with it. `keep` bounds what is read of standard output.
+fn within(mut command: Command, input: &str, limit: Duration, keep: u64) -> Result<Said> {
     // Machines are checked at once, so the clock alone may not tell them apart.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -363,17 +365,15 @@ fn within(mut command: Command, input: &str, limit: Duration) -> Result<Said> {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        let read = |path: &Path| -> Result<String> {
+        let read = |path: &Path, keep: u64| -> Result<String> {
             let mut bytes = Vec::new();
-            fs::File::open(path)?
-                .take(64 * 1024)
-                .read_to_end(&mut bytes)?;
+            fs::File::open(path)?.take(keep).read_to_end(&mut bytes)?;
             Ok(String::from_utf8_lossy(&bytes).into_owned())
         };
         Ok(Said {
             status,
-            out: read(&out_path)?,
-            err: read(&err_path)?,
+            out: read(&out_path, keep)?,
+            err: read(&err_path, KEPT)?,
         })
     })();
     let _ = fs::remove_dir_all(&scratch);
@@ -468,7 +468,10 @@ fn parse(out: &str) -> Option<Probe> {
             "os" => probe.os = cleaned(rest, 40),
             "pm" => probe.manager = Some(cleaned(rest, 20)),
             "tool" => {
-                probe.found.insert(name.to_string(), cleaned(value, 300));
+                // Whole: a fix command is built from the folder.
+                probe
+                    .found
+                    .insert(name.to_string(), cleaned(value, usize::MAX));
             }
             "version" => {
                 probe.versions.insert(name.to_string(), cleaned(value, 80));
@@ -769,17 +772,19 @@ fn check_one(
         return report;
     };
     let started = Instant::now();
-    let call = |words: &[&str], input: &str| {
+    let call = |words: &[&str], input: &str, keep: u64| {
         let mut command = ssh.command(socket);
         command
             .args(words)
             .args(["--", destination.as_str(), "sh -s"]);
-        within(command, input, ssh.limit.saturating_sub(started.elapsed()))
+        let left = ssh.limit.saturating_sub(started.elapsed());
+        within(command, input, left, keep)
     };
     let silent = format!("unreachable: no answer within {} s", ssh.limit.as_secs());
     // A jump is made by a second `ssh` that these options do not reach, so it
-    // could prompt. `-G` prints the settings and connects nowhere.
-    let settings = match call(&["-G"], "") {
+    // could prompt. `-G` prints the settings and connects nowhere. All of them
+    // are read: the jump may come after any number of other lines.
+    let settings = match call(&["-G"], "", u64::MAX) {
         Ok(settings) => settings,
         Err(error) => {
             failed(&mut report, "unreachable", format!("{error:#}"), None);
@@ -793,6 +798,8 @@ fn check_one(
             return report;
         }
         None => {
+            // As below: an earlier check's connection may still be open.
+            ssh.close(paths, &machine.name, destination);
             failed(&mut report, "unreachable", silent, None);
             return report;
         }
@@ -815,7 +822,7 @@ fn check_one(
         );
         return report;
     }
-    let said = match call(&[], script) {
+    let said = match call(&[], script, KEPT) {
         Ok(said) => said,
         Err(error) => {
             failed(&mut report, "unreachable", format!("{error:#}"), None);
