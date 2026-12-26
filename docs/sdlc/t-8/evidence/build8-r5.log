@@ -1,0 +1,21 @@
+# T-8 build round 8: r5
+
+## Red: new assertion, old PATH (fixture folder, /usr/bin, /bin)
+$ cargo test --locked --offline --lib line_break
+assertion `left == right` failed
+  left: ["codex", "git", "sudo"]
+ right: ["codex"]
+test result: FAILED. 0 passed; 1 failed
+
+## Green: PATH is the fixture folder and the isolated utility folder
+$ cargo test --locked --offline --lib machines
+test machines::tests::a_folder_with_a_line_break_gives_the_plain_command ... ok
+test result: ok. 13 passed; 0 failed
+
+$ factory gate t-8
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+
+$ cargo run -q -- specs preview sdlc-factory
+Validation: ok

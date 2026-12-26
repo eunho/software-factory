@@ -183,3 +183,16 @@ tests of the new rule. "Letters" is read as ASCII letters.
 Proof: `evidence/build7-answer5.log`. On the final product code,
 `factory gate t-8` passed lint and test, and
 `cargo run -- specs preview sdlc-factory` said `Validation: ok`.
+
+Round 8, after Review's r5. Test code only; no product code changed.
+
+- **r5** closed. Cause: the newline test cleared the environment but left
+  `/usr/bin` and `/bin` on `PATH`, so the whole probe could find and run this
+  computer's tools, sign-in checks among them. `PATH` is now the fixture folder
+  and the isolated utility folder (`sh`, `cat`, `uname`, `head`, `grep`), which
+  the probe test already used and both tests now share. `HOME` is a temporary
+  folder. The plain-command assertion stays, and the test now also asserts that
+  `codex`, the fixture, is the only thing the probe finds. That assertion ran
+  red first: it found the host's `git` and `sudo`.
+
+Proof: `evidence/build8-r5.log`.
