@@ -4585,3 +4585,80 @@ fn checkout_update_leaves_an_inherited_ssh_command_no_terminal() {
     assert_ne!(ssh_session, ours);
     assert!(packet_of(&cycle).contains("the remote could not be read"));
 }
+
+/// Git variables of the caller that select a repository, its index, or its
+/// objects never steer an update to another one.
+#[test]
+fn checkout_update_ignores_inherited_repository_selectors() {
+    // Each case names the variables, as paths below the other clone, and what
+    // makes the checkout unfit to move (`None`: it may be updated).
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<&'a str>);
+    let cases: [Case; 3] = [
+        (
+            "checkout-git-dir",
+            &[("GIT_DIR", ".git")],
+            Some("commits the remote base does not have"),
+        ),
+        (
+            "checkout-git-index",
+            &[("GIT_INDEX_FILE", ".git/index")],
+            Some("uncommitted changes"),
+        ),
+        (
+            "checkout-git-tree",
+            &[
+                ("GIT_DIR", ".git"),
+                ("GIT_WORK_TREE", ""),
+                ("GIT_COMMON_DIR", ".git"),
+                ("GIT_OBJECT_DIRECTORY", ".git/objects"),
+                ("GIT_NAMESPACE", "elsewhere"),
+            ],
+            None,
+        ),
+    ];
+    for (tag, selectors, unfit) in cases {
+        let cycle = triage_ticket(tag);
+        let repo = cycle.repo();
+        let other = cycle.root.join("other");
+        let remote = cycle.root.join("remote.git");
+        git(
+            &cycle.root,
+            &["clone", "--quiet", remote.to_str().unwrap(), "other"],
+        );
+        let head = merge_on_remote(&cycle, "README.md", "merged\n");
+        match tag {
+            // The file is untracked here, and tracked in the other clone.
+            "checkout-git-dir" => {
+                git(&repo, &["rm", "--quiet", "--cached", "README.md"]);
+                git(&repo, &["commit", "--quiet", "-m", "untrack"]);
+            }
+            // A staged change the other clone's index does not hold.
+            "checkout-git-index" => {
+                write(&repo, "staged.txt", "staged\n");
+                git(&repo, &["add", "staged.txt"]);
+            }
+            _ => {}
+        }
+        let before = snapshot(&repo);
+        let others = snapshot(&other);
+        let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+        let mut command = cycle.command(Some(TRIAGE), &["queue", "claim", &id]);
+        for (name, below) in selectors {
+            command.env(name, other.join(below));
+        }
+        assert!(command.output().unwrap().status.success(), "{tag}");
+        assert_eq!(snapshot(&other), others, "{tag}");
+        let packet = packet_of(&cycle);
+        match unfit {
+            Some(reason) => {
+                assert_eq!(snapshot(&repo), before, "{tag}");
+                assert!(packet.contains(reason), "{tag}: {packet}");
+                assert!(packet.contains(&head), "{tag}: {packet}");
+            }
+            None => {
+                assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head, "{tag}");
+                assert!(!packet.contains(NOTE), "{tag}: {packet}");
+            }
+        }
+    }
+}

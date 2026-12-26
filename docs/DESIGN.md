@@ -931,7 +931,10 @@ start replaces the section. An item whose task is only the ticket file gets
 
 The update never fails, blocks, or counts against a triage run. It takes at
 most 60 seconds: every git command in it has a time limit, asks nothing, and
-runs no repository hook. Each runs in a session with no controlling terminal,
+runs no repository hook. It ignores inherited Git variables that select a
+repository, work tree, index, objects, or refs (`GIT_DIR` and the like), so it
+reads and moves only the ticket's checkout; transport settings are kept. Each
+runs in a session with no controlling terminal,
 so an inherited `GIT_SSH_COMMAND` is still used but cannot ask a host key or
 passphrase question. One update runs at a time per instance.
 
@@ -1810,6 +1813,10 @@ Checkout update:
 - The repository's smudge filters run during the fast-forward, as for any
   checkout.
 - A second triage start may fast-forward while an earlier triage run reads.
+- The branch is checked before the merge, not held during it. Someone who
+  switches branches in between has the new branch fast-forwarded, if it can be.
+- With unusually slow local git and a stalled remote, the note can say no
+  remote base commit is known although one was fetched earlier.
 
 Records written by an earlier version:
 

@@ -61,6 +61,25 @@ const UPDATE_CONFIG: [&str; 7] = [
     "fetch.recurseSubmodules=false",
 ];
 
+/// What an update drops from the caller's environment, so that only `-C`
+/// chooses the repository, work tree, index, objects, and refs. Transport and
+/// configuration variables stay.
+const REPOSITORY_ENV: [&str; 13] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+];
+
 #[cfg(unix)]
 extern "C" {
     fn setsid() -> i32;
@@ -129,6 +148,9 @@ pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     if deadline.is_some() {
         for setting in UPDATE_CONFIG {
             command.args(["-c", setting]);
+        }
+        for name in REPOSITORY_ENV {
+            command.env_remove(name);
         }
         command
             .env("GIT_ASKPASS", "")
