@@ -1,9 +1,9 @@
 {
   "ticket": "t-10",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1 through AC21",
+  "status": "pass",
+  "next": "review",
+  "summary": "21 criteria checked, 235 tests passed, one minor timestamp finding",
   "artifact": "docs/sdlc/t-10/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,17 @@
     "id": "q-0115-r1",
     "agent": "codex",
     "started_at": "2026-12-26T11:11:07Z",
-    "heartbeat_at": "2026-12-26T11:11:07Z"
+    "heartbeat_at": "2026-12-26T11:15:05Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "minor",
+      "title": "Rapid machine rechecks can share the previous whole-second timestamp",
+      "evidence": "docs/sdlc/t-10/evidence/ac13.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 1
 }

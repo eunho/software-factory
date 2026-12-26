@@ -1,0 +1,138 @@
+$ node "$d/ui.cjs"
+FACTORY_RUN refused
+FACTORY_SEAT refused
+locked list, unlock help, no actions
+[ 'Home', 'Needs you', 'Work', 'Projects', 'Agents', 'Machines' ]
+initial cursor 1
+cursor and refusal retained a destination cannot carry a password; use key login
+cleared [ 'abe', 'zed' ]
+abe
+online
+example.test
+
+Last reached: now · Last check: now
+
+factory
+missing
+ssh -t example.test 'curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh && "$HOME/.cargo/bin/cargo" install --locked --git https://github.com/eunho/software-factory'
+Copy
+tmux
+missing
+ssh -t example.test '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install tmux'
+Copy
+git
+installed · <i>one</i>
+claude
+missing
+ssh -t example.test 'curl -fsSL https://claude.ai/install.sh | bash'
+Copy
+codex
+installed · not signed in
+ssh -t example.test 'codex login --device-auth'
+Copy
+gh
+missing
+ssh -t example.test '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install gh'
+Copy
+Check again
+Remove
+copy exact, CLI tools equal
+read parity, no ssh or destination in other reads
+offline unreachable: ssh: <i>offline</i> 2026-12-26T11:14:06Z 2026-12-26T11:14:10Z
+Home
+Needs you
+Work
+Projects
+Agents
+Machines
+held restart retained, reads + 2 checks including 400ms pause 409
+dispatcher advanced while held 2026-12-26T11:14:15Z 2026-12-26T11:14:16Z
+begin
+begin
+end
+end
+begin
+end
+begin
+end
+Remove abe from the machines? Its stored check results are dropped.
+recovered, confirmed remove, replacement unchecked, damaged list preserved, no page errors
+
+const {chromium}=require('playwright-core'),fs=require('fs'),cp=require('child_process'),assert=require('assert/strict'),net=require('net')
+const home=fs.mkdtempSync('/tmp/v10-'),file=n=>home+'/'+n,write=(n,s)=>fs.writeFileSync(file(n),s,{mode:0o700}),read=n=>fs.readFileSync(file(n),'utf8').trim()
+const env={HOME:home,FACTORY_HOME:home,SHELL:file('shell'),FACTORY_SSH_BIN:file('fake-ssh'),PATH:'/usr/bin:/bin'},bin='target/debug/factory'
+const cli=(args,e={},input='')=>cp.spawnSync(bin,args.split(' '),{env:{...env,...e},input,encoding:'utf8',timeout:30000})
+const sleep=n=>new Promise(r=>setTimeout(r,n)),log=console.log
+let h,b,url,key
+async function stop(){if(h&&h.exitCode===null){let end=new Promise(r=>h.once('exit',r));h.kill();await end}h=null}
+async function until(f){for(let i=0;i<500;i++){if(await f())return;await sleep(100)}throw Error(String(f))}
+async function start(){
+ let s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));let port=s.address().port;s.close()
+ url='http://127.0.0.1:'+port
+ write('config.json',JSON.stringify({daemon:{port,poll_seconds:1}}))
+ h=cp.spawn(bin,['serve'],{env,stdio:'ignore'})
+ await until(()=>fetch(url).then(r=>r.ok,()=>false))
+}
+const view=async()=> (await (await fetch(url+'/api/machines')).json()).machines
+const post=async(type='application/json')=>(await fetch(url+'/api/do/machine',{method:'POST',headers:{'Content-Type':type,'X-Factory-Key':key},body:'{"to":"check","name":""}'})).status
+async function run(){
+write('shell',`#!/bin/sh
+cat >"$HOME/local"
+printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end
+`)
+write('fake-ssh',`#!/bin/sh
+case " $* " in *" -O exit "*) echo close >>"$HOME/calls";exit 0;; *" -G "*) exit 0;; esac
+cat >"$HOME/remote"
+echo begin >>"$HOME/calls"
+while test -f "$HOME/hold";do sleep .05;done
+echo end >>"$HOME/calls"
+if test -f "$HOME/down";then echo 'ssh: <i>offline</i>' >&2;exit 255;fi
+printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' "version git <i>$(cat "$HOME/version")</i>" 'tool codex /opt/<b>/codex' 'auth codex no' end
+`)
+write('version','one');await start();await until(async()=> (await view())[0].checked_at)
+assert(!fs.existsSync(file('calls')))
+assert.equal(await post(),403);key=read('state/page.key');assert.equal(await post('text/plain'),400)
+for(let k of ['FACTORY_RUN','FACTORY_SEAT']){let r=cli('api --do machine',{[k]:'x'},'{"name":"","to":"check"}');assert.match(r.stderr+r.stdout,/person/);log(k,'refused')}
+b=await chromium.launch({channel:'chrome',headless:true})
+let p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000)
+await p.goto(url+'/#/machines');await p.waitForSelector('.machine')
+assert.match(await p.innerText('body'),/factory open/);assert.equal(await p.locator('.machine .act,input').count(),0);log('locked list, unlock help, no actions')
+await p.goto(url+'/#key='+key);await p.reload()
+let rail=p.locator('#rail a');await rail.nth(5).click();log(await rail.allTextContents())
+let cards=p.locator('.machine'),remote=cards.nth(1),name=p.locator('#f-machine-name'),dest=p.locator('#f-machine-destination'),click=t=>p.getByText(t,{exact:true}).click()
+await name.fill('zed');await dest.fill('bad:private@host');await dest.evaluate(e=>e.setSelectionRange(1,1));log('initial cursor',await dest.evaluate(e=>e.selectionStart))
+assert.equal(await cards.count(),1);assert.match(await cards.first().innerText(),/this computer/i)
+assert.equal(cli('machine add abe example.test').status,0)
+await remote.getByText('not checked yet').first().waitFor()
+assert.equal(await dest.evaluate(e=>document.activeElement===e&&e.selectionStart),1)
+await click('Add machine');let msg=await p.locator('.actions [role=status]').innerText();assert(!msg.includes('private'));assert.equal(await dest.inputValue(),'bad:private@host');log('cursor and refusal retained',msg)
+await dest.fill('z.example');await click('Add machine');await cards.nth(2).getByText('online',{exact:true}).waitFor()
+assert.equal(await name.inputValue()+await dest.inputValue(),'');log('cleared',await cards.locator('.big').allInnerTexts().then(a=>a.slice(1)))
+let data=await view(),m=data[1];assert.deepEqual(data.slice(1).map(x=>x.name),['abe','zed'])
+assert(data[0].tools.every(t=>!t.fix?.startsWith('ssh ')));assert.deepEqual(data[0].tools.map(t=>t.name),m.tools.map(t=>t.name))
+let report=JSON.parse(cli('machine check abe --json').stdout).machines[0];assert.deepEqual(report.tools,m.tools)
+let txt=await remote.innerText();log(txt);for(let t of m.tools)for(let v of [t.name,t.version,t.fix])if(v)assert(txt.includes(v))
+assert.equal(await remote.locator('i,b').count(),0)
+await p.context().grantPermissions(['clipboard-read','clipboard-write'])
+let cmd=remote.locator('.cmd').first();await cmd.locator('button').click();assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),await cmd.locator('code').textContent());log('copy exact, CLI tools equal')
+let calls=read('calls');assert.deepEqual(JSON.parse(cli('api /api/machines').stdout).machines,data)
+for(let path of ['board','queue','events','work']){let r=await fetch(url+'/api/'+path);assert(r.ok);assert(!(await r.text()).includes('z.example'))}
+assert.equal(read('calls'),calls);log('read parity, no ssh or destination in other reads')
+write('down','');await sleep(1100);await remote.getByText('Check again').click();await remote.getByText(/Old findings/).waitFor()
+let off=(await view())[1];assert.equal(off.reached_at,m.reached_at);assert.deepEqual(off.tools,m.tools);assert(off.checked_at>m.checked_at);assert.equal(await remote.locator('i').count(),0);log(off.state,off.problem,off.reached_at,off.checked_at)
+for(let i=0;i<6;i++){await rail.nth(i).click();await sleep(250);log(await p.locator('#main h1').first().innerText())}
+await stop();assert.deepEqual(JSON.parse(cli('api /api/machines').stdout).machines[1],off)
+write('hold','');write('calls','');fs.unlinkSync(file('down'));write('version','two');await start()
+await until(()=>read('calls').split('begin').length===3)
+let t=Date.now();assert.deepEqual((await view())[1],off)
+for(let a of ['work','board','projects','agents'])assert((await fetch(url+'/api/'+a)).ok)
+assert.equal(await post(),200);assert.equal(await post(),200);await sleep(400);assert.equal(read('calls'),'begin\nbegin');log('held restart retained, reads + 2 checks including 400ms pause',Date.now()-t)
+await until(()=>fs.existsSync(file('state/tick.json')));let tick=JSON.parse(read('state/tick.json')).last_success;await until(()=>JSON.parse(read('state/tick.json')).last_success>tick);log('dispatcher advanced while held',tick,JSON.parse(read('state/tick.json')).last_success);fs.unlinkSync(file('hold'));await until(()=>read('calls').split('end').length===5);await sleep(700);log(read('calls'));assert.equal(read('calls').split('begin').length,5)
+await p.goto(url+'/#key='+key);await rail.nth(5).click();await remote.getByText(/<i>two/).waitFor();assert.equal((await view())[1].state,'online')
+p.once('dialog',d=>{log(d.message());return d.accept()});await remote.getByText('Remove').click();await until(async()=>await cards.count()===2)
+assert(!JSON.parse(read('machine-checks.json')).machines.abe);assert(read('calls').includes('close'))
+assert.equal(cli('machine add abe replacement.test').status,0);await remote.getByText('replacement.test').waitFor();assert.equal((await view())[1].state,'unchecked')
+write('machines.json','{private');await p.locator('.wrong').first().waitFor();assert.equal(read('machines.json'),'{private');assert.equal(await cards.count(),1);assert.match(await p.innerText('body'),/machines.json/);assert(!(await p.innerText('body')).includes('private'))
+assert.deepEqual(errors,[]);log('recovered, confirmed remove, replacement unchecked, damaged list preserved, no page errors')
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(b)await b.close();await stop();fs.rmSync(home,{recursive:true,force:true})})

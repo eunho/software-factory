@@ -1,0 +1,51 @@
+$ node "$d/rapid.cjs"
+FACTORY_RUN refused
+FACTORY_SEAT refused
+completed 1 2026-12-26T11:13:54Z
+completed 2 2026-12-26T11:13:54Z
+completed 3 2026-12-26T11:13:54Z
+completed 4 2026-12-26T11:13:55Z
+
+const {chromium}=require('playwright-core'),fs=require('fs'),cp=require('child_process'),assert=require('assert/strict'),net=require('net')
+const home=fs.mkdtempSync('/tmp/v10-'),file=n=>home+'/'+n,write=(n,s)=>fs.writeFileSync(file(n),s,{mode:0o700}),read=n=>fs.readFileSync(file(n),'utf8').trim()
+const env={HOME:home,FACTORY_HOME:home,SHELL:file('shell'),FACTORY_SSH_BIN:file('ssh'),PATH:'/usr/bin:/bin'},bin='target/debug/factory'
+const cli=(args,e={},input='')=>cp.spawnSync(bin,args.split(' '),{env:{...env,...e},input,encoding:'utf8',timeout:30000})
+const sleep=n=>new Promise(r=>setTimeout(r,n)),log=console.log
+let h,b,url,key
+async function stop(){if(h&&h.exitCode===null){let end=new Promise(r=>h.once('exit',r));h.kill();await end}h=null}
+async function until(f){for(let i=0;i<500;i++){if(await f())return;await sleep(100)}throw Error(String(f))}
+async function start(){
+ let s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));let port=s.address().port;s.close()
+ url='http://127.0.0.1:'+port
+ write('config.json',JSON.stringify({daemon:{port,poll_seconds:1}}))
+ h=cp.spawn(bin,['serve'],{env,stdio:'ignore'})
+ await until(()=>fetch(url).then(r=>r.ok,()=>false))
+}
+const view=async()=> (await (await fetch(url+'/api/machines')).json()).machines
+const post=async(type='application/json')=>(await fetch(url+'/api/do/machine',{method:'POST',headers:{'Content-Type':type,'X-Factory-Key':key},body:'{"to":"check","name":""}'})).status
+async function run(){
+write('shell',`#!/bin/sh
+cat >"$HOME/local"
+printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end
+`)
+write('ssh',`#!/bin/sh
+case " $* " in *" -O exit "*) echo close >>"$HOME/calls";exit 0;; *" -G "*) exit 0;; esac
+cat >"$HOME/remote"
+echo begin >>"$HOME/calls"
+while test -f "$HOME/hold";do sleep .05;done
+echo end >>"$HOME/calls"
+if test -f "$HOME/down";then echo 'ssh: <i>offline</i>' >&2;exit 255;fi
+printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' "version git <i>$(cat "$HOME/version")</i>" 'tool codex /opt/<b>/codex' 'auth codex no' end
+`)
+write('version','one');await start();await until(async()=> (await view())[0].checked_at)
+assert(!fs.existsSync(file('calls')))
+assert.equal(await post(),403);key=read('state/page.key');assert.equal(await post('text/plain'),400)
+for(let k of ['FACTORY_RUN','FACTORY_SEAT']){let r=cli('api --do machine',{[k]:'x'},'{"name":"","to":"check"}');assert.match(r.stderr+r.stdout,/person/);log(k,'refused')}
+assert.equal(cli('machine add abe example.test').status,0)
+for(let i=1;i<=4;i++){
+write('version',String(i));assert.equal(await post(),200)
+await until(async()=> (await view())[1].tools.some(t=>t.version==='<i>'+i+'</i>'))
+let m=(await view())[1];log('completed',i,m.checked_at)
+}
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await stop();fs.rmSync(home,{recursive:true,force:true})})
