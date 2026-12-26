@@ -1,22 +1,23 @@
 {
   "ticket": "t-9",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "AC3 and AC4 fail with one major finding v4",
-  "artifact": "docs/sdlc/t-9/verify.md",
+  "summary": "Build claimed: remove the failed-update recovery",
+  "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 3
   },
   "run": {
-    "id": "q-0097-r1",
-    "agent": "codex",
-    "started_at": "2026-12-26T08:38:35Z",
-    "heartbeat_at": "2026-12-26T08:41:38Z"
+    "id": "q-0099-r1",
+    "agent": "claude-code",
+    "model": "sonnet",
+    "started_at": "2026-12-26T08:51:52Z",
+    "heartbeat_at": "2026-12-26T08:51:52Z"
   },
   "findings": [
     {
@@ -49,5 +50,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }

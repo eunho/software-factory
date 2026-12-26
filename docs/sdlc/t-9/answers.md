@@ -1,0 +1,7 @@
+# Answers: T-9
+
+## Answer 1: eunho at 2026-12-26T08:51:26Z
+
+Source: factory answer inbox, `t-9.answers/001.md`, question q-0098 (human answer).
+
+> One more build round, to simplify. Remove the recovery after a failed fast-forward: no record of file contents, no putting back the index or files, and no deleting. Let `git merge --ff-only` do its work; when it fails, leave everything as git left it, and let triage run with the note that names the commit to read. Keep the checks made before the merge. Remove the tests for the recovery, record in DESIGN.md that a failed update can leave files that a person must tidy, and narrow AC3 and AC4 to match. Close v1, v3 and v4 on that basis. Leave everything else as it is. This also covers the verify and review that follow.
