@@ -1,20 +1,21 @@
 {
   "ticket": "t-9",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
-  "summary": "Spec ready: AC1-AC14, no open questions",
+  "summary": "Planning",
   "artifact": "docs/sdlc/t-9/spec.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0090-r1",
+    "id": "q-0091-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T07:50:45Z",
-    "heartbeat_at": "2026-12-26T07:51:46Z"
+    "started_at": "2026-12-26T07:52:12Z",
+    "heartbeat_at": "2026-12-26T07:52:12Z"
   },
   "findings": [],
   "questions": [],
