@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Recheck v1 and v2 and all acceptance criteria",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC3 and AC4f fail on v3. Confirmed v1 and v2 closed.",
   "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0095-r1",
     "agent": "codex",
     "started_at": "2026-12-26T08:22:53Z",
-    "heartbeat_at": "2026-12-26T08:22:53Z"
+    "heartbeat_at": "2026-12-26T08:25:34Z"
   },
   "findings": [
     {
@@ -32,6 +32,13 @@
       "title": "Inherited SSH command permits interactive prompts",
       "evidence": "docs/sdlc/t-9/evidence/merged.log",
       "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Failed checkout can remove or partially replace tracked files",
+      "evidence": "docs/sdlc/t-9/evidence/filter.log",
+      "open": true
     }
   ],
   "questions": [],

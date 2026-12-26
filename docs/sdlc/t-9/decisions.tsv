@@ -12,3 +12,4 @@ date	phase	decision	why	authority
 2026-12-26	verify	return to build for v1 and v2	ref lock changes index and files, inherited SSH command permits prompts	spec AC3 AC4f AC9
 2026-12-26	build	take files back with a two-way read-tree when the branch did not move	a failed fast-forward must leave the checkout unchanged; it refuses rather than discard	spec AC3 AC4f
 2026-12-26	build	run update git commands in a new session instead of overriding the SSH command	removes the terminal for any transport and keeps the user's identity options	spec AC9
+2026-12-26	verify	return to build for v3	failed writes before index publication leave tracked files missing or changed	spec AC3 AC4f
