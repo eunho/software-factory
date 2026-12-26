@@ -7,3 +7,5 @@ date	phase	decision	why	authority
 2026-12-25	plan	update runs at claim and at per-run launch	these are the only two ways a run starts	factory default
 2026-12-25	plan	note is decided from the final checkout state	covers failures and concurrent updates alike	factory default
 2026-12-25	plan	a fast-forward killed mid-write is a known limit	needs an unusual setup; restoring would break AC3	factory default
+2026-12-26	build	one checkout update at a time per instance	two updates contend for the index and leave a false note	factory default
+2026-12-26	build	util::git_root uses the bounded git helper	every git command of an update is time-limited (AC9)	spec

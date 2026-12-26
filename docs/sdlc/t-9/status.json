@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build started",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Built 4 slices; factory gate lint and test pass",
   "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T07:54:22Z",
-    "heartbeat_at": "2026-12-26T07:54:22Z"
+    "heartbeat_at": "2026-12-26T08:07:16Z"
   },
   "findings": [],
   "questions": [],
