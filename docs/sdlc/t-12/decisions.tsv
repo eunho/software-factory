@@ -7,3 +7,4 @@ date	phase	decision	why	authority
 2026-12-26	verify	Pass to review	All ten criteria proved on the candidate with no open findings	factory-verify
 2026-12-26	review	Return to Build for r1	Two fresh triage results closed despite invalid fields	AC2 AC3 AC5, factory-review
 2026-12-26	build	exempt a set-aside status from the completion check only when the run started from it	The router cannot tell who wrote a status; the run start head can	review r1, AC2 AC3 AC5
+2026-12-26	verify	Return to Review	r1 confirmed fixed and all ten criteria passed	factory-verify
