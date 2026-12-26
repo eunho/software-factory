@@ -1,2 +1,6 @@
 date	phase	decision	why	authority
 2026-12-26	triage	ready-for-agent, enhancement	clear criteria, behavior confirmed absent, no duplicate	factory
+2026-12-25	define	protect ignored files during the fast-forward	a plain ff-only overwrites them	ticket
+2026-12-25	define	repository hooks do not run during the update	unattended update must not run code that can hang	factory default
+2026-12-25	define	no remote means no note; level but dirty means no note	nothing to be behind	factory default
+2026-12-25	define	update adds at most 60 seconds to a triage start	ticket asks for a bound	factory default
