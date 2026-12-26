@@ -1,23 +1,25 @@
 {
   "ticket": "t-10",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes reviewed, 235 tests passed, two minor findings open",
-  "artifact": "docs/sdlc/t-10/review.md",
+  "summary": "Preparing the pull request",
+  "artifact": "docs/sdlc/t-10/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0116-r1",
-    "agent": "codex",
-    "started_at": "2026-12-26T11:16:04Z",
-    "heartbeat_at": "2026-12-26T11:18:54Z"
+    "id": "q-0117-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T11:19:28Z",
+    "heartbeat_at": "2026-12-26T11:19:28Z"
   },
   "findings": [
     {
