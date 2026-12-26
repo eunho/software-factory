@@ -1,0 +1,60 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q76.PNCIZZ/mixed
+set -eu
+export HOME=$(mktemp -d /tmp/q76.PNCIZZ.XXXXXX)
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat >"$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) exit 0;; esac
+exec env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL="$HOME/profile" /bin/sh -s
+SH
+printf '%s\n' '#!/bin/sh' 'export PATH="$(cat "$HOME/folder"):$PATH"' 'exec sh -s' >"$HOME/profile"
+printf '%s\n' '#!/bin/sh' 'exec env -i PATH=/usr/bin:/bin sh -c "$3"' >"$HOME/ssh"
+chmod +x "$HOME/mock" "$HOME/profile" "$HOME/ssh"
+target/debug/factory machine add one example
+for length in 1 150; do
+ part=$(printf "%0${length}d" 1)
+ dir="$HOME/$part/$part/é 100%\$'$(printf '\t\n')local"
+ mkdir -p "$HOME/toolslocal"
+ printf '%s\n' '#!/bin/sh' 'echo "different fixture $*"' >"$HOME/toolslocal/codex"
+ chmod +x "$HOME/toolslocal/codex"
+ printf '%s' "$dir" | od -An -tx1
+ printf "%s" "$dir" > "$HOME/folder"
+ mkdir -p "$dir"
+ printf '%s\n' '#!/bin/sh' 'case "$*" in *--help) echo login status;; *status) exit 1;; *) echo "fixture $*";; esac' >"$dir/codex"
+ chmod +x "$dir/codex"
+ echo "folder length=${#dir}"
+ target/debug/factory machine check --json >"$HOME/report" || echo check=$?
+ fix=$(python3 -c 'import json,sys;t=next(t for t in json.load(sys.stdin)["machines"][0]["tools"] if t["name"]=="codex");assert t["signed_in"]=="no";print(t["fix"])' <"$HOME/report")
+ echo "$fix"
+ result=$(PATH="$HOME:/usr/bin:/bin" sh -c "$fix")
+ echo "$result"
+ test "$result" = 'fixture login --device-auth'
+ PATH="$dir:/usr/bin:/bin" codex login --device-auth
+done
+--- combined output ---
+added one (example)
+           2f  74  6d  70  2f  71  37  36  2e  50  4e  43  49  5a  5a  2e
+           64  61  35  30  46  30  2f  31  2f  31  2f  c3  a9  20  31  30
+           30  25  24  27  09  6c  6f  63  61  6c
+
+folder length=41
+check=1
+ssh -t example 'sh -c '\''folder=$(printf "/tmp/q76.PNCIZZ.da50F0/1/1/\303\251 100%%\044\047\011local:") && exec env PATH="$folder$PATH" codex login --device-auth'\'''
+fixture login --device-auth
+fixture login --device-auth
+           2f  74  6d  70  2f  71  37  36  2e  50  4e  43  49  5a  5a  2e
+           64  61  35  30  46  30  2f  30  30  30  30  30  30  30  30  30
+           30  30  30  30  30  30  30  30  30  30  30  30  30  30  30  30
+*
+           30  30  30  30  30  30  30  30  30  30  30  30  31  2f  30  30
+           30  30  30  30  30  30  30  30  30  30  30  30  30  30  30  30
+*
+           30  30  30  31  2f  c3  a9  20  31  30  30  25  24  27  09  6c
+           6f  63  61  6c
+
+folder length=339
+check=1
+ssh -t example 'sh -c '\''folder=$(printf "/tmp/q76.PNCIZZ.da50F0/000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/\303\251 100%%\044\047\011local:") && exec env PATH="$folder$PATH" codex login --device-auth'\'''
+fixture login --device-auth
+fixture login --device-auth
+script_exit=0

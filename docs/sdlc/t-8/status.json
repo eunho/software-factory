@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1\u2013AC17 and closed findings",
+  "status": "pass",
+  "next": "review",
+  "summary": "AC1\u2013AC17 passed offline. All seven findings remain closed.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0076-r1",
     "agent": "codex",
     "started_at": "2026-12-26T05:42:23Z",
-    "heartbeat_at": "2026-12-26T05:42:23Z"
+    "heartbeat_at": "2026-12-26T05:44:55Z"
   },
   "findings": [
     {

@@ -1,0 +1,122 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q76.PNCIZZ/ac8-ac9
+set -ex
+export HOME=$(mktemp -d /tmp/q76.PNCIZZ.XXXXXX)
+export FACTORY_HOME=$HOME/local FACTORY_SSH_BIN=$HOME/ssh
+mkdir -p "$HOME/opt/homebrew/bin" "$HOME/usr/local/bin" "$HOME/base"
+for t in uname sh grep cat head; do ln -s "$(command -v "$t")" "$HOME/base/$t"; done
+for t in opt/homebrew/bin/factory usr/local/bin/tmux; do
+printf '#!/bin/sh\necho found-9\n' >"$HOME/$t"
+chmod +x "$HOME/$t"
+done
+cat > "$HOME/ssh" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) echo "$*" >> "$HOME/settings"; exit 0;; esac
+tee "$HOME/input" | sed "s|/opt/homebrew/bin|$HOME/opt/homebrew/bin|g;s|/usr/local/bin|$HOME/usr/local/bin|g" | env -i HOME="$HOME" PATH="$HOME/base" SHELL=/nonexistent /bin/sh -s
+SH
+chmod +x "$HOME/ssh"
+target/debug/factory machine add clean clean
+target/debug/factory machine check clean || echo exit=$?
+cat "$HOME/input"
+--- combined output ---
+++ mktemp -d /tmp/q76.PNCIZZ.XXXXXX
++ export HOME=/tmp/q76.PNCIZZ.zpyvCg
++ HOME=/tmp/q76.PNCIZZ.zpyvCg
++ export FACTORY_HOME=/tmp/q76.PNCIZZ.zpyvCg/local FACTORY_SSH_BIN=/tmp/q76.PNCIZZ.zpyvCg/ssh
++ FACTORY_HOME=/tmp/q76.PNCIZZ.zpyvCg/local
++ FACTORY_SSH_BIN=/tmp/q76.PNCIZZ.zpyvCg/ssh
++ mkdir -p /tmp/q76.PNCIZZ.zpyvCg/opt/homebrew/bin /tmp/q76.PNCIZZ.zpyvCg/usr/local/bin /tmp/q76.PNCIZZ.zpyvCg/base
++ for t in uname sh grep cat head
+++ command -v uname
++ ln -s /usr/bin/uname /tmp/q76.PNCIZZ.zpyvCg/base/uname
++ for t in uname sh grep cat head
+++ command -v sh
++ ln -s /bin/sh /tmp/q76.PNCIZZ.zpyvCg/base/sh
++ for t in uname sh grep cat head
+++ command -v grep
++ ln -s /usr/bin/grep /tmp/q76.PNCIZZ.zpyvCg/base/grep
++ for t in uname sh grep cat head
+++ command -v cat
++ ln -s /bin/cat /tmp/q76.PNCIZZ.zpyvCg/base/cat
++ for t in uname sh grep cat head
+++ command -v head
++ ln -s /usr/bin/head /tmp/q76.PNCIZZ.zpyvCg/base/head
++ for t in opt/homebrew/bin/factory usr/local/bin/tmux
++ printf '#!/bin/sh\necho found-9\n'
++ chmod +x /tmp/q76.PNCIZZ.zpyvCg/opt/homebrew/bin/factory
++ for t in opt/homebrew/bin/factory usr/local/bin/tmux
++ printf '#!/bin/sh\necho found-9\n'
++ chmod +x /tmp/q76.PNCIZZ.zpyvCg/usr/local/bin/tmux
++ cat
++ chmod +x /tmp/q76.PNCIZZ.zpyvCg/ssh
++ target/debug/factory machine add clean clean
+added clean (clean)
++ target/debug/factory machine check clean
+clean  clean  incomplete
+  factory  found-9
+  tmux     found-9
+  git      missing
+    fix: ssh -t clean '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install git'
+  claude   missing
+    fix: ssh -t clean 'curl -fsSL https://claude.ai/install.sh | bash'
+  codex    missing
+    fix: ssh -t clean 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  gh       missing
+    fix: ssh -t clean '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && env PATH="/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$PATH" brew install gh'
++ echo exit=1
+exit=1
++ cat /tmp/q76.PNCIZZ.zpyvCg/input
+probe() {
+cat <<'FACTORY_PROBE'
+PATH="$PATH":"$HOME/.cargo/bin":"$HOME/.local/bin":/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin
+say() { printf '@factory@ %s\n' "$*"; }
+plain() (LC_ALL=C; case $1 in *[![:print:]]*) exit 1 ;; esac)
+tool() {
+  found=$(command -v "$1" 2>/dev/null) || return 1
+  case $found in /*) ;; *) return 1 ;; esac
+  # A path that is not plain text goes as its bytes, so that none is lost.
+  if plain "$found"; then
+    say "tool $1 $found"
+  else
+    say "bytes $1" $(printf %s "$found" | od -An -v -tx1)
+  fi
+}
+version() {
+  tool "$1" || return 0
+  say "version $1 $("$@" </dev/null 2>/dev/null | head -n 1)"
+}
+auth() {
+  tool "$1" || return 0
+  name=$1
+  shift
+  state=unknown
+  if "$name" "$@" --help </dev/null 2>&1 | grep -q "$*"; then
+    "$name" "$@" </dev/null >/dev/null 2>&1
+    case $? in 0) state=yes ;; 1) state=no ;; esac
+  fi
+  say "auth $name $state"
+}
+echo
+say "os $(uname -s </dev/null 2>/dev/null)"
+for manager in brew apt-get dnf yum apk pacman zypper pkg; do
+  tool "$manager" && { say "pm $manager"; break; }
+done
+tool sudo
+tool doas
+tool cargo
+tool npm
+version factory --version
+version tmux -V
+version git --version
+auth claude auth status
+auth codex login status
+auth gh auth status
+say end
+FACTORY_PROBE
+}
+report=$(probe | "${SHELL:-sh}" -lc 'exec sh -s' 2>/dev/null)
+case $report in
+  *'@factory@ end'*) ;;
+  *) report=$(probe | sh -s 2>/dev/null) ;;
+esac
+printf '%s\n' "$report" | grep '^@factory@ '
+script_exit=0
