@@ -1,23 +1,24 @@
 {
   "ticket": "t-8",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "One major finding r4. Repair AC8 and repeat Verify.",
-  "artifact": "docs/sdlc/t-8/review.md",
+  "summary": "Build round after answer 5: simplify fix commands.",
+  "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "q-0077-r1",
-    "agent": "codex",
-    "started_at": "2026-12-26T05:45:43Z",
-    "heartbeat_at": "2026-12-26T05:48:14Z"
+    "id": "q-0079-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T05:58:46Z",
+    "heartbeat_at": "2026-12-26T05:58:46Z"
   },
   "findings": [
     {
@@ -78,5 +79,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 4
+  "answers_consumed": 5
 }

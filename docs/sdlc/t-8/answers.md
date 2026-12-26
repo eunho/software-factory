@@ -33,3 +33,12 @@ Source: factory answer inbox, t-8.answers/004.md
 <!-- factory:human-answer -->
 
 The four T-1 files are settled: main now holds the same cleaned copies, and main is merged into this branch. Go on: verify the fixes for r1, r2 and r3, then review and ship as usual. The earlier answers still hold.
+
+Source: factory answer inbox, t-8.answers/005.md
+
+<!-- factory:question q-0078 -->
+## Answer 5: eunho at 2026-12-26T05:57:58Z
+
+<!-- factory:human-answer -->
+
+One more build round, to simplify. Suggested commands are help for a usual setup. Put a tool's folder in the command only when its path is made of letters, digits, `/`, `.`, `_`, `-`, `+` or `@`; otherwise print the plain command. Take out the byte-by-byte path handling and its tests. Do not fix r4. Record both as known limits in DESIGN.md, narrow AC8 to match, and close r3 and r4 on that basis. Leave everything else as it is. A further finding that only affects suggested commands on an unusual setup is a known limit, not a failure. This also covers the verify and review that follow.
