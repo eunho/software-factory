@@ -130,5 +130,30 @@ Proof: `evidence/build5-r2-r3-v4.log` replays Verify's three fixtures against
 the built binary. On the final product code, `factory gate t-8` passed lint and
 test, and `cargo run -- specs preview sdlc-factory` said `Validation: ok`.
 
-Limit left as it was: control characters are removed from a reported tool path,
-so a fix command would not find a tool in a folder whose name holds one.
+Limit after round 5: control characters were removed from a reported tool path,
+so a fix command would not find a tool in a folder whose name holds one. Round 6
+removes the limit.
+
+Round 6, after Verify's round 5. The new tests ran red (2 failed, the first with
+Verify's own result: the look-alike program ran) before the code changed.
+
+- **r3** (AC8). Cause: the report's cleanup for printing also ran on the path a
+  command is built from, so `tools<TAB>local` became `toolslocal`. The probe now
+  sends a path that is not printable ASCII as its bytes (`od`), and `check`
+  keeps the path as bytes. The fix command rebuilds such a folder with `printf`
+  inside `sh -c`, so the printed line holds only printable characters whatever
+  the far login shell is. Printable ASCII folders give the same commands as
+  before. The bound on the probe's report is now 1 MiB, since a byte takes
+  three there.
+
+Tests: the real probe finds a tool in folders holding a tab, a line break (also
+last), an escape, a carriage return, quotes and `%$\`, and a non-ASCII letter;
+the printed command runs that program with the look-alike folder present. A
+folder that is not UTF-8 reaches `PATH` byte for byte. Two test lines changed
+only for the new path type; no expectation was relaxed.
+
+Proof: `evidence/build6-r3.log` replays Verify's fixture against the built
+binary with `sh`, `dash`, and `tcsh` as the far shell. On the final product
+code, `factory gate t-8` passed lint and test (211 tests, 0 failed), and
+`cargo run -- specs preview sdlc-factory` said `Validation: ok`. No real SSH
+server and no Linux machine was used.

@@ -11,3 +11,4 @@ date	phase	decision	why	authority
 2026-12-25	build	Refuse on a proxyjump line from ssh -G; stop too when ssh -G fails	The answer asks for refusal before connecting; unreadable settings cannot show there is no jump	human (q-0067)
 2026-12-26	verify	Reopen r2 and r3 and return v4 to Build	Large settings and long paths truncate operational data. Settings timeout skips close.	AC8, AC11, AC14 and answers 1-4
 2026-12-26	verify	Reopen r3 and return to Build	The printed command ran a different fixture after path cleanup	AC8 and round5-tab.log
+2026-12-26	build	A tool path that is not printable ASCII travels as bytes and its fix command rebuilds the folder with printf inside sh -c	Keeps the printed line free of control characters and names the exact folder; plain paths keep the short form	factory default (r3)
