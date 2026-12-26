@@ -1,9 +1,9 @@
 {
   "ticket": "t-11",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing the pull request",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Pull request 16 is merge-ready; merge approval is required",
   "artifact": "docs/sdlc/t-11/ship.md",
   "attempts": {
     "triage": 1,
@@ -37,6 +37,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "q1",
+      "question": "Approve merging pull request 16?",
+      "recommendation": "Approve: checks, verify, review and ship-check are green; only two minor findings are open.",
+      "why_human": "gates.merge is human on the base branch"
+    }
+  ],
   "answers_consumed": 0
 }
