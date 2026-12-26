@@ -1625,11 +1625,16 @@ the command installs Homebrew first. Without `cargo`, the `factory` command
 installs it with rustup first; without `npm`, `codex` uses its own installer.
 The install scripts need `curl` on the machine.
 
-A command that starts with a tool the check found puts that tool's folder first
-on `PATH` there. A path that is not printable ASCII comes back from the probe as
-its bytes (`od`), and the command rebuilds the folder with `printf` inside
-`sh -c`: the printed line holds no control character and names that folder
-exactly.
+Suggested commands are help for a usual setup. A command that starts with a tool
+the check found puts that tool's folder first on `PATH` there, only when the
+folder's path is made of ASCII letters, digits, `/`, `.`, `_`, `-`, `+`, or
+`@`. Known limits:
+
+- A tool in any other folder gets the plain command, which works only if the far
+  shell finds the tool itself.
+- A package install command names `sudo`, `doas`, and the package manager
+  (except `brew`) without their folders, so one outside the far shell's `PATH`
+  is not found.
 
 ## 13. Invariants
 

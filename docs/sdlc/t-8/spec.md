@@ -50,7 +50,13 @@ All criteria are proved with a stand-in for `ssh`; no test uses the network.
 - AC8: Each missing tool or sign-in is followed by the command that fixes it,
   naming the machine's destination where a command needs `ssh`, quoted so it can
   be pasted. A sign-in command uses a terminal (`ssh -t`). The factory runs none
-  of these commands.
+  of these commands. The commands are help for a usual setup (answer 5): a
+  tool's folder is put in one only when its path is made of ASCII letters,
+  digits, `/`, `.`, `_`, `-`, `+`, or `@`, and otherwise the command is the plain
+  one. Known limits: a plain command for a tool in another folder, or a package
+  command whose `sudo`, `doas`, or package manager is outside the far shell's
+  `PATH`, may not be found there. A further finding that only affects suggested
+  commands on an unusual setup is a known limit, not a failure.
 - AC9: A tool installed where the remote user's login shell finds it, or in
   `~/.cargo/bin`, `~/.local/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`, is
   not reported missing, although a plain non-interactive `ssh` command would not

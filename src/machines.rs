@@ -20,9 +20,6 @@ const CHECK_LIMIT: Duration = Duration::from_secs(25);
 const CLOSE_LIMIT: Duration = Duration::from_secs(3);
 /// How much of what a call wrote is read, so a noisy machine cannot fill memory.
 const KEPT: u64 = 64 * 1024;
-/// The same for the probe's report, which holds only its own lines and may
-/// spell long tool paths as three bytes for one.
-const REPORT_KEPT: u64 = 1024 * 1024;
 /// The longest socket path Unix takes everywhere, and what `ssh` appends to
 /// the one it is given while opening it.
 const SOCKET_PATH_MAX: usize = 103;
@@ -405,16 +402,13 @@ fn probe_script(folders: &[&str]) -> String {
 cat <<'FACTORY_PROBE'
 PATH="$PATH":{folders}
 say() {{ printf '{MARK}%s\n' "$*"; }}
-plain() (LC_ALL=C; case $1 in *[![:print:]]*) exit 1 ;; esac)
 tool() {{
   found=$(command -v "$1" 2>/dev/null) || return 1
   case $found in /*) ;; *) return 1 ;; esac
-  # A path that is not plain text goes as its bytes, so that none is lost.
-  if plain "$found"; then
-    say "tool $1 $found"
-  else
-    say "bytes $1" $(printf %s "$found" | od -An -v -tx1)
-  fi
+  # A line break would cut the report short and could name another folder.
+  case $found in *'
+'*) found='?' ;; esac
+  say "tool $1 $found"
 }}
 version() {{
   tool "$1" || return 0
@@ -463,8 +457,7 @@ fn cleaned(text: &str, max: usize) -> String {
 struct Probe {
     os: String,
     manager: Option<String>,
-    /// Where each tool is, byte for byte: a fix command is built from it.
-    found: BTreeMap<String, Vec<u8>>,
+    found: BTreeMap<String, String>,
     versions: BTreeMap<String, String>,
     sign_ins: BTreeMap<String, &'static str>,
 }
@@ -479,18 +472,8 @@ fn parse(out: &str) -> Option<Probe> {
             "os" => probe.os = cleaned(rest, 40),
             "pm" => probe.manager = Some(cleaned(rest, 20)),
             "tool" => {
-                probe
-                    .found
-                    .insert(name.to_string(), value.as_bytes().to_vec());
-            }
-            "bytes" => {
-                // Unreadable bytes leave the tool found and its folder unknown.
-                let path = value
-                    .split_whitespace()
-                    .map(|byte| u8::from_str_radix(byte, 16))
-                    .collect::<Result<_, _>>()
-                    .unwrap_or_default();
-                probe.found.insert(name.to_string(), path);
+                // As sent: cleaning it could name another folder.
+                probe.found.insert(name.to_string(), value.to_string());
             }
             "version" => {
                 probe.versions.insert(name.to_string(), cleaned(value, 80));
@@ -550,51 +533,23 @@ pub struct CheckReport {
 
 /// A command for the person to run on the other machine, in a terminal there.
 /// `program` is where the probe found what it starts with: a non-interactive
-/// shell may not have that folder on its `PATH`.
-fn remote(destination: &str, program: Option<&Vec<u8>>, command: &str) -> String {
+/// shell may not have that folder on its `PATH`. A folder is named only when
+/// its path needs no care in a shell; otherwise the command is the plain one.
+fn remote(destination: &str, program: Option<&String>, command: &str) -> String {
+    let plain = |ch: char| ch.is_ascii_alphanumeric() || "/._-+@".contains(ch);
     let folder = program
-        .and_then(|path| path.rsplitn(2, |&byte| byte == b'/').nth(1))
-        .filter(|folder| !folder.is_empty());
+        .and_then(|path| path.rsplit_once('/'))
+        .map(|(folder, _)| folder)
+        .filter(|folder| !folder.is_empty() && folder.chars().all(plain));
     let command = match folder {
+        Some(folder) => format!("env PATH=\"{folder}:$PATH\" {command}"),
         None => command.to_string(),
-        Some(folder) => match std::str::from_utf8(folder) {
-            Ok(text) if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) => {
-                // What a double-quoted word would still read goes in single quotes.
-                if text.contains(['"', '$', '\\', '`']) {
-                    let text = util::shell_quote(text);
-                    format!("env PATH={text}:\"$PATH\" {command}")
-                } else {
-                    format!("env PATH=\"{text}:$PATH\" {command}")
-                }
-            }
-            _ => spelled(folder, command),
-        },
     };
     format!(
         "ssh -t {} {}",
         util::shell_quote(destination),
         util::shell_quote(&command)
     )
-}
-
-/// `command` with a folder that cannot be printed as it is: `printf` there
-/// writes it back byte for byte from plain text. The `:` keeps a last line
-/// break from being dropped by `$(...)`, and `sh` reads it whatever the login
-/// shell is.
-fn spelled(folder: &[u8], command: &str) -> String {
-    let format: String = folder
-        .iter()
-        .map(|&byte| match byte {
-            b'%' => "%%".to_string(),
-            // What double quotes, or a quote around them, would not leave be.
-            b'\\' | b'\'' | b'"' | b'$' | b'`' => format!("\\{byte:03o}"),
-            b' '..=b'~' => char::from(byte).to_string(),
-            _ => format!("\\{byte:03o}"),
-        })
-        .collect();
-    let script =
-        format!("folder=$(printf \"{format}:\") && exec env PATH=\"$folder$PATH\" {command}");
-    format!("sh -c {}", util::shell_quote(&script))
 }
 
 /// `command` run as the administrator. `su` runs it unasked for root.
@@ -866,7 +821,7 @@ fn check_one(
         );
         return report;
     }
-    let said = match call(&[], script, REPORT_KEPT) {
+    let said = match call(&[], script, KEPT) {
         Ok(said) => said,
         Err(error) => {
             failed(&mut report, "unreachable", format!("{error:#}"), None);
