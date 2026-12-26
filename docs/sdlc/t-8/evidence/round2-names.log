@@ -1,0 +1,83 @@
+env -i PATH="$PATH" bash /tmp/q63names
+set -ex
+export HOME=$(mktemp -d /tmp/q63.XXXXXX)
+export FACTORY_HOME=$HOME FACTORY_SSH_BIN=$HOME/fake
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$HOME/calls"' >"$HOME/fake"
+chmod +x "$HOME/fake"
+for name in -bad Bad; do
+printf '{"machines":{"%s":{"destination":"example"}}}\n' "$name" > "$HOME/machines.json"
+cp "$HOME/machines.json" "$HOME/before"
+for verb in check remove; do
+rc=0
+target/debug/factory machine "$verb" "$name" || rc=$?
+echo exit=$rc
+diff "$HOME/before" "$HOME/machines.json" || echo changed
+done
+done
+cat "$HOME/calls"
+--- combined output ---
+++ mktemp -d /tmp/q63.XXXXXX
++ export HOME=/tmp/q63.XxLjKo
++ HOME=/tmp/q63.XxLjKo
++ export FACTORY_HOME=/tmp/q63.XxLjKo FACTORY_SSH_BIN=/tmp/q63.XxLjKo/fake
++ FACTORY_HOME=/tmp/q63.XxLjKo
++ FACTORY_SSH_BIN=/tmp/q63.XxLjKo/fake
++ printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$HOME/calls"'
++ chmod +x /tmp/q63.XxLjKo/fake
++ for name in -bad Bad
++ printf '{"machines":{"%s":{"destination":"example"}}}\n' -bad
++ cp /tmp/q63.XxLjKo/machines.json /tmp/q63.XxLjKo/before
++ for verb in check remove
++ rc=0
++ target/debug/factory machine check -bad
+-bad  -  refused: not a safe name
+  fix: run `factory machine remove -bad`, then add it again
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q63.XxLjKo/before /tmp/q63.XxLjKo/machines.json
++ for verb in check remove
++ rc=0
++ target/debug/factory machine remove -bad
+removed -bad
++ echo exit=0
+exit=0
++ diff /tmp/q63.XxLjKo/before /tmp/q63.XxLjKo/machines.json
+1c1,3
+< {"machines":{"-bad":{"destination":"example"}}}
+---
+> {
+>   "machines": {}
+> }
++ echo changed
+changed
++ for name in -bad Bad
++ printf '{"machines":{"%s":{"destination":"example"}}}\n' Bad
++ cp /tmp/q63.XxLjKo/machines.json /tmp/q63.XxLjKo/before
++ for verb in check remove
++ rc=0
++ target/debug/factory machine check Bad
+Bad  -  refused: not a safe name
+  fix: run `factory machine remove Bad`, then add it again
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q63.XxLjKo/before /tmp/q63.XxLjKo/machines.json
++ for verb in check remove
++ rc=0
++ target/debug/factory machine remove Bad
+removed Bad
++ echo exit=0
+exit=0
++ diff /tmp/q63.XxLjKo/before /tmp/q63.XxLjKo/machines.json
+1c1,3
+< {"machines":{"Bad":{"destination":"example"}}}
+---
+> {
+>   "machines": {}
+> }
++ echo changed
+changed
++ cat /tmp/q63.XxLjKo/calls
+-T -a -x -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no -o RemoteCommand=none -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o ControlMaster=auto -o ControlPersist=300 -S /tmp/q63.XxLjKo/ssh/b88ec20182d8872d -O exit -- example
+-T -a -x -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no -o RemoteCommand=none -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o ControlMaster=auto -o ControlPersist=300 -S /tmp/q63.XxLjKo/ssh/a011eae5eea0fe8b -O exit -- example

@@ -1,0 +1,38 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q84.srrvE6/jump
+set -eu
+export HOME=$(mktemp -d /tmp/q84.srrvE6.XXXXXX)
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat >"$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in
+ *" -G "*)
+ /usr/bin/ssh -F "$HOME/config" "$@" >"$HOME/settings" || exit 1
+ cat "$HOME/settings";;
+ *) echo "connection requested" >> "$HOME/events"; exit 255;;
+esac
+SH
+chmod +x "$HOME/mock"
+target/debug/factory machine add one example
+for count in 0 900; do
+ echo "SendEnv entries=$count"
+ echo 'ProxyJump relay' > "$HOME/config"
+ awk -v n=$count 'BEGIN{for(i=1;i<=n;i++) printf "SendEnv FIXTURE_%080d\n", i}' >>"$HOME/config"
+ target/debug/factory machine check || echo exit=$?
+ LC_ALL=C grep -bo '^proxyjump .*' "$HOME/settings"
+ if test -f "$HOME/events"; then cat "$HOME/events"; else echo no-connection; fi
+done
+--- combined output ---
+added one (example)
+SendEnv entries=0
+one  example  refused: your ssh settings reach it through a jump host (ProxyJump), which is not supported
+  fix: name a destination that `ssh` reaches directly, or set `ProxyJump none` for it in your ssh config if it can be reached that way
+exit=1
+4560:proxyjump relay
+no-connection
+SendEnv entries=900
+one  example  refused: your ssh settings reach it through a jump host (ProxyJump), which is not supported
+  fix: name a destination that `ssh` reaches directly, or set `ProxyJump none` for it in your ssh config if it can be reached that way
+exit=1
+91860:proxyjump relay
+no-connection
+script_exit=0

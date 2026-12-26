@@ -1,0 +1,40 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q76.PNCIZZ/login
+set -eu
+export HOME=$(mktemp -d /tmp/q76.PNCIZZ.XXXXXX)
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat >"$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) exit 0;; esac
+exec env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL="$HOME/profile" /bin/sh -s
+SH
+printf '%s\n' '#!/bin/sh' 'export PATH="$(cat "$HOME/folder"):$PATH"' 'exec sh -s' >"$HOME/profile"
+printf '%s\n' '#!/bin/sh' 'exec env -i PATH=/usr/bin:/bin sh -c "$3"' >"$HOME/ssh"
+chmod +x "$HOME/mock" "$HOME/profile" "$HOME/ssh"
+target/debug/factory machine add one example
+for length in 1 160; do
+ part=$(printf "%0${length}d" 1)
+ dir="$HOME/$part/$part/tools\$local"
+ echo "$dir" > "$HOME/folder"
+ mkdir -p "$dir"
+ printf '%s\n' '#!/bin/sh' 'case "$*" in *--help) echo login status;; *status) exit 1;; *) echo "fixture $*";; esac' >"$dir/codex"
+ chmod +x "$dir/codex"
+ echo "folder length=${#dir}"
+ target/debug/factory machine check --json >"$HOME/report" || echo check=$?
+ fix=$(python3 -c 'import json,sys;t=next(t for t in json.load(sys.stdin)["machines"][0]["tools"] if t["name"]=="codex");assert t["signed_in"]=="no";print(t["fix"])' <"$HOME/report")
+ echo "$fix"
+ PATH="$HOME:/usr/bin:/bin" sh -c "$fix" || echo exit=$?
+ PATH="$dir:/usr/bin:/bin" codex login --device-auth
+done
+--- combined output ---
+added one (example)
+folder length=38
+check=1
+ssh -t example 'env PATH='\''/tmp/q76.PNCIZZ.R5OxxG/1/1/tools$local'\'':"$PATH" codex login --device-auth'
+fixture login --device-auth
+fixture login --device-auth
+folder length=356
+check=1
+ssh -t example 'env PATH='\''/tmp/q76.PNCIZZ.R5OxxG/0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001/tools$local'\'':"$PATH" codex login --device-auth'
+fixture login --device-auth
+fixture login --device-auth
+script_exit=0

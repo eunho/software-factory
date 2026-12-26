@@ -1,0 +1,110 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q84.srrvE6/errors
+set -ex
+export HOME=$(mktemp -d /tmp/q84.srrvE6.XXXXXX)
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat > "$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in
+*" -G "*|*" -O exit "*) exit 0;;
+*" -- unknown "*) echo 'Host key verification failed.' >&2;;
+*" -- changed "*) echo 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!' >&2;;
+*" -- denied "*) echo 'Permission denied (publickey).' >&2;;
+*) printf 'ssh: connection refused\007\nsecond line\n' >&2;;
+esac
+exit 255
+SH
+chmod +x "$HOME/mock"
+f=target/debug/factory
+$f machine add z denied & p=$!
+$f machine add a unknown & q=$!
+wait $p
+wait $q
+$f machine add b changed
+$f machine add c down
+cat "$FACTORY_HOME/machines.json"
+$f machine list
+$f --json machine list
+$f machine check || test $? = 1
+$f machine remove z
+$f machine list
+--- combined output ---
+++ mktemp -d /tmp/q84.srrvE6.XXXXXX
++ export HOME=/tmp/q84.srrvE6.BsXMM6
++ HOME=/tmp/q84.srrvE6.BsXMM6
++ export FACTORY_HOME=/tmp/q84.srrvE6.BsXMM6/state FACTORY_SSH_BIN=/tmp/q84.srrvE6.BsXMM6/mock
++ FACTORY_HOME=/tmp/q84.srrvE6.BsXMM6/state
++ FACTORY_SSH_BIN=/tmp/q84.srrvE6.BsXMM6/mock
++ cat
++ chmod +x /tmp/q84.srrvE6.BsXMM6/mock
++ f=target/debug/factory
++ p=92117
++ target/debug/factory machine add z denied
++ target/debug/factory machine add a unknown
++ q=92119
++ wait 92117
+added a (unknown)
+added z (denied)
++ wait 92119
++ target/debug/factory machine add b changed
+added b (changed)
++ target/debug/factory machine add c down
+added c (down)
++ cat /tmp/q84.srrvE6.BsXMM6/state/machines.json
+{
+  "machines": {
+    "a": {
+      "destination": "unknown"
+    },
+    "b": {
+      "destination": "changed"
+    },
+    "c": {
+      "destination": "down"
+    },
+    "z": {
+      "destination": "denied"
+    }
+  }
+}
++ target/debug/factory machine list
+a  unknown
+b  changed
+c  down
+z  denied
++ target/debug/factory --json machine list
+{
+  "machines": [
+    {
+      "destination": "unknown",
+      "name": "a"
+    },
+    {
+      "destination": "changed",
+      "name": "b"
+    },
+    {
+      "destination": "down",
+      "name": "c"
+    },
+    {
+      "destination": "denied",
+      "name": "z"
+    }
+  ]
+}
++ target/debug/factory machine check
+a  unknown  unknown host key
+  fix: run `ssh unknown` yourself, compare the fingerprint, then answer yes
+b  changed  the host key has changed
+  fix: verify the machine with whoever runs it before removing the old entry from known_hosts (`ssh changed` names the line)
+c  down  unreachable: ssh: connection refused
+z  denied  the sign-in was refused
+  fix: set up key login for denied (for example `ssh-copy-id denied`); a key with a passphrase must be in your ssh agent
++ test 1 = 1
++ target/debug/factory machine remove z
+removed z
++ target/debug/factory machine list
+a  unknown
+b  changed
+c  down
+script_exit=0

@@ -1,0 +1,86 @@
+env -i PATH="$PATH" bash /tmp/q65/socket
+set -ex
+export HOME=$(mktemp -d /tmp/q65.XXXXXX)
+export FACTORY_HOME="$HOME/test %"
+export FACTORY_SSH_BIN=$HOME/fake
+cat > "$HOME/fake" <<'SH'
+#!/bin/bash
+set -eu
+while [[ $1 != -S ]]; do shift; done
+s=${2//%%/%}
+shift 2
+if [[ $1 == -O ]]; then
+  test "$2" = exit && test -f "$s" || exit 1
+  echo closed >> "$HOME/events"
+  exit 0
+fi
+if test -f "$s"; then echo reused; else touch "$s"; echo created; fi >> "$HOME/events"
+cat >/dev/null
+for t in factory tmux git claude codex gh; do echo "@factory@ tool $t /bin/$t"; done
+printf '@factory@ %s\n' 'version factory 1' 'version git 2' 'version tmux 3' 'auth claude yes' 'auth codex yes' 'auth gh yes' end
+SH
+chmod +x "$HOME/fake"
+f=target/debug/factory
+$f machine add one user@host
+$f machine check one
+$f machine check one
+ls -A "$FACTORY_HOME/ssh"
+$f machine remove one
+cat "$HOME/events"
+test -z "$(ls -A "$FACTORY_HOME/ssh")"
+chmod 000 "$FACTORY_HOME/machines.json"
+rc=0
+$f machine add two host || rc=$?
+test "$rc" = 1
+chmod 600 "$FACTORY_HOME/machines.json"
+cat "$FACTORY_HOME/machines.json"
+--- combined output ---
+++ mktemp -d /tmp/q65.XXXXXX
++ export HOME=/tmp/q65.L7WmSw
++ HOME=/tmp/q65.L7WmSw
++ export 'FACTORY_HOME=/tmp/q65.L7WmSw/test %'
++ FACTORY_HOME='/tmp/q65.L7WmSw/test %'
++ export FACTORY_SSH_BIN=/tmp/q65.L7WmSw/fake
++ FACTORY_SSH_BIN=/tmp/q65.L7WmSw/fake
++ cat
++ chmod +x /tmp/q65.L7WmSw/fake
++ f=target/debug/factory
++ target/debug/factory machine add one user@host
+added one (user@host)
++ target/debug/factory machine check one
+one  user@host  ready
+  factory  1
+  tmux     3
+  git      2
+  claude   installed, signed in: yes
+  codex    installed, signed in: yes
+  gh       installed, signed in: yes
++ target/debug/factory machine check one
+one  user@host  ready
+  factory  1
+  tmux     3
+  git      2
+  claude   installed, signed in: yes
+  codex    installed, signed in: yes
+  gh       installed, signed in: yes
++ ls -A '/tmp/q65.L7WmSw/test %/ssh'
+bc58200f3b4fd623
++ target/debug/factory machine remove one
+removed one
++ cat /tmp/q65.L7WmSw/events
+created
+reused
+closed
+++ ls -A '/tmp/q65.L7WmSw/test %/ssh'
++ test -z ''
++ chmod 000 '/tmp/q65.L7WmSw/test %/machines.json'
++ rc=0
++ target/debug/factory machine add two host
+error: read /tmp/q65.L7WmSw/test %/machines.json: Permission denied (os error 13)
++ rc=1
++ test 1 = 1
++ chmod 600 '/tmp/q65.L7WmSw/test %/machines.json'
++ cat '/tmp/q65.L7WmSw/test %/machines.json'
+{
+  "machines": {}
+}

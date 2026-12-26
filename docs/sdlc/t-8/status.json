@@ -1,0 +1,91 @@
+{
+  "ticket": "t-8",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved (answer 7); clearing and merging",
+  "artifact": "docs/sdlc/t-8/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 2,
+    "verify": 2,
+    "review": 2,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0088-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T07:47:39Z",
+    "heartbeat_at": "2026-12-26T07:47:39Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Missing tools get no runnable fix without a recognized package manager",
+      "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
+      "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Leading-dash names on check and remove give multiline usage and exit 2",
+      "evidence": "docs/sdlc/t-8/evidence/ac3-ac8-ac13.log",
+      "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "Unsafe stored names allow deletion and multiline check errors",
+      "evidence": "docs/sdlc/t-8/evidence/round2-names.log",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Test cleanup bypasses the SSH stand-in",
+      "evidence": "docs/sdlc/t-8/review.md (r1)",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "Large SSH settings hide ProxyJump before connection",
+      "evidence": "docs/sdlc/t-8/evidence/round4-jump.log",
+      "open": false
+    },
+    {
+      "id": "r3",
+      "severity": "major",
+      "title": "Sign-in fix drops a tab from the discovered path and runs a different executable",
+      "evidence": "docs/sdlc/t-8/evidence/round5-tab.log",
+      "open": false
+    },
+    {
+      "id": "v4",
+      "title": "Settings timeout leaves a shared connection open",
+      "severity": "major",
+      "open": false,
+      "evidence": "docs/sdlc/t-8/evidence/round4-timeout.log"
+    },
+    {
+      "id": "r4",
+      "severity": "major",
+      "title": "Package install commands lose the discovered executable paths",
+      "evidence": "docs/sdlc/t-8/review.md (r4)",
+      "open": false
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "Newline test can run host sign-in tools",
+      "evidence": "docs/sdlc/t-8/review.md (r5), tests/support/machines.rs:432-444",
+      "open": false
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 7
+}

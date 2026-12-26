@@ -1,0 +1,60 @@
+# v3 (AC3): stored unsafe names, built binary, stand-in ssh. Temp home shown as $HOME.
+$ factory machine check -bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine remove -bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine check -bad --json
+{
+  "error": "a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json"
+}
+exit=1
+file unchanged
+$ factory machine remove -bad --json
+{
+  "error": "a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json"
+}
+exit=1
+file unchanged
+$ factory machine check
+-bad  -  refused: not a safe name
+  fix: correct its name in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine list
+-bad  refused: not a safe name
+exit=0
+file unchanged
+$ factory machine check Bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine remove Bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine check Bad --json
+{
+  "error": "a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json"
+}
+exit=1
+file unchanged
+$ factory machine remove Bad --json
+{
+  "error": "a machine name holds lower-case letters, digits, and inner dashes only; correct any other in $HOME/machines.json"
+}
+exit=1
+file unchanged
+$ factory machine check
+Bad  -  refused: not a safe name
+  fix: correct its name in $HOME/machines.json
+exit=1
+file unchanged
+$ factory machine list
+Bad  refused: not a safe name
+exit=0
+file unchanged
+ssh calls: none

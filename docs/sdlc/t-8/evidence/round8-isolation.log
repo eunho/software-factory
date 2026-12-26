@@ -1,0 +1,57 @@
+env -i HOME="$HOME" PATH="$PATH" bash /tmp/q84.srrvE6/isolation
+set -eu
+export HOME=$(mktemp -d /tmp/q84.srrvE6.XXXXXX)
+export FACTORY_HOME=$HOME/state FACTORY_SSH_BIN=$HOME/mock
+cat >"$HOME/mock" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) exit 0;; esac
+cat >"$HOME/probe"
+SH
+chmod +x "$HOME/mock"
+target/debug/factory machine add one example
+target/debug/factory machine check || test $? = 1
+sed 's|^PATH=.*|PATH="$PATH":/nonexistent|' "$HOME/probe" >"$HOME/script"
+mkdir "$HOME/base" "$HOME/system" "$HOME/two
+lines"
+for t in uname sh grep cat head; do ln -s "$(command -v "$t")" "$HOME/base/$t"; done
+printf '#!/bin/sh\nexit 0\n' >"$HOME/two
+lines/codex"
+cat >"$HOME/system/gh" <<'SH'
+#!/bin/sh
+echo "$*" >> "$HOME/events"
+echo gh auth status
+SH
+chmod +x "$HOME/system/gh" "$HOME/two
+lines/codex"
+for mode in control current; do
+  echo "$mode"
+  p="$HOME/two
+lines:$HOME/base"
+  if test "$mode" = control; then p="$p:$HOME/system"; fi
+  env -i HOME="$HOME" SHELL=/nonexistent PATH="$p" /bin/sh -c "$(cat "$HOME/script")" >"$HOME/report"
+  cat "$HOME/report"
+  if test "$mode" = control; then cat "$HOME/events"; rm "$HOME/events"; else
+    test ! -e "$HOME/events"
+    test "$(grep '^@factory@ tool ' "$HOME/report")" = '@factory@ tool codex ?'
+    echo isolated
+  fi
+done
+--- combined output ---
+added one (example)
+one  example  reachable, but not checkable: it did not run the check (is there a POSIX sh?)
+control
+@factory@ os Darwin
+@factory@ tool codex ?
+@factory@ auth codex unknown
+@factory@ tool gh /tmp/q84.srrvE6.l2gHkm/system/gh
+@factory@ auth gh yes
+@factory@ end
+auth status --help
+auth status
+current
+@factory@ os Darwin
+@factory@ tool codex ?
+@factory@ auth codex unknown
+@factory@ end
+isolated
+script_exit=0

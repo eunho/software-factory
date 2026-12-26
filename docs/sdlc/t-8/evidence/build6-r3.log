@@ -1,0 +1,38 @@
+$ env -i HOME="$HOME" PATH="$PATH" bash replay.sh target/debug/factory   # Verify round 5 fixture: tools<TAB>local beside toolslocal
+added one (example)
+check exit=1
+ssh -t example 'sh -c '\''folder=$(printf "<tmp>/tools\011local:") && exec env PATH="$folder$PATH" codex login --device-auth'\'''
+/bin/sh: fixture login --device-auth
+/bin/dash: fixture login --device-auth
+/bin/tcsh: fixture login --device-auth
+
+--- script
+set -eu
+bin=$1
+T=$(mktemp -d /tmp/b75.XXXXXX)
+trap 'rm -rf "$T"' EXIT
+export HOME=$T FACTORY_HOME=$T/state FACTORY_SSH_BIN=$T/mock
+cat >"$T/mock" <<'SH'
+#!/bin/sh
+case " $* " in *" -G "*) exit 0;; esac
+exec env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL="$HOME/profile" /bin/sh -s
+SH
+printf '%s\n' '#!/bin/sh' 'export PATH="$(cat "$HOME/folder"):$PATH"' 'exec sh -s' >"$T/profile"
+chmod +x "$T/mock" "$T/profile"
+"$bin" machine add one example
+dir="$T/tools$(printf '\t')local"
+mkdir -p "$T/toolslocal" "$dir"
+printf '%s\n' '#!/bin/sh' 'echo "different fixture $*"' >"$T/toolslocal/codex"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *--help) echo login status;; *status) exit 1;; *) echo "fixture $*";; esac' >"$dir/codex"
+chmod +x "$T/toolslocal/codex" "$dir/codex"
+echo "$dir" >"$T/folder"
+"$bin" machine check --json >"$T/report" || echo "check exit=$?"
+fix=$(python3 -I -c 'import json,sys;t=next(t for t in json.load(sys.stdin)["machines"][0]["tools"] if t["name"]=="codex");assert t["signed_in"]=="no";print(t["fix"])' <"$T/report")
+printf '%s\n' "$fix"
+# The far login shell reads the third argument, with none of the folders on PATH.
+for far in /bin/sh /bin/dash /bin/tcsh; do
+  printf '%s\n' '#!/bin/sh' "exec env -i PATH=/usr/bin:/bin $far -c \"\$3\"" >"$T/ssh"
+  chmod +x "$T/ssh"
+  printf '%s: ' "$far"
+  PATH="$T:/usr/bin:/bin" sh -c "$fix" || echo "exit=$?"
+done

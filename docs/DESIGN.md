@@ -73,6 +73,7 @@ the truth.
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
+| `src/machines.rs` | the other machines a person named, and their check over `ssh` |
 | `src/update.rs` | the factory replaces itself with what was merged in its own repository |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
@@ -86,6 +87,8 @@ the truth.
 $FACTORY_HOME/                     # default ~/.factory; must be an absolute path
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
+  machines.json                    # the named machines; machines.json.lock guards it
+  ssh/                             # mode 0700: shared-connection sockets
   skills/                          # canonical installed skills + markers
   specs/factories/<name>/          # user factory specs
   specs/agents/<name>/             # user agent specs
@@ -1533,6 +1536,8 @@ another run).
 - `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
   missing)
 - `init [path]`
+- `machine add <name> <destination>|list|remove <name>|check [name]` (see
+  Machines); it skips the first-run skill install.
 - `api <path>` | `api --do <action>`: read or act as the page does (see The
   same from the command line). It skips the first-run skill install.
 - `open [--print]`: start the daemon if needed and open the dashboard with its
@@ -1547,7 +1552,89 @@ another run).
 
 Errors print one line to stderr, or `{"error": "..."}` on stdout with `--json`,
 and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
-`up` 1 on degraded/failed actual launch, `daemon status` 1 when not running.
+`up` 1 on degraded/failed actual launch, `daemon status` 1 when not running,
+`machine check` 1 when a checked machine is unreachable or lacks something.
+
+## Machines
+
+A person names the machines this factory may reach over SSH; `check` says
+whether each is ready. Nothing else runs on them yet.
+
+`$FACTORY_HOME/machines.json` is
+`{"machines": {"<name>": {"destination": "..."}}}`. `add` and `remove` hold
+`machines.json.lock`. A missing file is an empty list; a file that cannot be
+read or parsed is an error naming it, and is never overwritten.
+
+- `add <name> <destination>`: the name is a safe name and new. A destination is
+  whatever `ssh` accepts (alias, host, `user@host`, `ssh://` address), except:
+  empty, a leading `-`, white space or a control character, or a password
+  before the `@`. No refusal repeats the destination. A stored entry that
+  breaks a rule is listed as refused without it, and is never handed to `ssh`.
+- `remove <name>` also ends the machine's shared connection.
+- `remove` and `check <name>` take only a safe name, even when the file holds
+  another: that entry stays as it is until a person corrects the file, which
+  `check` of every machine says.
+- `list`, `check [name]`: open to agents. `add` and `remove` are for a person:
+  refused when `FACTORY_SEAT` or `FACTORY_RUN` is set (or `--run` given), the
+  same test, with the same limit, as `api --do`.
+- `--json` gives `list` `{"machines": [{name, destination | refused}]}` and
+  `check` `{"ok", "machines": [{name, destination, ok, reachable, state,
+  problem, fix, tools: [{name, installed, version, signed_in, fix}]}],
+  "note"}`. `state` is `ready`, `incomplete`, `unreachable`,
+  `unknown-host-key`, `changed-host-key`, `login-refused`, `jump-host`,
+  `not-checkable`, or `refused`.
+- `check` exits 0 when every checked machine is reachable and nothing is
+  missing (also with none), else 1. A sign-in that is `unknown` is not missing.
+
+The program is `FACTORY_SSH_BIN`, else `ssh` from `PATH`; the person's `ssh`
+config still applies. Every call carries `-T -a -x`, `BatchMode=yes`,
+`ConnectTimeout=10`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`,
+`ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`,
+`RemoteCommand=none`, and server-alive limits, and passes the destination after
+`--`. Standard input is the factory's script, never the person's. Calls share a
+connection (`ControlMaster=auto`, `ControlPersist=300`) through
+`-S $FACTORY_HOME/ssh/<hash of name and destination>`; when that path is too
+long for a socket, holds `${`, or the system has no sockets, they are not
+shared and `check` says so once.
+
+Jump hosts are not supported. Before connecting, `check` runs `ssh -G` with the
+same options and destination; when the settings it prints hold `proxyjump`, the
+machine is `jump-host` and no connection is made. The jump's own settings are
+not touched. A failing `ssh -G` also stops there. Known limit: a custom
+`ProxyCommand` in the person's config runs as written, and an `ssh` or other
+program it starts is outside these options, so it may prompt until the time
+limit ends the call.
+
+Machines are checked at once. One gets 25 s; then `ssh` is killed, the shared
+connection ended (3 s at most) and its socket removed. `ssh`'s exit 255 is
+read from its error text: changed host key, unknown host key, sign-in refused,
+or unreachable with its first reason line.
+
+The check is one `sh -s` script. It asks in the person's login shell (plain
+`sh` if that shell cannot run it), with `~/.cargo/bin`, `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`, and `/home/linuxbrew/.linuxbrew/bin`
+added to `PATH`, and only its marked lines come back. A sign-in is the exit status of `claude auth status`, `codex
+login status`, or `gh auth status` (0 yes, 1 no, else or without that command
+unknown); everything they print is discarded on the machine. Fix commands are
+printed for the person and never run.
+
+Every gap gets a command. `tmux`, `git`, and `gh` use the first of `brew`,
+`apt-get`, `dnf`, `yum`, `apk`, `pacman`, `zypper`, or `pkg` the check finds,
+with `sudo`, else `doas`, else `su -c` (`brew` takes none); with none of them,
+the command installs Homebrew first. Without `cargo`, the `factory` command
+installs it with rustup first; without `npm`, `codex` uses its own installer.
+The install scripts need `curl` on the machine.
+
+Suggested commands are help for a usual setup. A command that starts with a tool
+the check found puts that tool's folder first on `PATH` there, only when the
+folder's path is made of ASCII letters, digits, `/`, `.`, `_`, `-`, `+`, or
+`@`. Known limits:
+
+- A tool in any other folder gets the plain command, which works only if the far
+  shell finds the tool itself.
+- A package install command names `sudo`, `doas`, and the package manager
+  (except `brew`) without their folders, so one outside the far shell's `PATH`
+  is not found.
 
 ## 13. Invariants
 
@@ -1577,6 +1664,9 @@ and exit 1. Domain exit codes: `doctor`/`setup` 1 on failure, `gate` 1 on red,
 
 `cargo test` runs offline unit tests and CLI flow tests:
 
+- `machines::tests` (`tests/support/machines.rs`) and `tests/machines.rs` —
+  the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
+  commands, and the real probe under a fake home; `ssh` is always a stand-in;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
 - `skills::tests` — frontmatter, index consistency, no old brand;
 - `specs::tests` — starter team validity, eight seats, edge errors, family

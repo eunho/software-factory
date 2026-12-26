@@ -1,0 +1,30 @@
+T-8 build round 4: r1, r2, r3
+
+## cargo test --locked, with a recording ssh first on PATH
+test result: ok. 119 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.92s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.23s
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 102.81s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+calls received by the PATH recorder: 0
+
+## Real ssh -G (offline, temp -F config); connecting calls only recorded, never made (stub exits 99)
+Host behind
+ ProxyJump relay.invalid
+Host direct
+ ProxyJump none
+Host custom
+ ProxyCommand ssh -W %h:%p relay.invalid
+
+behind  behind  refused: your ssh settings reach it through a jump host (ProxyJump), which is not supported
+  fix: name a destination that `ssh` reaches directly, or set `ProxyJump none` for it in your ssh config if it can be reached that way
+custom  custom  reachable, but not checkable: it did not run the check (is there a POSIX sh?)
+direct  direct  reachable, but not checkable: it did not run the check (is there a POSIX sh?)
+exit=1
+
+settings: -T -a -x <options> -G -- custom sh -s
+settings: -T -a -x <options> -G -- behind sh -s
+settings: -T -a -x <options> -G -- direct sh -s
+connect: -T -a -x <options> -- direct sh -s
+connect: -T -a -x <options> -- custom sh -s
