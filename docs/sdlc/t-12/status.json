@@ -1,24 +1,25 @@
 {
   "ticket": "t-12",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "r1 fixed. 243 tests passed. One minor transient read finding remains.",
-  "artifact": "docs/sdlc/t-12/review.md",
+  "summary": "Preparing the pull request",
+  "artifact": "docs/sdlc/t-12/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 2,
-    "review": 2
+    "review": 2,
+    "ship": 1
   },
   "run": {
-    "id": "q-0136-r1",
-    "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-26T19:10:44Z",
-    "heartbeat_at": "2026-12-26T19:13:32Z"
+    "id": "q-0137-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T19:14:19Z",
+    "heartbeat_at": "2026-12-26T19:14:19Z"
   },
   "findings": [
     {
