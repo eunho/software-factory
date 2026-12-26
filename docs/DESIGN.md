@@ -906,9 +906,18 @@ or unstaged changes to tracked files, has commits the remote base does not
 have, has a merge, rebase, cherry-pick, or revert in progress, when the
 fast-forward would overwrite an untracked or ignored file, or when git fails.
 A held lock on `HEAD` or the base branch is checked before the merge, because
-git finds it only after writing the files. If the branch still does not move,
-`git read-tree -m -u` takes the index and files back to the commit it stayed
-on; that refuses rather than discard a later change.
+git finds it only after writing the files.
+
+git writes the files, then the index, then the branch, and a failing filter, a
+file that cannot be written, or the time limit can stop it between them. So
+the update first records what every path of the fast-forward holds. If the
+branch did not move, it takes the index back with `git read-tree -m -i` when
+the index holds the target (that refuses rather than discard anything staged
+since), and puts back each path that is missing or holds the target's content
+or the start of it. Any other content was written by someone else and stays.
+The record is the files' bytes, so no filter runs to restore them, and no path
+is read or written through a symlink. A path that is not UTF-8, or that cannot
+be read, stops the update before the merge.
 With no `origin`, or a directory that is not a git repository, nothing
 happens.
 
@@ -1798,11 +1807,13 @@ Checkout update:
 - Submodule working trees are not updated; the checkout may then show them as
   changed, and later updates are skipped with a note until someone updates
   them.
-- A fast-forward stopped at the time limit while writing files (a very large
-  tree or a slow filter) can leave the tree partly updated. The note still
-  appears and nothing is reset.
-- When the branch cannot move and another process takes the index before the
-  files are taken back, they stay staged. The note still appears.
+- A file a smudge filter left partly written when it was stopped stays as it
+  is when its bytes are not the start of the target's. A path that cannot be
+  written back (a full disk, for one) stays as git left it. The note still
+  appears.
+- The record of the files is held in memory while the fast-forward runs.
+- When another process takes the index before it is taken back, the changes
+  stay staged. The note still appears.
 - The repository's smudge filters run during the fast-forward, as for any
   checkout.
 - A second triage start may fast-forward while an earlier triage run reads.

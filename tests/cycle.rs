@@ -4528,6 +4528,151 @@ fn checkout_is_unchanged_when_the_branch_cannot_move_after_the_files() {
     assert!(!packet_of(&cycle).contains(NOTE));
 }
 
+/// A fast-forward that stops while it writes files: a modified, a removed, and
+/// an added file before the one that fails. `arrange` makes the write fail and
+/// `repair` removes the cause.
+#[cfg(unix)]
+fn stopped_while_writing(
+    tag: &str,
+    arrange: impl FnOnce(&Path),
+    repair: impl FnOnce(&Path),
+) -> Cycle {
+    let cycle = triage_ticket(tag);
+    let repo = cycle.repo();
+    let work = cycle.work();
+    write(&work, "locked/kept.txt", "kept\n");
+    write(&work, "shape/inner.txt", "inner\n");
+    // A link out of the checkout, which the merge turns into a directory.
+    let outside = cycle.root.join("outside");
+    write(&outside, "kept.txt", "outside\n");
+    std::os::unix::fs::symlink(&outside, work.join("link")).unwrap();
+    merge_on_remote(&cycle, "gone.txt", "gone\n");
+    git(&repo, &["pull", "--quiet", "--ff-only", "origin", "main"]);
+    fs::remove_file(work.join("gone.txt")).unwrap();
+    write(&work, "README.md", "merged\n");
+    write(&work, "added/deep/new.txt", "new\n");
+    fs::remove_file(work.join("link")).unwrap();
+    write(&work, "link/kept.txt", "through\n");
+    fs::remove_dir_all(work.join("shape")).unwrap();
+    write(&work, "shape", "flat\n");
+    write(&work, "locked/late.txt", "late\n");
+    let head = merge_on_remote(&cycle, "zz.txt", "zz\n");
+    write(&repo, "notes.txt", "mine\n");
+    arrange(&repo);
+    let before = snapshot(&repo);
+    let status = ["status", "--porcelain", "--untracked-files=all"];
+    let listed = git(&repo, &status);
+    let (id, run) = claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before, "{tag}");
+    assert_eq!(git(&repo, &status), listed, "{tag}");
+    assert!(!repo.join("added").exists(), "{tag}");
+    assert_eq!(fs::read_link(repo.join("link")).unwrap(), outside, "{tag}");
+    assert_eq!(
+        fs::read_to_string(outside.join("kept.txt")).unwrap(),
+        "outside\n",
+        "{tag}"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join("shape/inner.txt")).unwrap(),
+        "inner\n",
+        "{tag}"
+    );
+    let packet = packet_of(&cycle);
+    for text in [NOTE, "did not complete", &head] {
+        assert!(packet.contains(text), "{tag}: no {text:?} in {packet}");
+    }
+
+    // The cause is gone: the next start is current.
+    repair(&repo);
+    cycle.ok(
+        Some(TRIAGE),
+        &["--run", &run, "queue", "block", &id, "--reason", "wait"],
+    );
+    cycle.ok(Some(TRIAGE), &["queue", "claim", &id, "--by", TRIAGE]);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head, "{tag}");
+    assert!(!packet_of(&cycle).contains(NOTE), "{tag}");
+    cycle
+}
+
+/// A required filter on `path` whose smudge command is `smudge`.
+#[cfg(unix)]
+fn filtered(repo: &Path, path: &str, smudge: &str) {
+    write(
+        repo,
+        ".git/info/attributes",
+        &format!("{path} filter=required\n"),
+    );
+    git(repo, &["config", "filter.required.smudge", smudge]);
+    git(repo, &["config", "filter.required.clean", "cat"]);
+    git(repo, &["config", "filter.required.required", "true"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn checkout_is_unchanged_when_a_required_filter_fails() {
+    // The file git removed before it ran the filter comes back.
+    for (tag, path) in [
+        ("checkout-filter-first", "README.md"),
+        ("checkout-filter-last", "zz.txt"),
+    ] {
+        stopped_while_writing(
+            tag,
+            |repo| filtered(repo, path, "false"),
+            |repo| {
+                git(repo, &["config", "filter.required.smudge", "cat"]);
+            },
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn checkout_is_unchanged_when_a_later_file_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |repo: &Path, mode: u32| {
+        fs::set_permissions(repo.join("locked"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    stopped_while_writing(
+        "checkout-read-only",
+        |repo| mode(repo, 0o555),
+        |repo| mode(repo, 0o755),
+    );
+}
+
+/// What someone else wrote during the failed fast-forward is not put back.
+#[cfg(unix)]
+#[test]
+fn checkout_keeps_an_edit_made_while_the_fast_forward_failed() {
+    let cycle = triage_ticket("checkout-edit");
+    let repo = cycle.repo();
+    write(&cycle.work(), "README.md", "merged\n");
+    merge_on_remote(&cycle, "zz.txt", "zz\n");
+    filtered(&repo, "zz.txt", "echo mine > README.md; false");
+    claim(&cycle, TRIAGE);
+    assert_eq!(
+        fs::read_to_string(repo.join("README.md")).unwrap(),
+        "mine\n"
+    );
+    assert!(!repo.join("zz.txt").exists());
+    assert!(packet_of(&cycle).contains(NOTE));
+}
+
+/// The same shapes go back when the branch cannot move after all were written.
+#[cfg(unix)]
+#[test]
+fn checkout_is_unchanged_when_changed_shapes_cannot_be_committed() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |repo: &Path, mode: u32| {
+        let log = repo.join(".git/logs/refs/heads/main");
+        fs::set_permissions(log, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    stopped_while_writing(
+        "checkout-late-shapes",
+        |repo| mode(repo, 0o444),
+        |repo| mode(repo, 0o644),
+    );
+}
+
 /// An inherited SSH command is still used, in a session of its own: it has no
 /// terminal to ask a host key or passphrase question on.
 #[cfg(unix)]
