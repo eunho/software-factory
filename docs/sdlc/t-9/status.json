@@ -1,22 +1,23 @@
 {
   "ticket": "t-9",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "AC3 and AC4f fail on v3. Confirmed v1 and v2 closed.",
-  "artifact": "docs/sdlc/t-9/verify.md",
+  "summary": "Fixing v3",
+  "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 2
   },
   "run": {
-    "id": "q-0095-r1",
-    "agent": "codex",
-    "started_at": "2026-12-26T08:22:53Z",
-    "heartbeat_at": "2026-12-26T08:25:34Z"
+    "id": "q-0096-r1",
+    "agent": "claude-code",
+    "model": "sonnet",
+    "started_at": "2026-12-26T08:32:26Z",
+    "heartbeat_at": "2026-12-26T08:32:26Z"
   },
   "findings": [
     {
