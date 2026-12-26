@@ -81,6 +81,22 @@ esac"#,
         }
     }
 
+    /// `base/`: the few system programs the probe script itself needs, so a
+    /// `PATH` ending there reaches none of this computer's tools.
+    fn system_programs(&self) -> PathBuf {
+        let base = self.root.join("base");
+        fs::create_dir_all(&base).unwrap();
+        for program in ["sh", "cat", "uname", "head", "grep"] {
+            let real = ["/bin", "/usr/bin"]
+                .iter()
+                .map(|folder| Path::new(folder).join(program))
+                .find(|path| path.exists())
+                .unwrap();
+            std::os::unix::fs::symlink(real, base.join(program)).unwrap();
+        }
+        base
+    }
+
     fn add(&self, destination: &str) {
         let name = destination.replace(['@', '.'], "-");
         add(&self.paths, &name, destination).unwrap();
@@ -432,18 +448,22 @@ fn any_other_folder_gives_the_plain_command() {
 fn a_folder_with_a_line_break_gives_the_plain_command() {
     let fake = Fake::new("home");
     fake.script("two\nlines/codex", "exit 0");
+    let base = fake.system_programs();
     let script = probe_script(&["/nonexistent"]);
     let output = Command::new("/bin/sh")
         .args(["-c", &script])
         .env_clear()
+        .env("HOME", &fake.root)
         .env("SHELL", "/nonexistent")
         .env(
             "PATH",
-            format!("{}/two\nlines:/usr/bin:/bin", fake.root.display()),
+            format!("{}/two\nlines:{}", fake.root.display(), base.display()),
         )
         .output()
         .unwrap();
     let probe = parse(&String::from_utf8_lossy(&output.stdout)).unwrap();
+    // No tool of this computer is found, so none of them is run.
+    assert_eq!(probe.found.keys().collect::<Vec<_>>(), ["codex"]);
     assert_eq!(
         sign_in_fix("h", "codex", &probe),
         "ssh -t h 'codex login --device-auth'"
@@ -509,16 +529,7 @@ fn every_package_manager_gives_a_command_with_its_own_package_names() {
 #[test]
 fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
     let fake = Fake::new("home");
-    let base = fake.root.join("base");
-    fs::create_dir_all(&base).unwrap();
-    for program in ["sh", "cat", "uname", "head", "grep"] {
-        let real = ["/bin", "/usr/bin"]
-            .iter()
-            .map(|folder| Path::new(folder).join(program))
-            .find(|path| path.exists())
-            .unwrap();
-        std::os::unix::fs::symlink(real, base.join(program)).unwrap();
-    }
+    fake.system_programs();
     fake.script("profile-bin/factory", "echo 'factory 9.9'");
     fake.script(
         "profile-bin/tmux",
