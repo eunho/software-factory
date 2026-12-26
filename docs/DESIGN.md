@@ -1708,6 +1708,15 @@ destination under the same name shows none of the old results. A check that
 returns no tools keeps the earlier ones and marks them `old`; `reached_at` moves
 only when reached. A missing or damaged file is no results.
 
+A serving hub (`factory serve` or the daemon, not `serve --once`) checks on a
+thread of its own: a round at start, then one 60 s after the previous one ends.
+A round checks this computer and every listed machine at once and records each
+result as it arrives. A result whose name and destination are no longer listed
+is dropped, with that machine's shared connection; `remove` drops the stored
+result too. This computer is checked by the same script, run by the local `sh`
+without `ssh`; it is always online, and its fix commands are plain commands for
+a terminal here.
+
 ## 13. Invariants
 
 - No step waits on a prompt. YOLO is on by default; locked policies still work.

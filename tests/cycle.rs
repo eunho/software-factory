@@ -3056,6 +3056,7 @@ impl Hub {
                 cycle.root.join("agents-skills"),
             )
             .env("TMUX_TMPDIR", &tmux)
+            .env("SHELL", quiet_shell(&cycle.root))
             .env_remove("TMUX")
             .env_remove("FACTORY_YOLO")
             .env("FACTORY_CLAUDE_BIN", tmux.join("fake-harness"))
@@ -3643,6 +3644,7 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
             )
             .env("FACTORY_CARGO_BIN", &cargo)
             .env("FACTORY_TMUX", "0")
+            .env("SHELL", quiet_shell(&cycle.root))
             .env_remove("FACTORY_SEAT")
             .env_remove("FACTORY_RUN");
         command
@@ -4661,4 +4663,24 @@ fn checkout_update_ignores_inherited_repository_selectors() {
             }
         }
     }
+}
+
+/// `SHELL` for a test that serves a hub: the hub checks this computer, which
+/// must not run the host's tools. tmux runs everything else through it too.
+fn quiet_shell(root: &Path) -> PathBuf {
+    let path = root.join("quiet-shell");
+    if !path.exists() {
+        fs::write(
+            &path,
+            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
+             echo '@factory@ end'\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    path
 }

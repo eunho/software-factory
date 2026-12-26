@@ -399,3 +399,219 @@ fn write_program(path: &std::path::Path, body: &str) {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
+
+/// A served hub. `ssh` answers by the files in the sandbox, and `SHELL` stands
+/// in for this computer's login shell, so no tool of the host is run.
+#[cfg(unix)]
+struct Hub {
+    child: std::process::Child,
+    port: u16,
+}
+
+#[cfg(unix)]
+impl Hub {
+    fn start(sandbox: &Sandbox) -> Self {
+        write_program(
+            &sandbox.root.join("shell"),
+            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
+             printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end\n",
+        );
+        write_program(
+            &sandbox.root.join("ssh"),
+            &format!(
+                r#"#!/bin/sh
+root='{}'
+echo "$*" >>"$root/calls"
+case " $* " in *" -O exit "*|*" -G "*) exit 0 ;; esac
+for word; do destination=$last; last=$word; done
+cat >/dev/null
+[ -f "$root/down-$destination" ] && {{ echo 'ssh: connect: refused' >&2; exit 255; }}
+if [ -f "$root/hold-$destination" ]; then
+  i=0
+  while [ ! -f "$root/release" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done
+fi
+printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
+"#,
+                sandbox.root.display()
+            ),
+        );
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        fs::create_dir_all(sandbox.home()).unwrap();
+        let config = serde_json::json!({"daemon": {"port": port, "poll_seconds": 1}});
+        fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
+        let child = sandbox
+            .command(&["serve"])
+            .env("SHELL", sandbox.root.join("shell"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let hub = Self { child, port };
+        eventually("the hub listens", || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        hub
+    }
+
+    /// The status and the JSON body.
+    fn send(&self, head: &str, body: &str) -> (u16, Value) {
+        use std::io::{Read as _, Write as _};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut said = String::new();
+        stream.read_to_string(&mut said).unwrap();
+        let (head, body) = said.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(body).unwrap())
+    }
+
+    /// The entry named, or this computer for the empty name.
+    fn machine(&self, name: &str) -> Option<Value> {
+        let head = format!(
+            "GET /api/machines HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n",
+            self.port
+        );
+        let (status, view) = self.send(&head, "");
+        assert_eq!(status, 200, "{view}");
+        view["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|machine| {
+                if name.is_empty() {
+                    machine["here"] == true
+                } else {
+                    machine["here"] == false && machine["name"] == name
+                }
+            })
+            .cloned()
+    }
+
+    fn state(&self, name: &str) -> String {
+        let machine = self.machine(name).unwrap();
+        machine["state"].as_str().unwrap().to_string()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Hub {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(unix)]
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let started = std::time::Instant::now();
+    while !done() {
+        assert!(started.elapsed().as_secs() < 60, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+fn stored(sandbox: &Sandbox) -> Value {
+    fs::read_to_string(sandbox.home().join("machine-checks.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_hub_checks_by_itself_and_keeps_findings_of_an_offline_machine() {
+    let sandbox = Sandbox::new("round");
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    let hub = Hub::start(&sandbox);
+    // No page asked for anything.
+    eventually("the first round", || {
+        stored(&sandbox)["here"].is_object() && stored(&sandbox)["machines"]["far"].is_object()
+    });
+    let here = hub.machine("").unwrap();
+    assert_eq!(here["state"], "online");
+    let git = here["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "git")
+        .unwrap();
+    assert_eq!(git["version"], "git 9");
+    for tool in here["tools"].as_array().unwrap() {
+        let fix = tool["fix"].as_str().unwrap_or_default();
+        assert!(!fix.starts_with("ssh "), "{fix}");
+    }
+    let online = hub.machine("far").unwrap();
+    assert_eq!(online["state"], "online");
+    assert_eq!(online["old"], false);
+    drop(hub);
+    let calls = fs::read_to_string(sandbox.root.join("calls")).unwrap();
+    assert!(calls.lines().all(|call| call.contains("far")), "{calls}");
+
+    // Added while no hub runs: shown, and not checked yet.
+    sandbox.ok(&["machine", "add", "new", "new"]);
+    fs::write(sandbox.root.join("down-far"), "").unwrap();
+    fs::write(sandbox.root.join("hold-new"), "").unwrap();
+    let hub = Hub::start(&sandbox);
+    assert_eq!(hub.state("new"), "unchecked");
+    eventually("the machine shows offline", || {
+        hub.state("far") == "offline"
+    });
+    let offline = hub.machine("far").unwrap();
+    assert_eq!(offline["reached_at"], online["reached_at"]);
+    assert_eq!(offline["tools"], online["tools"]);
+    assert_eq!(offline["old"], true);
+    assert!(offline["problem"].as_str().unwrap().contains("refused"));
+    // The other check still runs, and the page does not wait for it.
+    assert_eq!(hub.state("new"), "unchecked");
+    fs::write(sandbox.root.join("release"), "").unwrap();
+    eventually("the held machine answers", || hub.state("new") == "online");
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_removed_during_its_check_stays_removed() {
+    let sandbox = Sandbox::new("gone");
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    fs::write(sandbox.root.join("hold-far"), "").unwrap();
+    let hub = Hub::start(&sandbox);
+    let calls = || fs::read_to_string(sandbox.root.join("calls")).unwrap_or_default();
+    eventually("the check is running", || calls().contains("far sh -s"));
+    let asked = std::time::Instant::now();
+    assert_eq!(hub.state("far"), "unchecked");
+    assert!(asked.elapsed().as_secs() < 3);
+    sandbox.ok(&["machine", "remove", "far"]);
+    assert!(hub.machine("far").is_none());
+    let closed = calls().matches("-O exit").count();
+    fs::write(sandbox.root.join("release"), "").unwrap();
+    // The connection the check left open is ended again.
+    eventually("the result is dropped", || {
+        calls().matches("-O exit").count() > closed
+    });
+    assert!(hub.machine("far").is_none());
+    assert!(stored(&sandbox)["machines"]["far"].is_null());
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_serve_once_checks_nothing() {
+    let sandbox = Sandbox::new("once");
+    write_program(
+        &sandbox.root.join("ssh"),
+        &format!(
+            "#!/bin/sh\ntouch '{}'\n",
+            sandbox.root.join("calls").display()
+        ),
+    );
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    sandbox.ok(&["serve", "--once"]);
+    assert!(!sandbox.root.join("calls").exists());
+    assert!(!sandbox.home().join("machine-checks.json").exists());
+}

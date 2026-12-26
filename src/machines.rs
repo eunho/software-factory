@@ -12,9 +12,13 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+/// How long after one round of the hub's checks the next starts.
+pub const EVERY: Duration = Duration::from_secs(60);
+/// Set to have the hub's next round start at once.
+pub static WAKE: AtomicBool = AtomicBool::new(false);
 /// One machine's whole check, without the short close after a time-out.
 const CHECK_LIMIT: Duration = Duration::from_secs(25);
 const CLOSE_LIMIT: Duration = Duration::from_secs(3);
@@ -208,6 +212,11 @@ fn remove_with(paths: &FactoryPaths, ssh: &Ssh, name: &str) -> Result<()> {
         safe(paths, name)?;
         file.machines.remove(name).ok_or_else(|| unknown(name))
     })?;
+    // The list is changed first: a check that ends now is dropped by `record`.
+    // What cannot be dropped here, the next round drops.
+    let _ = change_results(paths, |results| {
+        results.machines.remove(name);
+    });
     if valid_destination(&entry.destination).is_ok() {
         ssh.close(paths, name, &entry.destination);
     }
@@ -669,11 +678,12 @@ pub struct CheckReport {
     pub note: Option<String>,
 }
 
-/// A command for the person to run on the other machine, in a terminal there.
+/// A command for the person to run on the other machine, in a terminal there,
+/// or in one here when there is no destination.
 /// `program` is where the probe found what it starts with: a non-interactive
 /// shell may not have that folder on its `PATH`. A folder is named only when
 /// its path needs no care in a shell; otherwise the command is the plain one.
-fn remote(destination: &str, program: Option<&String>, command: &str) -> String {
+fn remote(destination: Option<&str>, program: Option<&String>, command: &str) -> String {
     let plain = |ch: char| ch.is_ascii_alphanumeric() || "/._-+@".contains(ch);
     let folder = program
         .and_then(|path| path.rsplit_once('/'))
@@ -683,11 +693,14 @@ fn remote(destination: &str, program: Option<&String>, command: &str) -> String 
         Some(folder) => format!("env PATH=\"{folder}:$PATH\" {command}"),
         None => command.to_string(),
     };
-    format!(
-        "ssh -t {} {}",
-        util::shell_quote(destination),
-        util::shell_quote(&command)
-    )
+    match destination {
+        Some(destination) => format!(
+            "ssh -t {} {}",
+            util::shell_quote(destination),
+            util::shell_quote(&command)
+        ),
+        None => command,
+    }
 }
 
 /// `command` run as the administrator. `su` runs it unasked for root.
@@ -703,7 +716,7 @@ fn as_root(probe: &Probe, command: &str) -> String {
 
 /// The fix for a tool that a system's package manager carries. Without one the
 /// probe knows, Homebrew is installed first: it runs on macOS and Linux.
-fn package_fix(destination: &str, tool: &str, probe: &Probe) -> String {
+fn package_fix(destination: Option<&str>, tool: &str, probe: &Probe) -> String {
     // GitHub's CLI as its install instructions name it for each manager.
     const RPM_REPO: &str = "https://cli.github.com/packages/rpm/gh-cli.repo";
     let steps = match (probe.manager.as_deref(), tool) {
@@ -741,7 +754,7 @@ fn package_fix(destination: &str, tool: &str, probe: &Probe) -> String {
     remote(destination, None, &steps.join(" && "))
 }
 
-fn install_fix(destination: &str, tool: &str, probe: &Probe) -> String {
+fn install_fix(destination: Option<&str>, tool: &str, probe: &Probe) -> String {
     let found = |name: &str| probe.found.get(name);
     match tool {
         "factory" => {
@@ -775,7 +788,7 @@ fn install_fix(destination: &str, tool: &str, probe: &Probe) -> String {
     }
 }
 
-fn sign_in_fix(destination: &str, tool: &str, probe: &Probe) -> String {
+fn sign_in_fix(destination: Option<&str>, tool: &str, probe: &Probe) -> String {
     let command = match tool {
         "claude" => "claude auth login",
         "codex" => "codex login --device-auth",
@@ -784,7 +797,7 @@ fn sign_in_fix(destination: &str, tool: &str, probe: &Probe) -> String {
     remote(destination, probe.found.get(tool), command)
 }
 
-fn tools(destination: &str, probe: &Probe) -> Vec<Tool> {
+fn tools(destination: Option<&str>, probe: &Probe) -> Vec<Tool> {
     TOOLS
         .iter()
         .map(|&(name, has_sign_in)| {
@@ -975,7 +988,7 @@ fn check_one(
     };
     if let Some(probe) = parse(&said.out) {
         report.reachable = true;
-        report.tools = tools(destination, &probe);
+        report.tools = tools(Some(destination), &probe);
         report.ok = report
             .tools
             .iter()
@@ -1002,17 +1015,14 @@ fn check_one(
     report
 }
 
-fn check_with(paths: &FactoryPaths, ssh: &Ssh, only: Option<&str>) -> Result<CheckReport> {
-    if let Some(name) = only {
-        safe(paths, name)?;
-    }
-    let mut machines = list(paths)?;
-    if let Some(name) = only {
-        machines.retain(|machine| machine.name == name);
-        if machines.is_empty() {
-            return Err(unknown(name));
-        }
-    }
+/// Check `machines` at once, telling `each` of a result as it arrives. The
+/// second value is why connections are not shared, when they are not.
+fn check_all(
+    paths: &FactoryPaths,
+    ssh: &Ssh,
+    machines: &[Machine],
+    each: &(dyn Fn(&Machine, &MachineReport) + Sync),
+) -> (Vec<MachineReport>, Option<String>) {
     let mut note = None;
     let sockets: Vec<Option<PathBuf>> = machines
         .iter()
@@ -1024,13 +1034,17 @@ fn check_with(paths: &FactoryPaths, ssh: &Ssh, only: Option<&str>) -> Result<Che
         })
         .collect();
     let script = probe_script(TOOL_FOLDERS);
-    let machines: Vec<MachineReport> = std::thread::scope(|scope| {
+    let reports = std::thread::scope(|scope| {
         let running: Vec<_> = machines
             .iter()
             .zip(&sockets)
             .map(|(machine, socket)| {
                 let script = &script;
-                scope.spawn(move || check_one(paths, ssh, machine, socket.as_deref(), script))
+                scope.spawn(move || {
+                    let report = check_one(paths, ssh, machine, socket.as_deref(), script);
+                    each(machine, &report);
+                    report
+                })
             })
             .collect();
         running
@@ -1038,11 +1052,162 @@ fn check_with(paths: &FactoryPaths, ssh: &Ssh, only: Option<&str>) -> Result<Che
             .map(|one| one.join().expect("a check panicked"))
             .collect()
     });
+    (reports, note)
+}
+
+fn check_with(paths: &FactoryPaths, ssh: &Ssh, only: Option<&str>) -> Result<CheckReport> {
+    if let Some(name) = only {
+        safe(paths, name)?;
+    }
+    let mut machines = list(paths)?;
+    if let Some(name) = only {
+        machines.retain(|machine| machine.name == name);
+        if machines.is_empty() {
+            return Err(unknown(name));
+        }
+    }
+    let (machines, note) = check_all(paths, ssh, &machines, &|_, _| {});
     Ok(CheckReport {
         ok: machines.iter().all(|machine| machine.ok),
         machines,
         note,
     })
+}
+
+/// The probe, run on this computer as it is on another. It was reached, being
+/// here, whatever the probe did.
+fn check_here() -> MachineReport {
+    let mut report = MachineReport {
+        name: util::hostname(),
+        destination: None,
+        ok: false,
+        reachable: true,
+        state: "not-checkable",
+        problem: None,
+        fix: None,
+        tools: Vec::new(),
+    };
+    let mut shell = Command::new("sh");
+    shell.arg("-s");
+    let said = within(shell, &probe_script(TOOL_FOLDERS), CHECK_LIMIT, KEPT);
+    match said {
+        Ok(said) if said.status.is_none() => {
+            report.problem = Some(format!(
+                "the check did not finish within {} s",
+                CHECK_LIMIT.as_secs()
+            ));
+        }
+        Ok(said) => match parse(&said.out) {
+            Some(probe) => report.tools = tools(None, &probe),
+            None => report.problem = Some("the check did not run (is there a POSIX sh?)".into()),
+        },
+        Err(_) => report.problem = Some("the check could not start `sh`".into()),
+    }
+    report
+}
+
+fn change_results<T>(paths: &FactoryPaths, edit: impl FnOnce(&mut Results) -> T) -> Result<T> {
+    let _lock = FileLock::acquire(
+        &paths.home.join("machine-checks.json.lock"),
+        Duration::from_secs(10),
+        "the machine check results",
+    )?;
+    let mut results = load_results(paths);
+    let done = edit(&mut results);
+    util::write_json(&results_file(paths), &results)?;
+    Ok(done)
+}
+
+/// `report` on top of what was stored: findings and the time last reached stay
+/// until there are new ones.
+fn latest(before: Option<Stored>, id: String, report: &MachineReport) -> Stored {
+    let before = before.filter(|stored| stored.id == id).unwrap_or_default();
+    let checked_at = util::now_iso();
+    let old = report.tools.is_empty();
+    Stored {
+        id,
+        reachable: report.reachable,
+        reached_at: match report.reachable {
+            true => Some(checked_at.clone()),
+            false => before.reached_at,
+        },
+        checked_at,
+        problem: report.problem.clone(),
+        fix: report.fix.clone(),
+        tools: match old {
+            true => before.tools,
+            false => report.tools.clone(),
+        },
+        old,
+    }
+}
+
+/// Keep one result of the hub's round; `machine` is none for this computer. A
+/// machine removed while it was checked is not brought back.
+fn record(
+    paths: &FactoryPaths,
+    ssh: &Ssh,
+    machine: Option<(&str, &str)>,
+    report: &MachineReport,
+) -> Result<()> {
+    let dropped = change_results(paths, |results| {
+        let Some((name, destination)) = machine else {
+            results.here = Some(latest(results.here.take(), String::new(), report));
+            return false;
+        };
+        let listed = list(paths).ok().map(|machines| {
+            machines
+                .into_iter()
+                .filter_map(|one| {
+                    let id = result_id(&one.name, one.destination.as_deref()?);
+                    Some((one.name, id))
+                })
+                .collect::<BTreeMap<_, _>>()
+        });
+        let id = result_id(name, destination);
+        // A list that cannot be read drops nothing.
+        if let Some(listed) = &listed {
+            results
+                .machines
+                .retain(|name, stored| listed.get(name) == Some(&stored.id));
+            if listed.get(name) != Some(&id) {
+                return true;
+            }
+        }
+        let before = results.machines.remove(name);
+        results
+            .machines
+            .insert(name.to_string(), latest(before, id, report));
+        false
+    })?;
+    // The check may have opened the connection again after `remove` ended it.
+    if let (true, Some((name, destination))) = (dropped, machine) {
+        ssh.close(paths, name, destination);
+    }
+    Ok(())
+}
+
+/// One round of the hub's checks: this computer and every listed machine, each
+/// recorded as it arrives, so a silent one holds back no other.
+pub fn round(paths: &FactoryPaths) {
+    let ssh = Ssh::from_env();
+    // An entry that breaks a rule is never checked; a list that cannot be read
+    // is shown as such by `view`.
+    let mut machines = list(paths).unwrap_or_default();
+    machines.retain(|machine| machine.destination.is_some());
+    let keep = |machine: Option<(&str, &str)>, report: &MachineReport| {
+        if let Err(error) = record(paths, &ssh, machine, report) {
+            eprintln!("hub machines error: {error:#}");
+        }
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| keep(None, &check_here()));
+        check_all(paths, &ssh, &machines, &|machine, report| {
+            if let Some(destination) = &machine.destination {
+                keep(Some((&machine.name, destination)), report);
+            }
+        });
+    });
 }
 
 /// Check every machine, or the one named, all at once.

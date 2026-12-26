@@ -517,6 +517,20 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
             }
         });
     }
+    // A machine can take long to answer, or never: its own thread again, so
+    // one round never overlaps the next and no request waits for one.
+    {
+        let paths = paths.clone();
+        thread::spawn(move || loop {
+            crate::machines::round(&paths);
+            let due = Instant::now() + crate::machines::EVERY;
+            while Instant::now() < due
+                && !crate::machines::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
     // The factory's own repository, when it is a project that updates this.
     {
         let paths = paths.clone();
