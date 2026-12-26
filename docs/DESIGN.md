@@ -905,6 +905,10 @@ checkout. It is not moved when it is on another branch or detached, has staged
 or unstaged changes to tracked files, has commits the remote base does not
 have, has a merge, rebase, cherry-pick, or revert in progress, when the
 fast-forward would overwrite an untracked or ignored file, or when git fails.
+A held lock on `HEAD` or the base branch is checked before the merge, because
+git finds it only after writing the files. If the branch still does not move,
+`git read-tree -m -u` takes the index and files back to the commit it stayed
+on; that refuses rather than discard a later change.
 With no `origin`, or a directory that is not a git repository, nothing
 happens.
 
@@ -920,7 +924,9 @@ start replaces the section. An item whose task is only the ticket file gets
 
 The update never fails, blocks, or counts against a triage run. It takes at
 most 60 seconds: every git command in it has a time limit, asks nothing, and
-runs no repository hook. One update runs at a time per instance.
+runs no repository hook. Each runs in a session with no controlling terminal,
+so an inherited `GIT_SSH_COMMAND` is still used but cannot ask a host key or
+passphrase question. One update runs at a time per instance.
 
 ### Router and advance
 
@@ -1795,6 +1801,8 @@ Checkout update:
 - A fast-forward stopped at the time limit while writing files (a very large
   tree or a slow filter) can leave the tree partly updated. The note still
   appears and nothing is reset.
+- When the branch cannot move and another process takes the index before the
+  files are taken back, they stay staged. The note still appears.
 - The repository's smudge filters run during the fast-forward, as for any
   checkout.
 - A second triage start may fast-forward while an earlier triage run reads.

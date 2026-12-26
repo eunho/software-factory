@@ -61,6 +61,27 @@ const UPDATE_CONFIG: [&str; 7] = [
     "fetch.recurseSubmodules=false",
 ];
 
+#[cfg(unix)]
+extern "C" {
+    fn setsid() -> i32;
+}
+
+/// Start `command` in a session of its own: it leads a process group that a
+/// timeout can stop whole, and it has no controlling terminal, so nothing it
+/// runs (an inherited SSH command included) can ask a question there.
+#[cfg(unix)]
+fn own_session(command: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: between fork and exec the closure only calls `setsid`, which is
+    // async-signal-safe, and reads `errno`.
+    unsafe {
+        command.pre_exec(|| match setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
 /// Stop a git command of an update with its helpers. It is asked first, so
 /// git removes its lock files.
 fn stop_group(child: &mut Child) {
@@ -115,7 +136,7 @@ pub(crate) fn git_run(repo: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
             .env("SSH_ASKPASS_REQUIRE", "never")
             .env("GCM_INTERACTIVE", "never");
         #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        own_session(&mut command);
     }
     command
         .args(args)

@@ -4480,3 +4480,99 @@ fn checkout_update_runs_no_hook() {
     assert!(repo.join("merged.txt").exists());
     assert!(!repo.join("hooked").exists());
 }
+
+#[test]
+fn checkout_with_a_held_ref_lock_is_left_alone() {
+    for (tag, lock) in [
+        ("checkout-branch-lock", ".git/refs/heads/main.lock"),
+        ("checkout-head-lock", ".git/HEAD.lock"),
+    ] {
+        left_alone(tag, "a git lock is held", |repo| {
+            fs::write(repo.join(lock), "").unwrap();
+        });
+    }
+}
+
+/// A fast-forward writes the files before it moves the branch. When the move
+/// fails, the files and the index go back to the commit the branch stayed on.
+#[cfg(unix)]
+#[test]
+fn checkout_is_unchanged_when_the_branch_cannot_move_after_the_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let cycle = triage_ticket("checkout-late-failure");
+    merge_on_remote(&cycle, "README.md", "merged\n");
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    let repo = cycle.repo();
+    write(&repo, "notes.txt", "mine\n");
+    // The reflog of the branch cannot be appended to.
+    let log = repo.join(".git/logs/refs/heads/main");
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o444)).unwrap();
+    let before = snapshot(&repo);
+    let (id, run) = claim(&cycle, TRIAGE);
+    assert_eq!(snapshot(&repo), before);
+    let status = ["status", "--porcelain", "--untracked-files=no"];
+    assert_eq!(git(&repo, &status), "");
+    let packet = packet_of(&cycle);
+    for text in [NOTE, "did not complete", &head] {
+        assert!(packet.contains(text), "no {text:?} in {packet}");
+    }
+
+    // The cause is gone: the next start is current.
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+    cycle.ok(
+        Some(TRIAGE),
+        &["--run", &run, "queue", "block", &id, "--reason", "wait"],
+    );
+    cycle.ok(Some(TRIAGE), &["queue", "claim", &id, "--by", TRIAGE]);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+/// An inherited SSH command is still used, in a session of its own: it has no
+/// terminal to ask a host key or passphrase question on.
+#[cfg(unix)]
+#[test]
+fn checkout_update_leaves_an_inherited_ssh_command_no_terminal() {
+    use std::os::unix::fs::PermissionsExt;
+    extern "C" {
+        fn getsid(pid: i32) -> i32;
+    }
+    let cycle = triage_ticket("checkout-ssh");
+    let repo = cycle.repo();
+    git(
+        &repo,
+        &["remote", "set-url", "origin", "example.invalid:fixture"],
+    );
+    let pid_file = cycle.root.join("ssh-pid");
+    // The harness's `GIT_SSH_COMMAND`.
+    let ssh = cycle.root.join("gh/ssh");
+    write(
+        &cycle.root,
+        "gh/ssh",
+        &format!(
+            "#!/bin/sh\necho $$ > '{0}.new'\nmv '{0}.new' '{0}'\nsleep 3\nexit 1\n",
+            pid_file.display()
+        ),
+    );
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    let id = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+    let mut claiming = cycle
+        .command(Some(TRIAGE), &["queue", "claim", &id])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut sessions = None;
+    for _ in 0..200 {
+        if let Ok(pid) = fs::read_to_string(&pid_file) {
+            // SAFETY: `getsid` only reads; 0 is this process.
+            sessions = Some(unsafe { (getsid(pid.trim().parse().unwrap()), getsid(0)) });
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(claiming.wait().unwrap().success());
+    let (ssh_session, ours) = sessions.expect("the SSH command ran");
+    assert!(ssh_session > 0);
+    assert_ne!(ssh_session, ours);
+    assert!(packet_of(&cycle).contains("the remote could not be read"));
+}

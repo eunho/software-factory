@@ -192,19 +192,7 @@ fn update(ticket: &Ticket, deadline: Instant) -> Option<Note> {
         Some(reason) => reason,
         None => {
             if deadline.saturating_duration_since(Instant::now()) >= MERGE_MINIMUM {
-                // Its result is read from the checkout below, not from here.
-                let _ = branch::git_run(
-                    repo,
-                    &[
-                        "merge",
-                        "--ff-only",
-                        "--no-squash",
-                        "--no-autostash",
-                        "--no-overwrite-ignore",
-                        "--quiet",
-                        target,
-                    ],
-                );
+                fast_forward(repo, target, deadline - reserve);
             }
             "the fast-forward did not complete"
         }
@@ -213,6 +201,41 @@ fn update(ticket: &Ticket, deadline: Instant) -> Option<Note> {
         return None;
     }
     note(reason, false)
+}
+
+/// Fast-forward to `target`; the caller reads the result from the checkout.
+/// git writes the files and the index before it moves the branch, so when the
+/// move fails they are taken back to the commit the branch stayed on.
+fn fast_forward(repo: &Path, target: &str, merge_by: Instant) {
+    let Some(old) = branch::rev_parse(repo, "HEAD") else {
+        return;
+    };
+    {
+        // Leaves time to take the files back.
+        let _merge = branch::update_scope(merge_by);
+        let _ = branch::git_run(
+            repo,
+            &[
+                "merge",
+                "--ff-only",
+                "--no-squash",
+                "--no-autostash",
+                "--no-overwrite-ignore",
+                "--quiet",
+                target,
+            ],
+        );
+    }
+    let stayed = branch::rev_parse(repo, "HEAD").as_deref() == Some(old.as_str());
+    let staged = matches!(
+        branch::git_run(repo, &["diff-index", "--cached", "--quiet", target, "--"]),
+        Some((0, _))
+    );
+    if stayed && staged {
+        // A two-way read from the target back to the old commit: it refuses
+        // rather than discard anything changed since.
+        let _ = branch::git_run(repo, &["read-tree", "-m", "-u", target, &old]);
+    }
 }
 
 /// The base as the last fetch left it, for a note when it cannot be resolved.
@@ -264,6 +287,23 @@ fn why_not(repo: &Path, base: &str, target: &str) -> Option<&'static str> {
     };
     if states.lines().any(|path| repo.join(path).exists()) {
         return Some("a merge, rebase, cherry-pick, or revert is in progress");
+    }
+    // git finds these only after it has written the files.
+    let branch_lock = format!("refs/heads/{base}.lock");
+    let Some(locks) = read(
+        repo,
+        &[
+            "rev-parse",
+            "--git-path",
+            "HEAD.lock",
+            "--git-path",
+            &branch_lock,
+        ],
+    ) else {
+        return Some(UNREADABLE);
+    };
+    if locks.lines().any(|path| repo.join(path).exists()) {
+        return Some("a git lock is held on HEAD or the base branch");
     }
     match read(
         repo,
