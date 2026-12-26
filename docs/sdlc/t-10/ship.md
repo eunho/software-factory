@@ -1,6 +1,6 @@
 # T-10 ship
 
-**Merge-ready, held for approval.** `gates.merge` is `human` on the base branch.
+**Merged.** `gates.merge` is `human` on the base branch; a person approved the merge (answer 2 in `answers.md`).
 
 Pull request: https://github.com/eunho/software-factory/pull/15
 
@@ -12,7 +12,7 @@ Pull request: https://github.com/eunho/software-factory/pull/15
 - GitHub reports the pull request mergeable and clean, with no status checks configured.
 
 ## Merge
-Not merged. After approval, run `factory ship-check T-10` again and merge exactly the commit it clears.
+`factory ship-check T-10` cleared `ecf1ea9`, which was merged as `69d8d1d84a3219ac614d66285707f8edda81bd5e`.
 
 ## Rollback
 Revert the merge commit. `$FACTORY_HOME/machine-checks.json` is left unused and can be deleted.
@@ -26,4 +26,4 @@ Revert the merge commit. `$FACTORY_HOME/machine-checks.json` is left unused and 
 - T-11 (proposed): stop leftover processes after a timed-out local check (r1).
 
 ## Left for a person
-Approve the merge of pull request 15.
+Nothing for the merge. T-11 waits for approval.
