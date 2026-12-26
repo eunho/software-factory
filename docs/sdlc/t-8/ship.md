@@ -13,7 +13,7 @@ Pull request: https://github.com/eunho/software-factory/pull/12
 - GitHub reports the pull request mergeable and clean, with no status checks configured.
 
 ## Merge
-The head is merged only after `factory ship-check T-8` clears it.
+Merged. `factory ship-check T-8` cleared `40900fc`, and pull request 12 was merged as `860936e`.
 
 ## Rollback
 Revert the merge commit. No existing data changes; `machines.json` and `ssh/` under the factory home are new and left unused.

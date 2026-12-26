@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Merge approved (answer 7); clearing and merging",
+  "status": "pass",
+  "next": "done",
+  "summary": "Merged pull request 12",
   "artifact": "docs/sdlc/t-8/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T07:47:39Z",
-    "heartbeat_at": "2026-12-26T07:47:39Z"
+    "heartbeat_at": "2026-12-26T07:47:57Z"
   },
   "findings": [
     {
@@ -87,5 +87,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 7
+  "answers_consumed": 7,
+  "merged_sha": "860936ed944370875c5a9decaf17993453af5bd8"
 }
