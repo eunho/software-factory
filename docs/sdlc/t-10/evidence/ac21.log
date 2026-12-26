@@ -1,0 +1,52 @@
+$ git diff origin/main...692e47a -- docs/DESIGN.md | grep "^+"
++++ b/docs/DESIGN.md
++| `src/machines.rs` | the other machines a person named, their check over `ssh`, and the hub's rounds and stored results |
++  machine-checks.json              # the hub's latest check results; its own .lock
++| `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
++The page has six places: Home, Needs you, Work (a board for all projects or
++and a page per agent with its terminal, which is read-only), and Machines (this
++computer and each added machine with online or offline, when it was last
++reached and checked, what the check found with a fix command to copy, and forms
++to add, remove, and check again).
++| `machine` | `name, to: add\|remove\|check, destination?` | `factory machine add\|remove`; `check` asks for a round; an empty `name` is this computer |
++### On the dashboard
++
++`GET /api/machines` answers `{"machines": [{here, name, destination?,
++refused?, state, checked_at?, reached_at?, problem?, fix?, tools, old}],
++"error"?}`. This computer comes first (`here`, named by its host name), then the
++listed machines by name. It reads `machines.json` and the stored results and
++runs nothing. `state` is `online` (the latest check reached it), `offline`, or
++`unchecked`. `error` says that the list cannot be read, and only this computer
++is given. A refused entry has its reason and fix, and no destination.
++
++`$FACTORY_HOME/machine-checks.json` keeps each latest result:
++`{"here": ..., "machines": {"<name>": {id, checked_at, reachable, reached_at,
++problem, fix, tools, old}}}`. `id` is a hash of name and destination, so another
++destination under the same name shows none of the old results. A check that
++returns no tools keeps the earlier ones and marks them `old`; `reached_at` moves
++only when reached. A missing or damaged file is no results.
++
++A serving hub (`factory serve` or the daemon, not `serve --once`) checks on a
++thread of its own: a round at start, then one 60 s after the previous one ends.
++A round checks this computer and every listed machine at once and records each
++result as it arrives. A result whose name and destination are no longer listed
++is dropped, with that machine's shared connection; `remove` drops the stored
++result too. This computer is checked by the same script, run by the local `sh`
++without `ssh`; it is always online, and its fix commands are plain commands for
++a terminal here.
++
++The page's `add` and `remove` follow the CLI's rules. `add` and `check` have the
++next round start at once; a press while a round runs leads to one more round
++after it. `check` of an unknown name is refused. `factory api --do machine`
++with `check` has no round to start: a running hub covers it in its next one.
++
++  commands, and the real probe under a fake home; a served hub's rounds,
++  `/api/machines`, and the `machine` action; `ssh` and this computer's login
++  shell are always stand-ins;
++The hub's machine checks:
++
++- The hub checks with its own environment. A daemon without the person's ssh
++  agent can show "sign-in was refused" where a check in a terminal succeeds.
++- A custom `ProxyCommand` now runs about once a minute.
++- The shared connection to a reachable machine stays open while the hub runs.
++

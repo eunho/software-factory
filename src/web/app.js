@@ -21,6 +21,7 @@ const ICONS = {
   work: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z',
   agents: 'M5 9h14v10H5zM12 9V5M9 13.500v1M15 13.500v1M2.500 13v3M21.500 13v3',
   projects: 'M3 6h6l2 3h10v10H3z',
+  machines: 'M4 5h16v11H4zM2 19h20',
   mark: 'M4 20V10l5 3.500V10l5 3.500V5h6v15z',
 };
 function icon(name, cls) {
@@ -419,6 +420,37 @@ const PAGES = {
   agents() {
     return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working', h('a.act', {href: '#/settings'}, 'Settings')), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(s.runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? when(s.job.run.started_at) : null)))];
   },
+  machines() {
+    const got = extra.machines;
+    if (!got || !got.machines) return [heading('Machines', got ? got.error : ''), got ? null : h('p.empty', null, 'Loading…')];
+    const card = m => {
+      const place = 'machine-' + (m.here ? '' : m.name), name = m.here ? '' : m.name;
+      const [state, tone] = m.refused ? ['refused', 'red'] : {online: ['online', 'green'], offline: ['offline', 'red']}[m.state] || ['not checked yet', 'dim'];
+      const tools = m.tools.map(t => {
+        const signed = {yes: 'signed in', no: 'not signed in', unknown: 'sign-in unknown'}[t.signed_in];
+        return h('div.tool', null, h('div.row', null, h('span.ref', null, t.name), h('span.text.wrap' + (t.fix ? '.yellow' : ''), null, t.installed ? ['installed', t.version, signed].filter(Boolean).join(' · ') : 'missing')), t.fix && command(t.fix));
+      });
+      return h('div.card.machine', null,
+        h('div.row', null, h('span.big', null, m.name), m.here && pill('this computer', 'blue'), pill(state, tone), h('span.text.dim', null, m.destination || '')),
+        h('p.sub', null, 'Last reached: ', m.reached_at ? when(m.reached_at) : 'never reached', ' · Last check: ', m.checked_at ? when(m.checked_at) : 'not checked yet'),
+        m.problem && h('p.yellow', null, m.problem),
+        m.fix && command(m.fix),
+        m.old && h('p.orange', null, 'Old findings, from an earlier check:'),
+        tools,
+        !locked_ && actions(place, !m.refused && button('Check again', place, () => post('machine', {to: 'check', name}).then(() => '')),
+          !m.here && button('Remove', place, () => post('machine', {to: 'remove', name}).then(() => ''), '', 'Remove ' + m.name + ' from the machines? Its stored check results are dropped.')));
+    };
+    const add = () => h('div.card', null, h('h2', null, 'Add a machine'),
+      labeled('Name', field('input', 'machine-name', {autocomplete: 'off', spellcheck: 'false'}), 'Lowercase letters, digits, and dashes.'),
+      labeled('Destination', field('input', 'machine-destination', {placeholder: 'host, user@host, or an ssh alias', autocomplete: 'off', spellcheck: 'false'}), 'What you would give ssh. It must sign in with a key, without asking anything.'),
+      actions('add-machine', button('Add machine', 'add-machine', async () => {
+        await post('machine', {to: 'add', name: value('machine-name'), destination: value('machine-destination')});
+        forget('machine-');
+      }, 'main')));
+    return [heading('Machines', 'This computer and the ones you added, checked about once a minute.'),
+      got.error && h('div.card.wrong', null, got.error),
+      unlock(), got.machines.map(card), !locked_ && add()];
+  },
   settings([, project]) {
     const s = extra.agents;
     if (!s) return [h('p.empty', null, 'Loading…')];
@@ -477,7 +509,7 @@ function render() {
   const r = route(), page = pageName(r), place = {ticket: 'work', new: 'work', agent: 'agents', settings: 'agents', add: 'projects'}[page] || page, count = needs();
   const running = data.board.instances.map(i => i.name + ' ' + (i.paused ? 'paused' : i.status)).join(' · ') || 'no project yet';
   $('top').replaceChildren(icon('mark', 'mark'), h('b', null, 'SDLC Software Factory'), h('span.sub', null, data.board.instances.length > 3 ? many(data.board.instances.length, 'project') : running), h('span.right', null, down(), data.board.machine));
-  $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['projects', 'Projects'], ['agents', 'Agents']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
+  $('rail').replaceChildren(...[['home', 'Home'], ['needs', 'Needs you'], ['work', 'Work'], ['projects', 'Projects'], ['agents', 'Agents'], ['machines', 'Machines']].map(([key, words]) => h('a', {href: '#/' + key, 'aria-current': place === key ? 'page' : null}, icon(key), words, key === 'needs' && count ? h('span.badge', null, String(count)) : null)));
   const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.filter(w => w.instance === r[1]).map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
     : page === 'work' && data.board.instances.length > 1 ? [h('h2', null, 'Projects'), h('a', {href: '#/work', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'All projects')), data.board.instances.map(i => h('a', {href: '#/work/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name), h('span.when', null, String(data.work.filter(w => w.instance === i.name && w.column !== 'done').length || ''))))]
     : page === 'settings' ? [h('h2', null, 'Settings for'), h('a', {href: '#/settings', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'Every project')), data.board.instances.map(i => h('a', {href: '#/settings/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name)))]
@@ -508,6 +540,7 @@ async function details() {
     if (r[3] === 'files' && r[4]) { const name = r.slice(4).join('/'); want[r[1] + '/' + r[2] + '/' + name] = get('/api/artifact?' + query({instance: r[1], ticket: r[2], name})).then(String, error => error.message); }
   } else if (page === 'agent') ask('terminal/' + r[2], '/api/terminal?' + query({instance: r[1], seat: r[2]}));
   else if (page === 'settings') ask('agents', '/api/agents');
+  else if (page === 'machines') ask('machines', '/api/machines');
   else if (page === 'projects' || page === 'add') ask('projects', '/api/projects');
   else if (page === 'needs') for (const a of data.board.attention) if (a.ticket) { const ref = a.ticket.toUpperCase(); ask(instanceOf(a) + '/' + ref, '/api/ticket?' + query({instance: instanceOf(a), ticket: ref})); }
   const got = {};

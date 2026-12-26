@@ -74,7 +74,7 @@ the truth.
 | `src/projects.rs` | adding a repository, its settings, pause, start |
 | `src/team.rs` | harness, model, and effort per role: a person's settings over the team spec |
 | `src/issues.rs` | GitHub issues labelled `factory`: file, follow, close |
-| `src/machines.rs` | the other machines a person named, and their check over `ssh` |
+| `src/machines.rs` | the other machines a person named, their check over `ssh`, and the hub's rounds and stored results |
 | `src/update.rs` | the factory replaces itself with what was merged in its own repository |
 | `src/web/` | the page itself (HTML, CSS, JavaScript), embedded in the binary |
 | `src/service.rs` | background hub start/stop/status |
@@ -89,6 +89,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
   config.json                      # optional UserConfig
   agents.json                      # optional agent settings per role (see Agent settings)
   machines.json                    # the named machines; machines.json.lock guards it
+  machine-checks.json              # the hub's latest check results; its own .lock
   ssh/                             # mode 0700: shared-connection sockets
   skills/                          # canonical installed skills + markers
   specs/factories/<name>/          # user factory specs
@@ -1338,11 +1339,15 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
 | `/api/agents` | each project's roles with harness, model, effort, and where each comes from; model names to suggest |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
+| `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
-The page has five places: Home, Needs you, Work (a board for all projects or
+The page has six places: Home, Needs you, Work (a board for all projects or
 one, a page per ticket, and a new-ticket form), Projects, and Agents (a list,
-and a page per agent with its terminal, which is read-only).
+and a page per agent with its terminal, which is read-only), and Machines (this
+computer and each added machine with online or offline, when it was last
+reached and checked, what the check found with a fix command to copy, and forms
+to add, remove, and check again).
 It is plain JavaScript without a build step or a library. It puts agent,
 ticket, and terminal text on the page only as text nodes, and its CSP allows
 no inline script.
@@ -1369,6 +1374,7 @@ through the same function, as the operator:
 | `update` | `project, to: on\|off\|now` | `now` is `factory update` (see Updating itself) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
+| `machine` | `name, to: add\|remove\|check, destination?` | `factory machine add\|remove`; `check` asks for a round; an empty `name` is this computer |
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in
   `state/page.key`, readable by its owner only. `factory open` passes it to the
@@ -1690,6 +1696,37 @@ folder's path is made of ASCII letters, digits, `/`, `.`, `_`, `-`, `+`, or
   (except `brew`) without their folders, so one outside the far shell's `PATH`
   is not found.
 
+### On the dashboard
+
+`GET /api/machines` answers `{"machines": [{here, name, destination?,
+refused?, state, checked_at?, reached_at?, problem?, fix?, tools, old}],
+"error"?}`. This computer comes first (`here`, named by its host name), then the
+listed machines by name. It reads `machines.json` and the stored results and
+runs nothing. `state` is `online` (the latest check reached it), `offline`, or
+`unchecked`. `error` says that the list cannot be read, and only this computer
+is given. A refused entry has its reason and fix, and no destination.
+
+`$FACTORY_HOME/machine-checks.json` keeps each latest result:
+`{"here": ..., "machines": {"<name>": {id, checked_at, reachable, reached_at,
+problem, fix, tools, old}}}`. `id` is a hash of name and destination, so another
+destination under the same name shows none of the old results. A check that
+returns no tools keeps the earlier ones and marks them `old`; `reached_at` moves
+only when reached. A missing or damaged file is no results.
+
+A serving hub (`factory serve` or the daemon, not `serve --once`) checks on a
+thread of its own: a round at start, then one 60 s after the previous one ends.
+A round checks this computer and every listed machine at once and records each
+result as it arrives. A result whose name and destination are no longer listed
+is dropped, with that machine's shared connection; `remove` drops the stored
+result too. This computer is checked by the same script, run by the local `sh`
+without `ssh`; it is always online, and its fix commands are plain commands for
+a terminal here.
+
+The page's `add` and `remove` follow the CLI's rules. `add` and `check` have the
+next round start at once; a press while a round runs leads to one more round
+after it. `check` of an unknown name is refused. `factory api --do machine`
+with `check` has no round to start: a running hub covers it in its next one.
+
 ## 13. Invariants
 
 - No step waits on a prompt. YOLO is on by default; locked policies still work.
@@ -1720,7 +1757,9 @@ folder's path is made of ASCII letters, digits, `/`, `.`, `_`, `-`, `+`, or
 
 - `machines::tests` (`tests/support/machines.rs`) and `tests/machines.rs` —
   the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
-  commands, and the real probe under a fake home; `ssh` is always a stand-in;
+  commands, and the real probe under a fake home; a served hub's rounds,
+  `/api/machines`, and the `machine` action; `ssh` and this computer's login
+  shell are always stand-ins;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
 - `skills::tests` — frontmatter, index consistency, no old brand;
 - `specs::tests` — starter team validity, eight seats, edge errors, family
@@ -1817,6 +1856,13 @@ Checkout update:
   switches branches in between has the new branch fast-forwarded, if it can be.
 - With unusually slow local git and a stalled remote, the note can say no
   remote base commit is known although one was fetched earlier.
+
+The hub's machine checks:
+
+- The hub checks with its own environment. A daemon without the person's ssh
+  agent can show "sign-in was refused" where a check in a terminal succeeds.
+- A custom `ProxyCommand` now runs about once a minute.
+- The shared connection to a reachable machine stays open while the hub runs.
 
 Records written by an earlier version:
 

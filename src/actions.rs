@@ -193,6 +193,15 @@ struct UpdateMove {
 }
 
 #[derive(Deserialize)]
+struct MachineMove {
+    /// Empty: this computer, which no safe name can be.
+    name: String,
+    to: String,
+    #[serde(default)]
+    destination: String,
+}
+
+#[derive(Deserialize)]
 struct TeamChange {
     /// None: every project.
     project: Option<String>,
@@ -313,6 +322,31 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 known(paths, project)?;
             }
             json!({"waiting": crate::team::change(paths, project.as_deref(), roles)?})
+        }
+        "machine" => {
+            let MachineMove {
+                name,
+                to,
+                destination,
+            } = parse(body)?;
+            // The hub's next round starts at once. Without a hub, as through
+            // `api --do`, a running one covers it in its next round.
+            let soon = || crate::machines::WAKE.store(true, Ordering::Relaxed);
+            match to.as_str() {
+                "add" => {
+                    crate::machines::add(paths, &name, &destination)?;
+                    soon();
+                }
+                "remove" => crate::machines::remove(paths, &name)?,
+                "check" => {
+                    if !name.is_empty() {
+                        crate::machines::known(paths, &name)?;
+                    }
+                    soon();
+                }
+                _ => bail!("unknown machine action"),
+            }
+            json!({"name": name})
         }
         _ => return Ok(None),
     };

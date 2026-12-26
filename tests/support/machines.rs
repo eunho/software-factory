@@ -378,7 +378,9 @@ fn each_gap_has_its_command_and_unknown_is_not_a_gap() {
     for (tool, _) in TOOLS {
         probe.found.insert(tool.to_string(), format!("/bin/{tool}"));
     }
-    assert!(tools("h", &probe).iter().all(|tool| tool.fix.is_none()));
+    assert!(tools(Some("h"), &probe)
+        .iter()
+        .all(|tool| tool.fix.is_none()));
     for call in fake.calls() {
         assert!(call.ends_with(" sh -s"), "{call}");
         assert!(
@@ -403,7 +405,7 @@ fn a_sign_in_command_runs_the_tool_from_a_folder_with_a_plain_path() {
             "{MARK}tool codex {}/{folder}/codex\n{MARK}end\n",
             fake.root.display()
         );
-        let command = sign_in_fix("example", "codex", &parse(&report).unwrap());
+        let command = sign_in_fix(Some("example"), "codex", &parse(&report).unwrap());
         let output = Command::new("/bin/sh")
             .args(["-c", &command])
             .env("PATH", &path)
@@ -435,7 +437,7 @@ fn any_other_folder_gives_the_plain_command() {
     ] {
         let report = format!("{MARK}tool codex {path}\n{MARK}end\n");
         assert_eq!(
-            sign_in_fix("h", "codex", &parse(&report).unwrap()),
+            sign_in_fix(Some("h"), "codex", &parse(&report).unwrap()),
             "ssh -t h 'codex login --device-auth'",
             "{path:?}"
         );
@@ -465,7 +467,7 @@ fn a_folder_with_a_line_break_gives_the_plain_command() {
     // No tool of this computer is found, so none of them is run.
     assert_eq!(probe.found.keys().collect::<Vec<_>>(), ["codex"]);
     assert_eq!(
-        sign_in_fix("h", "codex", &probe),
+        sign_in_fix(Some("h"), "codex", &probe),
         "ssh -t h 'codex login --device-auth'"
     );
 }
@@ -482,7 +484,7 @@ fn every_package_manager_gives_a_command_with_its_own_package_names() {
                 .found
                 .insert(name.to_string(), format!("/usr/bin/{name}"));
         }
-        let tools = tools("h", &probe);
+        let tools = tools(Some("h"), &probe);
         tools.into_iter().find(|t| t.name == tool).unwrap().fix
     };
     let repo = "https://cli.github.com/packages/rpm/gh-cli.repo";
@@ -583,9 +585,9 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
     assert_eq!(tool("factory").version.as_deref(), Some("factory 9.9"));
     assert_eq!(tool("tmux").version.as_deref(), Some("tmux 9.9"));
     assert_eq!(tool("git").version.as_deref(), Some("git version 9"));
-    assert_eq!(tool("claude").signed_in, Some("yes"));
-    assert_eq!(tool("codex").signed_in, Some("no"));
-    assert_eq!(tool("gh").signed_in, Some("unknown"));
+    assert_eq!(tool("claude").signed_in.as_deref(), Some("yes"));
+    assert_eq!(tool("codex").signed_in.as_deref(), Some("no"));
+    assert_eq!(tool("gh").signed_in.as_deref(), Some("unknown"));
     let all = format!("{report:?}{}", serde_json::to_string(&report).unwrap());
     assert!(
         !all.contains("SECRET") && !all.contains("example.com"),
@@ -600,7 +602,7 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
         .tools
         .iter()
         .filter(|t| t.installed)
-        .map(|t| t.name)
+        .map(|t| t.name.as_str())
         .collect();
     assert_eq!(found, ["git", "gh"]);
 
@@ -614,4 +616,23 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
         assert_eq!(tmux.fix.as_deref(), Some(wanted.as_str()));
         fs::remove_file(program).unwrap();
     }
+}
+
+#[test]
+fn this_computer_gets_commands_without_ssh() {
+    for manager in [None, Some("brew"), Some("apk")] {
+        let probe = Probe {
+            manager: manager.map(str::to_string),
+            ..Probe::default()
+        };
+        for tool in tools(None, &probe) {
+            let fix = tool.fix.unwrap();
+            assert!(!fix.starts_with("ssh "), "{fix}");
+        }
+    }
+    let report = format!("{MARK}tool codex /o/codex\n{MARK}end\n");
+    assert_eq!(
+        sign_in_fix(None, "codex", &parse(&report).unwrap()),
+        "env PATH=\"/o:$PATH\" codex login --device-auth"
+    );
 }

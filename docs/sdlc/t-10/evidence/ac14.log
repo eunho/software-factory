@@ -1,0 +1,23 @@
+$ bash "$d/token.sh"
+GET authorized=false 401
+GET authorized=true 200
+nonlocal action 403
+
+set -e
+d=$(dirname "$0")
+args=()
+for dir in target/debug/build/*/*/out target/debug/deps; do args+=(-L "dependency=$dir"); done
+rustc --edition=2021 "$d/token.rs" --extern sdlc_factory=target/debug/libsdlc_factory.rlib "${args[@]}" -o "$d/token"
+"$d/token" "$d/home"
+
+use sdlc_factory::{hub,actions,state::FactoryPaths};
+fn main(){
+ let c=hub::HubContext{paths:FactoryPaths::with_home(std::env::args().nth(1).unwrap()),host:"0.0.0.0".into(),port:4790,token:Some("sample".into()),require_token:true};
+ for (a,want) in [(None,401),(Some("Bearer sample"),200)] {
+ let got=hub::respond("GET","/api/machines",a,&c).status;println!("GET authorized={} {got}",a.is_some());assert_eq!(got,want);
+ }
+ let k=actions::page_key(&c.paths).unwrap();
+ let caller=actions::Caller{key:Some(&k),content_type:Some("application/json"),..Default::default()};
+ let got=actions::respond("/api/do/machine",&caller,br#"{"to":"check","name":""}"#,&c).status;
+ println!("nonlocal action {got}");assert_eq!(got,403);
+}
