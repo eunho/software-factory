@@ -602,7 +602,13 @@ pub fn claim_item(
         }
         _ => None,
     };
-    claim_item_with(paths, instance, id, by, None, _ticket.is_some())
+    let claimed = claim_item_with(paths, instance, id, by, None, _ticket.is_some())?;
+    // A triage run starts here, unless this repeats the claim it holds.
+    if item.status != QueueStatus::Claimed && crate::checkout::starts_triage(&claimed) {
+        crate::checkout::before_triage(paths, instance, &claimed);
+        return get_item(paths, instance, id);
+    }
+    Ok(claimed)
 }
 
 /// Claim for a per-run session the dispatcher is about to start: the run

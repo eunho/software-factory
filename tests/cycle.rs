@@ -4109,3 +4109,75 @@ fn api_actions_do_what_the_page_does() {
     assert_eq!(records(&shell)["paused"], false);
     assert!(!shell.home().join("state/page.key").exists());
 }
+
+/// Merge a ticket branch into the remote's `main` from the seat's clone, and
+/// return the new head of `main`.
+fn merge_on_remote(cycle: &Cycle, path: &str, text: &str) -> String {
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(
+        &work,
+        &["checkout", "--quiet", "-B", "merged", "origin/main"],
+    );
+    write(&work, path, text);
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "ticket work"]);
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    git(
+        &work,
+        &["merge", "--quiet", "--no-ff", "-m", "merge", "merged"],
+    );
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    git(&work, &["rev-parse", "HEAD"])
+}
+
+const NOTE: &str = "## Checkout may be behind";
+const TRIAGE: &str = "intake-triage@demo";
+
+fn packet_of(cycle: &Cycle) -> String {
+    let item = cycle.open_item(TRIAGE);
+    fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap()
+}
+
+fn triage_ticket(tag: &str) -> Cycle {
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Secret title", "--repo", &repo]);
+    cycle
+}
+
+#[test]
+fn checkout_is_current_when_a_claimed_triage_run_starts() {
+    let cycle = triage_ticket("checkout-current");
+    // The remote advances after the item was queued.
+    let head = merge_on_remote(&cycle, "merged.txt", "merged\n");
+    claim(&cycle, TRIAGE);
+    let repo = cycle.repo();
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(
+        fs::read_to_string(repo.join("merged.txt")).unwrap(),
+        "merged\n"
+    );
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+#[test]
+fn checkout_without_an_origin_or_git_is_left_alone_without_a_note() {
+    let cycle = triage_ticket("checkout-no-origin");
+    let repo = cycle.repo();
+    let before = git(&repo, &["rev-parse", "HEAD"]);
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    git(&repo, &["remote", "remove", "origin"]);
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
+    assert!(!packet_of(&cycle).contains(NOTE));
+
+    let cycle = Cycle::new("checkout-no-git", json!({"commands": {"test": "true"}}));
+    let plain = cycle.root.join("plain");
+    write(&plain, "file.txt", "kept\n");
+    cycle.ok(None, &["add", "Plain", "--repo", plain.to_str().unwrap()]);
+    claim(&cycle, TRIAGE);
+    assert!(!packet_of(&cycle).contains(NOTE));
+    assert_eq!(fs::read_dir(&plain).unwrap().count(), 1);
+}
