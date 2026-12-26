@@ -1,10 +1,10 @@
 {
   "ticket": "t-12",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1-AC10",
-  "artifact": "docs/sdlc/t-12/build.md",
+  "status": "pass",
+  "next": "review",
+  "summary": "10 criteria passed, 242 repository tests passed, no findings",
+  "artifact": "docs/sdlc/t-12/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-26T18:49:22Z",
-    "heartbeat_at": "2026-12-26T18:49:22Z"
+    "heartbeat_at": "2026-12-26T18:52:11Z"
   },
   "findings": [],
   "questions": [],
