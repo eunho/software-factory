@@ -1,10 +1,10 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying 17ac03a under answers 5 and 6",
-  "artifact": "docs/sdlc/t-8/build.md",
+  "status": "pass",
+  "next": "review",
+  "summary": "17 criteria passed offline on 17ac03a under answers 5 and 6. No open findings.",
+  "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "id": "q-0081-r1",
     "agent": "codex",
     "started_at": "2026-12-26T06:08:13Z",
-    "heartbeat_at": "2026-12-26T06:08:13Z"
+    "heartbeat_at": "2026-12-26T06:10:43Z"
   },
   "findings": [
     {

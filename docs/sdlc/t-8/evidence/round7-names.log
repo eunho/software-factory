@@ -1,0 +1,67 @@
+env -i HOME="$HOME" PATH="$PATH" bash  /tmp/q81.RwA2dK/names
+set -ex
+export HOME=$(mktemp -d /tmp/q81.RwA2dK.XXXXXX)
+export FACTORY_HOME=$HOME FACTORY_SSH_BIN=$HOME/fake
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$HOME/calls"' >"$HOME/fake"
+chmod +x "$HOME/fake"
+for name in -bad Bad; do
+printf '{"machines":{"%s":{"destination":"example"}}}\n' "$name" > "$HOME/machines.json"
+cp "$HOME/machines.json" "$HOME/before"
+for verb in check remove; do
+rc=0
+target/debug/factory machine "$verb" "$name" || rc=$?
+echo exit=$rc
+diff "$HOME/before" "$HOME/machines.json" || echo changed
+done
+done
+if test -f "$HOME/calls"; then cat "$HOME/calls"; else echo no-calls; fi
+--- combined output ---
+++ mktemp -d /tmp/q81.RwA2dK.XXXXXX
++ export HOME=/tmp/q81.RwA2dK.SbbJFn
++ HOME=/tmp/q81.RwA2dK.SbbJFn
++ export FACTORY_HOME=/tmp/q81.RwA2dK.SbbJFn FACTORY_SSH_BIN=/tmp/q81.RwA2dK.SbbJFn/fake
++ FACTORY_HOME=/tmp/q81.RwA2dK.SbbJFn
++ FACTORY_SSH_BIN=/tmp/q81.RwA2dK.SbbJFn/fake
++ printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$HOME/calls"'
++ chmod +x /tmp/q81.RwA2dK.SbbJFn/fake
++ for name in -bad Bad
++ printf '{"machines":{"%s":{"destination":"example"}}}\n' -bad
++ cp /tmp/q81.RwA2dK.SbbJFn/machines.json /tmp/q81.RwA2dK.SbbJFn/before
++ for verb in check remove
++ rc=0
++ target/debug/factory machine check -bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in /tmp/q81.RwA2dK.SbbJFn/machines.json
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q81.RwA2dK.SbbJFn/before /tmp/q81.RwA2dK.SbbJFn/machines.json
++ for verb in check remove
++ rc=0
++ target/debug/factory machine remove -bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in /tmp/q81.RwA2dK.SbbJFn/machines.json
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q81.RwA2dK.SbbJFn/before /tmp/q81.RwA2dK.SbbJFn/machines.json
++ for name in -bad Bad
++ printf '{"machines":{"%s":{"destination":"example"}}}\n' Bad
++ cp /tmp/q81.RwA2dK.SbbJFn/machines.json /tmp/q81.RwA2dK.SbbJFn/before
++ for verb in check remove
++ rc=0
++ target/debug/factory machine check Bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in /tmp/q81.RwA2dK.SbbJFn/machines.json
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q81.RwA2dK.SbbJFn/before /tmp/q81.RwA2dK.SbbJFn/machines.json
++ for verb in check remove
++ rc=0
++ target/debug/factory machine remove Bad
+error: a machine name holds lower-case letters, digits, and inner dashes only; correct any other in /tmp/q81.RwA2dK.SbbJFn/machines.json
++ rc=1
++ echo exit=1
+exit=1
++ diff /tmp/q81.RwA2dK.SbbJFn/before /tmp/q81.RwA2dK.SbbJFn/machines.json
++ test -f /tmp/q81.RwA2dK.SbbJFn/calls
++ echo no-calls
+no-calls

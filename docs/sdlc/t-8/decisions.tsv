@@ -16,3 +16,4 @@ date	phase	decision	why	authority
 2026-12-26	review	Return r4 to Build and repeat Verify	The package command exited 127 with both tools installed outside the default PATH	AC8 and review.md
 2026-12-25	build	Put a tool's folder in a fix command only when its path is plain; close r3 and r4 as known limits and narrow AC8	Suggested commands are help for a usual setup	human (q-0078)
 2026-12-25	build	Read "letters" as ASCII letters and report a path with a line break as unknown	A narrower set only yields the plain command; a cut report line could name another folder	factory default
+2026-12-26	verify	Route to Review with r3 and r4 closed as known limits	All 17 criteria passed offline under revised AC8	Answers 5 and 6 and round 7 evidence
