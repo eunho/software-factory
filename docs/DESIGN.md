@@ -1338,6 +1338,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
 | `/api/agents` | each project's roles with harness, model, effort, and where each comes from; model names to suggest |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
+| `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
 The page has five places: Home, Needs you, Work (a board for all projects or
@@ -1689,6 +1690,23 @@ folder's path is made of ASCII letters, digits, `/`, `.`, `_`, `-`, `+`, or
 - A package install command names `sudo`, `doas`, and the package manager
   (except `brew`) without their folders, so one outside the far shell's `PATH`
   is not found.
+
+### On the dashboard
+
+`GET /api/machines` answers `{"machines": [{here, name, destination?,
+refused?, state, checked_at?, reached_at?, problem?, fix?, tools, old}],
+"error"?}`. This computer comes first (`here`, named by its host name), then the
+listed machines by name. It reads `machines.json` and the stored results and
+runs nothing. `state` is `online` (the latest check reached it), `offline`, or
+`unchecked`. `error` says that the list cannot be read, and only this computer
+is given. A refused entry has its reason and fix, and no destination.
+
+`$FACTORY_HOME/machine-checks.json` keeps each latest result:
+`{"here": ..., "machines": {"<name>": {id, checked_at, reachable, reached_at,
+problem, fix, tools, old}}}`. `id` is a hash of name and destination, so another
+destination under the same name shows none of the old results. A check that
+returns no tools keeps the earlier ones and marks them `old`; `reached_at` moves
+only when reached. A missing or damaged file is no results.
 
 ## 13. Invariants
 

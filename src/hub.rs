@@ -1071,6 +1071,7 @@ pub fn respond(
             Ok(view) => HttpResponse::json(200, &view),
             Err(error) => HttpResponse::json(500, &json!({"error": format!("{error:#}")})),
         },
+        "/api/machines" => HttpResponse::json(200, &json!(crate::machines::view(&context.paths))),
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),

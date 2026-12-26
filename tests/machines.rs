@@ -319,3 +319,83 @@ fn machine_unsafe_stored_names_are_refused_and_left_for_the_file() {
     }
     assert!(!calls.exists(), "{:?}", fs::read_to_string(&calls));
 }
+
+/// The id a stored result carries: what `util::hash_str` makes of the pair.
+fn result_id(name: &str, destination: &str) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{name}\n{destination}").hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+#[test]
+fn machine_api_answers_from_stored_results_alone() {
+    let sandbox = Sandbox::new("api");
+    let ssh = sandbox.root.join("ssh");
+    let calls = sandbox.root.join("calls");
+    let body = format!("#!/bin/sh\necho \"$*\" >>'{}'\n", calls.display());
+    write_program(&ssh, &body);
+    let view =
+        || -> Value { serde_json::from_str(&sandbox.ok(&["api", "/api/machines"])).unwrap() };
+
+    let empty = view();
+    assert_eq!(empty["machines"].as_array().unwrap().len(), 1, "{empty}");
+    assert_eq!(empty["machines"][0]["here"], true);
+    assert_eq!(empty["machines"][0]["state"], "unchecked");
+
+    sandbox.ok(&["machine", "add", "zed", "zed.example"]);
+    sandbox.ok(&["machine", "add", "abe", "me@abe.example"]);
+    let results = serde_json::json!({"machines": {
+        "abe": {"id": result_id("abe", "me@abe.example"), "checked_at": "2026-01-02T00:00:00Z",
+                "reachable": false, "reached_at": "2026-01-01T00:00:00Z",
+                "problem": "unreachable: gone", "old": true,
+                "tools": [{"name": "git", "installed": true, "version": "git 9"}]},
+        "zed": {"id": result_id("zed", "other.example"), "checked_at": "2026-01-02T00:00:00Z",
+                "reachable": true},
+    }});
+    let file = sandbox.home().join("machine-checks.json");
+    fs::write(&file, results.to_string()).unwrap();
+    let seen = view();
+    let abe = &seen["machines"][1];
+    assert_eq!(abe["name"], "abe");
+    assert_eq!(abe["destination"], "me@abe.example");
+    assert_eq!(abe["state"], "offline");
+    assert_eq!(abe["reached_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(abe["checked_at"], "2026-01-02T00:00:00Z");
+    assert_eq!(abe["problem"], "unreachable: gone");
+    assert_eq!(abe["tools"][0]["version"], "git 9");
+    assert_eq!(abe["old"], true);
+    // Stored for another destination: none of it shows.
+    assert_eq!(seen["machines"][2]["state"], "unchecked");
+    assert!(seen["machines"][2].get("checked_at").is_none(), "{seen}");
+    assert!(!sandbox.ok(&["api", "/api/board"]).contains("abe.example"));
+
+    fs::write(&file, "not json").unwrap();
+    assert_eq!(view()["machines"][1]["state"], "unchecked");
+
+    fs::write(
+        sandbox.list_file(),
+        r#"{"machines":{"bad":{"destination":"me:hunter2@host"}}}"#,
+    )
+    .unwrap();
+    let refused = view();
+    assert!(refused["machines"][1]["refused"].is_string(), "{refused}");
+    assert!(refused["machines"][1]["fix"].is_string(), "{refused}");
+    assert!(!refused.to_string().contains("hunter2"), "{refused}");
+
+    fs::write(sandbox.list_file(), "{\"x\": \"me:hunter2@host\"}").unwrap();
+    let broken = view();
+    assert_eq!(broken["machines"].as_array().unwrap().len(), 1, "{broken}");
+    assert!(broken["error"].as_str().unwrap().contains("machines.json"));
+    assert!(!broken.to_string().contains("hunter2"), "{broken}");
+    assert!(!calls.exists(), "{:?}", fs::read_to_string(&calls));
+}
+
+fn write_program(path: &std::path::Path, body: &str) {
+    fs::write(path, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}

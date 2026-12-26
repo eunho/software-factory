@@ -583,9 +583,9 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
     assert_eq!(tool("factory").version.as_deref(), Some("factory 9.9"));
     assert_eq!(tool("tmux").version.as_deref(), Some("tmux 9.9"));
     assert_eq!(tool("git").version.as_deref(), Some("git version 9"));
-    assert_eq!(tool("claude").signed_in, Some("yes"));
-    assert_eq!(tool("codex").signed_in, Some("no"));
-    assert_eq!(tool("gh").signed_in, Some("unknown"));
+    assert_eq!(tool("claude").signed_in.as_deref(), Some("yes"));
+    assert_eq!(tool("codex").signed_in.as_deref(), Some("no"));
+    assert_eq!(tool("gh").signed_in.as_deref(), Some("unknown"));
     let all = format!("{report:?}{}", serde_json::to_string(&report).unwrap());
     assert!(
         !all.contains("SECRET") && !all.contains("example.com"),
@@ -600,7 +600,7 @@ fn the_probe_finds_tools_and_keeps_what_sign_in_prints_on_the_machine() {
         .tools
         .iter()
         .filter(|t| t.installed)
-        .map(|t| t.name)
+        .map(|t| t.name.as_str())
         .collect();
     assert_eq!(found, ["git", "gh"]);
 

@@ -232,6 +232,144 @@ pub fn render_list(machines: &[Machine]) -> String {
         .collect()
 }
 
+/// What the hub's latest check of one machine left, kept over a restart.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Stored {
+    /// Of the name and destination checked: another destination under the
+    /// same name does not get these results.
+    #[serde(default)]
+    id: String,
+    checked_at: String,
+    reachable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reached_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fix: Option<String>,
+    /// The findings of the latest check that returned any.
+    #[serde(default)]
+    tools: Vec<Tool>,
+    /// The latest check returned none: `tools` are from an earlier one.
+    #[serde(default)]
+    old: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Results {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    here: Option<Stored>,
+    #[serde(default)]
+    machines: BTreeMap<String, Stored>,
+}
+
+fn results_file(paths: &FactoryPaths) -> PathBuf {
+    paths.home.join("machine-checks.json")
+}
+
+/// A missing or damaged file is no results: the next round writes it again.
+fn load_results(paths: &FactoryPaths) -> Results {
+    util::read_json(&results_file(paths)).unwrap_or_default()
+}
+
+fn result_id(name: &str, destination: &str) -> String {
+    util::hash_str(&format!("{name}\n{destination}"))
+}
+
+/// One machine as the dashboard shows it.
+#[derive(Debug, Serialize)]
+pub struct Seen {
+    pub here: bool,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    /// `online`, `offline`, or `unchecked`.
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reached_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+    pub tools: Vec<Tool>,
+    /// `tools` are from an earlier check than the latest.
+    pub old: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct View {
+    pub machines: Vec<Seen>,
+    /// Why the added machines cannot be listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+fn seen(name: String, stored: Option<Stored>) -> Seen {
+    let mut seen = Seen {
+        here: false,
+        name,
+        destination: None,
+        refused: None,
+        state: "unchecked",
+        checked_at: None,
+        reached_at: None,
+        problem: None,
+        fix: None,
+        tools: Vec::new(),
+        old: false,
+    };
+    if let Some(stored) = stored {
+        seen.state = if stored.reachable {
+            "online"
+        } else {
+            "offline"
+        };
+        seen.checked_at = Some(stored.checked_at);
+        seen.reached_at = stored.reached_at;
+        seen.problem = stored.problem;
+        seen.fix = stored.fix;
+        seen.old = stored.old && !stored.tools.is_empty();
+        seen.tools = stored.tools;
+    }
+    seen
+}
+
+/// This computer and every listed machine with their stored results. It runs
+/// nothing, so it answers at once.
+pub fn view(paths: &FactoryPaths) -> View {
+    let mut results = load_results(paths);
+    let mut here = seen(util::hostname(), results.here.take());
+    here.here = true;
+    let mut machines = vec![here];
+    let mut error = None;
+    match list(paths) {
+        Ok(listed) => machines.extend(listed.into_iter().map(|machine| {
+            let stored = machine.destination.as_deref().and_then(|destination| {
+                let id = result_id(&machine.name, destination);
+                results
+                    .machines
+                    .remove(&machine.name)
+                    .filter(|stored| stored.id == id)
+            });
+            let mut entry = seen(machine.name.clone(), stored);
+            if machine.refused.is_some() {
+                let (problem, fix) = refusal(paths, &machine);
+                entry.problem = Some(problem);
+                entry.fix = Some(fix);
+            }
+            entry.destination = machine.destination;
+            entry.refused = machine.refused;
+            entry
+        })),
+        Err(why) => error = Some(format!("{why:#}")),
+    }
+    View { machines, error }
+}
+
 /// The `ssh` program and the time one machine's check may take.
 struct Ssh {
     program: OsString,
@@ -493,14 +631,14 @@ fn parse(out: &str) -> Option<Probe> {
     None
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Tool {
-    pub name: &'static str,
+    pub name: String,
     pub installed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub signed_in: Option<&'static str>,
+    pub signed_in: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
 }
@@ -661,10 +799,10 @@ fn tools(destination: &str, probe: &Probe) -> Vec<Tool> {
                 None
             };
             Tool {
-                name,
+                name: name.to_string(),
                 installed,
                 version: probe.versions.get(name).cloned(),
-                signed_in,
+                signed_in: signed_in.map(str::to_string),
                 fix,
             }
         })
@@ -734,6 +872,21 @@ fn not_connected(report: &mut MachineReport, destination: &str, err: &str) {
     }
 }
 
+/// The problem and fix of a listed entry that breaks a rule.
+fn refusal(paths: &FactoryPaths, machine: &Machine) -> (String, String) {
+    let reason = machine.refused.as_deref().unwrap_or_default();
+    // `remove` takes only a safe name.
+    let fix = if util::is_safe_name(&machine.name) {
+        format!(
+            "run `factory machine remove {}`, then add it again",
+            machine.name
+        )
+    } else {
+        format!("correct its name in {}", list_file(paths).display())
+    };
+    (format!("refused: {reason}"), fix)
+}
+
 fn check_one(
     paths: &FactoryPaths,
     ssh: &Ssh,
@@ -752,22 +905,8 @@ fn check_one(
         tools: Vec::new(),
     };
     let Some(destination) = &machine.destination else {
-        let reason = machine.refused.as_deref().unwrap_or_default();
-        // `remove` takes only a safe name.
-        let fix = if util::is_safe_name(&machine.name) {
-            format!(
-                "run `factory machine remove {}`, then add it again",
-                machine.name
-            )
-        } else {
-            format!("correct its name in {}", list_file(paths).display())
-        };
-        failed(
-            &mut report,
-            "refused",
-            format!("refused: {reason}"),
-            Some(fix),
-        );
+        let (problem, fix) = refusal(paths, machine);
+        failed(&mut report, "refused", problem, Some(fix));
         return report;
     };
     let started = Instant::now();
@@ -840,7 +979,7 @@ fn check_one(
         report.ok = report
             .tools
             .iter()
-            .all(|tool| tool.installed && tool.signed_in != Some("no"));
+            .all(|tool| tool.installed && tool.signed_in.as_deref() != Some("no"));
         report.state = if report.ok { "ready" } else { "incomplete" };
     } else if status.code() == Some(255) {
         not_connected(&mut report, destination, &said.err);
@@ -925,7 +1064,7 @@ pub fn render_check(report: &CheckReport) -> String {
             text += &format!("  fix: {fix}\n");
         }
         for tool in &machine.tools {
-            let what = match (tool.installed, tool.signed_in, &tool.version) {
+            let what = match (tool.installed, &tool.signed_in, &tool.version) {
                 (false, ..) => "missing".to_string(),
                 (true, Some(signed_in), _) => format!("installed, signed in: {signed_in}"),
                 (true, None, Some(version)) if !version.is_empty() => version.clone(),
