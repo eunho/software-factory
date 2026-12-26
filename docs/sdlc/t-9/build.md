@@ -13,6 +13,9 @@ the checkout may be behind and which commit to read.
 4. `docs/DESIGN.md`: module map, "Checkout update", queue and dispatcher text,
    known limits.
 
+The rework for v1 and v2 added a `git read-tree` step and `setsid`, both
+described under Findings.
+
 Each slice's tests were run and failed before its code, except the hook and
 hanging-remote tests, which passed first time on the slice 1 update scope.
 
@@ -47,4 +50,32 @@ deadline) and credential or passphrase prompts.
 - `cargo run -- specs preview sdlc-factory` -> exit 0
 
 ## Findings
-None were open.
+
+### v1: a failed branch update left incoming changes staged
+Cause: `git merge --ff-only` writes the files and the index before it moves the
+ref, so a ref failure left them ahead of HEAD. Fix, in `src/checkout.rs`:
+- a held `HEAD.lock` or base ref lock now stops the update before the merge,
+  with its own reason in the note;
+- for a later failure (`fast_forward`), when HEAD stayed and the index holds the
+  target, `git read-tree -m -u <target> <old>` takes both back. It refuses to
+  discard anything changed since; it is not a reset.
+
+Tests: `checkout_with_a_held_ref_lock_is_left_alone` and
+`checkout_is_unchanged_when_the_branch_cannot_move_after_the_files` (an
+unwritable branch reflog, which the lock check does not see). Both failed before
+the fix, comparing HEAD, branch, index, and files.
+
+### v2: an inherited SSH command could prompt
+Cause: the update's git commands had their own process group but kept the
+caller's controlling terminal. Fix, in `src/branch.rs`: each now starts in a new
+session (`setsid`), which has no controlling terminal. The inherited command and
+its identity options are still used.
+
+Test: `checkout_update_leaves_an_inherited_ssh_command_no_terminal` (the SSH
+command's session differs from the caller's); it failed before the fix. Also
+checked with the verifier's `probe.py` under a pseudo-terminal, with the fake SSH
+command also trying to open `/dev/tty`: it could not.
+
+## Follow-ups
+- Git fetches outside the checkout update (the router's) still run an inherited
+  `GIT_SSH_COMMAND` with the caller's terminal. This predates T-9.

@@ -1,10 +1,10 @@
 {
   "ticket": "t-9",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "AC3, AC4f and AC9 failed. Two major findings in verify.md.",
-  "artifact": "docs/sdlc/t-9/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed v1 and v2 with regression tests. Gate lint and test pass.",
+  "artifact": "docs/sdlc/t-9/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T08:14:48Z",
-    "heartbeat_at": "2026-12-26T08:14:48Z"
+    "heartbeat_at": "2026-12-26T08:19:33Z"
   },
   "findings": [
     {
@@ -25,14 +25,14 @@
       "severity": "major",
       "title": "Failed branch update leaves incoming changes staged",
       "evidence": "docs/sdlc/t-9/evidence/merged.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v2",
       "severity": "major",
       "title": "Inherited SSH command permits interactive prompts",
       "evidence": "docs/sdlc/t-9/evidence/merged.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
