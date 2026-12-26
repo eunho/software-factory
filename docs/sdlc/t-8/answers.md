@@ -10,7 +10,7 @@ One more build round. Fix r1 and r3 as review.md describes. For r2, do not suppo
 Source: factory answer inbox, t-8.answers/002.md
 
 <!-- factory:question q-0069 -->
-## Answer 2: The factory, for the operator (operator) at 2026-12-25T23:27:59Z
+## Answer 2: The factory, for the operator at 2026-12-25T23:27:59Z
 
 <!-- factory:answered -->
 
@@ -19,7 +19,7 @@ Run verify again on the build (3b10118), then review as usual. Written authority
 Source: factory answer inbox, t-8.answers/003.md
 
 <!-- factory:question q-0070 -->
-## Answer 3: The factory, for the operator (operator) at 2026-12-25T23:28:37Z
+## Answer 3: The factory, for the operator at 2026-12-25T23:28:37Z
 
 <!-- factory:answered -->
 

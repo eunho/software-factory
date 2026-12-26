@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1-17 and r1-r3",
+  "status": "fail",
+  "next": "build",
+  "summary": "14 of 17 passed. AC8, AC11 and AC14 failed. Reopened r2 and r3, added v4.",
   "artifact": "docs/sdlc/t-8/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-26T05:15:42Z",
-    "heartbeat_at": "2026-12-26T05:15:42Z"
+    "heartbeat_at": "2026-12-26T05:18:19Z"
   },
   "findings": [
     {
@@ -52,16 +52,23 @@
     {
       "id": "r2",
       "severity": "major",
-      "title": "Jump host can prompt under separate SSH settings",
-      "evidence": "docs/sdlc/t-8/review.md (r2)",
-      "open": false
+      "title": "Large SSH settings hide ProxyJump before connection",
+      "evidence": "docs/sdlc/t-8/evidence/round4-jump.log",
+      "open": true
     },
     {
       "id": "r3",
       "severity": "major",
-      "title": "Sign-in fix drops the discovered tool directory",
-      "evidence": "docs/sdlc/t-8/review.md (r3)",
-      "open": false
+      "title": "Long tool paths lose the sign-in executable directory",
+      "evidence": "docs/sdlc/t-8/evidence/round4-login.log",
+      "open": true
+    },
+    {
+      "id": "v4",
+      "title": "Settings timeout leaves a shared connection open",
+      "severity": "major",
+      "open": true,
+      "evidence": "docs/sdlc/t-8/evidence/round4-timeout.log"
     }
   ],
   "questions": [],

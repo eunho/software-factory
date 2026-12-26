@@ -1,41 +1,37 @@
-# T-8 independent verification, round 3
+# T-8 independent verification, round 4
 
-Candidate `dc5b77751fcf610d15f1da995eda8aa3db2b8fae`. The packet records a green factory gate for this head. Verification used a separate detached ticket worktree. No product changes. Unrelated T-1 checkout differences were excluded.
+**Fail → Build.** Judged `5921b3bc8a06a5b0e81e0fe412b198b0c20c3c13` on the pushed ticket branch. The packet records a green gate. Answers 1, 2 and 4 require refusal of ProxyJump and accept the documented custom ProxyCommand limitation. Answer 4 settles answer 3. The T-1 diff against origin/main is empty.
 
-**Pass → Review.** All 17 criteria passed offline. Cargo reported 206 passes and zero failures.
+## Open findings
 
-## Findings
+- **r2 · major · ProxyJump can be missed in large settings output.** [Offline configuration comparison](evidence/round4-jump.log). The ordinary configuration was refused before connection. Adding 900 SendEnv entries moved the same `proxyjump relay` line to byte 91853 in successful system `ssh -G` output. The stand-in then received a connection request. No connection was made. At src/machines.rs:369 the reader keeps only 65536 bytes, and :800 checks that prefix as if complete. Scan the full settings stream within the deadline or refuse incomplete output before connecting. Include a late ProxyJump regression.
+- **r3 · major · Long discovered paths break sign-in commands.** [Shell replay](evidence/round4-login.log). The literal dollar sign works in a short folder. With a 349-character folder the same probe found Codex signed out, but the printed fix exited 127. Restoring the discovered directory ran the fixture successfully. At src/machines.rs:471 the path is shortened to 300 characters before :530–545 takes its parent. Preserve the full path for command construction and test the printed command with nested directories.
+- **v4 · major · Settings timeout leaves an existing shared connection behind.** [Two consecutive checks](evidence/round4-timeout.log). After a ready result, the next settings lookup timed out in 25.057 seconds. No close call followed and the simulated socket remained. The return at src/machines.rs:795 omits the bounded cleanup used at :827. Apply the same cleanup to both timeout paths and assert close plus socket removal after a stalled second lookup.
 
-No open findings. v3 confirmed closed. Named check and remove each rejected both stored keys with exit 1 and one error line. File bytes were identical after each operation and the recorder saw zero calls. The new suite case also covers a newline and check-all repair advice. v1 and v2 remain closed. The no-manager fixture received six commands and absent leading-dash names gave single-line errors.
+All 208 tests passed and preview validated. r1 stays closed. The PATH recorder received zero calls and the injected close assertion in `every_call_is_batch_strict_shared_and_ends_options_before_the_destination` passed. v1–v3 remain closed.
 
-## Evidence
+## Criterion evidence
 
-Each log includes the command, fixture and combined output. Local checkout and system temporary roots are abbreviated.
+Each link includes the commands and combined output. The suite log omits local PATH expansion and abbreviates private paths. The fixture scripts run from the repository root in a fresh temporary directory.
 
-- [S — baseline, suite, help and design](evidence/round3-suite.log). Built a git archive of `f9aa6da` in a fresh /tmp/q65 for the baseline. Ran `cargo test --locked --offline` and `cargo run --offline -- specs preview sdlc-factory` on the candidate.
-- [N — stored keys](evidence/round3-names.log). Replayed the prior failure with a call recorder and byte comparison.
-- [C — CLI and timing](evidence/round3-ac3-ac8-ac13.log). Ran the production timeout with two stalled stand-ins.
-- [P — login environment](evidence/round3-ac5-ac7-ac10-ac17.log) and [F — fallback folders](evidence/round3-ac8-ac9.log). Ran the transmitted shell probe with fixture tools. F substitutes isolated paths for the two absolute install folders.
-- [R — connection lifecycle and read error](evidence/round3-socket.log). Modeled a master with a file at the decoded socket path and tested unreadable storage.
-
-| Criterion | Verdict | Proof |
+| Criterion | Verdict | Observation |
 |---|---|---|
-| AC1 | pass | S baseline rejects machine with exit 2. C empty list succeeds. |
-| AC2 | pass | S sorted add/list/remove and mixed check JSON. P single named JSON result. |
-| AC3 | pass | N stored keys, C absent and stored keys, S duplicate, unknown, newline and JSON cases. |
-| AC4 | pass | S invalid destinations including hand edits and password redaction. C shows the option terminator on probe and close. |
-| AC5 | pass | S write refusals and list access. P check works under seat, run and explicit run flag. |
-| AC6 | pass | S eight concurrent adds and malformed file cases. R permission failure names the file and preserves contents. |
-| AC7 | pass | C all and named checks. P versions. S yes, no, unknown and absent tools. |
-| AC8 | pass | S package commands, quoted terminal login and no installs dispatched. C and F show fallback commands. |
-| AC9 | pass | P noisy login, user cargo and local folders. F finds both absolute folder fixtures. |
-| AC10 | pass | P private marker absent from reports and state. S auth output assertions. F shows remote redirection and the full probe. |
-| AC11 | pass | C batch, strict, bounded and forwarding options. F captures script stdin. S checks the argument list. |
-| AC12 | pass | S each_failure_to_connect_has_its_own_message distinguishes both key cases, denied login, sanitized reason and missing shell. |
-| AC13 | pass | C both delays time out alongside a complete ready report in 25.054 seconds. |
-| AC14 | pass | R created, reused, closed and empty directory after removal. S mode 0700. C both timeout close calls. |
-| AC15 | pass | S one note and sharing disabled on long paths. R and C space and percent paths. |
-| AC16 | pass | C empty and ready return success, incomplete and timed out return 1. S mixed result. |
-| AC17 | pass | S help lists machine, preview validates and DESIGN covers storage, commands, exits, agent restrictions, SSH options and stand-in. |
+| AC1 | pass | [Suite](evidence/round4-suite.log) baseline f9aa6da rejects machine. [CLI](evidence/round4-ac3-ac8-ac13.log) empty list succeeds. |
+| AC2 | pass | Suite list round trip and sorted JSON, mixed check JSON and named [probe](evidence/round4-ac5-ac7-ac10-ac17.log). |
+| AC3 | pass | [Stored names](evidence/round4-names.log) exit 1, identical bytes, zero calls. Suite checks one line, duplicates and unknown names. |
+| AC4 | pass | Suite rejects bad destinations and hand edits without disclosing passwords. CLI records option termination. |
+| AC5 | pass | Suite refuses writes. Probe succeeds with seat, run and explicit run flag. |
+| AC6 | pass | Suite concurrent writers and broken JSON. [Read error](evidence/round4-socket.log) names file and preserves data. |
+| AC7 | pass | CLI checks all and one. Probe shows versions. Suite exercises all sign-in states and absent tools. |
+| AC8 | fail | r3. Package and short-path cases pass, including [fallback commands](evidence/round4-ac8-ac9.log). |
+| AC9 | pass | Probe uses noisy login, cargo and local directories. Fallback substitutes isolated paths for both absolute directories. |
+| AC10 | pass | Probe marker absent in reports and state. Suite checks remote output. Fallback captures status redirection. |
+| AC11 | fail | r2. CLI shows strict batch options, disabled forwarding and time limits on direct calls. |
+| AC12 | pass | Suite each_failure_to_connect_has_its_own_message covers both key errors, denied login and sanitized reason. |
+| AC13 | pass | CLI returns two timeouts and a ready machine together in 25.064 seconds. Settings timeout also bounded. |
+| AC14 | fail | v4. [Socket fixture](evidence/round4-socket.log) records creation, reuse and removal. Suite checks mode 0700. CLI closes both stalled probes. |
+| AC15 | pass | Socket fixture uses spaces and percent. Suite verifies long-path fallback and single note. |
+| AC16 | pass | CLI empty and ready succeed, incomplete and timeout exit 1. Suite mixed report fails. |
+| AC17 | pass | Suite captures help, preview and DESIGN covering storage, agent restrictions, commands, exits, options and stand-in. |
 
-All SSH behavior was exercised offline. Live multiplexing, jump-host policy, actual account access and running the suggested installs were outside this proof. DESIGN documents that a ProxyJump subprocess uses its own settings.
+No live server, actual multiplexed connection, account login or installation was exercised. Only offline configuration expansion used the system SSH client.
