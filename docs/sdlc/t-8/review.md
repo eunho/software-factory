@@ -1,29 +1,25 @@
-# T-8 independent review · q-0082-r1
+# T-8 independent review · q-0085-r1
 
-**Fail → Build, then Verify again.** Reviewed pushed head `84dc1d626bcd759f7604d6d6652405ad2e94daa6` against `origin/main` at `d4db31e`. Verify covers this code. The diff from its candidate `17ac03a` through the routed head is empty outside this ticket's artifacts.
+**Pass. Route to Ship.** No open findings. Reviewed pushed head `462182af0c7d8e7f6956fa7208b14dccc19a940b` against base `d4db31e`. Verify round 8 covers the same code and tests. `git diff --exit-code ee8a25d 462182a -- ':!docs/sdlc/t-8'` exited 0.
 
-## r5 · major · The newline test can run host sign-in tools
+## r5 closed
 
-**Open: true.** At `tests/support/machines.rs:432-444`, the new test clears the environment but puts the fixture folder and both system binary directories on PATH. Only codex is stubbed. The test runs the entire probe. At `src/machines.rs:389-398,403-425,437-444`, that probe finds programs on PATH and runs their version or sign-in commands. A normal system install of gh in /usr/bin therefore gets real auth calls during cargo test. This violates the offline test isolation required by `plan.md:9-10,95`. The test only checks the suggested command and can pass despite the extra calls. Answer 5 accepts limits on suggestions. This finding concerns what runs during tests.
+Since the previous review, only `tests/support/machines.rs` changed outside the ticket artifacts. Lines 84–98 build a directory containing only sh, cat, uname, head and grep. Lines 448–470 clear the environment, set a temporary HOME and restrict PATH to the newline fixture and that directory. The test now requires exactly codex in the discovered tools and retains the plain sign-in command assertion.
 
-Offline reproduction with the built binary:
+The [round 8 control](evidence/round8-isolation.log) recorded both gh calls when a simulated system directory was available. The corrected fixture produced only the codex record and no calls to gh. This addresses the cause of r5.
 
-1. In a temporary home, use FACTORY_SSH_BIN to return success for -G and capture stdin for the probe. Add a fixture destination and run machine check. Replace only the captured script's PATH assignment with `PATH="$PATH":/nonexistent` to match the test's probe argument.
-2. Create the test's executable codex fixture in a directory containing a newline. Run the script via /bin/sh -c with a cleared environment, SHELL=/nonexistent and PATH set to that directory followed by /usr/bin:/bin. Output included `@factory@ tool git /usr/bin/git` and `@factory@ version git git version 2.54.0 (Apple Git-157)`.
-3. Insert a temporary directory simulating a system tools directory before /usr/bin. Put a gh recorder there that logs its arguments and prints `gh auth status`. It recorded `auth status --help` followed by `auth status`. The report said `@factory@ auth gh yes`. No live gh account or network request was used in this reproduction.
+## Five axes
 
-Reuse the isolated utility directory at `tests/support/machines.rs:512-521` with only sh, cat, uname, head and grep. Give the newline fixture a temporary HOME and restrict PATH to its folder and that utility directory. Keep the plain-command assertion and verify the probe finds only the intended fixture among the six tools.
+- **Correctness passes.** List mutations lock the read and write together. Named operations check safety before lookup. Parallel checks share one time budget per machine across settings and probe, with bounded cleanup on both timeout paths (`src/machines.rs:786–835`). The [timeout replay](evidence/round8-timeout.log) confirms closure after stalled settings. v1–v4 stay closed.
+- **Scope passes.** The seven changed paths outside T-8 cover README, DESIGN, CLI, module registration, machines and two test files. No dependency, gate or other ticket changes. Answers 1 and 5 govern jump refusal and revised AC8.
+- **Security passes.** All calls use common strict batch options and terminate option parsing. Settings are read in full before connecting. The [jump replay](evidence/round8-jump.log) covers a late ProxyJump beyond 64 KiB. Sign-in output is discarded remotely at `src/machines.rs:423`. r2 stays closed.
+- **Tests pass.** The public CLI tests check refusal, persistence, concurrent writers, JSON and exit codes. The module tests exercise the probe and inject a stand-in for shared connection cleanup (r1). The r5 assertion adds coverage without dropping the original command check.
+- **Simplicity passes.** Both probe fixtures reuse the same utility directory helper. The production folder predicate implements the operator's ASCII rule without byte reconstruction.
 
-## Axes
+## Residual limits
 
-- **Correctness passes.** Mutations lock the list, stored destinations are checked before use, and settings and probe timeouts both close the shared connection. v1–v4 remain closed. The updated folder rule and fallback match revised AC8. r3 and r4 remain closed as accepted limits under answers 5–6.
-- **Scope passes.** Changes outside T-8 are confined to README, DESIGN, CLI dispatch, module registration, machines and its two test files. No dependency, gate or other ticket edits.
-- **Security.** Product checks pass within the documented boundary. Strict batch options and option termination apply across calls. Sign-in output is discarded remotely. r2 remains closed based on the full settings read and round7-jump.log at offsets 4560 and 91860. Custom ProxyCommand remains outside that guarantee. Test isolation fails on r5.
-- **Tests fail** on r5. r1 remains closed for SSH cleanup by injected client and close assertion. The SSH recorder cannot detect local calls to unrelated programs.
-- **Simplicity passes.** The ASCII folder predicate replaces byte reconstruction. The existing isolated utility setup can address r5 locally.
+r3 and r4 remain closed as accepted limits under answers 5 and 6. Unusual tool folders and package helpers outside PATH can require manual command adjustment. A custom ProxyCommand can start programs outside the client's policy. Offline checks do not establish live SSH behavior, actual socket reuse, account access or successful installation.
 
-## Evidence and limits
+## Fresh checks
 
-Round 7 covers all 17 criteria offline, including the revised folder cases and both timeout paths. No live SSH server, actual multiplexing, credentials or installations were tested in this review.
-
-Fresh `cargo test --locked --offline` passed 211 tests (122 library, 12 CLI, 68 cycle, 9 machine), zero failures. The ssh recorder first on PATH received no calls. `cargo run --offline -- specs preview sdlc-factory` printed `Validation: ok`.
+`cargo test --offline --locked` passed 211 tests (122 library, 12 CLI, 68 cycle, 9 machine), zero failures or ignored tests. The newline fixture passed and the unexpected SSH recorder first on PATH received no calls. `cargo run --offline -- specs preview sdlc-factory` printed `Validation: ok`.

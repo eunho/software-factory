@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing 462182a and r5 isolation",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes passed. Confirmed r5 closure. 211 offline tests passed, no open findings.",
   "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0085-r1",
     "agent": "codex",
     "started_at": "2026-12-26T06:23:23Z",
-    "heartbeat_at": "2026-12-26T06:23:23Z"
+    "heartbeat_at": "2026-12-26T06:25:39Z"
   },
   "findings": [
     {
