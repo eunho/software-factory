@@ -1,10 +1,10 @@
 {
   "ticket": "t-11",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review in progress",
-  "artifact": "docs/sdlc/t-11/verify.md",
+  "status": "pass",
+  "next": "ship",
+  "summary": "5 axes reviewed, 236 tests passed, 2 minor findings",
+  "artifact": "docs/sdlc/t-11/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,9 +18,24 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-26T18:37:21Z",
-    "heartbeat_at": "2026-12-26T18:37:21Z"
+    "heartbeat_at": "2026-12-26T18:41:52Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Missing external kill leaves descendants running",
+      "evidence": "docs/sdlc/t-11/review.md at r1",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Test cleanup signals stale PIDs",
+      "evidence": "docs/sdlc/t-11/review.md at r2",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
