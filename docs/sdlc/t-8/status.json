@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing e9ab5c5",
+  "status": "fail",
+  "next": "build",
+  "summary": "One major finding r4. Repair AC8 and repeat Verify.",
   "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0077-r1",
     "agent": "codex",
     "started_at": "2026-12-26T05:45:43Z",
-    "heartbeat_at": "2026-12-26T05:45:43Z"
+    "heartbeat_at": "2026-12-26T05:48:14Z"
   },
   "findings": [
     {
@@ -68,6 +68,13 @@
       "severity": "major",
       "open": false,
       "evidence": "docs/sdlc/t-8/evidence/round4-timeout.log"
+    },
+    {
+      "id": "r4",
+      "severity": "major",
+      "title": "Package install commands lose the discovered executable paths",
+      "evidence": "docs/sdlc/t-8/review.md (r4)",
+      "open": true
     }
   ],
   "questions": [],

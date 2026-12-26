@@ -1,41 +1,29 @@
-# T-8 independent review
+# T-8 independent review, q-0077-r1
 
-**Fail → Build, then Verify again.** Reviewed pushed head `25e590ffcec2cfd9258141943b5090859c2af3cf` against `f9aa6da`. The diff from Verify's candidate `dc5b777` is confined to this ticket's artifacts. Build used Claude and this review used Codex. The checks for v1–v3 still cover their fixes.
+**Fail → Build, then Verify again.** Reviewed pushed head `e9ab5c5daa79682c1a653cab321a1f3cbe5e2cf5` against `origin/main` at `3ef9bb4` under answers 1–4. Verify's candidate `cd89328` differs only in this ticket's artifacts.
 
-## Findings
+## r4 · major · Package install commands lose the discovered executable paths
 
-### r1 · major · The test calls the system SSH client during cleanup
+Open: true. AC8 fails. At `src/machines.rs:602-608,613-648`, the non-brew branches use the names of the privilege helper and package manager and pass no program path to `remote`. The probe can find both in folders unavailable to the non-login shell that runs the fix. This also contradicts the PATH guarantee in DESIGN's Machines section. The existing test at `tests/support/machines.rs:665-671` puts doas and apk under the fake user's .local/bin and explicitly expects a command that drops that directory.
 
-Open: true. Tests fail the ticket's stand-in requirement. In `tests/support/machines.rs:101-129`, both checks inject the fake client. The final remove instead reaches `Ssh::from_env()` at `src/machines.rs:205-206`. The test environment clears inherited factory overrides. Close ignores failure, so this escapes the assertions.
+I reproduced this offline through the binary.
 
-I put an executable named `ssh` first on PATH that logged its arguments and exited 1. Running `cargo test --offline --lib every_call_is_batch_strict_shared` gave 1 passed and the PATH recorder received one call ending in `-O exit -- good`. An ordinary run can invoke the host client and process personal SSH configuration. This does not establish a network connection occurred. Move the close assertion to the binary fixture with its explicit stand-in, or inject the same client through remove. Require the fake to record the matching close and the PATH recorder to stay empty.
+1. Give the SSH stand-in a successful empty settings response. Run the received script under `env -i` with a temporary HOME, SHELL=/nonexistent and a PATH containing only sh, cat, grep, head, uname and od. Omit the three host-wide fallback directories from the received PATH line for isolation. Put executable fixtures named doas and apk in the fake ~/.local/bin. Leave tmux absent.
+2. Run `factory machine check --json`. The tmux fix is `ssh -t example 'doas apk add tmux'`. The same command results with a canned report containing the two absolute tool paths, pm apk and end.
+3. Pass the command through a local ssh stand-in running its third argument with /bin/sh and the original minimal PATH. Result **127**, `doas: command not found`. Invoking the fixture helper and manager by their discovered absolute paths returned 0 and printed `helper` then `fixture add tmux`. No privileged operation ran.
 
-### r2 · major · A jump host can still ask for input
+Preserve both discovered locations with shell-safe quoting, including the manager passed through the helper, which can reset PATH. Exercise the printed command with harmless fixtures in separate directories outside the default PATH and assert the intended helper and manager run with the right arguments.
 
-Open: true. AC11 and the no-prompt invariant apply to the connection. `src/machines.rs:284-309` sets options on the destination client. The exception at `docs/DESIGN.md:1620-1622` leaves the relay governed by separate settings. In an isolated config, set ProxyJump relay for example and set BatchMode no and StrictHostKeyChecking ask for relay. Offline `ssh -G -vv -F <config>` with the check options and `-- example 'sh -s'` showed:
+## Axes
 
-```
-Setting implicit ProxyCommand from ProxyJump: ssh -F <config> -vv -W '[%h]:%p' relay
-batchmode yes
-stricthostkeychecking true
-```
+- **Correctness fails** on r4. List mutations share the file lock, named operations validate before lookup, and both settings and probe timeouts invoke cleanup. v1–v4 remain closed for their original reproductions.
+- **Scope passes.** Outside this ticket the diff contains only README, DESIGN, the CLI and module registration, the machine implementation and its two test files. No T-1, dependency or gate changes.
+- **Security passes within the authorized scope.** The same SSH options and destination apply to settings and probe. r2 stays closed. The late jump test and round6-jump.log cover ProxyJump beyond 64 KiB. Custom ProxyCommand remains the documented exception in answer 1. Sign-in output is discarded remotely.
+- **Tests fail** on the expectation in r4. r1 stays closed. The removal test now injects the client and observes its close. r3 stays closed. Executable fixtures cover literal shell characters, long and nonprinting paths, and a look-alike executable for sign-in commands.
+- **Simplicity passes.** The CLI delegates storage, checks and formatting to the module. The existing path handling provides a place to address r4 without a second probe.
 
-`ssh -G -F <config> -W example:22 relay` gave `batchmode no` and `stricthostkeychecking ask`. A relay may prompt before reaching the target. The outer timeout cannot guarantee unattended authentication. Enforce batch and strict policy for each jump while preserving aliases and ports, or refuse a route whose policy cannot be enforced before connecting. Cover the relay separately with offline fixtures.
+## Validation and residual risk
 
-### r3 · major · A printed sign-in fix loses the executable's location
+The round 6 evidence addresses all 17 criteria on unchanged product code. Its package tests missed r4. No live SSH server, real multiplexing, account login or package installation was tested in this review.
 
-Open: true. AC8 fails at `src/machines.rs:528-537,630-636`. A discovered directory containing a literal dollar sign is discarded. The expectation at `tests/support/machines.rs:263-267` explicitly accepts the resulting bare command.
-
-A stand-in reported an installed Codex under a temporary `tools$local/codex` with auth no. JSON returned `ssh -t example 'codex login --device-auth'`. Passing this through a fake ssh that runs its third argument with POSIX sh and a minimal non-login PATH gave exit 127, `codex: command not found`. Adding the discovered folder to PATH returned 0 and printed the fixture marker. Quote the directory as literal shell data when composing the remote PATH, then quote the whole command for the local shell. Test execution against a harmless fixture outside the default PATH.
-
-## Axes and limits
-
-- **Correctness fails** on r3. The named and all-machine paths validate stored entries and preserve sorted reports. Nonblank run markers follow the existing agent predicate. An empty run string is treated as absent, consistent with api actions.
-- **Scope passes.** The changes cover the command, module, tests and documentation. No dependency, hub, gate or unrelated tracked change appears in the branch diff.
-- **Security fails** on r2. Direct calls terminate options and disable forwarding. The probe discards status output remotely.
-- **Tests fail** on r1. Recorded argv, simulated reuse and shell syntax alone missed the three failures.
-- **Simplicity passes.** Shared destination checks, command construction and report rendering keep the CLI thin.
-
-All targeted reproductions used stand-ins or offline config expansion. No live relay, real account, install or persistent SSH session was exercised deliberately. The initial suite ran before the cleanup issue was isolated. Unrelated T-1 checkout differences are excluded.
-
-Fresh `cargo test --offline --locked` reported 206 passed (117 library, 12 CLI, 68 cycle, 9 machines), zero failed. `cargo run --offline -- specs preview sdlc-factory` printed `Validation: ok`.
+Fresh `cargo test --locked --offline` passed 211 tests (122 library, 12 CLI, 68 cycle, 9 machines), zero failures. A recording ssh first on PATH received no calls. `cargo run --offline -- specs preview sdlc-factory` printed `Validation: ok`.
