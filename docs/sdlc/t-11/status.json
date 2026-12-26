@@ -1,23 +1,24 @@
 {
   "ticket": "t-11",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "8 criteria passed, 236 tests passed, 0 findings",
+  "summary": "Review in progress",
   "artifact": "docs/sdlc/t-11/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0128-r1",
+    "id": "q-0129-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-26T18:32:33Z",
-    "heartbeat_at": "2026-12-26T18:36:42Z"
+    "started_at": "2026-12-26T18:37:21Z",
+    "heartbeat_at": "2026-12-26T18:37:21Z"
   },
   "findings": [],
   "questions": [],
