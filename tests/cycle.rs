@@ -4985,3 +4985,65 @@ fn a_status_the_router_set_aside_does_not_hold_a_triage_run() {
     let (_, id, run) = cycle.claim(seat);
     cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
 }
+
+/// The router sets these texts aside when they were on the branch already; a
+/// run that pushes one itself has made a result, which is checked.
+#[test]
+fn a_fresh_triage_result_is_checked_where_the_router_would_set_it_aside() {
+    // An approved proposal, which no delivery phase has run on yet, and a
+    // result that asks a person once triage has made the ticket ready.
+    for (name, adder, bad, field, allowed) in [
+        (
+            "fresh-proposal",
+            Some("delivery-build@demo"),
+            result("triage", "pass", "ship"),
+            "`next`",
+            "allowed: `define`, `human`.",
+        ),
+        (
+            "fresh-asked",
+            None,
+            result("triage", "unknown", "human"),
+            "`status`",
+            "allowed: `pass`, `fail`, `blocked`.",
+        ),
+    ] {
+        let cycle = Cycle::new(name, json!({"commands": {"test": "true"}}));
+        let repo = cycle.repo().display().to_string();
+        cycle.ok(adder, &["add", "Export", "--repo", &repo]);
+        if adder.is_some() {
+            let approve = json!({"project": "demo", "ticket": "T-1", "to": "approve"});
+            let (code, answer) = cycle.act(None, "ticket", &approve);
+            assert_eq!(code, 0, "{answer}");
+            cycle.tick();
+        }
+        let seat = "intake-triage@demo";
+        let (_, id, run) = cycle.claim(seat);
+        cycle.ok(
+            Some(seat),
+            &["--run", &run, "ticket", "state", "T-1", "ready-for-agent"],
+        );
+        cycle.push_ticket(seat, |work| status(work, bad));
+        // The router may look while the run is still open.
+        cycle.tick();
+        let before = cycle.records();
+
+        let said = cycle.refused(seat, &id, &run);
+
+        assert!(said.contains(field), "{name}: {said}");
+        assert!(said.contains(allowed), "{name}: {said}");
+        assert!(
+            cycle.records() == before,
+            "{name}: a refusal wrote something"
+        );
+        cycle.ok(Some(seat), &["heartbeat", "--run", &run]);
+        cycle.push_ticket(seat, |work| {
+            status(work, result("triage", "pass", "define"));
+        });
+        cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+        assert_eq!(cycle.item_status(&id), "done", "{name}");
+        cycle.tick();
+        assert_eq!(cycle.open_item("delivery-define@demo")["phase"], "define");
+        assert_eq!(human_items(&cycle), 0, "{name}");
+    }
+}

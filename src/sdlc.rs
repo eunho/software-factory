@@ -317,6 +317,23 @@ fn read_status_kept(
     }
 }
 
+/// Whether the status `raw` of `file` at `head` was already there at `start`
+/// and has not been written since (the same words can be written anew): a run
+/// that started there did not write it.
+fn held_at_start(
+    repo: &Path,
+    file: &str,
+    (raw, head): (&str, Option<&str>),
+    start: Option<&str>,
+) -> bool {
+    start.is_some_and(|start| {
+        branch::show_at(repo, start, file).as_deref() == Some(raw)
+            && head
+                .and_then(|head| branch::last_change(repo, head, file))
+                .is_none_or(|change| branch::ancestry(repo, &change, start) != Ok(false))
+    })
+}
+
 /// Hold `answers_consumed` to what the run that wrote it can have read: never
 /// more than its packet delivered (a reply that arrived while it worked is
 /// unread, whatever it writes), and never less than was settled before it.
@@ -351,15 +368,8 @@ fn settle_acknowledged(
         .iter()
         .filter(|run| run.outcome.as_deref() != Some("launch-failed"))
         .filter(|run| {
-            // Not its writer: this text was there when it started, and the
-            // file has not changed since (the same words can be written anew).
             let repo = Path::new(&ticket.repo);
-            !run.start_sha.as_deref().is_some_and(|start| {
-                branch::show_at(repo, start, &file).as_deref() == Some(raw)
-                    && head
-                        .and_then(|head| branch::last_change(repo, head, &file))
-                        .is_none_or(|change| branch::ancestry(repo, &change, start) != Ok(false))
-            })
+            !held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
         })
         .map(|run| run.answers_seen)
         .max();
@@ -846,11 +856,27 @@ pub(crate) fn completion_refusal(
     }
     let config = ticket_config(&ticket).ok()?;
     let repo = Path::new(&ticket.repo);
-    let raw = read_ticket_status(repo, &config.artifact_dir, &ticket.id, true).raw?;
+    let pushed = read_ticket_status(repo, &config.artifact_dir, &ticket.id, true);
+    let raw = pushed.raw?;
     let status: Status = serde_json::from_str(&raw).ok()?;
-    // Nor one that was set aside: it is not this run's result.
+    // Nor one the router sets aside that was there before this run: it is not
+    // this run's result. One the run wrote is, even where the router, which
+    // cannot tell who wrote it, would set it aside too.
     if void_status(paths, instance, &ticket, Some(&raw), Some(&status)).is_some() {
-        return None;
+        let file = format!(
+            "{}/{}/status.json",
+            config.artifact_dir.trim_matches('/'),
+            ticket.id
+        );
+        let start = item
+            .run
+            .as_deref()
+            .and_then(|run| crate::runs::load(paths, instance, run).ok())
+            .and_then(|run| run.start_sha);
+        let at = (raw.as_str(), pushed.head.as_deref());
+        if held_at_start(repo, &file, at, start.as_deref()) {
+            return None;
+        }
     }
     let value = normalized(&status.status);
     if normalized(&status.phase) != phase

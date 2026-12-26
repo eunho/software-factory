@@ -686,9 +686,10 @@ Rules:
   the item and run stay as they are and the agent corrects, pushes, and
   completes again. Custody errors come first. It stays out of the way when the
   status cannot be read, is absent, does not parse, names another phase or
-  ticket, says `running` or `blocked`, was set aside by the router, or the
-  ticket is closed or not approved; for a person, the factory, any other item,
-  and `fail`, `block`, and `handoff`. The router keeps its own check.
+  ticket, says `running` or `blocked`, was set aside by the router and was
+  already there when the run started (a result the run wrote is checked), or
+  the ticket is closed or not approved; for a person, the factory, any other
+  item, and `fail`, `block`, and `handoff`. The router keeps its own check.
 - `block` records reason and blocker without closing the item; it ends the
   run (`blocked`), and a resume is a new run.
 - `unblock` (the watchdog) queues a blocked item again, for its seat or for a
