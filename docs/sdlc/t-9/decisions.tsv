@@ -4,3 +4,6 @@ date	phase	decision	why	authority
 2026-12-25	define	repository hooks do not run during the update	unattended update must not run code that can hang	factory default
 2026-12-25	define	no remote means no note; level but dirty means no note	nothing to be behind	factory default
 2026-12-25	define	update adds at most 60 seconds to a triage start	ticket asks for a bound	factory default
+2026-12-25	plan	update runs at claim and at per-run launch	these are the only two ways a run starts	factory default
+2026-12-25	plan	note is decided from the final checkout state	covers failures and concurrent updates alike	factory default
+2026-12-25	plan	a fast-forward killed mid-write is a known limit	needs an unusual setup; restoring would break AC3	factory default

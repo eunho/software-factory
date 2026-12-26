@@ -1,10 +1,10 @@
 {
   "ticket": "t-9",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Planning",
-  "artifact": "docs/sdlc/t-9/spec.md",
+  "status": "pass",
+  "next": "build",
+  "summary": "Plan ready: 4 slices covering AC1-AC14",
+  "artifact": "docs/sdlc/t-9/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -15,7 +15,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T07:52:12Z",
-    "heartbeat_at": "2026-12-26T07:52:12Z"
+    "heartbeat_at": "2026-12-26T07:53:49Z"
   },
   "findings": [],
   "questions": [],
