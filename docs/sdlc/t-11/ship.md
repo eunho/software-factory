@@ -1,17 +1,17 @@
 # T-11 ship
 
-**Approved, merging.** `gates.merge` is `human` on the base branch; a person approved the merge (`answers.md`).
+**Merged.** `gates.merge` is `human` on the base branch; a person approved the merge (`answers.md`).
 
 Pull request: https://github.com/eunho/software-factory/pull/16
 
 ## Checks
 - The branch is level with `origin/main` (`69d8d1d`); no sync merge was needed.
-- `factory ship-check T-11` on `a4c1434`: cleared.
+- `factory ship-check T-11` on `4cbe815`: cleared.
 - Verify and review: pass (Codex; build was Claude). No open blocker or major finding.
 - No bundled skill, spec, or CLI help changed, so the specs preview was not run.
 
 ## Merge
-Approved. Merge exactly the commit a fresh `factory ship-check T-11` clears.
+Merged the cleared commit `4cbe815` as `8960273` on `main`.
 
 ## Rollback
 Revert the merge commit. No stored data changes.
