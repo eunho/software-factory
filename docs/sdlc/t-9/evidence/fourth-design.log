@@ -1,0 +1,58 @@
+$ tmux -V; sed -n '868,870p;893,937p;1805,1812p' docs/DESIGN.md
+tmux 3.8a
+The main checkout normally stays on the base branch, so its working tree alone
+never sees a phase finish. It moves only before a triage run (see Checkout
+update), and nothing that routes or judges reads its files. The read also returns the commit it read at
+### Checkout update
+
+Triage reads the code in the project's checkout, so each start of a triage run
+first brings it up to the remote base commit (`checkout::before_triage`). A
+start is a claim of a triage ticket item that was queued or blocked
+(`factory queue claim`), or the dispatcher's launch of one, before it reserves
+the item. A repeated claim of an item already held, and every other phase,
+leaves the checkout alone. So do ticket worktrees.
+
+The base is the ticket's base branch. The update fetches it and runs
+`git merge --ff-only --no-overwrite-ignore`, and nothing else changes the
+checkout. It is not moved when it is on another branch or detached, has staged
+or unstaged changes to tracked files, has commits the remote base does not
+have, has a merge, rebase, cherry-pick, or revert in progress, when the
+fast-forward would overwrite an untracked or ignored file, or when git fails.
+A held lock on `HEAD` or the base branch is checked before the merge, because
+git finds it only after writing the files.
+
+git writes the files, then the index, then the branch, and a failing filter, a
+file that cannot be written, or the time limit can stop it between them. The
+factory repairs nothing: it keeps no record of the files, puts nothing back,
+and deletes nothing. A failed update can leave changed, missing, or untracked
+files, or staged changes, that a person must tidy. Triage still runs, with the
+note that names the commit to read, and later updates skip a checkout with
+uncommitted changes to tracked files.
+
+With no `origin`, or a directory that is not a git repository, nothing
+happens.
+
+Unless the checkout is then on the base branch at the freshly fetched commit,
+the triage packet ends with a `## Checkout may be behind` section: a fixed
+reason, `origin/<base>`, and the commit to read with
+`git show <commit>:<path>`. When the remote cannot be read or the base cannot
+be resolved, the commit is the last fetched one, marked as possibly stale, or
+the section says none is known. It holds no git output and no issue text. Each
+start replaces the section. An item whose task is only the ticket file gets
+`packets/<id>-triage.md` naming that file; the ticket file is never written.
+`factory queue claim` prints `packet: <path>` when there is a note.
+
+The update never fails, blocks, or counts against a triage run. It takes at
+most 60 seconds: every git command in it has a time limit, asks nothing, and
+runs no repository hook. Each runs in a session with no controlling terminal,
+so an inherited `GIT_SSH_COMMAND` is still used but cannot ask a host key or
+passphrase question. One update runs at a time per instance.
+
+- Submodule working trees are not updated; the checkout may then show them as
+  changed, and later updates are skipped with a note until someone updates
+  them.
+- A failed or stopped fast-forward is not undone. It can leave files that a
+  person must tidy.
+- The repository's smudge filters run during the fast-forward, as for any
+  checkout.
+- A second triage start may fast-forward while an earlier triage run reads.

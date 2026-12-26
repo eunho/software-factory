@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking AC1 through AC14 under answers 1 and 2",
+  "status": "pass",
+  "next": "review",
+  "summary": "228 tests passed. Prior findings closed under answers 1 and 2. One minor fallback limit v5.",
   "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0101-r1",
     "agent": "codex",
     "started_at": "2026-12-26T08:58:59Z",
-    "heartbeat_at": "2026-12-26T08:58:59Z"
+    "heartbeat_at": "2026-12-26T09:02:05Z"
   },
   "findings": [
     {
@@ -46,6 +46,13 @@
       "title": "Rollback deletes an independently created untracked file matching an incoming prefix",
       "evidence": "docs/sdlc/t-9/evidence/third-late.log",
       "open": false
+    },
+    {
+      "id": "v5",
+      "severity": "minor",
+      "title": "Slow local origin checks can exhaust the time to report a cached base commit",
+      "evidence": "docs/sdlc/t-9/evidence/fourth-budget.log",
+      "open": true
     }
   ],
   "questions": [],
