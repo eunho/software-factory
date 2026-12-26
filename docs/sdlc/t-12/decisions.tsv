@@ -9,3 +9,4 @@ date	phase	decision	why	authority
 2026-12-26	build	exempt a set-aside status from the completion check only when the run started from it	The router cannot tell who wrote a status; the run start head can	review r1, AC2 AC3 AC5
 2026-12-26	verify	Return to Review	r1 confirmed fixed and all ten criteria passed	factory-verify
 2026-12-26	review	Pass to Ship with r2 minor	r1 fixed and r2 requires a transient failure between reads	AC7, AGENTS.md, factory-review
+2026-12-26	ship	hold the merge of pull request 17 for approval	gates.merge is human on the base branch	docs/sdlc/config.json
