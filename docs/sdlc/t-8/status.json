@@ -1,10 +1,10 @@
 {
   "ticket": "t-8",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1\u2013AC17 passed offline. All seven findings remain closed.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "summary": "Reviewing e9ab5c5",
+  "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,10 +14,10 @@
     "review": 1
   },
   "run": {
-    "id": "q-0076-r1",
+    "id": "q-0077-r1",
     "agent": "codex",
-    "started_at": "2026-12-26T05:42:23Z",
-    "heartbeat_at": "2026-12-26T05:44:55Z"
+    "started_at": "2026-12-26T05:45:43Z",
+    "heartbeat_at": "2026-12-26T05:45:43Z"
   },
   "findings": [
     {
