@@ -1,9 +1,9 @@
 {
   "ticket": "t-11",
   "phase": "triage",
-  "status": "running",
+  "status": "pass",
   "next": "define",
-  "summary": "Triage in progress",
+  "summary": "Ready for an agent: bug, no blockers",
   "artifact": "docs/sdlc/t-11/ticket.md",
   "attempts": {
     "triage": 1
@@ -13,7 +13,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T18:17:27Z",
-    "heartbeat_at": "2026-12-26T18:17:27Z"
+    "heartbeat_at": "2026-12-26T18:17:30Z"
   },
   "findings": [],
   "questions": [],
