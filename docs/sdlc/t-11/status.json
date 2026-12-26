@@ -1,9 +1,9 @@
 {
   "ticket": "t-11",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Pull request 16 is merge-ready; merge approval is required",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; shipping pull request 16",
   "artifact": "docs/sdlc/t-11/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0130-r1",
+    "id": "q-0139-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T18:42:28Z",
-    "heartbeat_at": "2026-12-26T18:42:28Z"
+    "started_at": "2026-12-26T23:36:05Z",
+    "heartbeat_at": "2026-12-26T23:36:05Z"
   },
   "findings": [
     {
@@ -37,13 +37,6 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Approve merging pull request 16?",
-      "recommendation": "Approve: checks, verify, review and ship-check are green; only two minor findings are open.",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 0
+  "questions": [],
+  "answers_consumed": 1
 }

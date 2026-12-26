@@ -1,6 +1,6 @@
 # T-11 ship
 
-**Merge-ready, held for approval.** `gates.merge` is `human` on the base branch.
+**Approved, merging.** `gates.merge` is `human` on the base branch; a person approved the merge (`answers.md`).
 
 Pull request: https://github.com/eunho/software-factory/pull/16
 
@@ -11,7 +11,7 @@ Pull request: https://github.com/eunho/software-factory/pull/16
 - No bundled skill, spec, or CLI help changed, so the specs preview was not run.
 
 ## Merge
-Not merged. After approval, run `factory ship-check T-11` again and merge exactly the commit it clears.
+Approved. Merge exactly the commit a fresh `factory ship-check T-11` clears.
 
 ## Rollback
 Revert the merge commit. No stored data changes.
@@ -27,4 +27,4 @@ Revert the merge commit. No stored data changes.
 None filed. r1 and r2 are recorded above.
 
 ## Left for a person
-Approve the merge of pull request 16.
+Nothing.
