@@ -1,0 +1,84 @@
+++ env
+++ cut -d= -f1
+++ grep -E '^(FACTORY_|GIT_)'
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset FACTORY_RUN_SESSION
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset FACTORY_INSTANCE
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset GIT_CONFIG_GLOBAL
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset FACTORY_SEAT
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset GIT_PAGER
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset FACTORY_RUN
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset GIT_EDITOR
++ for key in $(env | cut -d= -f1 | grep -E '^(FACTORY_|GIT_)')
++ unset FACTORY_HOME
+++ mktemp -d
++ base=<base>
++ git archive 69d8d1d
++ tar -x -C <base>
++ cp tests/machines.rs <base>/tests/
++ cd <base>
++ cargo test --locked --offline --test machines timed_out
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling autocfg v1.5.2
+   Compiling utf8parse v0.2.2
+   Compiling serde v1.0.230
+   Compiling zmij v1.0.23
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling anstyle v1.0.15
+   Compiling serde_json v1.0.157
+   Compiling core-foundation-sys v0.8.7
+   Compiling itoa v1.0.19
+   Compiling anyhow v1.0.105
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling anstyle-parse v1.0.1
+   Compiling clap_lex v1.1.2
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling memchr v2.8.4
+   Compiling sdlc-factory v0.1.0 (<base>)
+   Compiling unsafe-libyaml v0.2.11
+   Compiling iana-time-zone v0.1.65
+   Compiling anstream v1.0.1
+   Compiling ryu v1.0.23
+   Compiling num-traits v0.2.19
+   Compiling clap_builder v4.6.10
+   Compiling indexmap v2.15.0
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+   Compiling clap v4.6.10
+   Compiling chrono v0.4.46
+   Compiling serde_yaml v0.9.34+deprecated
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.54s
+     Running tests/machines.rs (target/debug/build/sdlc-factory/3a421e8519275301/out/machines-3a421e8519275301)
+
+running 1 test
+test machine_timed_out_check_of_this_computer_leaves_nothing_running ... FAILED
+
+failures:
+
+---- machine_timed_out_check_of_this_computer_leaves_nothing_running stdout ----
+
+thread 'machine_timed_out_check_of_this_computer_leaves_nothing_running' (294589997) panicked at tests/machines.rs:804:9:
+left running: ["41314", "41344", "41357"] of ["41314", "41344", "41357"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    machine_timed_out_check_of_this_computer_leaves_nothing_running
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 29.66s
+
+error: test failed, to rerun pass `--test machines`

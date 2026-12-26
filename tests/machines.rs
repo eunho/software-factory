@@ -718,3 +718,103 @@ fn machine_actions_add_check_and_remove_under_the_page_key() {
         .unwrap()
         .contains("-O exit -- far"));
 }
+
+/// Kills what a timed-out check could leave behind, when the test fails too.
+#[cfg(unix)]
+struct Leftovers {
+    pids: PathBuf,
+    bystander: std::process::Child,
+}
+
+#[cfg(unix)]
+impl Leftovers {
+    fn recorded(&self) -> Vec<String> {
+        let said = fs::read_to_string(&self.pids).unwrap_or_default();
+        said.split_whitespace().map(str::to_string).collect()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        for pid in self.recorded() {
+            let _ = Command::new("kill")
+                .args(["-s", "KILL", &pid])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        let _ = self.bystander.kill();
+        let _ = self.bystander.wait();
+    }
+}
+
+/// Still there and not only waiting to be reaped.
+#[cfg(unix)]
+fn running(pid: &str) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8_lossy(&output.stdout);
+    !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_timed_out_check_of_this_computer_leaves_nothing_running() {
+    let sandbox = Sandbox::new("stuck");
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    let hub = Hub::start(&sandbox);
+    eventually("the first round", || {
+        hub.state("") == "online" && hub.state("far") == "online"
+    });
+    let before = hub.machine("").unwrap();
+
+    let shell = sandbox.root.join("shell");
+    let quick = fs::read_to_string(&shell).unwrap();
+    let pids = sandbox.root.join("pids");
+    // The stand-in, a child that ignores what can be ignored, and its child.
+    write_program(
+        &shell,
+        &format!(
+            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\npids='{}'\n\
+             echo $$ >>\"$pids\"\n\
+             sh -c 'trap \"\" TERM HUP INT; echo $$ >>\"$0\"; sleep 120 & echo $! >>\"$0\"; wait' \"$pids\" &\n\
+             wait\n",
+            pids.display()
+        ),
+    );
+    let left = Leftovers {
+        pids,
+        bystander: Command::new("sleep").arg("120").spawn().unwrap(),
+    };
+    // The hub makes the page key when it first judges a request.
+    assert_eq!(hub.post("", json!({"to": "check", "name": ""})).0, 403);
+    let (status, said) = hub.act(&sandbox, json!({"to": "check", "name": "far"}));
+    assert_eq!(status, 200, "{said}");
+    eventually("the check times out", || {
+        hub.machine("").unwrap()["problem"] == "the check did not finish within 25 s"
+    });
+
+    let recorded = left.recorded();
+    assert_eq!(recorded.len(), 3, "{recorded:?}");
+    let stopped = std::time::Instant::now();
+    while recorded.iter().any(|pid| running(pid)) {
+        let alive: Vec<_> = recorded.iter().filter(|pid| running(pid)).collect();
+        assert!(
+            stopped.elapsed() < std::time::Duration::from_secs(1),
+            "left running: {alive:?} of {recorded:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(running(&left.bystander.id().to_string()));
+    let after = hub.machine("").unwrap();
+    assert_eq!(after["tools"], before["tools"]);
+    assert_eq!(after["old"], true);
+
+    write_program(&shell, &quick);
+    let (status, said) = hub.act(&sandbox, json!({"to": "check", "name": ""}));
+    assert_eq!(status, 200, "{said}");
+    eventually("a later round", || hub.machine("").unwrap()["old"] == false);
+    assert_eq!(hub.state(""), "online");
+}

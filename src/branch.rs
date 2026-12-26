@@ -89,7 +89,7 @@ extern "C" {
 /// timeout can stop whole, and it has no controlling terminal, so nothing it
 /// runs (an inherited SSH command included) can ask a question there.
 #[cfg(unix)]
-fn own_session(command: &mut Command) {
+pub(crate) fn own_session(command: &mut Command) {
     use std::os::unix::process::CommandExt as _;
     // SAFETY: between fork and exec the closure only calls `setsid`, which is
     // async-signal-safe, and reads `errno`.
