@@ -1,3 +1,4 @@
 date	phase	decision	why	authority
 2026-12-26	triage	ready-for-agent, bug	Reproduced on base; no duplicate; open points are reversible and recorded as assumptions	factory-triage
 2026-12-26	define	local check only; own group or session, KILL on timeout; hub stop during a check is a known limit	Reversible choices; ssh calls stay as they are	ticket, factory default
+2026-12-26	plan	group kill opted into by the local check only; regression test drives the served hub for the full 25 s, no limit seam	ssh calls stay as they are; a test through the built binary also fails on base	factory-plan
