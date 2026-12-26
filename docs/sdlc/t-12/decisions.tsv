@@ -3,3 +3,4 @@ date	phase	decision	why	authority
 2026-12-26	define	agent completion of a router-created phase item is the only path checked	People and the factory are excluded by the ticket	ticket, factory default
 2026-12-26	define	refuse an unknown status even with next human	The ticket asks for it and the agent can fix it in the same run	ticket
 2026-12-26	plan	refusal computed before the queue lock and raised after the custody check	Custody errors must win, a refusal must write nothing, and a fetch must not hold the lock	plan, spec AC5
+2026-12-26	build	check triage items too, including the one intake files	AC3 names triage fail; a first triage run routes the ticket like any phase run	spec, factory default
