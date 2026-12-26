@@ -1,63 +1,62 @@
-# T-12 independent review
+# T-12 independent review, round 2
 
-**Fail → Build → Verify → Review.** Reviewed the full change from base
-`69d8d1d` through `9331a73`. Verify tested `2f74c81`.
-`git diff --name-only 2f74c81 9331a73` listed only T-12 artifacts.
-The retained probe covers build and both judges. It misses fresh triage
-results on approved proposals.
+**Pass to Ship with one minor.** Reviewed the change from 69d8d1d through
+b5c21eb. Verify tested 8f2ea13. `git diff --exit-code 8f2ea13 9470348 -- . ':!docs/sdlc/t-12'`
+exited 0, including the review claim. The first review remains at
+`b5c21eb:docs/sdlc/t-12/review.md`.
 
-## r1 · major · Fresh triage errors can close the run
+## Correctness
 
-open: true
+**r1 · major · Fresh triage errors can close the run · open: false**
 
-**Correctness (AC2, AC3, AC5).** At `src/sdlc.rs:852`, completion accepts
-anything classified by `void_status` before checking the fields. That
-router helper infers which text to ignore from ticket history and state.
-At lines 1112–1118 an approved proposal has no qualifying run during
-triage because `valid_phase` excludes triage (lines 20, 739–741).
-Even a new result pushed by the claimant is treated as foreign. Lines
-1103–1107 and 1118 also treat any triage result with next human as a
-settled request once ready-for-agent, including an unknown status.
+Confirmed fixed. At src/sdlc.rs:859–880 the exemption for ignored text
+now requires evidence it was inherited. The helper at lines 320–335 checks
+both contents and history. The two original failures now have cycle tests
+for refusal, unchanged records, heartbeat and correction. The inherited
+case still completes. Verify's evidence/triage.log also shows refusal when
+a run restored the original invalid text after pushing running.
 
-I ran a temporary copy of the cycle harness using the compilation commands
-in `evidence/probe.sh` with `--exact fresh_triage --nocapture`. Each case
-started with a fresh Cycle and no previous ticket branch. For the first,
-add as delivery-build, approve via the ticket action and tick as in
-`a_status_the_router_set_aside_does_not_hold_a_triage_run`. For the
-second, add as operator. In each, claim as intake-triage, set the ticket
-ready-for-agent with that run, then use push_ticket to write the indicated
-triage result for t-1. Run queue complete as the claimant with --run,
-inspect item_status and tick. Observed output follows.
+**r2 · minor · A transient read failure can let a judge close with an invalid transition · open: true**
+
+At src/queue.rs:983–993 validation and judge recording fetch independently.
+Missing raw text skips validation (src/sdlc.rs:859–860). The second read
+can succeed and record a result that never passed validation
+(src/sdlc.rs:1168–1214). No concurrent writer is necessary.
+
+I used a temporary copy of tests/cycle.rs compiled as in evidence/probe.sh.
+Drive a fresh Cycle through build and tick to verify, claim the verify item,
+and push result("verify", "pass", "ship"). Normal completion refused ship
+and listed review and human. Retry on the same run without changing the
+branch. For that command alone prepend a git wrapper to PATH that counts
+ls-remote calls for refs/heads/t-1, exits 1 on the first and delegates all
+other calls to real git. Observed with --exact transient --nocapture
 
 ```
-source="sdlc-router" pass ship exit status: 0 done
-["queued:define"]
-source="local" unknown human exit status: 0 done
-["queued:define"]
+ExitStatus(unix_wait_status(0))  attempts 2 item done
+digest "042d36ea73ac51dd"
 ```
 
-The first should refuse next and list define and human. The second should
-refuse status and list pass, fail and blocked. Both lost custody in a
-normal triage flow. Distinguish text inherited at admission from fresh
-output when applying the completion exemption. Preserve the router and
-the existing stale-text case. Add both regressions with unchanged records,
-heartbeat and same-run correction.
+The agent loses its correction opportunity. This requires a failure that
+clears between reads. The router still rejects the skip, and AC7 expressly
+allows fallback on unreadable input. Use one pushed snapshot for both
+decisions and test a single failed read with a healthy retry. This would
+also address the plan's concurrent-push risk, which I did not exercise.
 
-## Other axes and residual risk
+## Other axes
 
-- **Scope** — The intake source constant preserves its stored value.
-  Checking triage matches AC3. Changes stay within routing, queue closure,
-  tests, design and ticket evidence.
-- **Security** — The diagnostic truncates and escapes agent text on stderr.
-  The caller check excludes factory closure. Custody precedes disclosure
-  and mutation at `src/queue.rs:1023–1035`. No new dependency.
-- **Tests** — Existing assertions remain. The new triage tests cover a
-  local invalid transition and pre-existing proposal text separately.
-  Neither distinguishes fresh proposal output from inherited text.
-- **Simplicity** — Both callers share finished_step, defaults and table.
-  As noted in the plan, judge completion fetches twice
-  (`src/queue.rs:983–993`). A concurrent push can change which text is
-  recorded after validation. This race was not exercised. A shared
-  snapshot would remove it.
+- **Scope** — Intake triage matches AC3. The stored source remains local.
+  Edits stay within queue closure, routing, intake, design, tests and T-12.
+  The router's existing treatment of fresh triage requests for human help
+  on ready tickets remains as documented in build.md.
+- **Security** — Custody precedes disclosure and mutation at
+  src/queue.rs:1023–1035. The diagnostic escapes and bounds the value.
+  Branch reads reuse bounded prompt-free Git. No dependency changes.
+- **Tests** — The original seat helper still claims, pushes and completes.
+  Added CLI assertions cover unchanged records, control escaping, overrides,
+  stale custody and recovery. Verify's round2-probe.log judge digests match
+  round2-check.log. The unreadable-judge test covers a persistent outage.
+- **Simplicity** — Both callers use finished_step and the existing table
+  and defaults. Extracting held_at_start preserves the answer logic.
+  Sharing the read in r2 would also avoid duplicate remote work.
 
-Fresh `cargo test --quiet` exited 0 with 242 passed (126 + 12 + 90 + 14), zero failed. The separate probe above exposed r1.
+Fresh `cargo test --quiet` exited 0 with 243 passed (126 + 12 + 91 + 14), zero failed.
