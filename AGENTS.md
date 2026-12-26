@@ -40,6 +40,9 @@ triage → define → plan → build → gate → verify → review → ship →
 - Never change the bundled skills to fit one ticket. Fix the ticket.
 - The author and the judge differ: build and verify/review use different model
   families. Verify and review never edit product code.
+- A finding that needs an unusual setup is minor, and is recorded as a known
+  limit. It is major only when it can lose data, weaken security or privacy,
+  make a step wait on a prompt, or break normal use.
 - Do not use the old platform name anywhere in the product, docs, skills, or
   tests. The product name is **SDLC Software Factory**.
 
