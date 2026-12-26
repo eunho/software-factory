@@ -1,0 +1,11 @@
+$ python3 docs/sdlc/t-9/evidence/fifth-switch.py switch
+switch before ['48168f88081c6fd47c6d468d1c6edcb51a99e295', 'main', 'old', 'old'] target 962c16b1ee8cf93dd60790092d22ccdf6877e688
+claim exit 0 0.99 seconds, after ['962c16b1ee8cf93dd60790092d22ccdf6877e688', 'other', 'new', 'new']
+main  48168f88081c6fd47c6d468d1c6edcb51a99e295 [behind 1] old
+* other 962c16b1ee8cf93dd60790092d22ccdf6877e688 new
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `962c16b1ee8cf93dd60790092d22ccdf6877e688`
+- Read the code with `git show 962c16b1ee8cf93dd60790092d22ccdf6877e688:<path>` instead of the working tree.

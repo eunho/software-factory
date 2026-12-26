@@ -19,3 +19,4 @@ date	phase	decision	why	authority
 2026-12-26	verify	advance to review with minor v5	combined local and remote delays can hide the stale ID but triage starts within the bound	answers 1 and 2, AC8 and AC9, severity rule
 2026-12-26	review	return to build for r1	inherited Git paths caused loss of untracked bytes during a successful merge	AC3 AC4c AC4e and severity rule
 2026-12-26	build	Leave r2 and v5 as known limits	Both are minor and need an unusual setup	AGENTS.md rule
+2026-12-26	verify	advance to review with r1 confirmed closed	both clones preserved local bytes and only minor r2 and v5 remain	AC3 AC4 AC8 and severity rule

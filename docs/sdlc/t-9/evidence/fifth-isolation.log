@@ -1,0 +1,31 @@
+$ python3 docs/sdlc/t-9/evidence/fifth-isolation.py
+control before [('9b169bab20b7d1291ccd94c847dfee72e4a3009b', '', '?? file', b'OLD'), ('1f3e550d5f66f77eed150bada2ba129f6779a1c7', '100644 489ce0f857e7634a0eb9f328265a3e91fad49f61 0\tfile', '', b'old')]
+exit 0 after [('9b169bab20b7d1291ccd94c847dfee72e4a3009b', '', '?? file', b'OLD'), ('1f3e550d5f66f77eed150bada2ba129f6779a1c7', '100644 489ce0f857e7634a0eb9f328265a3e91fad49f61 0\tfile', '', b'old')]
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the checkout has commits the remote base does not have.
+
+- Remote base: `origin/main` at `d536c7dc216ef79cf82f8f2acf9b906630864086`
+- Read the code with `git show d536c7dc216ef79cf82f8f2acf9b906630864086:<path>` instead of the working tree.
+
+git show d536c7dc216ef79cf82f8f2acf9b906630864086:file new
+selector before [('00e5341895ee714f2db5c159d246dcdb2dfd83b9', '', '?? file', b'OLD'), ('d8dabc9b0681e59a5299e49ac903044c2958c2bf', '100644 489ce0f857e7634a0eb9f328265a3e91fad49f61 0\tfile', '', b'old')]
+exit 0 after [('00e5341895ee714f2db5c159d246dcdb2dfd83b9', '', '?? file', b'OLD'), ('d8dabc9b0681e59a5299e49ac903044c2958c2bf', '100644 489ce0f857e7634a0eb9f328265a3e91fad49f61 0\tfile', '', b'old')]
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the checkout has commits the remote base does not have.
+
+- Remote base: `origin/main` at `30e892f8508e8a614a09bc7240702f3243a8d626`
+- Read the code with `git show 30e892f8508e8a614a09bc7240702f3243a8d626:<path>` instead of the working tree.
+
+git show 30e892f8508e8a614a09bc7240702f3243a8d626:file new
+$ python3 docs/sdlc/t-9/evidence/directory.py directory
+directory before ['732e0c031a76ca773cce8c546b98f2b12d92fe2f', 'main', 'old', 'old'] target a85f80845b4bc3e2609b50fbcd737a6f64af5118
+claim exit 0 0.6 seconds, after ['732e0c031a76ca773cce8c546b98f2b12d92fe2f', 'main', 'old', 'old']
+local data: local
+## Checkout may be behind
+
+The working tree may not hold the base branch's current code: the fast-forward did not complete.
+
+- Remote base: `origin/main` at `a85f80845b4bc3e2609b50fbcd737a6f64af5118`
+- Read the code with `git show a85f80845b4bc3e2609b50fbcd737a6f64af5118:<path>` instead of the working tree.

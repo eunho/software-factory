@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying 9f80ae5",
+  "status": "pass",
+  "next": "review",
+  "summary": "229 tests passed. Confirmed r1 fixed. Minor r2 and v5 remain open.",
   "artifact": "docs/sdlc/t-9/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0104-r1",
     "agent": "codex",
     "started_at": "2026-12-26T09:18:03Z",
-    "heartbeat_at": "2026-12-26T09:18:03Z"
+    "heartbeat_at": "2026-12-26T09:20:42Z"
   },
   "findings": [
     {
@@ -52,7 +52,7 @@
       "id": "v5",
       "severity": "minor",
       "title": "Slow local origin checks can exhaust the time to report a cached base commit",
-      "evidence": "docs/sdlc/t-9/evidence/fourth-budget.log",
+      "evidence": "docs/sdlc/t-9/evidence/fifth-budget.log",
       "open": true
     },
     {
@@ -66,7 +66,7 @@
       "id": "r2",
       "severity": "minor",
       "title": "Branch switch during checks moves another branch",
-      "evidence": "docs/sdlc/t-9/review.md",
+      "evidence": "docs/sdlc/t-9/evidence/fifth-switch.log",
       "open": true
     }
   ],
