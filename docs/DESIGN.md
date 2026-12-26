@@ -909,15 +909,13 @@ A held lock on `HEAD` or the base branch is checked before the merge, because
 git finds it only after writing the files.
 
 git writes the files, then the index, then the branch, and a failing filter, a
-file that cannot be written, or the time limit can stop it between them. So
-the update first records what every path of the fast-forward holds. If the
-branch did not move, it takes the index back with `git read-tree -m -i` when
-the index holds the target (that refuses rather than discard anything staged
-since), and puts back each path that is missing or holds the target's content
-or the start of it. Any other content was written by someone else and stays.
-The record is the files' bytes, so no filter runs to restore them, and no path
-is read or written through a symlink. A path that is not UTF-8, or that cannot
-be read, stops the update before the merge.
+file that cannot be written, or the time limit can stop it between them. The
+factory repairs nothing: it keeps no record of the files, puts nothing back,
+and deletes nothing. A failed update can leave changed, missing, or untracked
+files, or staged changes, that a person must tidy. Triage still runs, with the
+note that names the commit to read, and later updates skip a checkout with
+uncommitted changes to tracked files.
+
 With no `origin`, or a directory that is not a git repository, nothing
 happens.
 
@@ -1807,13 +1805,8 @@ Checkout update:
 - Submodule working trees are not updated; the checkout may then show them as
   changed, and later updates are skipped with a note until someone updates
   them.
-- A file a smudge filter left partly written when it was stopped stays as it
-  is when its bytes are not the start of the target's. A path that cannot be
-  written back (a full disk, for one) stays as git left it. The note still
-  appears.
-- The record of the files is held in memory while the fast-forward runs.
-- When another process takes the index before it is taken back, the changes
-  stay staged. The note still appears.
+- A failed or stopped fast-forward is not undone. It can leave files that a
+  person must tidy.
 - The repository's smudge filters run during the fast-forward, as for any
   checkout.
 - A second triage start may fast-forward while an earlier triage run reads.

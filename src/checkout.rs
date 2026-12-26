@@ -7,10 +7,8 @@ use crate::queue::QueueItem;
 use crate::state::FactoryPaths;
 use crate::tickets::Ticket;
 use crate::util::{write_text, FileLock};
-use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// The most one update takes, under the 60 seconds a triage start may lose.
@@ -206,258 +204,22 @@ fn update(ticket: &Ticket, deadline: Instant) -> Option<Note> {
 }
 
 /// Fast-forward to `target`; the caller reads the result from the checkout.
-/// git writes the files, then the index, then the branch, and can stop after
-/// any of them. When the branch stayed, what git wrote is put back.
+/// What a failed one leaves behind stays as git left it: nothing is repaired.
 fn fast_forward(repo: &Path, target: &str, merge_by: Instant) {
-    let Some(old) = branch::rev_parse(repo, "HEAD") else {
-        return;
-    };
-    // Without a record of the files there is no way back: do not start.
-    let Some(root) = read(repo, &["rev-parse", "--show-toplevel"]).map(PathBuf::from) else {
-        return;
-    };
-    let Some(touched) = record(&root, &old, target) else {
-        return;
-    };
-    {
-        // Leaves time to take the files back.
-        let _merge = branch::update_scope(merge_by);
-        let _ = branch::git_run(
-            repo,
-            &[
-                "merge",
-                "--ff-only",
-                "--no-squash",
-                "--no-autostash",
-                "--no-overwrite-ignore",
-                "--quiet",
-                target,
-            ],
-        );
-    }
-    if branch::rev_parse(repo, "HEAD").as_deref() != Some(old.as_str()) {
-        return;
-    }
-    if matches!(
-        branch::git_run(repo, &["diff-index", "--cached", "--quiet", target, "--"]),
-        Some((0, _))
-    ) {
-        // The index only. It refuses rather than discard anything staged
-        // since, and then the files stay with it.
-        let back = ["read-tree", "-m", "-i", target, &old];
-        if !matches!(branch::git_run(repo, &back), Some((0, _))) {
-            return;
-        }
-    }
-    restore(&root, &touched);
-    let _ = branch::git_run(repo, &["update-index", "-q", "--refresh"]);
-}
-
-/// What a path of the working tree holds.
-#[derive(PartialEq)]
-enum Held {
-    Nothing,
-    File(Vec<u8>, fs::Permissions),
-    Link(PathBuf),
-    /// A directory, or anything else.
-    Other,
-}
-
-impl Held {
-    /// What `relative` holds in the checkout at `root`. A path behind a
-    /// symlink holds nothing: following it could leave the checkout.
-    /// `None`: it could not be read.
-    fn read(root: &Path, relative: &str) -> Option<Held> {
-        if behind_link(root, relative) {
-            return Some(Held::Nothing);
-        }
-        let path = root.join(relative);
-        let meta = match fs::symlink_metadata(&path) {
-            Ok(meta) => meta,
-            Err(err) => {
-                return matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-                    .then_some(Held::Nothing)
-            }
-        };
-        Some(if meta.is_symlink() {
-            Held::Link(fs::read_link(&path).ok()?)
-        } else if meta.is_file() {
-            Held::File(fs::read(&path).ok()?, meta.permissions())
-        } else {
-            Held::Other
-        })
-    }
-}
-
-/// The directories of `relative` inside the checkout, deepest first.
-fn parents(relative: &str) -> impl Iterator<Item = &Path> {
-    Path::new(relative)
-        .ancestors()
-        .skip(1)
-        .filter(|dir| !dir.as_os_str().is_empty())
-}
-
-fn behind_link(root: &Path, relative: &str) -> bool {
-    parents(relative).any(|dir| root.join(dir).is_symlink())
-}
-
-/// A path the fast-forward writes or removes.
-struct Touched {
-    path: String,
-    added: bool,
-    /// Mode and blob at the target; zeros for a removed path.
-    mode: String,
-    blob: String,
-    before: Held,
-    /// Directories above it that were not there, deepest first.
-    new_dirs: Vec<PathBuf>,
-}
-
-/// Every path that differs between `old` and `target`, with what it holds now.
-fn record(root: &Path, old: &str, target: &str) -> Option<Vec<Touched>> {
-    let out = branch::git_output(
-        root,
+    // Leaves time to read the state afterwards.
+    let _merge = branch::update_scope(merge_by);
+    let _ = branch::git_run(
+        repo,
         &[
-            "diff-tree",
-            "-r",
-            "-z",
-            "--no-renames",
-            "--no-abbrev",
-            old,
+            "merge",
+            "--ff-only",
+            "--no-squash",
+            "--no-autostash",
+            "--no-overwrite-ignore",
+            "--quiet",
             target,
         ],
-    )?;
-    let mut fields = std::str::from_utf8(&out).ok()?.split_terminator('\0');
-    let mut touched = Vec::new();
-    while let Some(change) = fields.next() {
-        // `:<old mode> <new mode> <old blob> <new blob> <status>`
-        let mut words = change.split(' ').skip(1);
-        let (mode, _, blob, status) = (words.next()?, words.next()?, words.next()?, words.next()?);
-        let path = fields.next()?;
-        let new_dirs = parents(path)
-            .map(|dir| root.join(dir))
-            .filter(|dir| !fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()))
-            .collect();
-        touched.push(Touched {
-            path: path.to_string(),
-            added: status == "A",
-            mode: mode.to_string(),
-            blob: blob.to_string(),
-            before: Held::read(root, path)?,
-            new_dirs,
-        });
-    }
-    Some(touched)
-}
-
-/// Put back what the fast-forward wrote or removed. A path that holds neither
-/// the target's content nor part of it was changed by someone else: it stays.
-fn restore(root: &Path, touched: &[Touched]) {
-    // Added paths first: one may stand where a directory or a file must return.
-    let (added, rest): (Vec<&Touched>, Vec<&Touched>) = touched
-        .iter()
-        .partition(|one| one.added && matches!(one.before, Held::Nothing | Held::Other));
-    for (one, held) in written(root, &added) {
-        let path = root.join(&one.path);
-        let _ = match held {
-            // A new submodule leaves an empty directory.
-            Held::Other => fs::remove_dir(&path),
-            _ => fs::remove_file(&path),
-        };
-    }
-    for one in &added {
-        for dir in &one.new_dirs {
-            // Only an empty directory goes.
-            let _ = fs::remove_dir(dir);
-        }
-    }
-    for (one, _) in written(root, &rest) {
-        // What cannot be put back leaves the note to say the tree is behind.
-        if !behind_link(root, &one.path) {
-            let _ = put_back(&root.join(&one.path), &one.before);
-        }
-    }
-}
-
-/// The paths that changed since the record and hold what git wrote there.
-fn written<'a>(root: &Path, touched: &[&'a Touched]) -> Vec<(&'a Touched, Held)> {
-    let changed: Vec<(&Touched, Held)> = touched
-        .iter()
-        .filter_map(|one| {
-            let held = Held::read(root, &one.path)?;
-            (held != one.before).then_some((*one, held))
-        })
-        .collect();
-    // Blob ids through the clean filters, many paths to a git call.
-    let files: Vec<&str> = changed
-        .iter()
-        .filter(|(_, held)| matches!(held, Held::File(..)))
-        .map(|(one, _)| one.path.as_str())
-        .collect();
-    let mut blobs = HashMap::new();
-    for paths in files.chunks(200) {
-        let mut args = vec!["hash-object", "--"];
-        args.extend(paths);
-        if let Some(ids) = read(root, &args) {
-            blobs.extend(paths.iter().copied().zip(ids.lines().map(str::to_string)));
-        }
-    }
-    let content = |blob: &str| branch::git_output(root, &["cat-file", "blob", blob]);
-    changed
-        .into_iter()
-        .filter(|(one, held)| match held {
-            // git removes a file before it writes the new one.
-            Held::Nothing => true,
-            // A write that was cut off leaves the start of the content.
-            Held::File(bytes, _) => {
-                blobs.get(one.path.as_str()) == Some(&one.blob)
-                    || content(&one.blob).is_some_and(|new| new.starts_with(bytes))
-            }
-            Held::Link(to) => {
-                one.mode == "120000"
-                    && content(&one.blob)
-                        .is_some_and(|new| new == to.as_os_str().as_encoded_bytes())
-            }
-            Held::Other => one.mode == "160000",
-        })
-        .collect()
-}
-
-/// Make `path` hold `before` again. A file is swapped in whole.
-fn put_back(path: &Path, before: &Held) -> std::io::Result<()> {
-    match before {
-        Held::Nothing => fs::remove_file(path),
-        Held::Other => Ok(()),
-        Held::File(bytes, permissions) => {
-            let dir = path.parent().unwrap_or(path);
-            fs::create_dir_all(dir)?;
-            let temp = dir.join(format!(".factory-restore-{}", std::process::id()));
-            let mut file = fs::File::options()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            let done = file
-                .write_all(bytes)
-                .and_then(|()| file.set_permissions(permissions.clone()))
-                .and_then(|()| fs::rename(&temp, path));
-            if done.is_err() {
-                let _ = fs::remove_file(&temp);
-            }
-            done
-        }
-        Held::Link(to) => {
-            fs::create_dir_all(path.parent().unwrap_or(path))?;
-            match fs::remove_file(path) {
-                Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),
-                _ => {}
-            }
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(to, path)?;
-            #[cfg(not(unix))]
-            let _ = to;
-            Ok(())
-        }
-    }
+    );
 }
 
 /// The base as the last fetch left it, for a note when it cannot be resolved.
@@ -553,41 +315,6 @@ fn why_not(repo: &Path, base: &str, target: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use std::process::Command;
-
-    /// A fast-forward stopped at its time limit leaves the files as they were.
-    #[cfg(unix)]
-    #[test]
-    fn a_fast_forward_stopped_at_the_limit_changes_nothing() {
-        let root = std::env::temp_dir().join(format!("sf-checkout-slow-{}", std::process::id()));
-        let repo = root.join("repo");
-        let git = init(&repo);
-        fs::write(repo.join("a.txt"), "old\n").unwrap();
-        fs::write(repo.join("z.txt"), "old\n").unwrap();
-        git(&["add", "-A"]);
-        git(&["commit", "--quiet", "-m", "old"]);
-        git(&["checkout", "--quiet", "-b", "next"]);
-        fs::write(repo.join("a.txt"), "new\n").unwrap();
-        fs::write(repo.join("z.txt"), "new\n").unwrap();
-        git(&["commit", "--quiet", "-am", "new"]);
-        git(&["checkout", "--quiet", "main"]);
-        fs::write(repo.join(".git/info/attributes"), "z.txt filter=slow\n").unwrap();
-        git(&["config", "filter.slow.smudge", "sleep 30"]);
-        git(&["config", "filter.slow.clean", "cat"]);
-        git(&["config", "filter.slow.required", "true"]);
-        let target = branch::rev_parse(&repo, "next").unwrap();
-        let started = Instant::now();
-        {
-            let merge_by = started + Duration::from_secs(2);
-            let _scope = branch::update_scope(merge_by + LOCAL_RESERVE);
-            fast_forward(&repo, &target, merge_by);
-        }
-        assert!(started.elapsed() < Duration::from_secs(7));
-        for file in ["a.txt", "z.txt"] {
-            assert_eq!(fs::read_to_string(repo.join(file)).unwrap(), "old\n");
-        }
-        assert_ne!(branch::rev_parse(&repo, "HEAD").unwrap(), target);
-        let _ = fs::remove_dir_all(&root);
-    }
 
     /// A new repository on `main`, and a way to run git in it.
     fn init(repo: &Path) -> impl Fn(&[&str]) + '_ {
