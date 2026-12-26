@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Merge-ready; merge held for approval (gates.merge is human)",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merging after approval (answer 3)",
   "artifact": "docs/sdlc/t-9/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0106-r1",
+    "id": "q-0108-r1",
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T09:24:57Z",
-    "heartbeat_at": "2026-12-26T09:25:40Z"
+    "started_at": "2026-12-26T10:44:00Z",
+    "heartbeat_at": "2026-12-26T10:44:00Z"
   },
   "findings": [
     {
@@ -79,13 +79,6 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "merge",
-      "question": "Approve merging pull request https://github.com/eunho/software-factory/pull/13? A failed checkout update is not undone and can leave files to tidy.",
-      "recommendation": "Approve: gate, verify and review pass; only three minor findings are open.",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 2
+  "questions": [],
+  "answers_consumed": 3
 }

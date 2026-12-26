@@ -11,3 +11,9 @@ Source: factory answer inbox, `t-9.answers/001.md`, question q-0098 (human answe
 Source: factory answer inbox, `t-9.answers/002.md`, question q-0100.
 
 > Run verify again on the build (a6f7a0c), then review as usual. Written authority: the person's answer 1 (q-0098) directed this round and said it also covers the verify and review that follow. Build passed with v1 to v4 closed; the cap is only verify's earlier count. Judge against spec.md as narrowed by answer 1: no recovery after a failed fast-forward, and files a failed update leaves behind are a documented limit.
+
+## Answer 3: eunho at 2026-12-26T10:43:42Z
+
+Source: factory answer inbox, `t-9.answers/003.md`, question q-0107 (human answer).
+
+> Go with the recommendation: approved. Merge pull request 13.
