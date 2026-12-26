@@ -58,6 +58,7 @@ the truth.
 | `src/queue.rs` | queue lifecycle, locking, counts, human items |
 | `src/tickets.rs` | local tickets, ticket files, answers |
 | `src/branch.rs` | prompt-free, bounded git reads; `status.json` from the pushed ticket branch |
+| `src/checkout.rs` | fast-forward of the checkout before a triage run, and the packet note |
 | `src/sdlc.rs` | project config, `status.json`, routing, advance, seat-run gate |
 | `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
@@ -644,6 +645,9 @@ Rules:
   lock before queue lock, as in `advance`). New commits, a pending gate, a
   changed policy, or an unreadable remote keep the item queued; the next
   advance withdraws or replaces it.
+- A claim or launch that starts a triage run first tries to bring the
+  checkout up to date, for at most 60 seconds, and notes in the packet when it
+  may be behind (see Checkout update).
 - `reserve_for_run` (the dispatcher) claims a queued item for one new per-run
   session in one step under the lock: only while it is still `queued` for
   that seat, the seat holds fewer than `capacity` claims, and the instance
@@ -862,7 +866,8 @@ returns `waiting` and changes nothing, so a transient failure never looks like
 a fresh ticket and re-queues define.
 
 The main checkout normally stays on the base branch, so its working tree alone
-never sees a phase finish. The read also returns the commit it read at
+never sees a phase finish. It moves only before a triage run (see Checkout
+update), and nothing that routes or judges reads its files. The read also returns the commit it read at
 (`head`), which the gate, scope, and closure checks key on. The dispatcher
 fetches each repository once per tick (`+refs/heads/*:refs/remotes/origin/*`)
 and then reads without fetching. Every git read is prompt-free, limited to
@@ -884,6 +889,38 @@ Fields:
 The phase contract, claim/takeover rules, artifact directory contents, and
 routing table are bundled in the skills `factory-sdlc-contract` and
 `factory-guide`.
+
+### Checkout update
+
+Triage reads the code in the project's checkout, so each start of a triage run
+first brings it up to the remote base commit (`checkout::before_triage`). A
+start is a claim of a triage ticket item that was queued or blocked
+(`factory queue claim`), or the dispatcher's launch of one, before it reserves
+the item. A repeated claim of an item already held, and every other phase,
+leaves the checkout alone. So do ticket worktrees.
+
+The base is the ticket's base branch. The update fetches it and runs
+`git merge --ff-only --no-overwrite-ignore`, and nothing else changes the
+checkout. It is not moved when it is on another branch or detached, has staged
+or unstaged changes to tracked files, has commits the remote base does not
+have, has a merge, rebase, cherry-pick, or revert in progress, when the
+fast-forward would overwrite an untracked or ignored file, or when git fails.
+With no `origin`, or a directory that is not a git repository, nothing
+happens.
+
+Unless the checkout is then on the base branch at the freshly fetched commit,
+the triage packet ends with a `## Checkout may be behind` section: a fixed
+reason, `origin/<base>`, and the commit to read with
+`git show <commit>:<path>`. When the remote cannot be read or the base cannot
+be resolved, the commit is the last fetched one, marked as possibly stale, or
+the section says none is known. It holds no git output and no issue text. Each
+start replaces the section. An item whose task is only the ticket file gets
+`packets/<id>-triage.md` naming that file; the ticket file is never written.
+`factory queue claim` prints `packet: <path>` when there is a note.
+
+The update never fails, blocks, or counts against a triage run. It takes at
+most 60 seconds: every git command in it has a time limit, asks nothing, and
+runs no repository hook. One update runs at a time per instance.
 
 ### Router and advance
 
@@ -1457,7 +1494,8 @@ HTTP call and works from the records on disk, with or without a running hub.
 4. `runner::dispatch`: stop, once, the session of each per-run run that
    ended (`session_closed`); for each per-run seat, start sessions for its
    queued items. Each launch first passes admission (see Queue; an unreadable
-   repository is asked once per tick), then reserves the item (`reserve_for_run`:
+   repository is asked once per tick), updates the checkout for a triage item
+   (see Checkout update), then reserves the item (`reserve_for_run`:
    atomic, bounded by `capacity`; nothing starts when another dispatcher got
    it), then starts `factory-<instance>-run-<run-id>` behind
    `isolation.wrapper` with `FACTORY_SEAT`, `FACTORY_INSTANCE`,
@@ -1748,6 +1786,18 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
 - When the factory dies while it records an answer and another answer is given
   before its next tick, the first question can stay open.
 - A gate check that refuses to be killed is taken for stopped after a crash.
+
+Checkout update:
+
+- Submodule working trees are not updated; the checkout may then show them as
+  changed, and later updates are skipped with a note until someone updates
+  them.
+- A fast-forward stopped at the time limit while writing files (a very large
+  tree or a slow filter) can leave the tree partly updated. The note still
+  appears and nothing is reset.
+- The repository's smudge filters run during the fast-forward, as for any
+  checkout.
+- A second triage start may fast-forward while an earlier triage run reads.
 
 Records written by an earlier version:
 
