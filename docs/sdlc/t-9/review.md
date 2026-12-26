@@ -1,28 +1,55 @@
-# T-9 independent review
+# T-9 independent review, round 2
 
-**Fail → Build → Verify.** Reviewed origin/main...09f2bbf. Git diff from Verify's a6f7a0c to 09f2bbf shows only T-9 artifacts. Answers 1 and 2 apply. No recovery is requested.
+Reviewed 860936e...eb21f6c for q-0105-r1. Verify tested 9f80ae5. Running
+`git diff --exit-code 9f80ae5 eb21f6c -- . ':(exclude)docs/sdlc/t-9'`
+returned 0. Both recorded answers apply.
 
 ## Findings
 
-### r1 · major · inherited Git paths can overwrite untracked data · open: true
+**r1 · major · closed.** The update scope drops inherited repository selectors
+before starting Git (src/branch.rs, REPOSITORY_ENV and git_run). I reran
+`python3 docs/sdlc/t-9/evidence/fifth-isolation.py`. Control and GIT_DIR cases
+exited 0. Both clones kept their HEAD, index entries and working bytes.
+Untracked OLD survived, the note identified local commits, and git show read
+new at the advertised commit. The previous failure is recorded in review.md
+at commit ce746a2.
 
-At src/branch.rs:116–145, Git inherits repository selectors despite -C. With GIT_DIR alone, Git used another clone's index and refs with the ticket's working files. Both the safety checks and merge at src/checkout.rs:192–222 used that combination. This was a successful fast-forward outside AC3/AC4c,e, so the failed-update exception does not apply. The unusual environment qualifies as major because local bytes can be lost.
+**r2 · minor · open.** A concurrent branch switch between the branch check
+and merge can advance the newly selected branch. In evidence/fifth-switch.log
+other advanced to 962c16b and main stayed at 48168f8. This requires a timed
+switch and preserves history. Recheck branch and HEAD just before merging.
 
-Reproduce in disposable clones using evidence/recheck.py's ordinary publish('new') path. After add and publish, clone repo into other, set other's origin to the same bare remote, then in repo run `git rm --cached file` and commit the deletion. Leave file on disk. With its original bytes, setting only GIT_DIR to the absolute other/.git for the claim changed untracked file from old to new. To distinguish uncommitted bytes, set other's .git/info/attributes to `file filter=normalize`, configure its filter.normalize.clean to `tr A-Z a-z`, and write OLD without newline in repo/file. Run `factory queue claim q-0001 --by intake-triage@demo` in the fixture with that same GIT_DIR. Clear it before inspecting both repositories.
+**v5 · minor · open.** In evidence/fifth-budget.log three unusually slow
+local lookups and a stalled fetch left no time to name the cached commit.
+Claim completed in 55.38 seconds. Read the cached ref without another origin
+lookup.
 
-- Before and after, repo showed `?? file` and HEAD b0132f716956791cf7c86419a007c792c25912cc. OLD became new. Other showed a modified file. Claim exited 0 without a packet line.
-- Fresh control without GIT_DIR kept OLD and reported local commits. A different-length edit also triggered the dirty check. With both GIT_DIR and GIT_WORK_TREE pointing to other, the other clone updated instead and triage saw stale code without warning.
+**r3 · minor · open.** An unrelated claim can print a spurious packet path.
+src/cli.rs:1508 calls src/checkout.rs:66–70 for every text claim. It reads
+the entire body and treats a matching heading anywhere as a generated note.
+In a disposable demo instance using evidence/recheck.py's seat setup, I
+created an ordinary item without a ticket or phase using queue create with
+--body-file body.md (absolute path). The body contained two lines, Example
+and `## Checkout may be behind`, each newline terminated. Claim printed
+`packet: <fixture>/body.md` despite no checkout update. This unusual content
+changes only the displayed hint. Restrict detection to generated triage
+packets and test that an unrelated body with the heading produces no hint.
 
-Clear repository-local Git environment overrides for every update command, including base resolution, preserving transport settings. Test isolation across two repositories, including alternate index and worktree selectors, and assert bytes, refs and warning.
+## Review axes
 
-### r2 · minor · branch switch during checks moves another branch · open: true
+- Correctness passes with r2 and v5. Claim and dispatch cover the intended
+  starts. The checks precede Git's fast-forward. Answers 1 and 2 leave
+  v1, v3 and v4 closed. A failed merge can require manual cleanup.
+- Scope passes with r3. The shared git_root change bounds base resolution.
+  No new dependency, policy, skill or gate change.
+- Security passes. The two-clone check confirms r1. Hook suppression,
+  terminal separation and the SSH stand-in support keeping v2 closed.
+  Live credentials and other platforms were outside this offline review.
+- Simplicity passes. Nested deadlines restore on drop and Git owns checkout
+  writes. The CLI can avoid rereading unrelated bodies as described in r3.
+- Tests pass. Fresh `cargo test --quiet` with FACTORY_ and GIT_ overrides
+  removed exited 0 with 123 + 12 + 85 + 9 passed, zero failed or ignored.
+  Tests compare actual bytes, refs, packet contents and the dispatch prompt.
+  The failed-merge test follows the operator's narrowed AC3 and AC4.
 
-src/checkout.rs:255 checks the branch before status and ancestry at line 307. The merge at line 195 acts on whichever branch is then current. In the same fixture, a PATH wrapper ran real Git with `-C <repo> switch -qc other` immediately before forwarding the merge-base --is-ancestor call. Claim advanced other from a0f9eefb to 0ebb7d7e and printed “the fast-forward did not complete”. The control updated main. This needs a timed concurrent switch and preserved history. Recheck branch and original HEAD immediately before merging, skip on change and document residual concurrency risk.
-
-## Axes and limits
-
-- Correctness fails on r1. r2 and Verify's v5 remain minor. The delayed lookup in evidence/fourth-budget.log lost the cached ID after 55.4 seconds.
-- Scope matches the triage entry points, shared Git helper, design and tests. No dependency or skill changes. v1, v3 and v4 stay closed under answer 1. Failed merges can require manual cleanup.
-- Security fails on repository isolation in r1. Session separation and disabled hooks address terminal and hook exposure. v2 stays closed based on the local SSH stand-in. No live authentication tested.
-- Tests exercised claim, dispatch, retries, collisions and failure notes. Fresh cargo test --quiet with FACTORY_ and GIT_ overrides removed exited 0 with 123 + 12 + 84 + 9 passed, zero failed or ignored. This clean environment omits r1. Add both regression cases.
-- Simplicity passes. The bounded scope reuses Git reads and restores the prior deadline on drop. The merge delegates writes to Git without a second recovery mechanism.
+**Pass to Ship.** No open major or blocker. Three minor findings remain.

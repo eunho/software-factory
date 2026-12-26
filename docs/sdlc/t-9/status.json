@@ -1,9 +1,9 @@
 {
   "ticket": "t-9",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing eb21f6c",
+  "status": "pass",
+  "next": "ship",
+  "summary": "229 tests passed. Confirmed r1 closed. Minor r2, v5 and r3 remain open.",
   "artifact": "docs/sdlc/t-9/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0105-r1",
     "agent": "codex",
     "started_at": "2026-12-26T09:21:28Z",
-    "heartbeat_at": "2026-12-26T09:21:28Z"
+    "heartbeat_at": "2026-12-26T09:24:23Z"
   },
   "findings": [
     {
@@ -67,6 +67,13 @@
       "severity": "minor",
       "title": "Branch switch during checks moves another branch",
       "evidence": "docs/sdlc/t-9/evidence/fifth-switch.log",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "An unrelated claim can print a spurious packet path",
+      "evidence": "docs/sdlc/t-9/review.md",
       "open": true
     }
   ],
