@@ -1,22 +1,23 @@
 {
   "ticket": "t-10",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "21 criteria checked, 235 tests passed, one minor timestamp finding",
-  "artifact": "docs/sdlc/t-10/verify.md",
+  "summary": "Reviewing 000d333",
+  "artifact": "docs/sdlc/t-10/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0115-r1",
+    "id": "q-0116-r1",
     "agent": "codex",
-    "started_at": "2026-12-26T11:11:07Z",
-    "heartbeat_at": "2026-12-26T11:15:05Z"
+    "started_at": "2026-12-26T11:16:04Z",
+    "heartbeat_at": "2026-12-26T11:16:04Z"
   },
   "findings": [
     {
