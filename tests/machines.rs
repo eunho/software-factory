@@ -4,7 +4,7 @@
 #[path = "support/clean_env.rs"]
 mod clean_env;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -298,7 +298,7 @@ fn machine_unsafe_stored_names_are_refused_and_left_for_the_file() {
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir_all(sandbox.home()).unwrap();
     for name in ["-bad", "Bad", "a\nb"] {
-        let file = serde_json::json!({"machines": {name: {"destination": "example"}}});
+        let file = json!({"machines": {name: {"destination": "example"}}});
         fs::write(sandbox.list_file(), file.to_string()).unwrap();
         for verb in ["check", "remove"] {
             sandbox.refused(&["machine", verb, name]);
@@ -318,4 +318,403 @@ fn machine_unsafe_stored_names_are_refused_and_left_for_the_file() {
         assert!(!said.contains("factory machine remove"), "{said}");
     }
     assert!(!calls.exists(), "{:?}", fs::read_to_string(&calls));
+}
+
+/// The id a stored result carries: what `util::hash_str` makes of the pair.
+fn result_id(name: &str, destination: &str) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{name}\n{destination}").hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+#[test]
+fn machine_api_answers_from_stored_results_alone() {
+    let sandbox = Sandbox::new("api");
+    let ssh = sandbox.root.join("ssh");
+    let calls = sandbox.root.join("calls");
+    let body = format!("#!/bin/sh\necho \"$*\" >>'{}'\n", calls.display());
+    write_program(&ssh, &body);
+    let view =
+        || -> Value { serde_json::from_str(&sandbox.ok(&["api", "/api/machines"])).unwrap() };
+
+    let empty = view();
+    assert_eq!(empty["machines"].as_array().unwrap().len(), 1, "{empty}");
+    assert_eq!(empty["machines"][0]["here"], true);
+    assert_eq!(empty["machines"][0]["state"], "unchecked");
+
+    sandbox.ok(&["machine", "add", "zed", "zed.example"]);
+    sandbox.ok(&["machine", "add", "abe", "me@abe.example"]);
+    let results = json!({"machines": {
+        "abe": {"id": result_id("abe", "me@abe.example"), "checked_at": "2026-01-02T00:00:00Z",
+                "reachable": false, "reached_at": "2026-01-01T00:00:00Z",
+                "problem": "unreachable: gone", "old": true,
+                "tools": [{"name": "git", "installed": true, "version": "git 9"}]},
+        "zed": {"id": result_id("zed", "other.example"), "checked_at": "2026-01-02T00:00:00Z",
+                "reachable": true},
+    }});
+    let file = sandbox.home().join("machine-checks.json");
+    fs::write(&file, results.to_string()).unwrap();
+    let seen = view();
+    let abe = &seen["machines"][1];
+    assert_eq!(abe["name"], "abe");
+    assert_eq!(abe["destination"], "me@abe.example");
+    assert_eq!(abe["state"], "offline");
+    assert_eq!(abe["reached_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(abe["checked_at"], "2026-01-02T00:00:00Z");
+    assert_eq!(abe["problem"], "unreachable: gone");
+    assert_eq!(abe["tools"][0]["version"], "git 9");
+    assert_eq!(abe["old"], true);
+    // Stored for another destination: none of it shows.
+    assert_eq!(seen["machines"][2]["state"], "unchecked");
+    assert!(seen["machines"][2].get("checked_at").is_none(), "{seen}");
+    assert!(!sandbox.ok(&["api", "/api/board"]).contains("abe.example"));
+
+    fs::write(&file, "not json").unwrap();
+    assert_eq!(view()["machines"][1]["state"], "unchecked");
+
+    fs::write(
+        sandbox.list_file(),
+        r#"{"machines":{"bad":{"destination":"me:hunter2@host"}}}"#,
+    )
+    .unwrap();
+    let refused = view();
+    assert!(refused["machines"][1]["refused"].is_string(), "{refused}");
+    assert!(refused["machines"][1]["fix"].is_string(), "{refused}");
+    assert!(!refused.to_string().contains("hunter2"), "{refused}");
+
+    fs::write(sandbox.list_file(), "{\"x\": \"me:hunter2@host\"}").unwrap();
+    let broken = view();
+    assert_eq!(broken["machines"].as_array().unwrap().len(), 1, "{broken}");
+    assert!(broken["error"].as_str().unwrap().contains("machines.json"));
+    assert!(!broken.to_string().contains("hunter2"), "{broken}");
+    assert!(!calls.exists(), "{:?}", fs::read_to_string(&calls));
+}
+
+fn write_program(path: &std::path::Path, body: &str) {
+    fs::write(path, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// A served hub. `ssh` answers by the files in the sandbox, and `SHELL` stands
+/// in for this computer's login shell, so no tool of the host is run.
+#[cfg(unix)]
+struct Hub {
+    child: std::process::Child,
+    port: u16,
+}
+
+#[cfg(unix)]
+impl Hub {
+    fn start(sandbox: &Sandbox) -> Self {
+        write_program(
+            &sandbox.root.join("shell"),
+            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
+             printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end\n",
+        );
+        write_program(
+            &sandbox.root.join("ssh"),
+            &format!(
+                r#"#!/bin/sh
+root='{}'
+echo "$*" >>"$root/calls"
+case " $* " in *" -O exit "*|*" -G "*) exit 0 ;; esac
+for word; do destination=$last; last=$word; done
+cat >/dev/null
+[ -f "$root/down-$destination" ] && {{ echo 'ssh: connect: refused' >&2; exit 255; }}
+if [ -f "$root/hold-$destination" ]; then
+  i=0
+  while [ ! -f "$root/release" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done
+fi
+printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
+"#,
+                sandbox.root.display()
+            ),
+        );
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        fs::create_dir_all(sandbox.home()).unwrap();
+        let config = json!({"daemon": {"port": port, "poll_seconds": 1}});
+        fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
+        let child = sandbox
+            .command(&["serve"])
+            .env("SHELL", sandbox.root.join("shell"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let hub = Self { child, port };
+        eventually("the hub listens", || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        hub
+    }
+
+    /// The status and the JSON body.
+    fn send(&self, head: &str, body: &str) -> (u16, Value) {
+        use std::io::{Read as _, Write as _};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut said = String::new();
+        stream.read_to_string(&mut said).unwrap();
+        let (head, body) = said.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(body).unwrap())
+    }
+
+    /// The entry named, or this computer for the empty name.
+    fn machine(&self, name: &str) -> Option<Value> {
+        let head = format!(
+            "GET /api/machines HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n",
+            self.port
+        );
+        let (status, view) = self.send(&head, "");
+        assert_eq!(status, 200, "{view}");
+        view["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|machine| {
+                if name.is_empty() {
+                    machine["here"] == true
+                } else {
+                    machine["here"] == false && machine["name"] == name
+                }
+            })
+            .cloned()
+    }
+
+    /// `POST /api/do/machine`, as the page sends it.
+    fn act(&self, sandbox: &Sandbox, body: Value) -> (u16, Value) {
+        let key = fs::read_to_string(sandbox.home().join("state/page.key")).unwrap_or_default();
+        self.post(&format!("X-Factory-Key: {}\r\n", key.trim()), body)
+    }
+
+    fn post(&self, extra: &str, body: Value) -> (u16, Value) {
+        let head = format!(
+            "POST /api/do/machine HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+             Content-Type: application/json\r\n{extra}",
+            self.port
+        );
+        self.send(&head, &body.to_string())
+    }
+
+    fn state(&self, name: &str) -> String {
+        let machine = self.machine(name).unwrap();
+        machine["state"].as_str().unwrap().to_string()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Hub {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(unix)]
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let started = std::time::Instant::now();
+    while !done() {
+        assert!(started.elapsed().as_secs() < 60, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+fn stored(sandbox: &Sandbox) -> Value {
+    fs::read_to_string(sandbox.home().join("machine-checks.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_hub_checks_by_itself_and_keeps_findings_of_an_offline_machine() {
+    let sandbox = Sandbox::new("round");
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    let hub = Hub::start(&sandbox);
+    // No page asked for anything.
+    eventually("the first round", || {
+        stored(&sandbox)["here"].is_object() && stored(&sandbox)["machines"]["far"].is_object()
+    });
+    let here = hub.machine("").unwrap();
+    assert_eq!(here["state"], "online");
+    let git = here["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "git")
+        .unwrap();
+    assert_eq!(git["version"], "git 9");
+    for tool in here["tools"].as_array().unwrap() {
+        let fix = tool["fix"].as_str().unwrap_or_default();
+        assert!(!fix.starts_with("ssh "), "{fix}");
+    }
+    let online = hub.machine("far").unwrap();
+    assert_eq!(online["state"], "online");
+    assert_eq!(online["old"], false);
+    drop(hub);
+    let calls = fs::read_to_string(sandbox.root.join("calls")).unwrap();
+    assert!(calls.lines().all(|call| call.contains("far")), "{calls}");
+
+    // Added while no hub runs: shown, and not checked yet.
+    sandbox.ok(&["machine", "add", "new", "new"]);
+    fs::write(sandbox.root.join("down-far"), "").unwrap();
+    fs::write(sandbox.root.join("hold-new"), "").unwrap();
+    let hub = Hub::start(&sandbox);
+    assert_eq!(hub.state("new"), "unchecked");
+    eventually("the machine shows offline", || {
+        hub.state("far") == "offline"
+    });
+    let offline = hub.machine("far").unwrap();
+    assert_eq!(offline["reached_at"], online["reached_at"]);
+    assert_eq!(offline["tools"], online["tools"]);
+    assert_eq!(offline["old"], true);
+    assert!(offline["problem"].as_str().unwrap().contains("refused"));
+    // The other check still runs, and the page does not wait for it.
+    assert_eq!(hub.state("new"), "unchecked");
+    fs::write(sandbox.root.join("release"), "").unwrap();
+    eventually("the held machine answers", || hub.state("new") == "online");
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_removed_during_its_check_stays_removed() {
+    let sandbox = Sandbox::new("gone");
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    fs::write(sandbox.root.join("hold-far"), "").unwrap();
+    let hub = Hub::start(&sandbox);
+    let calls = || fs::read_to_string(sandbox.root.join("calls")).unwrap_or_default();
+    eventually("the check is running", || calls().contains("far sh -s"));
+    let asked = std::time::Instant::now();
+    assert_eq!(hub.state("far"), "unchecked");
+    assert!(asked.elapsed().as_secs() < 3);
+    sandbox.ok(&["machine", "remove", "far"]);
+    assert!(hub.machine("far").is_none());
+    let closed = calls().matches("-O exit").count();
+    fs::write(sandbox.root.join("release"), "").unwrap();
+    // The connection the check left open is ended again.
+    eventually("the result is dropped", || {
+        calls().matches("-O exit").count() > closed
+    });
+    assert!(hub.machine("far").is_none());
+    assert!(stored(&sandbox)["machines"]["far"].is_null());
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_serve_once_checks_nothing() {
+    let sandbox = Sandbox::new("once");
+    write_program(
+        &sandbox.root.join("ssh"),
+        &format!(
+            "#!/bin/sh\ntouch '{}'\n",
+            sandbox.root.join("calls").display()
+        ),
+    );
+    sandbox.ok(&["machine", "add", "far", "far"]);
+    sandbox.ok(&["serve", "--once"]);
+    assert!(!sandbox.root.join("calls").exists());
+    assert!(!sandbox.home().join("machine-checks.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn machine_actions_add_check_and_remove_under_the_page_key() {
+    let sandbox = Sandbox::new("act");
+    let hub = Hub::start(&sandbox);
+    // The hub makes the key when it first judges a request. `factory open`
+    // would start a second hub that outlives the test.
+    let keyless = hub.post("", json!({"name": "", "to": "check"}));
+    assert_eq!(keyless.0, 403, "{}", keyless.1);
+    eventually("the first round", || hub.state("") == "online");
+    let ok = |body: Value| {
+        let (status, said) = hub.act(&sandbox, body);
+        assert_eq!(status, 200, "{said}");
+    };
+
+    ok(json!({"to": "add", "name": "far", "destination": "far"}));
+    // At once, not at the next minute.
+    let asked = std::time::Instant::now();
+    eventually("a round after add", || hub.state("far") == "online");
+    assert!(asked.elapsed().as_secs() < 30);
+    fs::write(sandbox.root.join("down-far"), "").unwrap();
+    ok(json!({"to": "check", "name": "far"}));
+    eventually("a round after check", || hub.state("far") == "offline");
+    fs::remove_file(sandbox.root.join("down-far")).unwrap();
+    ok(json!({"to": "check", "name": ""}));
+    eventually("this computer's check", || hub.state("far") == "online");
+
+    let list = || fs::read(sandbox.list_file()).unwrap();
+    let before = list();
+    for body in [
+        json!({"to": "add", "name": "two", "destination": "me:hunter2@host"}),
+        json!({"to": "add", "name": "me:hunter2@host", "destination": "two"}),
+        json!({"to": "add", "name": "far", "destination": "other"}),
+        json!({"to": "add", "name": "", "destination": "h"}),
+        json!({"to": "remove", "name": "nowhere"}),
+        json!({"to": "remove", "name": ""}),
+        json!({"to": "check", "name": "nowhere"}),
+        json!({"to": "check", "name": "../x"}),
+        json!({"to": "reboot", "name": "far"}),
+        json!({"name": "far"}),
+    ] {
+        let (status, said) = hub.act(&sandbox, body.clone());
+        assert_eq!(status, 400, "{body}: {said}");
+        assert!(!said.to_string().contains("hunter2"), "{said}");
+    }
+    let remove = json!({"to": "remove", "name": "far"});
+    let key = fs::read_to_string(sandbox.home().join("state/page.key")).unwrap();
+    let elsewhere = format!(
+        "X-Factory-Key: {}\r\nOrigin: http://evil.example\r\n",
+        key.trim()
+    );
+    for extra in ["", "X-Factory-Key: wrong\r\n", elsewhere.as_str()] {
+        assert_eq!(hub.post(extra, remove.clone()).0, 403);
+    }
+    let api = |seat: bool| {
+        use std::io::Write as _;
+        use std::process::Stdio;
+        let mut command = sandbox.command(&["api", "--do", "machine"]);
+        if seat {
+            command.env("FACTORY_SEAT", "x");
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A refused caller may be gone before the body is written.
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(remove.to_string().as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    let output = api(true);
+    assert!(!output.status.success(), "{}", text(&output));
+    assert!(text(&output).contains("person"), "{}", text(&output));
+    assert_eq!(list(), before);
+
+    ok(remove);
+    assert!(hub.machine("far").is_none());
+    assert!(stored(&sandbox)["machines"]["far"].is_null());
+    assert!(fs::read_to_string(sandbox.root.join("calls"))
+        .unwrap()
+        .contains("-O exit -- far"));
 }

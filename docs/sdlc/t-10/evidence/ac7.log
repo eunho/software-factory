@@ -1,0 +1,30 @@
+$ python3 "$d/time.py"
+skills: installed 39 bundled skills for Claude Code and Codex
+probe 1 2.41
+probe 2 64.63
+
+import tempfile, subprocess as sp, time, pathlib, os, json,socket
+with tempfile.TemporaryDirectory() as d:
+ p=pathlib.Path(d)
+ with socket.socket() as s:
+  s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+ (p/'config.json').write_text(json.dumps(dict(daemon=dict(port=port,poll_seconds=1))))
+ f=p/'shell'
+ f.write_text("""#!/bin/sh
+cat >/dev/null
+echo start >>"$HOME/log"
+sleep 2
+echo '@factory@ end'
+""");f.chmod(0o700)
+ env=dict(HOME=d,FACTORY_HOME=d,SHELL=str(f),PATH='/usr/bin:/bin')
+ start=time.monotonic()
+ h=sp.Popen(['target/debug/factory','serve'],env=env,stdout=sp.DEVNULL)
+ try:
+  seen=0
+  while time.monotonic()-start<150:
+   if (p/'log').exists() and len((p/'log').read_text().splitlines())>seen:
+    seen+=1;print('probe',seen,round(time.monotonic()-start,2),flush=True)
+    if seen==2:break
+   time.sleep(.1)
+  assert seen==2
+ finally:h.terminate();h.wait()

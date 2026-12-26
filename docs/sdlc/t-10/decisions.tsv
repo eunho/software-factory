@@ -1,0 +1,7 @@
+date	phase	decision	why	authority
+2026-12-26	triage	ready-for-agent, enhancement	Clear criteria; dependency merged; feature absent; open points are reversible and recorded as assumptions	factory-triage
+2026-12-26	define	spec passes: online/offline from reachable, stored results file, one machine action and /api/machines, not high risk	All open points reversible and settled by ticket, triage brief, DESIGN, or code	factory-define
+2026-12-26	plan	one check thread doing whole rounds; each result recorded as it arrives	No overlap without scheduling; a silent machine holds back nobody's result	factory-plan
+2026-12-26	plan	stored results in machine-checks.json keyed by name with a destination hash; this computer is the empty action name	Old results cannot attach to a new destination; no safe name is empty	factory-plan
+2026-12-26	verify	Route to review with v1 open	Subsecond rechecks share a timestamp but findings update and ordinary use works	factory-verify and repository severity rules
+2026-12-26	review	Pass to ship with v1 and r1 open	Subsecond checks and overdue local tools are edge cases with no observed interruption to ordinary use	factory-review and repository severity rules

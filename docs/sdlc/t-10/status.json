@@ -1,0 +1,49 @@
+{
+  "ticket": "t-10",
+  "phase": "ship",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Merge-ready; merge held for approval (gates.merge is human)",
+  "artifact": "docs/sdlc/t-10/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0117-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T11:19:28Z",
+    "heartbeat_at": "2026-12-26T11:20:13Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "minor",
+      "title": "Rapid machine rechecks can share the previous whole-second timestamp",
+      "evidence": "docs/sdlc/t-10/evidence/ac13.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Local probe descendants can outlive timeout and overlap a recheck",
+      "evidence": "docs/sdlc/t-10/review.md#r1",
+      "open": true
+    }
+  ],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Approve merging pull request https://github.com/eunho/software-factory/pull/15? A permanently stuck local tool could leave a process behind each check round (follow-up T-11).",
+      "recommendation": "Approve: gate, verify and review pass; only two minor findings are open.",
+      "why_human": "gates.merge is human on the base branch"
+    }
+  ],
+  "answers_consumed": 1
+}

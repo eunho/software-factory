@@ -517,6 +517,20 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
             }
         });
     }
+    // A machine can take long to answer, or never: its own thread again, so
+    // one round never overlaps the next and no request waits for one.
+    {
+        let paths = paths.clone();
+        thread::spawn(move || loop {
+            crate::machines::round(&paths);
+            let due = Instant::now() + crate::machines::EVERY;
+            while Instant::now() < due
+                && !crate::machines::WAKE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
     // The factory's own repository, when it is a project that updates this.
     {
         let paths = paths.clone();
@@ -1071,6 +1085,7 @@ pub fn respond(
             Ok(view) => HttpResponse::json(200, &view),
             Err(error) => HttpResponse::json(500, &json!({"error": format!("{error:#}")})),
         },
+        "/api/machines" => HttpResponse::json(200, &json!(crate::machines::view(&context.paths))),
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),
