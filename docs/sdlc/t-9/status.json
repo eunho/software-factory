@@ -1,10 +1,10 @@
 {
   "ticket": "t-9",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review in progress",
-  "artifact": "docs/sdlc/t-9/verify.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review found one major and one minor. Return to Build for r1.",
+  "artifact": "docs/sdlc/t-9/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "id": "q-0102-r1",
     "agent": "codex",
     "started_at": "2026-12-26T09:02:48Z",
-    "heartbeat_at": "2026-12-26T09:02:48Z"
+    "heartbeat_at": "2026-12-26T09:06:00Z"
   },
   "findings": [
     {
@@ -53,6 +53,20 @@
       "severity": "minor",
       "title": "Slow local origin checks can exhaust the time to report a cached base commit",
       "evidence": "docs/sdlc/t-9/evidence/fourth-budget.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Inherited Git paths can overwrite untracked data",
+      "evidence": "docs/sdlc/t-9/review.md",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Branch switch during checks moves another branch",
+      "evidence": "docs/sdlc/t-9/review.md",
       "open": true
     }
   ],

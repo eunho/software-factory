@@ -17,3 +17,4 @@ date	phase	decision	why	authority
 2026-12-26	verify	return to build for v4	rollback removes a late untracked file on a prefix match, risking data loss	spec AC3 AC4
 2026-12-26	build	remove the recovery after a failed fast-forward and narrow AC3 and AC4; close v1, v3, v4	a failed update is left as git left it and the note names the commit to read	human answer 1
 2026-12-26	verify	advance to review with minor v5	combined local and remote delays can hide the stale ID but triage starts within the bound	answers 1 and 2, AC8 and AC9, severity rule
+2026-12-26	review	return to build for r1	inherited Git paths caused loss of untracked bytes during a successful merge	AC3 AC4c AC4e and severity rule
