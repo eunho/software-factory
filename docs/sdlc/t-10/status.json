@@ -2,10 +2,12 @@
   "ticket": "t-10",
   "phase": "triage",
   "status": "pass",
-  "next": "Ready for an agent: enhancement, no blockers",
-  "summary": "define",
+  "next": "define",
+  "summary": "Ready for an agent: enhancement, no blockers",
   "artifact": "docs/sdlc/t-10/ticket.md",
-  "attempts": { "triage": 1 },
+  "attempts": {
+    "triage": 1
+  },
   "run": {
     "id": "q-0109-r1",
     "agent": "claude-code",
