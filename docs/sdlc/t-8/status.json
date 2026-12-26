@@ -1,10 +1,10 @@
 {
   "ticket": "t-8",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "14 of 17 passed. AC8, AC11 and AC14 failed. Reopened r2 and r3, added v4.",
-  "artifact": "docs/sdlc/t-8/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r2, r3 and v4; gate and specs preview pass.",
+  "artifact": "docs/sdlc/t-8/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-sonnet-5-6",
     "started_at": "2026-12-26T05:18:46Z",
-    "heartbeat_at": "2026-12-26T05:18:46Z"
+    "heartbeat_at": "2026-12-26T05:24:24Z"
   },
   "findings": [
     {
@@ -54,20 +54,20 @@
       "severity": "major",
       "title": "Large SSH settings hide ProxyJump before connection",
       "evidence": "docs/sdlc/t-8/evidence/round4-jump.log",
-      "open": true
+      "open": false
     },
     {
       "id": "r3",
       "severity": "major",
       "title": "Long tool paths lose the sign-in executable directory",
       "evidence": "docs/sdlc/t-8/evidence/round4-login.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v4",
       "title": "Settings timeout leaves a shared connection open",
       "severity": "major",
-      "open": true,
+      "open": false,
       "evidence": "docs/sdlc/t-8/evidence/round4-timeout.log"
     }
   ],

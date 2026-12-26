@@ -110,3 +110,25 @@ apart, so the connection assertions are unchanged.
 Proof: `evidence/build4-r1-r3.log`. On the final product code,
 `factory gate t-8` passed lint and test, and
 `cargo run -- specs preview sdlc-factory` said `Validation: ok`.
+
+Round 5, after Verify's round 4. The new and changed tests ran red (3 failed)
+before the code changed.
+
+- **r2** (AC11). Cause: only the first 64 KiB of any call's output was read, so
+  a `proxyjump` line past that was never seen. All of the `ssh -G` output is now
+  read. The probe report and error text keep the bound.
+- **r3** (AC8). Cause: a discovered tool path was cut to 300 characters before
+  its folder was taken. It is now kept whole.
+- **v4** (AC14). Cause: a time-out in `ssh -G` returned without closing the
+  shared connection. Both time-outs now close it and remove the socket.
+
+Tests: a `proxyjump` line after 900 others; a sign-in command run from a nested
+folder over 400 characters, its path read from a probe report; a stalled second
+settings lookup followed by `-O exit` and no socket. No expectation was relaxed.
+
+Proof: `evidence/build5-r2-r3-v4.log` replays Verify's three fixtures against
+the built binary. On the final product code, `factory gate t-8` passed lint and
+test, and `cargo run -- specs preview sdlc-factory` said `Validation: ok`.
+
+Limit left as it was: control characters are removed from a reported tool path,
+so a fix command would not find a tool in a folder whose name holds one.
