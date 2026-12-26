@@ -4364,3 +4364,119 @@ fn checkout_keeps_untracked_files_it_does_not_overwrite() {
     );
     assert!(!packet_of(&cycle).contains(NOTE));
 }
+
+/// The dispatcher's per-run start: the checkout is updated before the session
+/// runs, and the launch prompt names the current packet.
+#[test]
+fn checkout_is_updated_before_the_dispatcher_starts_triage() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("checkout-dispatch", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(TRIAGE);
+    let tmux = cycle.tmux.clone().unwrap();
+    fs::write(
+        tmux.join("fake-harness"),
+        format!(
+            "#!/bin/sh\nd=$(dirname \"$0\")\ngit -C '{}' rev-parse HEAD > \"$d/head\"\nfor a in \"$@\"; do echo \"$a\"; done > \"$d/prompt\"\necho 'bypass permissions on'\nexec sleep 300\n",
+            cycle.repo().display()
+        ),
+    )
+    .unwrap();
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Dispatched", "--repo", &repo]);
+    // Behind, and unfit to move: the packet the prompt names is a new one.
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    write(&cycle.repo(), "merged.txt", "mine\n");
+    cycle.tick();
+    let item = cycle.open_item(TRIAGE);
+    let packet = item["body_file"].as_str().unwrap();
+    assert!(packet.ends_with("-triage.md"), "{item}");
+    assert!(packet_of(&cycle).contains(NOTE));
+    let prompt = tmux.join("prompt");
+    for _ in 0..100 {
+        if fs::read_to_string(&prompt).is_ok_and(|text| text.contains(packet)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(fs::read_to_string(&prompt).unwrap().contains(packet));
+
+    // The cause is gone: the retry starts on the merged code.
+    fs::remove_file(cycle.repo().join("merged.txt")).unwrap();
+    let head = git(&cycle.work(), &["rev-parse", "origin/main"]);
+    let run = item["run"].as_str().unwrap().to_string();
+    assert!(cycle.tmux(&["kill-session", "-t", &format!("=factory-demo-run-{run}")]));
+    let run_file = cycle.home().join(format!("instances/demo/runs/{run}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&run_file).unwrap()).unwrap();
+    record["started_at"] = json!("2026-01-01T00:00:00Z");
+    fs::write(&run_file, record.to_string()).unwrap();
+    fs::remove_file(tmux.join("head")).unwrap();
+    cycle.tick();
+    for _ in 0..100 {
+        if fs::read_to_string(tmux.join("head")).is_ok_and(|text| text.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(fs::read_to_string(tmux.join("head")).unwrap().trim(), head);
+    assert!(!packet_of(&cycle).contains(NOTE));
+}
+
+#[test]
+fn checkout_follows_a_reply_and_an_approved_proposal_but_not_a_phase() {
+    let cycle = triage_ticket("checkout-reply");
+    let repo = cycle.repo();
+    let (id, run) = claim(&cycle, TRIAGE);
+    cycle.ok(
+        Some(TRIAGE),
+        &["--run", &run, "ticket", "state", "T-1", "needs-info"],
+    );
+    cycle.ok(Some(TRIAGE), &["queue", "complete", &id, "--run", &run]);
+    cycle.ok(None, &["answer", "T-1", "more"]);
+    let head = merge_on_remote(&cycle, "reply.txt", "reply\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+
+    // A proposal starts when it is approved.
+    let cycle = Cycle::new("checkout-approved", json!({"commands": {"test": "true"}}));
+    let path = cycle.repo().display().to_string();
+    cycle.ok(
+        Some("delivery-build@demo"),
+        &["add", "Proposed", "--repo", &path],
+    );
+    let approve = json!({"project": "demo", "ticket": "T-1", "to": "approve"});
+    let (code, answer) = cycle.act(None, "ticket", &approve);
+    assert_eq!(code, 0, "{answer}");
+    cycle.tick();
+    let head = merge_on_remote(&cycle, "approved.txt", "approved\n");
+    claim(&cycle, TRIAGE);
+    assert_eq!(git(&cycle.repo(), &["rev-parse", "HEAD"]), head);
+
+    // Other phases leave a behind checkout behind.
+    let cycle = Cycle::new("checkout-phase", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Phase");
+    let before = git(&cycle.repo(), &["rev-parse", "HEAD"]);
+    merge_on_remote(&cycle, "later.txt", "later\n");
+    cycle.tick();
+    claim(&cycle, "delivery-define@demo");
+    assert_eq!(git(&cycle.repo(), &["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn checkout_update_runs_no_hook() {
+    let cycle = triage_ticket("checkout-hook");
+    let repo = cycle.repo();
+    let hook = repo.join(".git/hooks/post-merge");
+    fs::write(&hook, "#!/bin/sh\ntouch hooked\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    merge_on_remote(&cycle, "merged.txt", "merged\n");
+    claim(&cycle, TRIAGE);
+    assert!(repo.join("merged.txt").exists());
+    assert!(!repo.join("hooked").exists());
+}

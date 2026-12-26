@@ -286,3 +286,53 @@ fn why_not(repo: &Path, base: &str, target: &str) -> Option<&'static str> {
         Err(_) => Some(UNREADABLE),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn a_remote_that_hangs_costs_no_more_than_the_limit() {
+        let root = std::env::temp_dir().join(format!("sf-checkout-hang-{}", std::process::id()));
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let done = Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "git {args:?}");
+        };
+        git(&["init", "--quiet", "-b", "main"]);
+        git(&["commit", "--quiet", "--allow-empty", "-m", "seed"]);
+        git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&["remote", "add", "origin", root.to_str().unwrap()]);
+        git(&["config", "remote.origin.uploadpack", "sleep 30 #"]);
+        let ticket = Ticket {
+            base_branch: Some("main".to_string()),
+            repo: repo.display().to_string(),
+            ..serde_json::from_value(serde_json::json!({
+                "id": "t-1", "title": "t", "state": "new", "repo": "",
+                "created_at": "", "updated_at": "", "history": []
+            }))
+            .unwrap()
+        };
+        let started = Instant::now();
+        let limit = Duration::from_secs(2);
+        let deadline = started + limit;
+        let note = {
+            let _scope = branch::update_scope(deadline);
+            update(&ticket, deadline)
+        };
+        assert!(started.elapsed() < Duration::from_secs(6));
+        let note = note.expect("a note");
+        assert_eq!(note.reason, "the remote could not be read");
+        assert!(note.stale && note.commit.is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
+}
