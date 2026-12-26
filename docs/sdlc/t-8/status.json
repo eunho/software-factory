@@ -1,9 +1,9 @@
 {
   "ticket": "t-8",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing 84dc1d6 under answers 1\u20136",
+  "status": "fail",
+  "next": "build",
+  "summary": "One major test isolation finding, r5. Repeat Verify after Build.",
   "artifact": "docs/sdlc/t-8/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0082-r1",
     "agent": "codex",
     "started_at": "2026-12-26T06:11:26Z",
-    "heartbeat_at": "2026-12-26T06:11:26Z"
+    "heartbeat_at": "2026-12-26T06:13:49Z"
   },
   "findings": [
     {
@@ -75,6 +75,13 @@
       "title": "Package install commands lose the discovered executable paths",
       "evidence": "docs/sdlc/t-8/review.md (r4)",
       "open": false
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "Newline test can run host sign-in tools",
+      "evidence": "docs/sdlc/t-8/review.md (r5), tests/support/machines.rs:432-444",
+      "open": true
     }
   ],
   "questions": [],
