@@ -1670,6 +1670,15 @@ connection ended (3 s at most) and its socket removed. `ssh`'s exit 255 is
 read from its error text: changed host key, unknown host key, sign-in refused,
 or unreachable with its first reason line.
 
+This computer's check has the same 25 s and runs in a session of its own. At
+the limit its whole process group is killed, so the login shell, the tools it
+asked, and their children stop with it. The `ssh` calls are stopped as above.
+Known limits:
+
+- A process that leaves the check's group or session is not stopped.
+- Ctrl-C on a hub in a terminal, or a hub stopped during a check, no longer
+  reaches the check's processes, and nothing then enforces their limit.
+
 The check is one `sh -s` script. It asks in the person's login shell (plain
 `sh` if that shell cannot run it), with `~/.cargo/bin`, `~/.local/bin`,
 `/opt/homebrew/bin`, `/usr/local/bin`, and `/home/linuxbrew/.linuxbrew/bin`
@@ -1757,7 +1766,7 @@ with `check` has no round to start: a running hub covers it in its next one.
 
 - `machines::tests` (`tests/support/machines.rs`) and `tests/machines.rs` —
   the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
-  commands, and the real probe under a fake home; a served hub's rounds,
+  commands, what a timed-out check of this computer stops, and the real probe under a fake home; a served hub's rounds,
   `/api/machines`, and the `machine` action; `ssh` and this computer's login
   shell are always stand-ins;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
