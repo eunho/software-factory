@@ -157,3 +157,29 @@ binary with `sh`, `dash`, and `tcsh` as the far shell. On the final product
 code, `factory gate t-8` passed lint and test (211 tests, 0 failed), and
 `cargo run -- specs preview sdlc-factory` said `Validation: ok`. No real SSH
 server and no Linux machine was used.
+
+Round 7, the one more round answer 5 allowed (`answers.md`): simplify the
+suggested commands. The new tests ran red (2 failed) before the code changed;
+with a line break in the folder, the old probe report led to a command naming
+a different folder.
+
+- A tool's folder goes into a fix command only when its path is made of ASCII
+  letters, digits, `/`, `.`, `_`, `-`, `+`, or `@`. Otherwise the command is the
+  plain one. A path holding a line break is reported as unknown (`?`), so its
+  start cannot pass for the folder.
+- The byte-by-byte path handling (`od`, `printf`, the larger report bound) and
+  the single-quoted folder form are removed, with their tests.
+- **r3** closed on this basis: a tool in any other folder is a known limit.
+- **r4** closed on this basis, not fixed, as the answer says: a package command
+  names its programs without folders. Also a known limit.
+- Both limits are in `docs/DESIGN.md`; AC8 in `spec.md` is narrowed to match.
+  Per the answer, a further finding that only affects suggested commands on an
+  unusual setup is a known limit, not a failure, in Verify and Review too.
+
+Tests changed: the two expectations that quoted the folders `/x y` and `/a$b`
+now assert the plain command. The round 4 test of quoted folders is replaced by
+tests of the new rule. "Letters" is read as ASCII letters.
+
+Proof: `evidence/build7-answer5.log`. On the final product code,
+`factory gate t-8` passed lint and test, and
+`cargo run -- specs preview sdlc-factory` said `Validation: ok`.

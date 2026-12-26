@@ -1,0 +1,18 @@
+$ cargo test --locked
+     Running unittests src/lib.rs (target/debug/build/sdlc-factory/e949b36871c525d7/out/sdlc_factory-e949b36871c525d7)
+test machines::tests::any_other_folder_gives_the_plain_command ... ok
+test machines::tests::a_folder_with_a_line_break_gives_the_plain_command ... ok
+test machines::tests::a_sign_in_command_runs_the_tool_from_a_folder_with_a_plain_path ... ok
+test machines::tests::each_gap_has_its_command_and_unknown_is_not_a_gap ... ok
+test result: ok. 122 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.96s
+     Running unittests src/main.rs (target/debug/build/sdlc-factory/a8d98180c16d83e9/out/factory-a8d98180c16d83e9)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/cli_flow.rs (target/debug/build/sdlc-factory/285249e7b8829525/out/cli_flow-285249e7b8829525)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.93s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 103.16s
+     Running tests/machines.rs (target/debug/build/sdlc-factory/3a421e8519275301/out/machines-3a421e8519275301)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+$ cargo run -- specs preview sdlc-factory
+Validation: ok

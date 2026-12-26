@@ -14,3 +14,5 @@ date	phase	decision	why	authority
 2026-12-26	build	A tool path that is not printable ASCII travels as bytes and its fix command rebuilds the folder with printf inside sh -c	Keeps the printed line free of control characters and names the exact folder; plain paths keep the short form	factory default (r3)
 2026-12-26	verify	Route to Review	All 17 criteria passed offline including the two-directory replay	Answers 1-4 and round 6 evidence
 2026-12-26	review	Return r4 to Build and repeat Verify	The package command exited 127 with both tools installed outside the default PATH	AC8 and review.md
+2026-12-25	build	Put a tool's folder in a fix command only when its path is plain; close r3 and r4 as known limits and narrow AC8	Suggested commands are help for a usual setup	human (q-0078)
+2026-12-25	build	Read "letters" as ASCII letters and report a path with a line break as unknown	A narrower set only yields the plain command; a cut report line could name another folder	factory default
