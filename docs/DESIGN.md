@@ -675,6 +675,20 @@ Rules:
   An operator command with neither (no `FACTORY_SEAT`, no `--actor`) keeps
   closing any open item. For a human item, `answer` resolves it as
   `operator` (a person's answer) or `factory` (`--factory`).
+- Completion check (`sdlc::completion_refusal`): an agent's `complete` (a
+  process with `FACTORY_SEAT` or `FACTORY_RUN`) of a claimed ticket phase item
+  (router-created, or the triage item intake filed) reads the pushed
+  `status.json` as the router does and refuses a finished result the router
+  cannot follow: a `status` other than `pass`, `fail`, or `blocked`, or a
+  `pass` / `fail` whose `next` (or default) is neither in the routing table nor
+  `human`. The error names the field, its value (cut and escaped, only on the
+  command's own output), and the allowed values. A refusal writes nothing, so
+  the item and run stay as they are and the agent corrects, pushes, and
+  completes again. Custody errors come first. It stays out of the way when the
+  status cannot be read, is absent, does not parse, names another phase or
+  ticket, says `running` or `blocked`, was set aside by the router, or the
+  ticket is closed or not approved; for a person, the factory, any other item,
+  and `fail`, `block`, and `handoff`. The router keeps its own check.
 - `block` records reason and blocker without closing the item; it ends the
   run (`blocked`), and a resume is a new run.
 - `unblock` (the watchdog) queues a blocked item again, for its seat or for a
@@ -971,6 +985,9 @@ passphrase question. One update runs at a time per instance.
   | verify | review | build |
   | review | ship | build |
   | ship | done | build, verify, plan |
+
+  The completion check (§8, Queue) applies this same rule (`finished_step`):
+  one list of routed statuses, one table, one default `next`.
 
   Anything else (a skipped phase, `done` from a failed or unfinished phase)
   routes to human with reason `invalid transition`; `human` is always allowed.
@@ -1810,7 +1827,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   merge commits and fast-forwards; a run reporting only its own phase; ship refused without
   verdicts on its code; merged but unjudged code, a merge that drops the
   change, and an unmerged artifact-only ticket all refused closure; and a
-  clean base sync shipping without a second verdict.
+  clean base sync shipping without a second verdict; a result the router
+  cannot follow refused at completion, then corrected in the same run, for
+  triage, build, and verify, and every other completion left as it was.
 
 ## Known limits
 
