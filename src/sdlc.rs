@@ -317,6 +317,23 @@ fn read_status_kept(
     }
 }
 
+/// Whether the status `raw` of `file` at `head` was already there at `start`
+/// and has not been written since (the same words can be written anew): a run
+/// that started there did not write it.
+fn held_at_start(
+    repo: &Path,
+    file: &str,
+    (raw, head): (&str, Option<&str>),
+    start: Option<&str>,
+) -> bool {
+    start.is_some_and(|start| {
+        branch::show_at(repo, start, file).as_deref() == Some(raw)
+            && head
+                .and_then(|head| branch::last_change(repo, head, file))
+                .is_none_or(|change| branch::ancestry(repo, &change, start) != Ok(false))
+    })
+}
+
 /// Hold `answers_consumed` to what the run that wrote it can have read: never
 /// more than its packet delivered (a reply that arrived while it worked is
 /// unread, whatever it writes), and never less than was settled before it.
@@ -351,15 +368,8 @@ fn settle_acknowledged(
         .iter()
         .filter(|run| run.outcome.as_deref() != Some("launch-failed"))
         .filter(|run| {
-            // Not its writer: this text was there when it started, and the
-            // file has not changed since (the same words can be written anew).
             let repo = Path::new(&ticket.repo);
-            !run.start_sha.as_deref().is_some_and(|start| {
-                branch::show_at(repo, start, &file).as_deref() == Some(raw)
-                    && head
-                        .and_then(|head| branch::last_change(repo, head, &file))
-                        .is_none_or(|change| branch::ancestry(repo, &change, start) != Ok(false))
-            })
+            !held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
         })
         .map(|run| run.answers_seen)
         .max();
@@ -658,6 +668,9 @@ pub fn status_path(repo: &Path, artifact_dir: &str, ticket_id: &str) -> PathBuf 
 
 /// The `source` of items the router queued; the CLI cannot set it.
 pub const ROUTER_SOURCE: &str = "sdlc-router";
+/// The `source` of the triage item filed with a new ticket; the CLI cannot
+/// set it either.
+pub(crate) const INTAKE_SOURCE: &str = "local";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouteKind {
@@ -777,6 +790,125 @@ fn default_next(phase: &str, status: &str) -> Option<&'static str> {
     }
 }
 
+/// The statuses a finished result may carry and still be routed.
+const ROUTED_STATUSES: [&str; 2] = ["pass", "fail"];
+
+/// What the router cannot follow in a finished result.
+#[derive(Debug, PartialEq, Eq)]
+enum Unroutable {
+    Status,
+    /// The `next` that was resolved, which the routing table does not allow.
+    Next(String),
+}
+
+/// `phase`, `status`, and `next` are compared as written by `normalized`.
+fn normalized(value: &str) -> String {
+    value.trim().to_ascii_lowercase()
+}
+
+/// Where a finished result sends the ticket: the one rule the router and the
+/// completion check share. The values are `normalized`.
+fn finished_step(phase: &str, status: &str, next: &str) -> std::result::Result<String, Unroutable> {
+    if !ROUTED_STATUSES.contains(&status) {
+        return Err(Unroutable::Status);
+    }
+    let next = if next.is_empty() {
+        default_next(phase, status).unwrap_or_default()
+    } else {
+        next
+    };
+    // `next` is written by the agent. Only the contract's routing table may
+    // move a ticket, so a run cannot skip verify or review, or close a ticket
+    // from a failed phase.
+    if next != "human" && !allowed_next(phase, status).contains(&next) {
+        return Err(Unroutable::Next(next.to_string()));
+    }
+    Ok(next.to_string())
+}
+
+/// Why an agent may not complete `item` yet: it is a ticket phase's work and
+/// the pushed `status.json` holds a finished result the router cannot follow.
+/// `None` for everything else, including a status that cannot be read: the
+/// router decides that later.
+pub(crate) fn completion_refusal(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+) -> Option<String> {
+    let from_agent = ["FACTORY_SEAT", "FACTORY_RUN"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()));
+    let phase = item.phase.as_deref()?;
+    // Triage works a ticket phase too, outside the delivery `PHASES`, and a
+    // ticket's first triage item is filed by intake, not the router.
+    let of_phase = match item.source.as_deref() {
+        Some(ROUTER_SOURCE) => valid_phase(phase) || phase == "triage",
+        Some(INTAKE_SOURCE) => phase == "triage",
+        _ => false,
+    };
+    if !from_agent || item.status != queue::QueueStatus::Claimed || !of_phase {
+        return None;
+    }
+    let ticket = tickets::load_ticket(paths, instance, item.ticket.as_deref()?).ok()?;
+    // The router reads no status of a ticket nobody approved or that is closed.
+    if unapproved_route(&ticket).is_some() {
+        return None;
+    }
+    let config = ticket_config(&ticket).ok()?;
+    let repo = Path::new(&ticket.repo);
+    let pushed = read_ticket_status(repo, &config.artifact_dir, &ticket.id, true);
+    let raw = pushed.raw?;
+    let status: Status = serde_json::from_str(&raw).ok()?;
+    // Nor one the router sets aside that was there before this run: it is not
+    // this run's result. One the run wrote is, even where the router, which
+    // cannot tell who wrote it, would set it aside too.
+    if void_status(paths, instance, &ticket, Some(&raw), Some(&status)).is_some() {
+        let file = format!(
+            "{}/{}/status.json",
+            config.artifact_dir.trim_matches('/'),
+            ticket.id
+        );
+        let start = item
+            .run
+            .as_deref()
+            .and_then(|run| crate::runs::load(paths, instance, run).ok())
+            .and_then(|run| run.start_sha);
+        let at = (raw.as_str(), pushed.head.as_deref());
+        if held_at_start(repo, &file, at, start.as_deref()) {
+            return None;
+        }
+    }
+    let value = normalized(&status.status);
+    if normalized(&status.phase) != phase
+        || !(status.ticket.is_empty() || status.ticket.eq_ignore_ascii_case(&ticket.id))
+        || matches!(value.as_str(), "running" | "blocked")
+    {
+        return None;
+    }
+    let (field, found, allowed) = match finished_step(phase, &value, &normalized(&status.next)) {
+        Ok(_) => return None,
+        Err(Unroutable::Status) => (
+            "status",
+            status.status,
+            [&ROUTED_STATUSES[..], &["blocked"]].concat(),
+        ),
+        Err(Unroutable::Next(_)) => (
+            "next",
+            status.next,
+            [allowed_next(phase, &value), &["human"]].concat(),
+        ),
+    };
+    let allowed: Vec<String> = allowed.iter().map(|name| format!("`{name}`")).collect();
+    // The value is agent-written and may carry issue text: it is cut, escaped,
+    // and goes only to this command's own output.
+    Some(format!(
+        "the router cannot follow status.json of {}: `{field}` is {:?}; allowed: {}. Correct it, push, and complete this item again",
+        ticket.id,
+        crate::util::truncate_chars(&found, 200),
+        allowed.join(", ")
+    ))
+}
+
 pub fn route_status(
     status: Option<&Status>,
     config: &ProjectConfig,
@@ -820,9 +952,9 @@ pub fn route_status(
         });
     };
 
-    let status_value = status.status.trim().to_ascii_lowercase();
-    let phase_value = status.phase.trim().to_ascii_lowercase();
-    let next_value = status.next.trim().to_ascii_lowercase();
+    let status_value = normalized(&status.status);
+    let phase_value = normalized(&status.phase);
+    let next_value = normalized(&status.next);
 
     if status_value == "running" {
         if !valid_phase(&phase_value) {
@@ -903,35 +1035,27 @@ pub fn route_status(
         });
     }
 
-    if status_value != "pass" && status_value != "fail" {
-        return Ok(Route {
-            kind: RouteKind::Human {
-                reason: format!("status.json has unrecognized status '{status_value}'"),
-            },
-            reason: "invalid status".to_string(),
-        });
-    }
-
-    let next_phase = if next_value.is_empty() {
-        default_next(&phase_value, &status_value)
-            .map(str::to_string)
-            .unwrap_or_default()
-    } else {
-        next_value.clone()
+    let next_phase = match finished_step(&phase_value, &status_value, &next_value) {
+        Ok(next) => next,
+        Err(Unroutable::Status) => {
+            return Ok(Route {
+                kind: RouteKind::Human {
+                    reason: format!("status.json has unrecognized status '{status_value}'"),
+                },
+                reason: "invalid status".to_string(),
+            });
+        }
+        Err(Unroutable::Next(next_phase)) => {
+            return Ok(Route {
+                kind: RouteKind::Human {
+                    reason: format!(
+                        "status.json routes {phase_value} {status_value} to '{next_phase}', which the routing table does not allow"
+                    ),
+                },
+                reason: "invalid transition".to_string(),
+            });
+        }
     };
-    // `next` is written by the agent. Only the contract's routing table may
-    // move a ticket, so a run cannot skip verify or review, or close a ticket
-    // from a failed phase.
-    if !allowed_next(&phase_value, &status_value).contains(&next_phase.as_str()) {
-        return Ok(Route {
-            kind: RouteKind::Human {
-                reason: format!(
-                    "status.json routes {phase_value} {status_value} to '{next_phase}', which the routing table does not allow"
-                ),
-            },
-            reason: "invalid transition".to_string(),
-        });
-    }
     if next_phase == "done" {
         return Ok(Route {
             kind: RouteKind::Done,
@@ -2924,6 +3048,57 @@ mod tests {
         )
         .unwrap();
         assert_eq!(done.kind, RouteKind::Done);
+    }
+
+    #[test]
+    fn the_completion_rule_refuses_what_the_router_cannot_follow() {
+        for (phase, state, next) in [
+            ("build", "passed", "verify"),
+            ("build", "passed", "human"),
+            ("build", "", "verify"),
+        ] {
+            assert_eq!(
+                finished_step(phase, state, next),
+                Err(Unroutable::Status),
+                "{phase} {state} -> {next}"
+            );
+        }
+        for (phase, state, next) in [
+            ("build", "pass", "ship"),
+            ("build", "fail", "done"),
+            ("build", "pass", "looks good"),
+            ("triage", "fail", "define"),
+        ] {
+            assert_eq!(
+                finished_step(phase, state, next),
+                Err(Unroutable::Next(next.to_string())),
+                "{phase} {state} -> {next}"
+            );
+        }
+        // No default and no `next`.
+        assert_eq!(
+            finished_step("triage", "fail", ""),
+            Err(Unroutable::Next(String::new()))
+        );
+    }
+
+    #[test]
+    fn the_completion_rule_accepts_what_the_router_follows() {
+        for phase in ["triage"].into_iter().chain(PHASES) {
+            for state in ROUTED_STATUSES {
+                for next in allowed_next(phase, state).iter().chain(&["human"]) {
+                    assert_eq!(
+                        finished_step(phase, state, next).as_deref(),
+                        Ok(*next),
+                        "{phase} {state}"
+                    );
+                }
+                if let Some(next) = default_next(phase, state) {
+                    assert_eq!(finished_step(phase, state, "").as_deref(), Ok(next));
+                }
+            }
+        }
+        assert_eq!(normalized("  Verify "), "verify");
     }
 
     #[test]

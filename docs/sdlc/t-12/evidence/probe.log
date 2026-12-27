@@ -1,0 +1,34 @@
+
+running 1 test
+build q-0004-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "Completed the probe."; allowed: `verify`, `human`. Correct it, push, and complete this item again
+
+build q-0004-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "done"; allowed: `build`, `plan`, `define`, `human`. Correct it, push, and complete this item again
+
+build q-0004-r1 exit status: 1 error: the router cannot follow status.json of t-1: `status` is "unknown"; allowed: `pass`, `fail`, `blocked`. Correct it, push, and complete this item again
+
+unchanged on refusal, heartbeat OK, corrected q-0004-r1 done, end_result=null
+advance "gate-pending" "gate"
+dispatcher ["queued:verify"]
+verify open, zero human items
+verify q-0005-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "Completed the probe."; allowed: `review`, `human`. Correct it, push, and complete this item again
+
+verify q-0005-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "done"; allowed: `build`, `human`. Correct it, push, and complete this item again
+
+verify q-0005-r1 exit status: 1 error: the router cannot follow status.json of t-1: `status` is "unknown"; allowed: `pass`, `fail`, `blocked`. Correct it, push, and complete this item again
+
+unchanged on refusal, heartbeat OK, corrected q-0005-r1 done, end_result="c1e87894e6e92ec3"
+advance "queued" "review"
+review open, zero human items
+review q-0006-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "Completed the probe."; allowed: `ship`, `human`. Correct it, push, and complete this item again
+
+review q-0006-r1 exit status: 1 error: the router cannot follow status.json of t-1: `next` is "done"; allowed: `build`, `human`. Correct it, push, and complete this item again
+
+review q-0006-r1 exit status: 1 error: the router cannot follow status.json of t-1: `status` is "unknown"; allowed: `pass`, `fail`, `blocked`. Correct it, push, and complete this item again
+
+unchanged on refusal, heartbeat OK, corrected q-0006-r1 done, end_result="16b8398bb67d1e9b"
+advance "queued" "ship"
+ship open, zero human items
+test independent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 41.12s
+

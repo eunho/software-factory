@@ -1,0 +1,13 @@
+date	phase	decision	why	authority
+2026-12-26	triage	ready-for-agent, enhancement	Criteria are checkable; no check exists today; no duplicate; open points are reversible and recorded as assumptions	factory-triage
+2026-12-26	define	agent completion of a router-created phase item is the only path checked	People and the factory are excluded by the ticket	ticket, factory default
+2026-12-26	define	refuse an unknown status even with next human	The ticket asks for it and the agent can fix it in the same run	ticket
+2026-12-26	plan	refusal computed before the queue lock and raised after the custody check	Custody errors must win, a refusal must write nothing, and a fetch must not hold the lock	plan, spec AC5
+2026-12-26	build	check triage items too, including the one intake files	AC3 names triage fail; a first triage run routes the ticket like any phase run	spec, factory default
+2026-12-26	verify	Pass to review	All ten criteria proved on the candidate with no open findings	factory-verify
+2026-12-26	review	Return to Build for r1	Two fresh triage results closed despite invalid fields	AC2 AC3 AC5, factory-review
+2026-12-26	build	exempt a set-aside status from the completion check only when the run started from it	The router cannot tell who wrote a status; the run start head can	review r1, AC2 AC3 AC5
+2026-12-26	verify	Return to Review	r1 confirmed fixed and all ten criteria passed	factory-verify
+2026-12-26	review	Pass to Ship with r2 minor	r1 fixed and r2 requires a transient failure between reads	AC7, AGENTS.md, factory-review
+2026-12-26	ship	hold the merge of pull request 17 for approval	gates.merge is human on the base branch	docs/sdlc/config.json
+2026-12-27	ship	merge PR 17 after fresh clearance	operator approved the merge	answer 001

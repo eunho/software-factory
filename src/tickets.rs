@@ -558,7 +558,7 @@ fn file_ticket(
             summary: format!("Triage {reference}"),
             body: None,
             body_file: Some(md_path.display().to_string()),
-            source: Some("local".to_string()),
+            source: Some(crate::sdlc::INTAKE_SOURCE.to_string()),
             ticket: Some(id.clone()),
             phase: Some("triage".to_string()),
             context: vec![md_path.display().to_string()],

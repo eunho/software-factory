@@ -1,0 +1,41 @@
+{
+  "ticket": "t-12",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Operator approved PR 17; running fresh ship clearance",
+  "artifact": "docs/sdlc/t-12/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 2,
+    "verify": 2,
+    "review": 2,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0141-r1",
+    "agent": "codex",
+    "started_at": "2026-12-27T02:52:24Z",
+    "heartbeat_at": "2026-12-27T02:52:24Z"
+  },
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Fresh triage errors can close the run",
+      "evidence": "docs/sdlc/t-12/review.md",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "A transient read failure can let a judge close with an invalid transition",
+      "evidence": "docs/sdlc/t-12/review.md",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1
+}
