@@ -1,0 +1,5 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the outcome is checkable and the ticket states the defaults	factory default
+2026-12-27	triage	Treat the ticket as high risk	Merged code can run on this computer without a person's approval	ticket: the factory's own repository
+2026-12-27	triage	Not blocked on T-18 or T-20	They touch the same files or can be reused, but this work does not need them	code
+2026-12-27	triage	Without a person's choice nothing changes	The ticket keeps the file and the approved-merge rule as defaults	ticket
