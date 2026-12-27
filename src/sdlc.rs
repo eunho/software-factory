@@ -1152,30 +1152,33 @@ fn standing(
         normalized(&status.phase) == "triage"
             && (normalized(&status.status) == "blocked" || normalized(&status.next) == "human")
     });
+    let file = format!(
+        "{}/{}/status.json",
+        config.artifact_dir.trim_matches('/'),
+        ticket.id
+    );
+    let held = |run: &crate::runs::Run| {
+        let repo = Path::new(&ticket.repo);
+        held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
+    };
+    let launched = |run: &&crate::runs::Run| run.outcome.as_deref() != Some("launch-failed");
+    // A question is the factory's own once a triage run wrote it, also when a
+    // later one runs: it is foreign only if the first run found it there.
     let foreign = ticket.is_proposal()
-        && !asked
         && !runs
             .iter()
-            .any(|run| run.phase.as_deref().is_some_and(valid_phase));
+            .any(|run| run.phase.as_deref().is_some_and(valid_phase))
+        && (!asked || runs.iter().find(launched).is_none_or(held));
     let aside = ticket.void_status.as_ref() == Some(&digest)
         || foreign
         || (asked && ticket.state == "ready-for-agent");
 
     // `running` is no result: it says only that a run started.
     let running = status.is_some_and(|status| normalized(&status.status) == "running");
-    let file = format!(
-        "{}/{}/status.json",
-        config.artifact_dir.trim_matches('/'),
-        ticket.id
-    );
     let author = runs
         .iter()
-        .rfind(|run| run.outcome.as_deref() != Some("launch-failed"))
-        .filter(|run| !running && run.phase.as_deref() == Some("triage"))
-        .filter(|run| {
-            let repo = Path::new(&ticket.repo);
-            !held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
-        });
+        .rfind(launched)
+        .filter(|run| !running && run.phase.as_deref() == Some("triage") && !held(run));
     let set_aside = match author {
         None => aside,
         Some(run) => match &run.ended_at {

@@ -804,8 +804,8 @@ Ticket states: `proposed`, `needs-triage`, `needs-info`, `ready-for-agent`, `in-
    before it reads the branch, no runnable queue item is created, claimed or
    started, answers and `ship-check` are refused, and no agent can change the
    state. Declining withdraws queued work. An approved ticket starts with triage
-   and define: a status its branch carried before its first triage run does not
-   route (`sdlc::standing`); a result a triage run pushed itself does, as on
+   and define: a status its branch carried before its first triage run, a
+   question for a person included, does not route (`sdlc::standing`); a result a triage run pushed itself does, as on
    any ticket. One reopened after a decline is dispatched afresh. The board and `factory status`
    list proposals apart from questions, since the lead cannot answer them.
 6. Warns (stderr, `warning` in JSON) when the base branch's gate policy is
@@ -1165,7 +1165,8 @@ passphrase question. One update runs at a time per instance.
        once the ticket is `ready-for-agent`; one settled after its run by a
        person's `ready-for-agent`, or by a reply the run's packet did not hold
        when the run made the ticket ready; what a proposal's branch held
-       before triage; and the result of a proposal a person sent back to
+       before triage, a question included (one the first triage run did not
+       start from is the ticket's own); and the result of a proposal a person sent back to
        `needs-triage`. Its digest is kept as the ticket's `void_status` until
        another status is pushed, and the next packet says so on a
        `Factory route:` line;

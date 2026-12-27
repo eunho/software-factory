@@ -5524,6 +5524,52 @@ fn fresh_result_is_not_what_a_proposals_branch_held_before() {
 }
 
 #[test]
+fn fresh_ask_is_not_what_a_proposals_branch_held_before() {
+    let check = |state: &str, next: &str| {
+        let case = format!("{state} -> '{next}'");
+        let before = |work: &Path| status(work, result("triage", state, next));
+        // Approval queues triage, not the old question.
+        let cycle = fresh_ticket(&format!("fresh-old-{state}-{next}"), true, Some(&before));
+        settles_on(&cycle, &case, TRIAGE);
+        let (id, run) = claim(&cycle, TRIAGE);
+        cycle.tick();
+        assert_eq!(open_items(&cycle), [TRIAGE], "{case}, open");
+        // The run leaves the old question where it is.
+        set_ready(&cycle, &run);
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        settles_on(&cycle, &case, DEFINE);
+        assert!(directive(&cycle, DEFINE).contains("define is due"));
+        assert_eq!(human_items(&cycle), 0, "{case}");
+        claim(&cycle, DEFINE);
+    };
+    // Each case has a repository and a home of its own.
+    std::thread::scope(|scope| {
+        for (state, next) in ASKS {
+            scope.spawn(move || check(state, next));
+        }
+    });
+}
+
+#[test]
+fn fresh_ask_on_a_branch_that_held_an_older_one_reaches_a_person() {
+    let before = |work: &Path| status(work, result("triage", "blocked", "human"));
+    let cycle = fresh_ticket("fresh-old-ask-own", true, Some(&before));
+    let (id, run) = claim(&cycle, TRIAGE);
+    let mut own = result("triage", "blocked", "human");
+    own["summary"] = json!("another question");
+    push_result(&cycle, own);
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    settles_on(&cycle, "its own", "human@demo");
+    cycle.ok(None, &["answer", "T-1", "the reply"]);
+    dispatches(&cycle, "answered", TRIAGE);
+    // It stays the ticket's question after a second run that pushed nothing.
+    let (id, run) = claim(&cycle, TRIAGE);
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    let route = routed(&cycle);
+    assert!(route.contains("for blocked triage"), "{route}");
+}
+
+#[test]
 fn fresh_result_of_a_proposal_sent_back_is_triaged_again() {
     sent_back_is_triaged_again("back-pass", result("triage", "pass", "define"));
 }
