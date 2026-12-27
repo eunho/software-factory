@@ -1,9 +1,9 @@
 {
   "ticket": "t-15",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing T-15 on five axes",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes reviewed. Two minor findings, no majors or blockers.",
   "artifact": "docs/sdlc/t-15/review.md",
   "attempts": {
     "triage": 1,
@@ -18,9 +18,24 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-27T04:13:50Z",
-    "heartbeat_at": "2026-12-27T04:13:50Z"
+    "heartbeat_at": "2026-12-27T04:20:48Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Two retry choices can both read “same”",
+      "evidence": "src/web/app.js:478-486,498 and docs/sdlc/t-15/review.md (r1)",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "A narrow table scrolls away from the focused retry field",
+      "evidence": "src/web/app.js:549-560, src/web/app.css:131 and docs/sdlc/t-15/review.md (r2)",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
