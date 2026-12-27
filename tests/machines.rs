@@ -460,13 +460,17 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
     /// The status and the JSON body.
     fn send(&self, head: &str, body: &str) -> (u16, Value) {
         use std::io::{Read as _, Write as _};
+        let started = std::time::Instant::now();
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
         write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut said = String::new();
-        stream.read_to_string(&mut said).unwrap();
+        if let Err(error) = stream.read_to_string(&mut said) {
+            let (asked, waited) = (head.lines().next(), started.elapsed());
+            panic!("{error} after {waited:?}: {asked:?} {body}, read {said:?}");
+        }
         let (head, body) = said.split_once("\r\n\r\n").unwrap();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
         (status, serde_json::from_str(body).unwrap())
