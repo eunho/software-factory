@@ -1,9 +1,9 @@
 {
   "ticket": "t-12",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Operator approved PR 17; running fresh ship clearance",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR 17 merged after operator approval and fresh factory clearance",
   "artifact": "docs/sdlc/t-12/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0141-r1",
     "agent": "codex",
     "started_at": "2026-12-27T02:52:24Z",
-    "heartbeat_at": "2026-12-27T02:52:24Z"
+    "heartbeat_at": "2026-12-27T02:56:11Z"
   },
   "findings": [
     {
@@ -37,5 +37,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "1ddbd9553bea21132a9ae3286edfccd426539fc5"
 }
