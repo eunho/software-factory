@@ -1,0 +1,27 @@
+$ node docs/sdlc/t-15/evidence/verify-browser.mjs
+ok AC1 locked #/settings "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC1 locked #/settings/pond "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC1 locked #/needs "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC1 locked #/machines "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC1 locked #/add "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC1 locked #/new/pond "This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:" factory open
+ok AC2 AC3 all settings controls #/settings count 6 minimum contrast 4.84
+ok AC2 AC3 all settings controls #/settings/pond count 6 minimum contrast 4.84
+ok AC4 AC5 case-sensitive project entries [
+  'same',   'fable',
+  'opus',   'sonnet',
+  'haiku',  'Opus',
+  'Other…'
+]
+ok AC4 native keyboard selection haiku
+native popup after pointer release before changing fixture data {"open":false,"boardReads":0}
+ok native list opened and was not redrawn by periodic refresh {"sameNode":true,"open":false,"focused":true}
+ok AC4 AC9 complete Codex lists ["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-terra","gpt-6.1-sol","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna"]
+ok AC12 closed list widths at 1280px {"build model":{"available":144,"needed":{"claude-opus-5-6":142,"gpt-6.3-astra":118,"gpt-6.2-astra":118,"gpt-6.2-sol":104,"gpt-6.1-terra":114,"gpt-6.1-sol":102,"gpt-6-astra":106,"gpt-6-sol":92,"gpt-6-luna":101,"gpt-5.6-luna":112}},"build model on a second try":{"available":144,"needed":{"claude-opus-5-6":142,"gpt-6.3-astra":118,"gpt-6.2-astra":118,"gpt-6.2-sol":104,"gpt-6.1-terra":114,"gpt-6.1-sol":102,"gpt-6-astra":106,"gpt-6-sol":92,"gpt-6-luna":101,"gpt-5.6-luna":112}}}
+ok AC8 AC11 whitespace and empty names create no POST build model and build model on a second try: write a name or choose another entry.
+ok AC7 AC13 one project Save from focused field ["/api/do/agents",{"project":"pond","roles":{"build":{"harness":"codex","model":"gpt-6.2-sol","effort":null,"retry_model":"gpt-6-luna","retry_effort":null,"capacity":2}}}]
+ok AC2 AC3 fixed check {"value":"make check","fill":"rgb(130, 139, 184)","background":"rgb(31, 32, 48)","border":"dashed","opacity":1} contrast 4.84
+ok AC2 AC3 fixed check {"value":"make lint","fill":"rgb(130, 139, 184)","background":"rgb(31, 32, 48)","border":"dashed","opacity":1} contrast 4.84
+ok AC2 AC3 fixed check {"value":"make test","fill":"rgb(130, 139, 184)","background":"rgb(31, 32, 48)","border":"dashed","opacity":1} contrast 4.84
+Independent browser checks passed.
+exit 0

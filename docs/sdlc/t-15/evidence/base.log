@@ -1,0 +1,43 @@
+FAIL  AC1 notice, every project  -> "The buttons are locked in this browser. To unlock them, run this in a terminal:factory openCopy"
+FAIL  AC2 AC3 list, every project  -> {"off":{"text":"rgb(130, 139, 184)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":5.424983568894024},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+FAIL  AC2 AC3 field, every project  -> {"off":{"text":"rgb(130, 139, 184)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":5.424983568894024},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+FAIL  AC2 AC3 text area, every project  -> {"off":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+ok    AC2 all controls are off, every project
+FAIL  AC1 notice, one project  -> "The buttons are locked in this browser. To unlock them, run this in a terminal:factory openCopy"
+FAIL  AC2 AC3 list, one project  -> {"off":{"text":"rgb(130, 139, 184)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":5.424983568894024},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+FAIL  AC2 AC3 field, one project  -> {"off":{"text":"rgb(130, 139, 184)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":5.424983568894024},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+FAIL  AC2 AC3 text area, one project  -> {"off":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+ok    AC2 all controls are off, one project
+FAIL  AC2 AC3 fixed checks under Add a repository  -> {"off":{"text":"rgb(130, 139, 184)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":5.424983568894024},"on":{"text":"rgb(192, 202, 245)","box":"rgb(22, 22, 30) solid rgb(59, 66, 97)","contrast":11.140571845492714}}
+FAIL  AC4 AC5 entries, model  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC4 each can be chosen, model  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC6 field opens empty, focus stays on the list, model  -> false
+FAIL  AC10 open without a name survives a redraw, model  -> false
+FAIL  AC8 AC11 save without a name, model  -> {"got":[0,false,[false,"text:claude-opus-5-6"]],"want":[0,"Save 1 change",[true,"Other…"]]}
+FAIL  AC10 name, focus, and cursor survive a redraw, model  -> {"got":[true,"my-customclaude-opus-5-6",true,3],"want":[true,"my-custom",true,3]}
+FAIL  AC7 AC13 one click saves the typed name, model  -> {"got":[],"want":[{"project":null,"roles":{"build":{"harness":"claude-code","model":"my--custom","effort":"high","retry_model":"claude-opus-5-6","retry_effort":null,"capacity":2}}}]}
+FAIL  AC7 then it is the selected entry, model  -> {"got":["text:my--customclaude-opus-5-6",2],"want":["my--custom",0]}
+FAIL  AC6 another entry removes the field, model  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC4 AC5 entries, model on a second try  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC4 each can be chosen, model on a second try  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC6 field opens empty, focus stays on the list, model on a second try  -> false
+FAIL  AC10 open without a name survives a redraw, model on a second try  -> false
+FAIL  AC8 AC11 save without a name, model on a second try  -> {"got":[0,false,[false,"text:claude-opus-5-6"]],"want":[0,"Save 1 change",[true,"Other…"]]}
+FAIL  AC10 name, focus, and cursor survive a redraw, model on a second try  -> {"got":[true,"my-customclaude-opus-5-6",true,3],"want":[true,"my-custom",true,3]}
+FAIL  AC7 AC13 one click saves the typed name, model on a second try  -> {"got":[],"want":[{"project":null,"roles":{"build":{"harness":"claude-code","model":"claude-opus-5-6","effort":"high","retry_model":"my--custom","retry_effort":null,"capacity":2}}}]}
+FAIL  AC7 then it is the selected entry, model on a second try  -> {"got":["text:my--customclaude-opus-5-6",2],"want":["my--custom",0]}
+FAIL  AC6 another entry removes the field, model on a second try  -> "threw: TypeError: el.options is not iterable"
+ok    AC5 saving the effort keeps the set model
+FAIL  AC7 one click saves a number typed under At once  -> {"got":["Save",0,null],"want":["Save 1 change",1,4]}
+FAIL  AC13 empty choice is null, names are trimmed  -> "threw: TypeError: el.options is not iterable"
+FAIL  Edge: a model called other  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC7 a refresh during the click does not lose it  -> {"got":0,"want":1}
+FAIL  AC9 harness there and back  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC11 a refused save keeps every choice  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC11 Reset clears Other…  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC11 Leave out clears Other…, team model is an entry  -> "threw: TypeError: el.options is not iterable"
+FAIL  Edge: key refused with unsaved choices  -> false
+FAIL  Edge: no known Codex models, no second try  -> "threw: TypeError: el.options is not iterable"
+FAIL  Edge: a chosen model a refresh no longer lists  -> "threw: TypeError: el.options is not iterable"
+FAIL  AC12 names fit both closed lists at 1280 px  -> [["build model","claude-opus-5-6",150,121.71875],["build model","gpt-6.3-astra",126,121.71875],["build model","gpt-6.2-astra",126,121.71875],["build model","gpt-6.1-terra",122,121.71875],["build model on a second try","claude-opus-5-6",150,121.71875],["build model on a second try","gpt-6.3-astra",126,121.71875],["build model on a second try","gpt-6.2-astra",126,121.71875],["build model on a second try","gpt-6.1-terra",122,121.71875]]
+39 failed

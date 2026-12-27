@@ -1,0 +1,34 @@
+$ factory api /api/agents | jq -c .models
+{"claude-code":["fable","opus","sonnet","haiku"],"codex":["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-terra","gpt-6.1-sol","gpt-6-astra","gpt-6-sol","gpt-6-luna","gpt-5.6-luna"]}
+$ git diff --name-only origin/main...be238cac0bb0a9cfe1cf4ae447f8075b3c0640e6 -- src tests build.rs Cargo.toml Cargo.lock
+src/web/app.css
+src/web/app.js
+$ git diff --unified=0 origin/main...be238cac0bb0a9cfe1cf4ae447f8075b3c0640e6 -- docs/DESIGN.md
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+index e450603..de8d5cc 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -412,0 +413,16 @@ instances keep their team spec until the next `up`.
++On the page:
++
++- Without a valid page key the page is locked. The notice says that settings
++  cannot be changed until the browser is unlocked and gives `factory open` to
++  copy. The lists and fields look switched off; their values stay readable.
++- The model, and the model on a second try, are each a list: the empty choice
++  ("its default", "same"), the known models of the chosen harness, and
++  "Other…", which opens a field for any other name. A set model that is not a
++  known one is an entry of its own, so saving another change keeps it.
++- "Other…" without a name is not saved: the page names the role and asks for a
++  name or another entry.
++- Changing the harness offers its models and empties both choices.
++- Unsaved choices stay when the page draws itself again, not when it is loaded
++  anew. Typing marks a role as changed without drawing the page again, so the
++  first click on Save counts.
++
+@@ -1358 +1374 @@ except `POST /api/do/<action>`, see Actions):
+-| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; model names to suggest |
++| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; the known model names of each harness |
+$ node --version
+v26.14.0
+$ "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version | sed 's/[[:space:]]*$//'
+Google Chrome 159.0.8154.112
