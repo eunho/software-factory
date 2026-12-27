@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the outcome is checkable	factory default
+2026-12-27	triage	Known models are the names the server already sends	The ticket keeps the server checks and adds no settings; easy to change later	factory default
+2026-12-27	triage	The second-try model gets the same list	Same field type and same problem	factory default
