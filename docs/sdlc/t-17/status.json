@@ -1,24 +1,24 @@
 {
   "ticket": "t-17",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed r1 to r4. Unlock opens the address of the hub's own socket. Lint and all tests pass.",
-  "artifact": "docs/sdlc/t-17/build.md",
+  "summary": "Independent verification is running.",
+  "artifact": "docs/sdlc/t-17/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2,
+    "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "q-0178-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T09:55:22Z",
-    "heartbeat_at": "2026-12-27T10:03:51Z"
+    "id": "q-0181-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-27T10:10:44Z",
+    "heartbeat_at": "2026-12-27T10:10:44Z"
   },
   "findings": [
     {
