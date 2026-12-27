@@ -332,6 +332,29 @@ fn await_start(paths: &FactoryPaths, child: &mut Child) -> Result<()> {
     ))
 }
 
+/// Where the hub listens, which `daemon_start` made sure of. A daemon that is
+/// only just starting is waited for. The page key goes to this address, so the
+/// settings are never taken instead.
+pub fn listening_address(paths: &FactoryPaths) -> Result<SocketAddr> {
+    let mut status = daemon_start(paths)?;
+    let wait_until = Instant::now() + START_LIMIT;
+    loop {
+        if let Some(address) = status.address {
+            return Ok(address);
+        }
+        if !status.running {
+            bail!("the hub ended before it listened. Log {}", status.log);
+        }
+        if Instant::now() >= wait_until {
+            bail!(
+                "the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`"
+            );
+        }
+        thread::sleep(Duration::from_millis(150));
+        status = daemon_status(paths)?;
+    }
+}
+
 /// The last `lines` of what was written to `path` after its first `skip` bytes.
 fn tail_file(path: &Path, skip: u64, lines: usize) -> String {
     let mut bytes = Vec::new();

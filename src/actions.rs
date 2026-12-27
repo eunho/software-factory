@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,17 +88,27 @@ fn is_place(place: &str) -> bool {
 /// A private file that sends the browser to the page with its key, at `place`
 /// when that is one. The key is in the part of the address that is never sent
 /// to a server, and not on a command line, where other accounts could read it.
-pub fn doorway(paths: &FactoryPaths, url: &str, place: Option<&str>) -> Result<PathBuf> {
+///
+/// `address` is where the hub's own socket listens, never a name: another
+/// account can listen where a name leads. Beyond loopback the file has no key:
+/// the hub refuses every action there, and nothing encrypts the key.
+pub fn doorway(paths: &FactoryPaths, address: SocketAddr, place: Option<&str>) -> Result<PathBuf> {
     let path = paths.state_dir().join("open.html");
-    let key = page_key(paths)?;
-    let place = place
-        .filter(|place| is_place(place))
-        .map(|place| format!("&place={}", &place[1..]))
-        .unwrap_or_default();
+    // Without the scope of an IPv6 address, which no URL can have.
+    let url = format!("http://{}/", SocketAddr::new(address.ip(), address.port()));
+    let place = place.filter(|place| is_place(place));
+    let fragment = if address.ip().is_loopback() {
+        let place = place
+            .map(|place| format!("&place={}", &place[1..]))
+            .unwrap_or_default();
+        format!("#key={}{place}", page_key(paths)?)
+    } else {
+        place.unwrap_or_default().to_string()
+    };
     write_private(
         &path,
         &format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>Software Factory</title><script>location.replace(\"{url}#key={key}{place}\")</script>"
+            "<!doctype html><meta charset=\"utf-8\"><title>Software Factory</title><script>location.replace(\"{url}{fragment}\")</script>"
         ),
     )?;
     Ok(path)
@@ -243,8 +254,7 @@ fn unlock(body: &[u8], context: &HubContext) -> HttpResponse {
             // can listen there, and would receive the key.
             let place = body.get("place").and_then(Value::as_str);
             let worked = context.address.is_some_and(|address| {
-                doorway(&context.paths, &format!("http://{address}/"), place)
-                    .is_ok_and(|door| context.opener.open(&door))
+                doorway(&context.paths, address, place).is_ok_and(|door| context.opener.open(&door))
             });
             *last = Some((Instant::now(), worked));
             worked
@@ -849,7 +859,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            doorway(&ctx.paths, "http://127.0.0.1:4790/", None).unwrap();
+            doorway(&ctx.paths, ctx.address.unwrap(), None).unwrap();
             for file in ["page.key", "open.html"] {
                 let path = ctx.paths.state_dir().join(file);
                 let mode = fs::metadata(path).unwrap().permissions().mode();
@@ -917,6 +927,36 @@ mod tests {
         }
         ctx.require_token = true;
         assert_eq!(try_it(own(), &ctx), 403);
+    }
+
+    #[test]
+    fn only_a_loopback_address_gets_the_key() {
+        let paths = context("doorway").paths;
+        let key = page_key(&paths).unwrap();
+        for (address, sent) in [
+            ("127.0.0.1:4790", true),
+            ("127.0.0.2:4790", true),
+            ("[::1]:4790", true),
+            ("0.0.0.0:4790", false),
+            ("[::]:4790", false),
+            ("192.0.2.7:4790", false),
+        ] {
+            for (place, with_key, without) in [
+                (None, "", ""),
+                (Some("#/needs"), "&place=/needs", "#/needs"),
+                (Some("\")</script>"), "", ""),
+            ] {
+                let door = doorway(&paths, address.parse().unwrap(), place).unwrap();
+                let page = fs::read_to_string(door).unwrap();
+                let to = if sent {
+                    format!("(\"http://{address}/#key={key}{with_key}\")")
+                } else {
+                    format!("(\"http://{address}/{without}\")")
+                };
+                assert!(page.contains(&to), "{address} {place:?}");
+                assert_eq!(page.contains(&key), sent, "{address}");
+            }
+        }
     }
 
     #[test]

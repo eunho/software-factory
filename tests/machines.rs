@@ -943,6 +943,12 @@ fn unlock_over_a_connection() {
     assert!(fs::read_to_string(&door)
         .unwrap()
         .contains(&format!("\"{origin}/#key={key}&place=/needs\"")));
+    assert_eq!(holders_of(&sandbox, &key), ["open.html", "page.key"]);
+}
+
+/// The names of the files in the sandbox that hold `key`.
+#[cfg(unix)]
+fn holders_of(sandbox: &Sandbox, key: &str) -> Vec<String> {
     let mut folders = vec![sandbox.root.clone()];
     let mut holders = Vec::new();
     while let Some(folder) = folders.pop() {
@@ -951,14 +957,14 @@ fn unlock_over_a_connection() {
             if entry.file_type().unwrap().is_dir() {
                 folders.push(entry.path());
             } else if fs::read(entry.path())
-                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(&key))
+                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(key))
             {
                 holders.push(entry.file_name().into_string().unwrap());
             }
         }
     }
     holders.sort_unstable();
-    assert_eq!(holders, ["open.html", "page.key"]);
+    holders
 }
 
 /// Ask `hub` to unlock, as a page at `host` does, and give the address that
@@ -976,31 +982,44 @@ fn sent_to(sandbox: &Sandbox, hub: &Hub, host: &str) -> String {
     address.split_once("#key=").unwrap().0.to_string()
 }
 
+/// The addresses of `localhost` here.
+#[cfg(unix)]
+fn localhost() -> Vec<std::net::IpAddr> {
+    use std::net::ToSocketAddrs as _;
+    let all = ("localhost", 0).to_socket_addrs().unwrap();
+    let mut all: Vec<_> = all.map(|address| address.ip()).collect();
+    all.sort_unstable();
+    all.dedup();
+    all.retain(|ip| free_port(*ip).is_ok());
+    assert!(!all.is_empty());
+    all
+}
+
+/// An address of `own` that is free, while someone else listens on its port at
+/// every other address of `localhost`.
+#[cfg(unix)]
+fn beside_others(own: std::net::IpAddr) -> (std::net::SocketAddr, Vec<std::net::TcpListener>) {
+    loop {
+        let address = free_port(own).unwrap();
+        let others: std::io::Result<Vec<_>> = localhost()
+            .into_iter()
+            .filter(|other| *other != own)
+            .map(|other| std::net::TcpListener::bind((other, address.port())))
+            .collect();
+        if let Ok(others) = others {
+            return (address, others);
+        }
+    }
+}
+
 /// `localhost` can be two addresses, and the hub listens at one. Another
 /// account can listen at the other, and a browser may try that one first.
 #[cfg(unix)]
 #[test]
 fn unlock_leads_to_the_listening_address_of_localhost() {
-    use std::net::{SocketAddr, TcpListener, ToSocketAddrs as _};
-    let mut all: Vec<SocketAddr> = ("localhost", 0).to_socket_addrs().unwrap().collect();
-    all.sort_unstable();
-    all.dedup();
-    all.retain(|address| free_port(address.ip()).is_ok());
-    assert!(!all.is_empty());
-    for (n, own) in all.iter().enumerate() {
+    for (n, own) in localhost().into_iter().enumerate() {
         let sandbox = Sandbox::new(&format!("localhost-{n}"));
-        // Someone else listens at the other one, on a port free at both.
-        let (address, others) = loop {
-            let address = free_port(own.ip()).unwrap();
-            let others: std::io::Result<Vec<TcpListener>> = all
-                .iter()
-                .filter(|other| *other != own)
-                .map(|other| TcpListener::bind((other.ip(), address.port())))
-                .collect();
-            if let Ok(others) = others {
-                break (address, others);
-            }
-        };
+        let (address, others) = beside_others(own);
         let port = address.port().to_string();
         let more = ["--host", "localhost", "--port", &port];
         let hub = Hub::serve(&sandbox, &more, || Some(address));
@@ -1350,4 +1369,238 @@ fn daemon_is_not_hidden_by_a_hub_run_by_hand_on_another_port() {
     assert!(daemon.run(&["daemon", "stop"]).status.success());
     assert_eq!(daemon.status().1["address"], Value::Null);
     assert!(hub_answers(&hub.address.to_string()));
+}
+
+#[cfg(unix)]
+impl Daemon<'_> {
+    fn door(&self) -> PathBuf {
+        self.sandbox.home().join("state/open.html")
+    }
+
+    /// Where the private file sends the browser, all of it.
+    fn destination(&self) -> String {
+        let page = fs::read_to_string(self.door()).unwrap();
+        let (_, rest) = page.split_once("location.replace(\"").unwrap();
+        rest.split_once("\")").unwrap().0.to_string()
+    }
+
+    /// `factory open` and `factory open --print` lead to `address` with the
+    /// key, which is nowhere else.
+    fn opens(&self, address: &str) {
+        let calls = self.sandbox.root.join("opened");
+        for print in [false, true] {
+            let _ = fs::remove_file(self.door());
+            let _ = fs::remove_file(&calls);
+            let output = self.run(if print {
+                &["open", "--print"]
+            } else {
+                &["open"]
+            });
+            let said = text(&output);
+            assert!(output.status.success(), "{said}");
+            let key = fs::read_to_string(self.sandbox.home().join("state/page.key")).unwrap();
+            assert_eq!(key.len(), 64);
+            let sent = self.destination() == format!("http://{address}/#key={key}");
+            assert!(sent, "not sent to {address}");
+            let door = self.door().display().to_string();
+            if print {
+                assert_eq!(String::from_utf8_lossy(&output.stdout), format!("{door}\n"));
+                assert!(!calls.exists());
+            } else {
+                assert!(said.contains(&format!("dashboard: http://{address}/\n")));
+                assert_eq!(fs::read_to_string(&calls).unwrap(), format!("{door}\n"));
+            }
+            assert_eq!(holders_of(self.sandbox, &key), ["open.html", "page.key"]);
+        }
+    }
+
+    /// Exit 1, no opener started, private file not written.
+    fn sends_nothing(&self, args: &[&str]) -> String {
+        let _ = fs::remove_file(self.door());
+        let calls = self.sandbox.root.join("opened");
+        let _ = fs::remove_file(&calls);
+        let output = self.run(args);
+        let said = text(&output);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(!said.contains("http://"), "{said}");
+        assert!(!self.door().exists() && !calls.exists(), "{said}");
+        said
+    }
+}
+
+/// Someone else has the port at the other address of `localhost`, and the
+/// system gives the hub the one that is left.
+#[cfg(unix)]
+#[test]
+fn open_leads_to_the_listening_address_of_localhost() {
+    for own in localhost() {
+        let sandbox = Sandbox::new("open-local");
+        let (address, others) = beside_others(own);
+        let settings = json!({"host": "localhost", "port": address.port()});
+        let daemon = Daemon::new(&sandbox, settings);
+        daemon.opens(&address.to_string());
+        let pid = daemon.status().1["pid"].clone();
+        let sockets = sockets(&pid);
+        assert!(
+            sockets.is_empty() || sockets == [address.to_string()],
+            "{sockets:?}"
+        );
+        drop(others);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn open_leads_to_the_listening_address_of_an_ip_host() {
+    for host in ["127.0.0.1", "::1"] {
+        let Ok(address) = free_port(host.parse().unwrap()) else {
+            continue;
+        };
+        let sandbox = Sandbox::new("open-ip");
+        let daemon = Daemon::new(&sandbox, json!({"host": host, "port": address.port()}));
+        daemon.opens(&address.to_string());
+        // The settings change, the hub does not.
+        let other = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
+        sandbox.configure(json!({"host": "localhost", "port": other}));
+        daemon.opens(&address.to_string());
+    }
+    let sandbox = Sandbox::new("open-zero");
+    let daemon = Daemon::new(&sandbox, json!({"port": 0}));
+    let address = daemon.start()["address"].as_str().unwrap().to_string();
+    assert!(!address.ends_with(":0"), "{address}");
+    daemon.opens(&address);
+}
+
+#[cfg(unix)]
+#[test]
+fn open_leads_to_a_hub_run_by_hand_at_that_address() {
+    let sandbox = Sandbox::new("open-hand");
+    let hub = Hub::start(&sandbox);
+    let daemon = Daemon::new(&sandbox, json!({"port": hub.address.port()}));
+    daemon.opens(&hub.address.to_string());
+    assert_eq!(recorded(&sandbox), [hub.child.id().to_string()]);
+    assert!(!daemon.pid_file().exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn open_sends_nothing_to_a_program_that_has_the_port() {
+    let sandbox = Sandbox::new("open-taken");
+    let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+    let other = std::net::TcpListener::bind(address).unwrap();
+    for args in [["open"].as_slice(), &["open", "--print"]] {
+        let said = daemon.sends_nothing(args);
+        assert!(said.contains("in use"), "{said}");
+    }
+    drop(other);
+    daemon.opens(&address.to_string());
+
+    // The hub is killed, and another program takes its address.
+    let pid = daemon.status().1["pid"].to_string();
+    let killed = Command::new("kill").args(["-s", "KILL", &pid]).status();
+    assert!(killed.unwrap().success());
+    let mut other = None;
+    eventually("the address is free", || {
+        other = std::net::TcpListener::bind(address).ok();
+        other.is_some()
+    });
+    assert_eq!(recorded(&sandbox), [pid.as_str()]);
+    for args in [["open"].as_slice(), &["open", "--print"]] {
+        daemon.sends_nothing(args);
+    }
+    // The number of the hub is now that of a program that is no hub.
+    let mut stranger = Command::new("sleep").arg("120").spawn().unwrap();
+    let hubs = sandbox.home().join("state/hubs");
+    fs::write(daemon.pid_file(), stranger.id().to_string()).unwrap();
+    fs::write(
+        hubs.join(format!("{}.json", stranger.id())),
+        json!({"address": address}).to_string(),
+    )
+    .unwrap();
+    let said = daemon.sends_nothing(&["open"]);
+    assert!(said.contains("in use"), "{said}");
+    // With the port free again, it leads to a new hub.
+    fs::write(daemon.pid_file(), stranger.id().to_string()).unwrap();
+    drop(other);
+    daemon.opens(&address.to_string());
+    assert_ne!(
+        daemon.status().1["pid"].to_string(),
+        stranger.id().to_string()
+    );
+    assert!(running(&stranger.id().to_string()));
+    let _ = stranger.kill();
+    let _ = stranger.wait();
+}
+
+#[cfg(unix)]
+#[test]
+fn open_sends_nothing_while_the_address_of_the_hub_is_not_known() {
+    // Side by side: each waits as long as a start may take.
+    std::thread::scope(|scope| {
+        for (case, record) in [("gone", None), ("cut", Some(r#"{"address":"127.0.0.1:47"#))] {
+            scope.spawn(move || {
+                let sandbox = Sandbox::new(&format!("open-{case}"));
+                let free = free_port("127.0.0.1".parse().unwrap()).unwrap();
+                let daemon = Daemon::new(&sandbox, json!({"port": free.port()}));
+                let pid = daemon.start()["pid"].clone();
+                let file = sandbox.home().join(format!("state/hubs/{pid}.json"));
+                match record {
+                    None => fs::remove_file(&file).unwrap(),
+                    // In place: the hub still holds this file.
+                    Some(text) => fs::write(&file, text).unwrap(),
+                }
+                let said = daemon.sends_nothing(&["open"]);
+                assert_eq!(said.trim_end().lines().count(), 1, "{said}");
+                let stop = said.find("factory daemon stop").unwrap();
+                assert!(said[stop..].contains("factory open"), "{said}");
+                assert!(said.contains("restart"), "{said}");
+                // Which helps.
+                assert!(daemon.run(&["daemon", "stop"]).status.success());
+                daemon.opens(&free.to_string());
+            });
+        }
+        // One that is only just starting is waited for.
+        scope.spawn(|| {
+            let sandbox = Sandbox::new("open-late");
+            let free = free_port("127.0.0.1".parse().unwrap()).unwrap();
+            let daemon = Daemon::new(&sandbox, json!({"port": free.port()}));
+            let pid = daemon.start()["pid"].clone();
+            let file = sandbox.home().join(format!("state/hubs/{pid}.json"));
+            let away = sandbox.root.join("away");
+            fs::rename(&file, &away).unwrap();
+            let open = sandbox.hub_command(&["open", "--print"]).spawn().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            assert!(!daemon.door().exists());
+            fs::rename(&away, &file).unwrap();
+            assert!(open.wait_with_output().unwrap().status.success());
+            assert!(daemon
+                .destination()
+                .starts_with(&format!("http://{free}/#key=")));
+        });
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn open_gives_no_key_to_a_hub_beyond_this_machine() {
+    let sandbox = Sandbox::new("open-wide");
+    let port = free_port("0.0.0.0".parse().unwrap()).unwrap().port();
+    let settings = json!({"host": "0.0.0.0", "port": port, "token": "a-token"});
+    let daemon = Daemon::new(&sandbox, settings);
+    for args in [["open"].as_slice(), &["open", "--print"]] {
+        let output = daemon.run(args);
+        let said = text(&output);
+        assert!(output.status.success(), "{said}");
+        assert_eq!(daemon.destination(), format!("http://0.0.0.0:{port}/"));
+        let notes = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            notes.contains("stay locked") && notes.contains("beyond this machine"),
+            "{said}"
+        );
+        if args.len() == 2 {
+            let door = format!("{}\n", daemon.door().display());
+            assert_eq!(String::from_utf8_lossy(&output.stdout), door);
+        }
+    }
 }

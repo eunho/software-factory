@@ -1137,8 +1137,13 @@ pub fn run(cli: Cli) -> Result<i32> {
             {
                 bail!("the dashboard is for a person; a seat uses the commands");
             }
-            let status = service::daemon_start(&paths)?;
-            let door = crate::actions::doorway(&paths, &status.url, None)?;
+            let address = service::listening_address(&paths)?;
+            let door = actions::doorway(&paths, address, None)?;
+            if !address.ip().is_loopback() {
+                eprintln!(
+                    "note: the buttons of the page stay locked, because the hub listens beyond this machine ({address})"
+                );
+            }
             if print {
                 println!("{}", door.display());
                 return Ok(0);
@@ -1150,7 +1155,7 @@ pub fn run(cli: Cli) -> Result<i32> {
             if !opened {
                 println!("open this file in your browser: {}", door.display());
             }
-            println!("dashboard: {}", status.url);
+            println!("dashboard: http://{address}/");
             Ok(0)
         }
         Commands::Serve { host, port, once } => {
