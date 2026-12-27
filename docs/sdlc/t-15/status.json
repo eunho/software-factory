@@ -1,22 +1,24 @@
 {
   "ticket": "t-15",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 15 acceptance criteria passed with browser, contract, and gate evidence",
-  "artifact": "docs/sdlc/t-15/verify.md",
+  "summary": "Reviewing T-15 on five axes",
+  "artifact": "docs/sdlc/t-15/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0151-r1",
+    "id": "q-0152-r1",
     "agent": "codex",
-    "started_at": "2026-12-27T04:06:42Z",
-    "heartbeat_at": "2026-12-27T04:12:32Z"
+    "model": "GPT-6",
+    "started_at": "2026-12-27T04:13:50Z",
+    "heartbeat_at": "2026-12-27T04:13:50Z"
   },
   "findings": [],
   "questions": [],
