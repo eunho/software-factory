@@ -2,3 +2,12 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the outcome is checkable	factory default
 2026-12-27	triage	One request without the page key is allowed, with every other guard kept	The ticket asks for it and names the guards	ticket
 2026-12-27	triage	Other controls hidden while locked stay hidden	The ticket names question and proposal cards; easy to extend later	factory default
+2026-12-27	define	One unlock request needs no key; every other guard stays	The ticket asks for it and names the guards	ticket
+2026-12-27	define	The opened page uses the hub's own address, never the request's Host	The key could otherwise reach another account's listener	factory default
+2026-12-27	define	One opening per 30 seconds for the whole hub; a failed one does not count	Stops a row of windows without blocking a retry	factory default
+2026-12-27	define	An unknown place opens Home and is not written to the private file	The page shows Home for it too; the place sits beside the key	code
+2026-12-27	define	The notice gives factory open --print for a browser that is not the default	Plain factory open uses the default browser, so it would not serve that purpose	ticket
+2026-12-27	define	factory api --do does not offer unlock	factory open is that command	factory default
+2026-12-27	define	Loading a recommendation asks before it replaces the person's text	The page already asks this way; nothing is lost silently	factory default
+2026-12-27	define	An answer is sent with the blank space at its ends; the record still drops it	Plain reading of the ticket; recording is shared with factory answer	ticket
+2026-12-27	define	A redraw also keeps the answer field's scroll position and height	Measured loss on the base; loaded recommendations are long	factory default
