@@ -1,0 +1,21 @@
+$ rg -n 'Loopback hosts|More than one .*Host|nothing can be changed|ticket.s Files|request too|Bodies are at most|key and the private|every other guard|as it was written|same field and buttons|Edit the|For 30 seconds|`--do` does not offer|POST /api/do/unlock' docs/DESIGN.md
+1376:Loopback hosts (`localhost`, loopback IPs) need no token. Any other host
+1379:More than one `Host` header is 400. A hub without a token answers only
+1428:- The lock notice says that nothing can be changed until the browser is
+1436:  question or a proposal, on every ticket's Files, and wherever an action was
+1442:- A question or proposal card has the same field and buttons locked and
+1446:- "Go with the recommendation" sends the recommendation as it is. "Edit the
+1451:- "Send my answer" sends the field as it was written, blank space at the ends
+1484:  request too.
+1485:- Bodies are at most 256 KB. The hub drops `FACTORY_SEAT`, `FACTORY_RUN`,
+1495:`POST /api/do/unlock` with `{"place": "#/needs"}` does what `factory open`
+1499:- It needs no key and has every other guard of an action. It gives the asker
+1501:  status 500, an error that names `factory open`. The key and the private
+1510:- For 30 seconds after an opening that worked, further requests open nothing
+1595:- `--do` does not offer `unlock` (`not found`): `factory open` is that command.
+$ env -u FACTORY_SEAT -u FACTORY_RUN -u FACTORY_INSTANCE -u FACTORY_RUN_SESSION target/debug/factory api --do unlock
+{
+  "error": "not found"
+}
+Exit status: 1
+true
