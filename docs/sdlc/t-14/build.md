@@ -76,7 +76,16 @@ asserts what matters, that nobody can claim it.
 
 ## Checks
 
-GATE
+`factory gate t-14` on `1d452a1`, the last commit that changes code or tests:
+
+```
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
+`git diff origin/main -- tests` has no removed line, and the test modules inside
+`src/` are unchanged.
 
 ## Findings fixed
 
@@ -94,4 +103,4 @@ None were open.
 - A `ready-for-agent` a person set before the triage run started also settles
   that run's ask, as it did before, unless the run sets the state itself.
 - The new tests make the cycle suite slower: 222 s against 133 s without them,
-  on the build machine.
+  measured on the build machine after slice 2.
