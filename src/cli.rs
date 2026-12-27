@@ -493,7 +493,7 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
     let context = hub::HubContext {
         paths: paths.clone(),
         host: config.daemon.host,
-        port: config.daemon.port,
+        address: None,
         token: None,
         require_token: false,
         opener: actions::Opener::new(actions::OPENER),

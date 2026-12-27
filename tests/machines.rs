@@ -407,12 +407,24 @@ fn write_program(path: &std::path::Path, body: &str) {
 #[cfg(unix)]
 struct Hub {
     child: std::process::Child,
-    port: u16,
+    address: std::net::SocketAddr,
 }
 
 #[cfg(unix)]
 impl Hub {
     fn start(sandbox: &Sandbox) -> Self {
+        let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+        Self::serve(sandbox, &["--port", &address.port().to_string()], || {
+            Some(address)
+        })
+    }
+
+    /// `factory serve` with `more`, once it listens at the address `find` gives.
+    fn serve(
+        sandbox: &Sandbox,
+        more: &[&str],
+        mut find: impl FnMut() -> Option<std::net::SocketAddr>,
+    ) -> Self {
         write_program(
             &sandbox.root.join("shell"),
             "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
@@ -437,13 +449,8 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
                 sandbox.root.display()
             ),
         );
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
         fs::create_dir_all(sandbox.home()).unwrap();
-        let config = json!({"daemon": {"port": port, "poll_seconds": 1}});
+        let config = json!({"daemon": {"poll_seconds": 1}});
         fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
         let bin = sandbox.root.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -459,16 +466,23 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
         let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)));
         let log = fs::File::create(sandbox.root.join("log")).unwrap();
         let child = sandbox
-            .command(&["serve"])
+            .command(&[&["serve"], more].concat())
             .env("SHELL", sandbox.root.join("shell"))
             .env("PATH", path.unwrap())
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
             .unwrap();
-        let hub = Self { child, port };
+        // Ends the child also when it never listens.
+        let mut hub = Self {
+            child,
+            address: ([127, 0, 0, 1], 0).into(),
+        };
         eventually("the hub listens", || {
-            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+            find().is_some_and(|address| {
+                hub.address = address;
+                std::net::TcpStream::connect(address).is_ok()
+            })
         });
         hub
     }
@@ -484,7 +498,7 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
     /// In one piece: the hub may refuse a request before it has read the rest.
     fn request(&self, request: &str) -> (u16, Value) {
         use std::io::{Read as _, Write as _};
-        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut stream = std::net::TcpStream::connect(self.address).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
@@ -498,10 +512,7 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
 
     /// The entry named, or this computer for the empty name.
     fn machine(&self, name: &str) -> Option<Value> {
-        let head = format!(
-            "GET /api/machines HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n",
-            self.port
-        );
+        let head = format!("GET /api/machines HTTP/1.1\r\nHost: {}\r\n", self.address);
         let (status, view) = self.send(&head, "");
         assert_eq!(status, 200, "{view}");
         view["machines"]
@@ -526,9 +537,9 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
 
     fn post(&self, extra: &str, body: Value) -> (u16, Value) {
         let head = format!(
-            "POST /api/do/machine HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+            "POST /api/do/machine HTTP/1.1\r\nHost: {}\r\n\
              Content-Type: application/json\r\n{extra}",
-            self.port
+            self.address
         );
         self.send(&head, &body.to_string())
     }
@@ -554,6 +565,11 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
         assert!(started.elapsed().as_secs() < 60, "timed out: {what}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+/// An address of `ip` that nothing listens at.
+fn free_port(ip: std::net::IpAddr) -> std::io::Result<std::net::SocketAddr> {
+    std::net::TcpListener::bind((ip, 0))?.local_addr()
 }
 
 #[cfg(unix)]
@@ -849,7 +865,7 @@ fn unlock_over_a_connection() {
     use std::os::unix::fs::PermissionsExt as _;
     let sandbox = Sandbox::new("unlock");
     let hub = Hub::start(&sandbox);
-    let own = format!("127.0.0.1:{}", hub.port);
+    let own = hub.address.to_string();
     let head = |method: &str, host: &str, origin: &str, more: &str| {
         format!(
             "{method} /api/do/unlock HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n\
@@ -860,7 +876,7 @@ fn unlock_over_a_connection() {
     let body = r##"{"place": "#/needs"}"##;
     let opened = sandbox.root.join("opened");
     let door = sandbox.home().join("state/open.html");
-    let evil = format!("evil.example:{}", hub.port);
+    let evil = format!("evil.example:{}", hub.address.port());
     let second = format!("Host: {own}\r\n");
     for (head, body, status) in [
         (head("POST", &evil, &origin, ""), body, 403),
@@ -921,4 +937,70 @@ fn unlock_over_a_connection() {
     }
     holders.sort_unstable();
     assert_eq!(holders, ["open.html", "page.key"]);
+}
+
+/// Ask `hub` to unlock, as a page at `host` does, and give the address that
+/// the browser is sent to, up to the key.
+#[cfg(unix)]
+fn sent_to(sandbox: &Sandbox, hub: &Hub, host: &str) -> String {
+    let head = format!(
+        "POST /api/do/unlock HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n\
+         Content-Type: application/json\r\n"
+    );
+    let said = hub.send(&head, "{}");
+    assert_eq!(said, (200, json!({"opened": "now"})));
+    let page = fs::read_to_string(sandbox.home().join("state/open.html")).unwrap();
+    let (_, address) = page.split_once("location.replace(\"").unwrap();
+    address.split_once("#key=").unwrap().0.to_string()
+}
+
+/// `localhost` can be two addresses, and the hub listens at one. Another
+/// account can listen at the other, and a browser may try that one first.
+#[cfg(unix)]
+#[test]
+fn unlock_leads_to_the_listening_address_of_localhost() {
+    use std::net::{SocketAddr, TcpListener, ToSocketAddrs as _};
+    let mut all: Vec<SocketAddr> = ("localhost", 0).to_socket_addrs().unwrap().collect();
+    all.sort_unstable();
+    all.dedup();
+    all.retain(|address| free_port(address.ip()).is_ok());
+    assert!(!all.is_empty());
+    for (n, own) in all.iter().enumerate() {
+        let sandbox = Sandbox::new(&format!("localhost-{n}"));
+        // Someone else listens at the other one, on a port free at both.
+        let (address, others) = loop {
+            let address = free_port(own.ip()).unwrap();
+            let others: std::io::Result<Vec<TcpListener>> = all
+                .iter()
+                .filter(|other| *other != own)
+                .map(|other| TcpListener::bind((other.ip(), address.port())))
+                .collect();
+            if let Ok(others) = others {
+                break (address, others);
+            }
+        };
+        let port = address.port().to_string();
+        let more = ["--host", "localhost", "--port", &port];
+        let hub = Hub::serve(&sandbox, &more, || Some(address));
+        let host = format!("localhost:{port}");
+        let to = sent_to(&sandbox, &hub, &host);
+        assert_eq!(to, format!("http://{address}/"));
+        drop(others);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unlock_leads_to_the_port_the_system_chose() {
+    let sandbox = Sandbox::new("port-zero");
+    let log = sandbox.root.join("log");
+    let hub = Hub::serve(&sandbox, &["--host", "127.0.0.1", "--port", "0"], || {
+        let said = fs::read_to_string(&log).ok()?;
+        let (_, rest) = said.split_once("hub: http://")?;
+        let address: std::net::SocketAddr = rest.split_once("/\n")?.0.parse().ok()?;
+        assert_ne!(address.port(), 0, "{said}");
+        Some(address)
+    });
+    let to = sent_to(&sandbox, &hub, &hub.address.to_string());
+    assert_eq!(to, format!("http://{}/", hub.address));
 }

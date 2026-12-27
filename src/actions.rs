@@ -239,12 +239,13 @@ fn unlock(body: &[u8], context: &HubContext) -> HttpResponse {
         // that waited would keep the last one waiting too long.
         Some((ended, false)) if ended >= arrived => false,
         _ => {
-            // Never the name or port the request gives: another account can
-            // listen there, and would receive the key.
-            let url = format!("http://{}:{}/", context.host, context.port);
+            // Never a name, nor the port the request gives: another account
+            // can listen there, and would receive the key.
             let place = body.get("place").and_then(Value::as_str);
-            let worked =
-                doorway(&context.paths, &url, place).is_ok_and(|door| context.opener.open(&door));
+            let worked = context.address.is_some_and(|address| {
+                doorway(&context.paths, &format!("http://{address}/"), place)
+                    .is_ok_and(|door| context.opener.open(&door))
+            });
             *last = Some((Instant::now(), worked));
             worked
         }
@@ -505,7 +506,7 @@ mod tests {
         HubContext {
             paths: FactoryPaths::with_home(home),
             host: "127.0.0.1".to_string(),
-            port: 4790,
+            address: Some(([127, 0, 0, 1], 4790).into()),
             token: None,
             require_token: false,
             // No test opens a window.
@@ -746,21 +747,26 @@ mod tests {
     #[test]
     fn unlock_opens_the_address_of_the_hub_itself() {
         let mut ctx = unlockable("unlock-address", "");
-        ctx.port = 4999;
-        let caller = Caller {
+        // As with `--host localhost`: the name is not where it listens.
+        ctx.host = "localhost".to_string();
+        let caller = || Caller {
             origin: Some("http://localhost:4790"),
             host: Some("localhost:4790"),
             ..asker()
         };
         let body = br#"{"host": "localhost", "port": 4790, "url": "http://localhost:4790/"}"#;
-        let response = respond("/api/do/unlock", &caller, body, &ctx);
-        assert_eq!(response.status, 200);
-        let page = fs::read_to_string(door(&ctx)).unwrap();
-        assert!(page.contains("(\"http://127.0.0.1:4999/#key="), "{page}");
-        assert!(
-            !page.contains("localhost") && !page.contains("4790"),
-            "{page}"
-        );
+        let key = page_key(&ctx.paths).unwrap();
+        for own in ["127.0.0.1:4999", "[::1]:4999"] {
+            ctx.address = Some(own.parse().unwrap());
+            let response = respond("/api/do/unlock", &caller(), body, &ctx);
+            assert_eq!(response.status, 200);
+            later(&ctx);
+            let page = fs::read_to_string(door(&ctx)).unwrap();
+            let (_, rest) = page.split_once("location.replace(").unwrap();
+            // Without the page in the message: it holds the key.
+            let exact = rest == format!("\"http://{own}/#key={key}\")</script>");
+            assert!(exact, "not the address {own}");
+        }
     }
 
     #[cfg(unix)]
