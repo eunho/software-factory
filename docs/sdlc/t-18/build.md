@@ -167,3 +167,52 @@ Commands run on the merged code, with the document changes above in place:
 | `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
 | `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory` | exit 0, all passed |
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+## Fifth run: the factory gate was red (test) at fc38c18
+
+`unlock_over_a_connection` failed: "Connection reset by peer" after 46 ms, with
+nothing read. The other 17 `machines` tests and the 116 `cycle` tests passed.
+
+- **Cause.** The test, not the hub. `free_port` listens at a free port, closes
+  it, and gives its number to the hub. macOS cannot make a socket in one step
+  that children do not inherit. A child that another test started at that moment
+  kept the socket open. It took the first connection in place of the hub, and
+  reset it when it ended.
+- **Fix** (cee2e07), in tests only. `tests/support/free_port.rs` connects to the
+  address after closing it, and takes another one while something still answers.
+  A child can inherit the socket only before that, so the check misses none.
+  `tests/machines.rs` and the two places in `tests/cycle.rs` that did the same
+  use it. No assertion changed.
+- **Proof.** A program outside the repository took free ports in a loop while
+  eight threads started `sleep 0.05`. No server ran, so nothing should answer.
+
+  | Port from | Tries | Answered by a stray child |
+  | --- | --- | --- |
+  | the old way, first run | 241,268 | 72 |
+  | the old way, beside the fix | 294,468 | 58 |
+  | `tests/support/free_port.rs` | 174,954 | 0 |
+
+  The six connections it printed all gave the error of the gate, with nothing
+  read; the first after 59 ms.
+- **Not reproduced in the test itself.** Nine runs of the hub tests that end
+  quickly, on the old code, did not fail.
+- **The third run** (5d83cfb) had the same error, and this cause fits it too. The
+  defect it fixed in `src/hub.rs` is real and has its own tests; the fix stays, as
+  answer 1 says.
+
+**Follow-up, not done here.** `try_out` in `src/update.rs` picks the port of the
+trial hub in the old way. A stray child could answer for a new version whose hub
+does not start. That is rare, and the check of the real hub after the change
+still goes back. The code is from the base, except for its time limit.
+
+Commands run on cee2e07:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| test binaries of `cargo test --locked`, side by side | 154 unit, 116 `cycle` (two halves), 12 `cli_flow`, 18 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+| `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory` | beside all the tests: 2 lines failed, the page was not there within 6 seconds; alone, right after: exit 0, all passed |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate.
