@@ -1440,6 +1440,9 @@ Tests enforce this for ticket creation and queue events. Events include
 Loopback hosts (`localhost`, loopback IPs) need no token. Any other host
 refuses to start unless `daemon.token` is set. The server reads the complete
 request head (up to 16 KiB, 5 s) before deciding; an incomplete head is 400.
+A body has 10 s more. A pause within these limits does not end a request. After
+an answer the server reads and drops what the client still sends, for at most
+2 s, because closing earlier would reset the connection and lose the answer.
 More than one `Host` header is 400. A hub without a token answers only
 requests that carry a `Host` naming a loopback host (`localhost`,
 `*.localhost`, a loopback IP, or the bound host) and returns 403 otherwise, so
