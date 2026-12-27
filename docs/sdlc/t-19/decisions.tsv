@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category bug	Reproduced: the reported address reached another listener, and an IPv6 host gave an invalid address	factory default
+2026-12-27	triage	T-17 should merge before the build, but define may start	T-17 changes the same code and reads the bound socket	code
+2026-12-27	triage	daemon start and status report the bound address too	They share one source with factory open	factory default
