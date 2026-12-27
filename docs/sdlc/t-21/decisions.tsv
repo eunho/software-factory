@@ -3,3 +3,12 @@ date	phase	decision	why	authority
 2026-12-27	triage	Treat the ticket as high risk	Merged code can run on this computer without a person's approval	ticket: the factory's own repository
 2026-12-27	triage	Not blocked on T-18 or T-20	They touch the same files or can be reused, but this work does not need them	code
 2026-12-27	triage	Without a person's choice nothing changes	The ticket keeps the file and the approved-merge rule as defaults	ticket
+2026-12-27	define	Split into T-22 (merges) and T-23 (updates), in that order	About 35 criteria on a high-risk change; the updates need the records of approvals	ticket.md (brief)
+2026-12-27	define	Risk is high	Merged code runs on this computer with the person's rights	ticket.md (brief)
+2026-12-27	define	The factory runs the merge command itself, under a lock the choice also takes	Closes the gap between the check and the merge, for every forge	ticket.md (brief)
+2026-12-27	define	The named cases ask also when the file says auto	One name, one rule; it only asks more often	factory default
+2026-12-27	define	Only the Merge it button approves, for one commit and clean merges of the base into it	Free text names no commit; the same cover rule as for verify and review	ticket.md (brief)
+2026-12-27	define	Changed tests alone do not ask; files that steer the checks do	Nearly every ticket changes tests; verify and review judge weakened ones	ticket.md (brief)
+2026-12-27	define	Every risk a finished phase recorded counts for good	A later phase cannot lower it unnoticed	ticket.md (brief)
+2026-12-27	define	Each version is judged by its own merges; direct pushes count as not approved	The ticket wants such a version to wait for a button; nothing shows who pushed	ticket
+2026-12-27	define	No question to a person in define	The ticket settles both choices and their defaults; a person approves both merges	ticket
