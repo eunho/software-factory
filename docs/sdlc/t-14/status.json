@@ -1,0 +1,21 @@
+{
+  "ticket": "t-14",
+  "phase": "triage",
+  "status": "running",
+  "next": "triage",
+  "summary": "Triage running",
+  "artifact": "docs/sdlc/t-14/ticket.md",
+  "attempts": {
+    "triage": 1
+  },
+  "run": {
+    "id": "q-0140-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-27T02:55:59Z",
+    "heartbeat_at": "2026-12-27T02:55:59Z"
+  },
+  "findings": [],
+  "questions": [],
+  "answers_consumed": 0
+}
