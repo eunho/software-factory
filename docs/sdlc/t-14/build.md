@@ -35,7 +35,7 @@ The base (`origin/main`, with T-12) was merged first, without conflicts.
 | AC7, S2 | `fresh_ask_after_a_reply_is_a_new_question` |
 | AC8 | `fresh_result_does_not_hide_what_a_proposals_branch_changed_before` |
 | AC9 | `dispatches`, which nearly every case above goes through, compares `factory route` with the tick; the define items are claimed |
-| S1 | `fresh_result_is_not_what_a_proposals_branch_held_before` |
+| S1 | `fresh_result_is_not_what_a_proposals_branch_held_before`, `fresh_ask_is_not_what_a_proposals_branch_held_before`, `fresh_ask_on_a_branch_that_held_an_older_one_reaches_a_person` |
 | S3, S4 | `fresh_ask_is_settled_by_a_person_or_a_reply_its_run_did_not_hold` |
 | S5 | `fresh_ask_on_a_proposal_sent_back_is_triaged_again`, `fresh_result_of_a_proposal_sent_back_is_triaged_again` |
 | S6 | `fresh_result_is_not_a_run_that_only_started` |
@@ -76,7 +76,7 @@ asserts what matters, that nobody can claim it.
 
 ## Checks
 
-`factory gate t-14` on `1d452a1`, the last commit that changes code or tests:
+First run, `factory gate t-14` on `1d452a1`:
 
 ```
 gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
@@ -84,12 +84,38 @@ gate test       pass  exit=0 cargo test --locked
 gate: pass
 ```
 
+Second run, on the code of `223c802`, the last commit that changes code or tests.
+The gate's commands were run directly, with the test command split by target
+and run side by side (`factory gate` itself was not run again):
+
+```
+cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings   exit=0
+cargo test --locked --test cycle                          105 passed, 0 failed
+cargo test --locked --lib --bins --test cli_flow --test machines
+                                                          153 passed, 0 failed
+cargo test --locked --doc                                   0 tests, exit=0
+```
+
 `git diff origin/main -- tests` has no removed line, and the test modules inside
 `src/` are unchanged.
 
 ## Findings fixed
 
-None were open.
+- **v1** (major, `223c802`): a triage question that a proposal's branch held
+  before approval went to a person instead of starting triage.
+  - Cause: `standing` left every triage question out of "held before the
+    factory worked on it", as the base did, so that a question an earlier triage
+    run asked was not lost.
+  - Fix: such a question now counts as inherited when the ticket's first triage
+    run started from it, or when no run has started. One a triage run wrote is
+    still the ticket's own.
+  - Red first: the new test for the three asks failed at approval with
+    `left: ["human:answer"]`, `right: ["queued:triage"]`. The test for a
+    question the run asks itself on such a branch fails when every question of a
+    proposal is treated as inherited.
+  - The verifier's `evidence/router-probe.py`, run on the fixed binary, passes
+    its S1 case and both AC7/AC9 cases. Its log in `evidence/` is still the one
+    of the failed verify.
 
 ## Known limits
 
