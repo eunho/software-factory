@@ -2,3 +2,10 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the criteria are settled and pushed at ca41eec	factory default
 2026-12-27	triage	Treat the ticket as high risk	The ticket says so; merged code can run on this computer	ticket
 2026-12-27	triage	Not blocked on T-18 or T-20	They change the same areas, but this work does not need them	T-21 spec
+2026-12-27	define	Criteria A1 to A24 taken over from T-21 unchanged, with their ids	Nothing landed on the base since they were settled	ticket
+2026-12-27	define	One ticket, no further split	The choice, the cases, and the enforced step are safe only together; plan orders the slices	T-21 spec
+2026-12-27	define	A5 is about the repository a ticket is for	A ticket of another project can be for the factory's repository	factory default
+2026-12-27	define	Check commands and scripts are read from the base; tool files are matched against the whole change	A branch must not shorten the list that judges it	T-21 spec, A7
+2026-12-27	define	factory merge has ship-check's caller rule, and a person at a terminal gets no exception	One rule for who may approve, and the approval stays on record	T-21 spec, A4, A12, A14
+2026-12-27	define	A merge command that runs past 60 seconds is ended, and the base decides whether it merged	No step waits without end, and nothing is merged twice	T-21 spec, A14, A18
+2026-12-27	define	The approver's name stays in the factory's records and on the page	The repository may be public	factory-sdlc-contract
