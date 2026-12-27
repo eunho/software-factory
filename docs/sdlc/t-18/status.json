@@ -25,14 +25,14 @@
       "severity": "minor",
       "title": "Six failed starts leave non-ticket fallback work queued",
       "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
-      "open": false
+      "open": true
     },
     {
       "id": "v2",
       "severity": "minor",
       "title": "Agents list omits non-ticket fallback run",
       "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
-      "open": false
+      "open": true
     }
   ],
   "questions": [],

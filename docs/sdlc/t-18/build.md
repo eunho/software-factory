@@ -156,8 +156,7 @@ product code was written for it; the code changes are the merge.
 | v1, now minor | No code, as the answer says. Recorded under Known limits in `docs/DESIGN.md`; the text on failed starts points there. |
 | v2, minor | No code, as the answer says. The known limit now says what the list shows: the agent as idle, with its main harness. |
 
-Both are closed in `status.json` as recorded limits, not as fixed behaviour. The
-reproduction in `evidence/verify-adhoc.py` still shows both.
+Neither is fixed, so both stay open in `status.json` as minor findings.
 
 Commands run on the merged code, with the document changes above in place:
 
