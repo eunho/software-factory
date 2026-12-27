@@ -1,9 +1,9 @@
 {
   "ticket": "t-15",
   "phase": "ship",
-  "status": "running",
-  "next": "human",
-  "summary": "Operator approved PR 20 for merge",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR 20 merged after operator approval and ship clearance",
   "artifact": "docs/sdlc/t-15/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0162-r1",
     "agent": "codex",
     "started_at": "2026-12-27T08:11:42Z",
-    "heartbeat_at": "2026-12-27T08:11:42Z"
+    "heartbeat_at": "2026-12-27T08:12:06Z"
   },
   "findings": [
     {
@@ -36,13 +36,7 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "ship-merge",
-      "question": "Will you approve and merge https://github.com/eunho/software-factory/pull/20?",
-      "recommendation": "Review the PR, refresh ship clearance for the pushed head, and merge the cleared commit.",
-      "why_human": "The base configuration sets gates.merge to human."
-    }
-  ],
-  "answers_consumed": 1
+  "questions": [],
+  "answers_consumed": 1,
+  "merged_sha": "ae897fa12cbfe9667793194a8c9686d57afd2415"
 }
