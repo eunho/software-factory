@@ -16,3 +16,5 @@ date	phase	decision	why	authority
 2026-12-27	plan	Requests that waited for an opening that failed share its failure	Otherwise 20 requests would each wait for a slow opener, past the 10 seconds of AC12	factory default
 2026-12-27	plan	An opener counts as opened after 4 seconds	Leaves room under the 10 seconds of AC12	factory default
 2026-12-27	plan	page.mjs drives the page for build; it is not part of the gate	The gate does not run the page's script; it needs Chrome	code
+2026-12-27	build	Loading a recommendation puts the cursor at its start	A long one is read from the top; nothing else depends on it	factory default
+2026-12-27	build	page.mjs gets one more check, for dragging the field's corner while news arrives	The plan asks for the behavior and had no check for it	plan
