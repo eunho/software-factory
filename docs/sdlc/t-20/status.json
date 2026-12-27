@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification started.",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC18 failed: question API reads contact the remote for existing unpinned tickets.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,17 @@
     "id": "q-0208-r1",
     "agent": "codex",
     "started_at": "2026-12-27T23:38:10Z",
-    "heartbeat_at": "2026-12-27T23:38:10Z"
+    "heartbeat_at": "2026-12-27T23:43:39Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Question API reads contact the remote for existing unpinned tickets",
+      "evidence": "docs/sdlc/t-20/evidence/verify-question-api.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
