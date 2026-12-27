@@ -1,22 +1,24 @@
 {
   "ticket": "t-14",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "Verification passed with one minor timing finding",
-  "artifact": "docs/sdlc/t-14/verify.md",
+  "summary": "Independent review in progress",
+  "artifact": "docs/sdlc/t-14/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 2
+    "verify": 2,
+    "review": 1
   },
   "run": {
-    "id": "q-0153-r1",
+    "id": "q-0156-r1",
     "agent": "codex",
-    "started_at": "2026-12-27T04:21:05Z",
-    "heartbeat_at": "2026-12-27T04:26:06Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-27T04:27:00Z",
+    "heartbeat_at": "2026-12-27T04:27:00Z"
   },
   "findings": [
     {
