@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review failed with 1 major and 3 minor findings. Return to Build for r1.",
   "artifact": "docs/sdlc/t-17/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T09:39:51Z",
-    "heartbeat_at": "2026-12-27T09:39:51Z"
+    "heartbeat_at": "2026-12-27T09:46:31Z"
   },
   "findings": [
     {
@@ -27,6 +27,34 @@
       "title": "Ticket Files view has no Unlock button",
       "evidence": "docs/sdlc/t-17/evidence/verify-real.txt",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Unlock can send the browser to a different listener",
+      "evidence": "docs/sdlc/t-17/review.md",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "A redraw loses the selection in a second answer",
+      "evidence": "docs/sdlc/t-17/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "Selected page text defers the other tab's unlock",
+      "evidence": "docs/sdlc/t-17/review.md",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "A randomly generated test key can fail the port assertion",
+      "evidence": "docs/sdlc/t-17/review.md",
+      "open": true
     }
   ],
   "questions": [],
