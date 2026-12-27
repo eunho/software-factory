@@ -2,3 +2,10 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category enhancement	Confirmed in code and on the T-18 question: the card has no reason and no lead note	factory default
 2026-12-27	triage	Not blocked on T-18 or T-21	They touch the same files or can use the result, but this work does not need them	code
 2026-12-27	triage	The note is bound to one question item and is not read from the brief file	The brief file has one name per ticket and is rewritten, so it cannot say which question a note is for	ticket: a recommendation belongs to its question
+2026-12-27	define	The lead's note is tied to the question's id and recorded with a new command, `factory queue leave`	Two questions in a row had the same fingerprint, and the brief file is rewritten	records, ticket.md
+2026-12-27	define	Only the lead seat may leave a note	It answers for the operator today, and its name on the card is then always true	ticket.md, code
+2026-12-27	define	The buttons use the lead's recommendation when the step gave one too	It is the later one and was written knowing the step's; both are shown	factory default
+2026-12-27	define	"Still looking" ends after 10 minutes at the latest	The slowest case on record took 36 seconds, and the person can answer meanwhile	records, factory default
+2026-12-27	define	The reason holds fixed words only; the router's exact finding is shown apart	The router's reason has held an agent's own text (T-10)	records
+2026-12-27	define	Card data comes from /api/questions and /api/ticket; the board and queue outputs carry no agents' text	A question can have no ticket, and the board has no text by design	ticket.md, docs/DESIGN.md
+2026-12-27	define	No question for a person	Every open point is reversible and settled by the ticket, the code, or the records	factory default
