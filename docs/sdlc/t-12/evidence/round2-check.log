@@ -1,0 +1,34 @@
+verify corrected digest c1e87894e6e92ec3
+review corrected digest 16b8398bb67d1e9b
++ git grep -nE 'ROUTED_STATUSES|finished_step\(|allowed_next\(|default_next\(' -- src
+src/sdlc.rs:756:fn allowed_next(phase: &str, status: &str) -> &'static [&'static str] {
+src/sdlc.rs:775:fn default_next(phase: &str, status: &str) -> Option<&'static str> {
+src/sdlc.rs:794:const ROUTED_STATUSES: [&str; 2] = ["pass", "fail"];
+src/sdlc.rs:811:fn finished_step(phase: &str, status: &str, next: &str) -> std::result::Result<String, Unroutable> {
+src/sdlc.rs:812:    if !ROUTED_STATUSES.contains(&status) {
+src/sdlc.rs:816:        default_next(phase, status).unwrap_or_default()
+src/sdlc.rs:823:    if next != "human" && !allowed_next(phase, status).contains(&next) {
+src/sdlc.rs:888:    let (field, found, allowed) = match finished_step(phase, &value, &normalized(&status.next)) {
+src/sdlc.rs:893:            [&ROUTED_STATUSES[..], &["blocked"]].concat(),
+src/sdlc.rs:898:            [allowed_next(phase, &value), &["human"]].concat(),
+src/sdlc.rs:1038:    let next_phase = match finished_step(&phase_value, &status_value, &next_value) {
+src/sdlc.rs:3061:                finished_step(phase, state, next),
+src/sdlc.rs:3073:                finished_step(phase, state, next),
+src/sdlc.rs:3080:            finished_step("triage", "fail", ""),
+src/sdlc.rs:3088:            for state in ROUTED_STATUSES {
+src/sdlc.rs:3089:                for next in allowed_next(phase, state).iter().chain(&["human"]) {
+src/sdlc.rs:3091:                        finished_step(phase, state, next).as_deref(),
+src/sdlc.rs:3096:                if let Some(next) = default_next(phase, state) {
+src/sdlc.rs:3097:                    assert_eq!(finished_step(phase, state, "").as_deref(), Ok(next));
++ git grep -nE 'Completion check|same rule .+finished_step|^## 8. Queue|^### Router and advance' docs/DESIGN.md
+docs/DESIGN.md:559:## 8. Queue
+docs/DESIGN.md:678:- Completion check (`sdlc::completion_refusal`): an agent's `complete` (a
+docs/DESIGN.md:957:### Router and advance
+docs/DESIGN.md:990:  The completion check (§8, Queue) applies this same rule (`finished_step`):
++ git grep -nE 'Authority::Factory|authority == Authority::Caller|completion_refusal' src/queue.rs
+src/queue.rs:954:        Authority::Factory,
+src/queue.rs:983:    let refusal = if status == QueueStatus::Done && authority == Authority::Caller {
+src/queue.rs:984:        crate::sdlc::completion_refusal(paths, instance, &get_item(paths, instance, id)?)
+src/queue.rs:1023:    if authority == Authority::Caller {
+src/queue.rs:1572:            Authority::Factory,
++ set +x

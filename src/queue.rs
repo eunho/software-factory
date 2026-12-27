@@ -978,6 +978,13 @@ fn finish_if(
     authority: Authority,
 ) -> Result<Option<QueueItem>> {
     let instance_state = load_instance(paths, instance)?;
+    // An agent's completion is checked while its run is still open, so a
+    // result the router cannot follow can be corrected.
+    let refusal = if status == QueueStatus::Done && authority == Authority::Caller {
+        crate::sdlc::completion_refusal(paths, instance, &get_item(paths, instance, id)?)
+    } else {
+        None
+    };
     // What a judge reported, read while it still holds the item (and before
     // the lock: this fetches).
     let reported = match status {
@@ -1020,6 +1027,10 @@ fn finish_if(
             checked,
             calling_seat(&instance_state)?.as_deref(),
         )?;
+    }
+    // After custody, so a run that was taken back hears that and no more.
+    if let Some(refusal) = refusal {
+        bail!(refusal);
     }
     let ended_run = item.run.take();
     let from = item.status.to_string();
