@@ -10,3 +10,9 @@ date	phase	decision	why	authority
 2026-12-27	define	Saving settings is refused only when the change takes away the last harness that may judge	Otherwise one stuck ticket blocks every change	triage brief; factory default
 2026-12-27	define	Old retry values keep working beside a fallback in a file; a fallback set on the page replaces them	They speak of different runs, and the ticket keeps their meaning	ticket
 2026-12-27	define	Pass without questions	Every open point is reversible or settled by the ticket	factory-decide
+2026-12-27	plan	One function under the queue lock chooses the harness and records it; the launch uses the record	The dispatcher's copy of a seat can be older than its record	spec AC9, finding 3
+2026-12-27	plan	A judge without a harness becomes a ticket hold	Holds already ask once, ask again after an answer, and refuse claims	spec AC8
+2026-12-27	plan	A claim by hand on a per-run judge whose main is barred is refused, also when it has a fallback	The factory cannot know which harness a hand claim uses; its verdict would not count	spec AC6 and AC8; S3
+2026-12-27	plan	Runs from before a ticket was cancelled do not count as the same work	Cancelling ends a run stalled, but its harness did not fail	factory default
+2026-12-27	plan	The same-harness part of only_the_assigned_judge_can_pass_a_ticket is rewritten, keeping its assertion	AC8 now refuses the claim it starts with	spec AC8 and S3
+2026-12-27	plan	Plan passes without questions	The spec is buildable as written	factory-decide
