@@ -5,7 +5,10 @@
 
 #[path = "support/clean_env.rs"]
 mod clean_env;
+#[path = "support/free_port.rs"]
+mod free_port;
 
+use free_port::free_port;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -3608,11 +3611,7 @@ impl Drop for Hub {
 impl Hub {
     fn start(cycle: &Cycle) -> Self {
         let tmux = cycle.tmux.clone().unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
         fs::write(
             cycle.home().join("config.json"),
             json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
@@ -4198,11 +4197,7 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
             next.display()
         ),
     );
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
     fs::write(
         cycle.home().join("config.json"),
         json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
