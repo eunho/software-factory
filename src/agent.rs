@@ -1,5 +1,5 @@
 use crate::runs::Run;
-use crate::specs::ResolvedSeat;
+use crate::specs::{normalize_runtime, Fallback, ResolvedSeat};
 use crate::util::shell_quote;
 use crate::yolo::{claude_posture_args, codex_posture_args, yolo_enabled_with, LaunchPolicy};
 use anyhow::{bail, Result};
@@ -171,6 +171,8 @@ pub struct RunTemplate {
     pub retry_model: Option<String>,
     #[serde(default)]
     pub retry_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Fallback>,
     pub capacity: u32,
 }
 
@@ -184,6 +186,10 @@ pub fn run_template(seat: &ResolvedSeat) -> Result<RunTemplate> {
         effort: seat.member.effort.clone(),
         retry_model: seat.member.retry_model.clone(),
         retry_effort: seat.member.retry_effort.clone(),
+        fallback: seat.member.fallback.clone().map(|fallback| Fallback {
+            runtime: normalize_runtime(&fallback.runtime),
+            ..fallback
+        }),
         capacity: seat.member.capacity.unwrap_or(1).max(1),
     })
 }

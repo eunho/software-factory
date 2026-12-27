@@ -33,9 +33,23 @@ pub struct RoleSetting {
     pub retry_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_effort: Option<String>,
+    /// For a run that `harness` cannot do (per-run seats).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<FallbackSetting>,
     /// Runs at once (per-run seats).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<u32>,
+}
+
+/// One more harness, with its own model and effort.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FallbackSetting {
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 type Roles = BTreeMap<String, RoleSetting>;
@@ -63,12 +77,19 @@ pub fn load(paths: &FactoryPaths) -> Result<Settings> {
 }
 
 fn tidy(setting: &mut RoleSetting) {
+    let fallback = setting.fallback.as_mut();
     for value in [
         &mut setting.model,
         &mut setting.effort,
         &mut setting.retry_model,
         &mut setting.retry_effort,
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        fallback
+            .into_iter()
+            .flat_map(|fallback| [&mut fallback.model, &mut fallback.effort]),
+    ) {
         *value = value
             .as_deref()
             .map(str::trim)
@@ -77,28 +98,50 @@ fn tidy(setting: &mut RoleSetting) {
     }
 }
 
+/// A model name that could be one of `harness`.
+fn check_model(role: &str, harness: &str, model: &str) -> Result<()> {
+    let plain = model.len() <= 100
+        && model.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+        && model.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(ch, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
+        });
+    if !plain {
+        bail!("{role}: '{model}' is not a model name");
+    }
+    if harness == "codex" && model.to_ascii_lowercase().starts_with("claude")
+        || harness == "claude-code" && model.to_ascii_lowercase().starts_with("gpt")
+    {
+        bail!("{role}: {model} does not run in {harness}");
+    }
+    Ok(())
+}
+
 fn check(role: &str, setting: &RoleSetting) -> Result<()> {
     if !HARNESSES.contains(&setting.harness.as_str()) {
         bail!("{role}: the harness is claude-code or codex");
     }
     for model in [&setting.model, &setting.retry_model].into_iter().flatten() {
-        let plain = model.len() <= 100
-            && model.starts_with(|ch: char| ch.is_ascii_alphanumeric())
-            && model.chars().all(|ch| {
-                ch.is_ascii_alphanumeric()
-                    || matches!(ch, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
-            });
-        if !plain {
-            bail!("{role}: '{model}' is not a model name");
+        check_model(role, &setting.harness, model)?;
+    }
+    if let Some(fallback) = &setting.fallback {
+        if !HARNESSES.contains(&fallback.harness.as_str()) {
+            bail!("{role}: the harness of the fallback is claude-code or codex");
         }
-        if setting.harness == "codex" && model.to_ascii_lowercase().starts_with("claude")
-            || setting.harness == "claude-code" && model.to_ascii_lowercase().starts_with("gpt")
-        {
-            bail!("{role}: {model} does not run in {}", setting.harness);
+        if fallback.harness == setting.harness {
+            bail!(
+                "{role}: the fallback must use the other harness, not {} again",
+                setting.harness
+            );
+        }
+        if let Some(model) = &fallback.model {
+            check_model(role, &fallback.harness, model)?;
         }
     }
+    let fallback_effort = setting.fallback.as_ref().map(|fallback| &fallback.effort);
     for effort in [&setting.effort, &setting.retry_effort]
         .into_iter()
+        .chain(fallback_effort)
         .flatten()
     {
         if !EFFORT_LEVELS.contains(&effort.as_str()) {
@@ -141,6 +184,11 @@ impl Settings {
             if member.per_run() {
                 member.retry_model = setting.retry_model.clone();
                 member.retry_effort = setting.retry_effort.clone();
+                member.fallback = setting.fallback.clone().map(|fallback| specs::Fallback {
+                    runtime: fallback.harness,
+                    model: fallback.model,
+                    effort: fallback.effort,
+                });
                 member.capacity = setting.capacity;
             }
         }
@@ -397,6 +445,11 @@ pub fn view(paths: &FactoryPaths) -> Result<Value> {
                             effort: member.effort.clone(),
                             retry_model: member.retry_model.clone(),
                             retry_effort: member.retry_effort.clone(),
+                            fallback: member.fallback.clone().map(|fallback| FallbackSetting {
+                                harness: specs::normalize_runtime(&fallback.runtime),
+                                model: fallback.model,
+                                effort: fallback.effort,
+                            }),
                             capacity: member.capacity,
                         },
                     })
@@ -470,12 +523,63 @@ mod tests {
         assert_eq!(build("other").model.as_deref(), Some("opus"));
         // The spec's retry effort is not mixed into a person's setting.
         assert_eq!(build("other").retry_effort, None);
+        assert_eq!(build("other").fallback, None);
+
+        // A fallback goes to a per-run role, and to no other.
+        let with_fallback = RoleSetting {
+            retry_model: Some("opus".to_string()),
+            fallback: Some(fallback("codex", "gpt-6-astra")),
+            ..setting("claude-code", "haiku")
+        };
+        for role in ["build", "lead"] {
+            settings
+                .defaults
+                .insert(role.to_string(), with_fallback.clone());
+        }
+        let mut factory = specs::load_factory_spec(None, &paths).unwrap();
+        settings.overlay("other", &mut factory);
+        assert!(specs::validate_factory(&factory, &paths).is_empty());
+        let seats = specs::resolve_all_seats(&factory, &paths).unwrap();
+        let of = |role: &str| seats.iter().find(|seat| seat.member.id == role).unwrap();
+        assert_eq!(of("lead").member.fallback, None);
+        let template = agent::run_template(of("build")).unwrap();
+        assert_eq!(template.retry_model.as_deref(), Some("opus"));
+        let kept = template.fallback.unwrap();
+        assert_eq!(
+            (kept.runtime.as_str(), kept.model.as_deref()),
+            ("codex", Some("gpt-6-astra"))
+        );
+
+        // A setting without one removes the spec's.
+        settings
+            .defaults
+            .insert("build".to_string(), setting("claude-code", "haiku"));
+        settings.overlay("other", &mut factory);
+        assert!(factory
+            .spec
+            .pods
+            .iter()
+            .flat_map(|pod| &pod.members)
+            .all(|member| member.fallback.is_none()));
+    }
+
+    fn fallback(harness: &str, model: &str) -> FallbackSetting {
+        FallbackSetting {
+            harness: harness.to_string(),
+            model: Some(model.to_string()),
+            effort: None,
+        }
     }
 
     #[test]
     fn odd_settings_are_refused() {
         let ok = setting("codex", "gpt-6-astra");
         assert!(check("build", &ok).is_ok());
+        let with = |fallback: FallbackSetting| RoleSetting {
+            fallback: Some(fallback),
+            ..setting("codex", "gpt-6-astra")
+        };
+        assert!(check("build", &with(fallback("claude-code", "opus"))).is_ok());
         for bad in [
             setting("cursor", "x"),
             setting("codex", "--config"),
@@ -490,8 +594,30 @@ mod tests {
                 capacity: Some(0),
                 ..ok.clone()
             },
+            with(fallback("codex", "gpt-6-astra")),
+            with(fallback("cursor", "x")),
+            with(fallback("claude-code", "--model")),
+            with(fallback("claude-code", "gpt-6-astra")),
+            with(FallbackSetting {
+                effort: Some("huge".to_string()),
+                ..fallback("claude-code", "opus")
+            }),
         ] {
-            assert!(check("build", &bad).is_err(), "{bad:?}");
+            let why = check("build", &bad).unwrap_err().to_string();
+            assert!(why.starts_with("build: "), "{why}: {bad:?}");
         }
+        // Blank is left out, and an unknown field is an error.
+        let mut blank = with(fallback("claude-code", " "));
+        tidy(&mut blank);
+        assert_eq!(blank.fallback.unwrap().model, None);
+        let read = |text: &str| serde_json::from_str::<RoleSetting>(text);
+        assert!(read(
+            r#"{"harness":"codex","retry_effort":"high","fallback":{"harness":"claude-code"}}"#
+        )
+        .is_ok());
+        assert!(
+            read(r#"{"harness":"codex","fallback":{"harness":"claude-code","capacity":2}}"#)
+                .is_err()
+        );
     }
 }
