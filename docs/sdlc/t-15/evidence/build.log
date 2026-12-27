@@ -1,0 +1,44 @@
+ok    AC1 notice, every project
+ok    AC2 AC3 list, every project
+ok    AC2 AC3 field, every project
+ok    AC2 AC3 text area, every project
+ok    AC2 all controls are off, every project
+ok    AC1 notice, one project
+ok    AC2 AC3 list, one project
+ok    AC2 AC3 field, one project
+ok    AC2 AC3 text area, one project
+ok    AC2 all controls are off, one project
+ok    AC2 AC3 fixed checks under Add a repository
+ok    AC4 AC5 entries, model
+ok    AC4 each can be chosen, model
+ok    AC6 field opens empty, focus stays on the list, model
+ok    AC10 open without a name survives a redraw, model
+ok    AC8 AC11 save without a name, model
+ok    AC10 name, focus, and cursor survive a redraw, model
+ok    AC7 AC13 one click saves the typed name, model
+ok    AC7 then it is the selected entry, model
+ok    AC6 another entry removes the field, model
+ok    AC4 AC5 entries, model on a second try
+ok    AC4 each can be chosen, model on a second try
+ok    AC6 field opens empty, focus stays on the list, model on a second try
+ok    AC10 open without a name survives a redraw, model on a second try
+ok    AC8 AC11 save without a name, model on a second try
+ok    AC10 name, focus, and cursor survive a redraw, model on a second try
+ok    AC7 AC13 one click saves the typed name, model on a second try
+ok    AC7 then it is the selected entry, model on a second try
+ok    AC6 another entry removes the field, model on a second try
+ok    AC5 saving the effort keeps the set model
+ok    AC7 one click saves a number typed under At once
+ok    AC13 empty choice is null, names are trimmed
+ok    Edge: a model called other
+ok    AC7 a refresh during the click does not lose it
+ok    AC9 harness there and back
+ok    AC11 a refused save keeps every choice
+ok    AC11 Reset clears Other…
+ok    AC11 Leave out clears Other…, team model is an entry
+ok    Edge: key refused with unsaved choices
+ok    Edge: no known Codex models, no second try
+ok    Edge: a chosen model a refresh no longer lists
+ok    AC12 names fit both closed lists at 1280 px
+all passed
+page=0
