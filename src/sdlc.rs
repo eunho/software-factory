@@ -185,6 +185,30 @@ pub fn trusted_base(repo: &Path) -> Result<String> {
     Ok(base)
 }
 
+/// `trusted_base` as last fetched: no remote is asked.
+pub(crate) fn known_base(repo: &Path) -> Option<String> {
+    if crate::util::git_root(repo).is_none() || !branch::has_origin(repo) {
+        return Some(read_config(repo).ok()?.base_branch);
+    }
+    let named = branch::git_output(
+        repo,
+        &[
+            "symbolic-ref",
+            "--short",
+            "--quiet",
+            "refs/remotes/origin/HEAD",
+        ],
+    )?;
+    let default = String::from_utf8_lossy(&named)
+        .trim()
+        .strip_prefix("origin/")?
+        .to_string();
+    let named = branch::show_at(repo, &branch::base_head(repo, &default)?, CONFIG_RELATIVE)
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|config| config.get("base_branch")?.as_str().map(str::to_string));
+    Some(named.unwrap_or(default))
+}
+
 /// A base to pin has to be a branch on the remote now.
 pub(crate) fn require_base(repo: &Path, base: &str) -> Result<()> {
     if branch::has_origin(repo)

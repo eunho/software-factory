@@ -325,6 +325,12 @@ struct UpdateMove {
 }
 
 #[derive(Deserialize)]
+struct MergingMove {
+    project: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
 struct MachineMove {
     /// Empty: this computer, which no safe name can be.
     name: String,
@@ -447,6 +453,12 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown update action"),
             }
             json!({"project": project})
+        }
+        "merging" => {
+            let MergingMove { project, to } = parse(body)?;
+            known(paths, &project)?;
+            crate::merging::choose(paths, &project, &to)?;
+            json!({"project": project, "to": to})
         }
         "agents" => {
             let TeamChange { project, roles } = parse(body)?;
@@ -639,6 +651,7 @@ mod tests {
             "ticket",
             "issues",
             "update",
+            "merging",
             "agents",
             "machine",
             "nothing",

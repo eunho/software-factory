@@ -536,6 +536,19 @@ pub fn show_at(repo: &Path, revision: &str, relative: &str) -> Option<String> {
     .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// `show_at`, telling a path that is not there (`Ok(None)`) from one that
+/// could not be read.
+pub fn text_at(repo: &Path, revision: &str, relative: &str) -> Result<Option<String>, String> {
+    if let Some(text) = show_at(repo, revision, relative) {
+        return Ok(Some(text));
+    }
+    let args = ["ls-tree", "--full-tree", "-z", "--name-only"];
+    match git_output(repo, &[&args[..], &[revision, "--", relative]].concat()) {
+        Some(listed) if listed.is_empty() => Ok(None),
+        _ => Err(format!("git could not read {relative}")),
+    }
+}
+
 /// Paths that differ between two commits or trees; `None` when git fails.
 /// NUL-delimited, so no path name is quoted or split.
 pub fn changed_paths(repo: &Path, from: &str, to: &str) -> Option<Vec<String>> {

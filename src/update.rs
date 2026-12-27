@@ -94,13 +94,21 @@ fn source(state: &InstanceState) -> Option<(String, String)> {
     let repo = Path::new(&state.cwd);
     let base = sdlc::trusted_base(repo).ok()?;
     let head = branch::base_head(repo, &base)?;
-    let manifest = branch::show_at(repo, &head, "Cargo.toml")?;
+    is_source(repo, &head).ok()?.then_some((base, head))
+}
+
+/// Whether `commit` of `repo` is this program's source. An error when the
+/// repository could not be read, which is no "no".
+pub(crate) fn is_source(repo: &Path, commit: &str) -> Result<bool> {
+    let manifest =
+        branch::text_at(repo, commit, "Cargo.toml").map_err(|error| anyhow::anyhow!(error))?;
     let own = format!("name = \"{}\"", env!("CARGO_PKG_NAME"));
-    manifest
-        .lines()
-        .take_while(|line| line.trim() != "[dependencies]")
-        .any(|line| line.trim() == own)
-        .then_some((base, head))
+    Ok(manifest.is_some_and(|manifest| {
+        manifest
+            .lines()
+            .take_while(|line| line.trim() != "[dependencies]")
+            .any(|line| line.trim() == own)
+    }))
 }
 
 /// Merged code runs on this machine as the person, so a person merges it.

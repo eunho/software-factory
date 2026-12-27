@@ -5754,3 +5754,169 @@ fn fresh_result_that_only_started_never_starts_define() {
     assert!(triage_packet(&cycle).contains("001.md"));
     finish("after a reply", 1);
 }
+
+// ---- merges that need a person, or do not (T-22)
+
+/// The project's merge setting, as the page reads it.
+fn merging(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/projects"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["projects"][0]["merging"].clone()
+}
+
+fn choose(cycle: &Cycle, to: &str) -> (i32, Value) {
+    cycle.act(None, "merging", &json!({"project": "demo", "to": to}))
+}
+
+/// The events of one kind, whole lines.
+fn events_of(cycle: &Cycle, kind: &str) -> Vec<Value> {
+    fs::read_to_string(cycle.home().join("events.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["event"] == kind)
+        .collect()
+}
+
+#[test]
+fn merging_follows_the_file_until_a_person_chooses() {
+    let cycle = Cycle::new("merging-file", json!({"commands": {"test": "true"}}));
+    let fetch = || git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let file = |text: &str| {
+        push_main(&cycle, "docs/sdlc/config.json", text);
+        fetch();
+        merging(&cycle)
+    };
+    // No field: the documented default.
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "proven", "{now}");
+    assert_eq!(now["by"], "file");
+    assert_eq!(now["choice"], Value::Null);
+    for (text, wanted, said) in [
+        (r#"{"gates": {"merge": "human"}}"#, "ask", None),
+        (r#"{"gates": {"merge": "auto"}}"#, "proven", None),
+        (
+            r#"{"gates": {"merge": "later"}}"#,
+            "ask",
+            Some("neither `human` nor `auto`"),
+        ),
+        (r#"{"gates": {"merge": 1}}"#, "ask", Some("cannot be read")),
+        ("{broken", "ask", Some("cannot be read")),
+    ] {
+        let now = file(text);
+        assert_eq!(now["now"], wanted, "{text}: {now}");
+        assert_eq!(now["by"], "file", "{text}");
+        match said {
+            Some(said) => assert!(now["why"].as_str().unwrap().contains(said), "{now}"),
+            None => assert_eq!(now["why"], Value::Null, "{text}"),
+        }
+    }
+    let work = cycle.work();
+    git(&work, &["rm", "--quiet", "docs/sdlc/config.json"]);
+    git(&work, &["commit", "--quiet", "-m", "no settings"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    fetch();
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("has no docs"));
+
+    // A person's choice wins, and nothing in the repository changes it.
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 0, "{said}");
+    let chosen = merging(&cycle);
+    assert_eq!(chosen["now"], "proven", "{chosen}");
+    assert_eq!(chosen["by"], "person");
+    assert!(chosen["at"].as_str().is_some());
+    let human = r#"{"gates": {"merge": "human"}}"#;
+    assert_eq!(file(human), chosen, "a merged edit");
+    write(&cycle.repo(), "docs/sdlc/config.json", human);
+    cycle.push_ticket("on a branch", |work| {
+        write(work, "docs/sdlc/config.json", human)
+    });
+    fetch();
+    assert_eq!(merging(&cycle), chosen);
+    let events = events_of(&cycle, "merging-changed");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["instance"], "demo");
+    assert_eq!(events[0]["message"], "demo merging: proven");
+
+    let broken = cycle.home().join("instances/demo/merging.json");
+    fs::write(&broken, "{\"to\": \"always\"}").unwrap();
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("cannot be read"));
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    assert_eq!(merging(&cycle)["why"], Value::Null);
+    assert_eq!(choose(&cycle, "file").0, 0);
+    assert!(!broken.exists());
+    assert_eq!(merging(&cycle)["by"], "file");
+    assert_eq!(events_of(&cycle, "merging-changed").len(), 3);
+}
+
+#[test]
+fn merging_is_chosen_by_a_person_only() {
+    let cycle = Cycle::new("merging-who", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Greet", "--repo", &repo]);
+    let before = cycle.records();
+    let body = json!({"project": "demo", "to": "proven"});
+    let (code, said) = cycle.act(Some("control-lead@demo"), "merging", &body);
+    assert_eq!(code, 1, "{said}");
+    use std::io::Write as _;
+    for args in [vec!["--run", "q-0001-r1"], vec![]] {
+        let mut command = cycle.command(None, &[&args[..], &["api", "--do", "merging"]].concat());
+        if args.is_empty() {
+            command.env("FACTORY_RUN", "q-0001-r1");
+        }
+        let mut child = command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(body.to_string().as_bytes());
+        assert!(!child.wait().unwrap().success());
+    }
+    for body in [
+        json!({"project": "demo", "to": "auto"}),
+        json!({"project": "demo"}),
+        json!({"project": "nope", "to": "ask"}),
+    ] {
+        assert_eq!(cycle.act(None, "merging", &body).0, 1, "{body}");
+    }
+    assert_eq!(cycle.records(), before);
+}
+
+#[test]
+fn merging_always_asks_for_the_factorys_own_repository() {
+    let cycle = Cycle::new("merging-own", json!({"commands": {"test": "true"}}));
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    push_main(&cycle, "Cargo.toml", "[package]\nname = \"sdlc-factory\"\n");
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    // Chosen before it became the factory's.
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("own repository"));
+    assert_eq!(choose(&cycle, "file").0, 0);
+    let before = cycle.records();
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 1);
+    assert!(
+        said["error"].as_str().unwrap().contains("own repository"),
+        "{said}"
+    );
+    assert_eq!(cycle.records(), before);
+    // The file says `auto`.
+    let now = merging(&cycle);
+    assert_eq!((&now["now"], &now["by"]), (&json!("ask"), &json!("file")));
+    assert!(now["why"].as_str().unwrap().contains("own repository"));
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    // What cannot be told asks too, and is not chosen.
+    git(&cycle.repo(), &["remote", "set-url", "origin", "/nowhere"]);
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 1, "{said}");
+}
