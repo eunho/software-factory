@@ -260,10 +260,23 @@ function questionCard(item) {
 }
 function reply(instance, ref, id, asks) {
   const name = 'answer-' + instance + '-' + id;
-  const send = text => async () => { if (!text) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
+  const send = text => async () => { if (!text.trim()) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
   const advice = asks.length && asks.every(q => q.recommendation) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
+  // Into the field, to change and send. Line ends as a field has them.
+  const text = asks.map(q => (asks.length > 1 ? q.question + '\n' : '') + q.recommendation).join('\n\n').replace(/\r\n?/g, '\n');
+  const edit = () => {
+    const el = $('f-' + name);
+    if (el.value !== text) {
+      if (el.value.trim() && !confirm('Replace what you wrote with the recommendation?')) return;
+      el.value = text; typed.set(name, text);
+      el.setSelectionRange(0, 0); el.scrollTop = 0;
+    }
+    el.focus();
+  };
   return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer', disabled: locked_}),
-    actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), button('Send my answer', name, () => send(value(name))(), advice ? '' : 'main')));
+    actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), advice && h('button.act', {type: 'button', disabled: busy.has(name) || locked_, onclick: edit}, 'Edit the recommendation'),
+      // As it was written, the ends included.
+      button('Send my answer', name, () => send(typed.get(name) || '')(), advice ? '' : 'main')));
 }
 const move = (instance, ticket, to) => () => post('ticket', {project: instance, ticket, to}).then(() => '');
 function proposalCard(p) {
