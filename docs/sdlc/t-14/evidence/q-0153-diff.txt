@@ -1,0 +1,104 @@
+$ git diff --numstat origin/main...HEAD -- tests
+537	0	tests/cycle.rs
+
+$ git diff --unified=0 origin/main...HEAD -- src/
+diff --git a/src/proof.rs b/src/proof.rs
+@@ -326,0 +327,8 @@ fn missing_verdict(
+@@ -483 +491,3 @@ fn check_inner(
+@@ -486,2 +496,6 @@ fn check_inner(
+@@ -510 +524 @@ fn check_inner(
+diff --git a/src/sdlc.rs b/src/sdlc.rs
+@@ -863,3 +863,7 @@ pub(crate) fn completion_refusal(
+@@ -1114,5 +1118,18 @@ fn unapproved_route(ticket: &Ticket) -> Option<Route> {
+@@ -1122 +1139,2 @@ fn void_status(
+@@ -1124,5 +1142,9 @@ fn void_status(
+@@ -1130,3 +1152,2 @@ fn void_status(
+@@ -1134 +1155,62 @@ fn void_status(
+@@ -1136,9 +1218,18 @@ fn void_status(
+@@ -1503 +1594 @@ fn advance_ticket_locked(
+@@ -1507 +1598,2 @@ fn advance_ticket_locked(
+@@ -1510 +1602,15 @@ fn advance_ticket_locked(
+@@ -1512,4 +1617,0 @@ fn advance_ticket_locked(
+@@ -1519 +1621,3 @@ fn advance_ticket_locked(
+@@ -1619,2 +1723,2 @@ fn advance_ticket_locked(
+@@ -2396,2 +2500,9 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
+@@ -2408 +2519 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
+@@ -2412 +2523,5 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
+diff --git a/src/tickets.rs b/src/tickets.rs
+@@ -64 +64 @@ pub struct Ticket {
+@@ -101,0 +102,7 @@ impl Ticket {
+
+$ git diff origin/main...HEAD -- docs/DESIGN.md
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+index e450603..1dea40f 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -804,8 +804,9 @@ Ticket states: `proposed`, `needs-triage`, `needs-info`, `ready-for-agent`, `in-
+    before it reads the branch, no runnable queue item is created, claimed or
+    started, answers and `ship-check` are refused, and no agent can change the
+    state. Declining withdraws queued work. An approved ticket starts with triage
+-   and define: a status its branch already carries does not route
+-   (`void_status`). One reopened after a decline is dispatched afresh. The board and `factory status`
++   and define: a status its branch carried before its first triage run, a
++   question for a person included, does not route (`sdlc::standing`); a result a triage run pushed itself does, as on
++   any ticket. One reopened after a decline is dispatched afresh. The board and `factory status`
+    list proposals apart from questions, since the lead cannot answer them.
+ 6. Warns (stderr, `warning` in JSON) when the base branch's gate policy is
+    missing, unreadable, or names no check.
+@@ -1081,8 +1082,11 @@ passphrase question. One update runs at a time per instance.
+   a new one. An agent asks as the open run of the item the router queued for
+   ship, on a ship seat; that is checked again under the queue lock as the
+   clearance is written. For a cleared branch that landed, the answer is `merged`.
+-- **Triage's lane**, before any status exists: a branch that changes more
+-  than its own artifacts, or a protected path, → human (`lane`). The answer
++- **Triage's lane**, before any status exists, and for an agent's proposal
++  also while its status is triage's or no later phase has run: a branch that
++  changes more than its own artifacts, or a protected path, → human (`lane`).
++  The scope check sees only what changed since triage started, and a
++  proposal's branch may hold code from before. The answer
+   accepts exactly the head that was asked about (the item's `head`, kept as
+   `accepted_head`).
+ - **Closure**, when the route is `done` from a status: `ticket` must match;
+@@ -1148,9 +1152,24 @@ passphrase question. One update runs at a time per instance.
+    - **triage**: with an answer pending, supersede a `blocked` triage item
+      whose packet did not carry it, and withdraw a queued one that misses
+      a later reply (a reply that came while triage ran makes triage due again
+-     even from `needs-info`). A blocked triage status stops routing once
+-     triage sets `ready-for-agent` without pushing another (`void_status`),
+-     and the next packet says so on a `Factory route:` line;
++     even from `needs-info`). `sdlc::standing` says what a pushed status is
++     worth, for the tick, `factory route`, claims, and the completion check:
++     - *routes*: what the ticket's latest run pushed itself, when that is a
++       triage run that ended (launches that failed do not count, and `running`
++       is no result), and every status not set aside below. A question for a
++       person wins over `ready-for-agent` set by the same run;
++     - *unfinished*: the open triage run wrote it and it would be set aside
++       if it were old. The router waits and records nothing, since the run may
++       still correct it;
++     - *set aside*: a triage question that was there when a later run started,
++       once the ticket is `ready-for-agent`; one settled after its run by a
++       person's `ready-for-agent`, or by a reply the run's packet did not hold
++       when the run made the ticket ready; what a proposal's branch held
++       before triage, a question included (one the first triage run did not
++       start from is the ticket's own); and the result of a proposal a person sent back to
++       `needs-triage`. Its digest is kept as the ticket's `void_status` until
++       another status is pushed, and the next packet says so on a
++       `Factory route:` line;
+      reuse an open triage item; otherwise write `packets/<id>-triage.md`
+      listing the ticket file and the reporter replies triage has not seen
+      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
+@@ -1839,7 +1858,10 @@ with `check` has no round to start: a running hub covers it in its next one.
+   change, and an unmerged artifact-only ticket all refused closure; and a
+   clean base sync shipping without a second verdict; a result the router
+   cannot follow refused at completion, then corrected in the same run, for
+-  triage, build, and verify, and every other completion left as it was.
++  triage, build, and verify, and every other completion left as it was; what
++  a triage run pushed itself followed on plain tickets and approved proposals
++  (a question to a person, a pass to define once), with old and settled text,
++  a proposal sent back, and code from before triage told apart from it.
+
+ ## Known limits
+
+
+$ git diff --exit-code e91d753 HEAD -- . ":(exclude)docs/sdlc/t-14"
+exit=0
