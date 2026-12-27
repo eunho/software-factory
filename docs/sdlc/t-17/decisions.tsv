@@ -11,3 +11,8 @@ date	phase	decision	why	authority
 2026-12-27	define	Loading a recommendation asks before it replaces the person's text	The page already asks this way; nothing is lost silently	factory default
 2026-12-27	define	An answer is sent with the blank space at its ends; the record still drops it	Plain reading of the ticket; recording is shared with factory answer	ticket
 2026-12-27	define	A redraw also keeps the answer field's scroll position and height	Measured loss on the base; loaded recommendations are long	factory default
+2026-12-27	plan	AC1 'the history' is read as the tab's own (Back and Forward)	Chrome's list of visited pages keeps the address with the key, measured; factory open does the same on the base and no page can remove it; DESIGN.md will name it	factory default
+2026-12-27	plan	The place goes beside the key in the address fragment	No server sees it; the page can restore it before it draws	code
+2026-12-27	plan	Requests that waited for an opening that failed share its failure	Otherwise 20 requests would each wait for a slow opener, past the 10 seconds of AC12	factory default
+2026-12-27	plan	An opener counts as opened after 4 seconds	Leaves room under the 10 seconds of AC12	factory default
+2026-12-27	plan	page.mjs drives the page for build; it is not part of the gate	The gate does not run the page's script; it needs Chrome	code
