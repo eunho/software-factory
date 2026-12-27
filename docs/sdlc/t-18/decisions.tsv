@@ -29,3 +29,4 @@ date	phase	decision	why	authority
 2026-12-27	build	Merge origin/main (T-17) and keep both sides of each conflict	The base moved in the same places	human, answer 1
 2026-12-27	verify	Apply the ticket-only six-start cap and retain v1 and v2 as minor limits	Ticket work reaches a hold and non-ticket work continues. The dashboard still has the documented list limit.	human, answer 1; current Cargo and browser evidence
 2026-12-27	verify	Count this as the first Verify attempt after the answer	The preceding Verify result was recorded with zero answers consumed.	factory-sdlc-contract; 1ea8bcb; answer 1
+2026-12-27	review	Fail and return to Build for r1. Keep v1 and v2 minor.	An unreadable build record allowed a same-harness Review pass to authorize Ship in a disposable cycle.	spec AC7 and S3, AGENTS.md, answer 1, review.md r1

@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the verified candidate under answer 1.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review found one major and three minor issues. A same-harness Review pass queued Ship when the build record was unreadable.",
   "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0206-r1",
     "agent": "codex",
     "started_at": "2026-12-27T23:16:48Z",
-    "heartbeat_at": "2026-12-27T23:16:48Z"
+    "heartbeat_at": "2026-12-27T23:21:47Z"
   },
   "findings": [
     {
@@ -32,6 +32,34 @@
       "severity": "minor",
       "title": "Agents list omits non-ticket fallback run",
       "evidence": "docs/sdlc/t-18/evidence/verify-q-0205-browser.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Unreadable build history can authorize a same-harness Review pass",
+      "evidence": "docs/sdlc/t-18/review.md:25",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Legacy build records allow a barred judge launch",
+      "evidence": "docs/sdlc/t-18/review.md:64",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "Hand-edited settings bypass fallback model validation",
+      "evidence": "docs/sdlc/t-18/review.md:82",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "The update test lost its independent timeout",
+      "evidence": "docs/sdlc/t-18/review.md:94",
       "open": true
     }
   ],
