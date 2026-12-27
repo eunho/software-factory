@@ -47,6 +47,13 @@ A hub built from `979e773`, with a temporary home and stand-in openers:
 - Run by hand: the new `daemon start` exits 1 with "Address already in use" and
   leaves no `hub.pid`.
 
+## `factory up`
+
+With a temporary home, stand-in agents, and a `tmux` server of its own: beside a
+hub run by hand on the configured address it ends `running`, dispatcher
+`running`, with one record and no `hub.pid`. With another program on the port it
+ends `degraded` and names "Address already in use".
+
 ## Different from the plan
 
 - `daemon start` returns before the start lock only when the address is known,
@@ -60,6 +67,9 @@ A hub built from `979e773`, with a temporary home and stand-in openers:
 
 ## Not checked
 
-`factory up` with a hub run by hand, beyond the unit test of
-`ensure_dispatcher`; a real browser; Linux.
+A real browser; Linux.
 
+## Gate
+
+`factory gate T-19` on the final code: `lint` pass (exit 0), `test` pass
+(exit 0).
