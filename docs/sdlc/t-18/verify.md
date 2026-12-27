@@ -1,36 +1,63 @@
 # T-18 verification
 
-**Fail.** Candidate `8ced90f301b75ba8e238ca352dc844e8b138d1c4`. The six-start cap is bypassed for work without a ticket. Chrome also showed the configured main harness in the agent list while that same seat was working on its fallback.
+**Pass with two known limits.** Run `q-0205-r1` verified pushed candidate
+`f6e49b24010524c0a37ebbb6b164dbd7d10946df` under [answer 1](answers.md).
+The earlier verification and its evidence are retained in commit `1ea8bcb`
+and in the original logs under `evidence/`.
 
 ## Acceptance criteria
 
-The [Cargo transcript](evidence/verify-cargo-test.log) contains the exact command and named test results. The CLI cycle tests use private tmux servers, disposable Git repositories, and stand-in harness executables.
+The [Cargo transcript](evidence/verify-q-0205-cargo.log) records the named
+results. The cycle tests drive the built CLI with disposable Git repositories,
+private tmux servers, and stand-in harness executables. The [browser transcript](evidence/verify-q-0205-browser.log)
+records both the browser fixtures and the independent loopback-hub probe.
 
-| Criterion | Verdict | Evidence |
+| Criterion | Verdict | Proof |
 | --- | --- | --- |
-| AC1 | Pass | `fallback_after_two_failed_starts` checks two main starts, then a Codex launch with the fallback model and effort. The [independent CLI run](evidence/verify-adhoc.log) reproduced the transition. |
-| AC2 | Pass | `fallback_after_a_run_was_taken_back` checks both reuse of the queue item and replacement after a pushed running claim. Each case asserts the fallback and the take-back reason. |
-| AC3 | Pass | `the_harness_changes_when_it_cannot_run_the_work` covers a changed configuration, one failure, two failures and take-back in each direction. The [CLI run](evidence/verify-adhoc.log) observed Claude Code, Claude Code, Codex, Codex, Claude Code, Claude Code. |
-| AC4 | **Fail, v1** | `fallback_and_main_both_failing_reach_a_person` checks ticket escalation at six failed starts and the shared phase attempt cap. The [CLI run](evidence/verify-adhoc.log) observed increasing backoff across harnesses, an empty human queue and a seventh launch for a queue item without a ticket. |
-| AC5 | Pass | `other_work_starts_on_the_main` and `work_goes_on_over_items_and_work_without_a_phase_within_one` check the next item, completed and failed work, block/resume, handoff, another phase and a newer answer. `fallback_judge_is_not_used_again_after_rework_on_the_main` exercises the findings route in the CLI. |
-| AC6 | Pass | `fallback_build_is_judged_on_the_other_harness_up_to_ship` drives a fallback build, first-try fallback Verify and Review verdicts and a queued Ship. The rework test checks a judge returning to its main harness. |
-| AC7 | Pass | `fallback_judge_that_built_the_code_is_never_started` checks six retries on the allowed harness and the builder named in the hold. `a_judge_gets_the_harness_that_did_not_build` checks selection in both directions. |
-| AC8 | Pass | `judge_without_a_harness_is_asked_about_before_it_starts` checks a per-run and a persistent judge, no starts, a repeated question after an unchanged answer, and repair followed by an answer. `judge_filed_by_hand_without_a_harness_is_held_once` and the rework test cover hand-filed work and manual claim refusal. |
-| AC9 | Pass | `a_run_records_what_its_session_is_started_with`, `a_run_command_names_its_run_and_uses_what_is_on_its_record` and the failed-start cycle check records, launch flags, omitted defaults and the fallback event. The [CLI run](evidence/verify-adhoc.log) observes actual fallback arguments, saves new settings while startup is pending, and confirms the ready run kept the original harness, model and effort. |
-| AC10 | **Partial, v2** | The [Chrome fixture](evidence/verify-browser.log) checks ticket history, older records, the fallback reason and the list/detail views for ticket work. Chrome against the [real hub](evidence/verify-adhoc.log) shows the correct fallback on the agent detail page for non-ticket work. The list shows the main harness and idle status for that active run. |
-| AC11 | Pass | The real dispatch test checks the launch prompt. `the_startup_file_of_a_per_run_seat_names_no_harness` and `a_change_takes_the_harness_out_of_a_running_projects_startup_file` cover new and refreshed startup files. |
-| AC12 | Pass | `odd_settings_are_refused`, `a_fallback_is_checked_in_the_team_spec` and `a_setting_replaces_the_role_and_the_project_wins` check validation, optional values, per-run restrictions and overrides. The [CLI run](evidence/verify-adhoc.log) also exercises the settings save against a running instance. |
-| AC13 | Pass | The [Chrome fixture](evidence/verify-browser.log) checks the controls, Other…, harness switching, clearing the fallback model, the lead row and the exact save payload. |
-| AC14 | Pass | `a_change_may_not_take_the_last_judge_from_built_work` and `a_ticket_nobody_could_judge_blocks_no_change` check both rejection and repair one judge at a time. |
-| AC15 | Pass | The runtime tests check retry values on the main and fallback-only values on the alternate harness. The [Chrome fixture](evidence/verify-browser.log) checks preserving and removing legacy fields and clearing an incompatible retry model. |
-| AC16 | Pass for named checks | The named tests cover the ticketed paths and the settings rules. The independent probe exposed a gap in the six-start test coverage for non-ticket items. `docs/DESIGN.md` describes fallback settings, selection, run records, judge admission, dashboard display, and its documented list limit. |
+| AC1 | Pass | `fallback_after_two_failed_starts` checks main after one failed start and actual fallback argv with the chosen model and effort after two. The independent CLI probe also observed the change on attempt three. |
+| AC2 | Pass | `fallback_after_a_run_was_taken_back` checks the retry on the same item and the replacement item after a pushed running claim. Both use the fallback with the take-back reason. |
+| AC3 | Pass | `the_harness_changes_when_it_cannot_run_the_work` checks one failure, two failures, take-back in each direction, and a formerly selected harness absent from the current pair. The CLI probe observed Claude Code twice, Codex twice, then Claude Code twice. |
+| AC4 | Pass under answer 1 | `fallback_and_main_both_failing_reach_a_person` asserts one hold after six ticketed failures, four Claude Code and two Codex. It also asserts the shared attempt cap after three take-backs across both harnesses. The independent non-ticket probe sampled the growing delay across both harnesses, saw an empty human queue after six failures, and observed a seventh launch as required by the answer. |
+| AC5 | Pass | `other_work_starts_on_the_main` starts on main after completion on fallback, failure, unblock, handoff, a phase change, and a new answer. `work_goes_on_over_items_and_work_without_a_phase_within_one` covers item boundaries. The whole-cycle test exercises the red-gate rebuild after a completed build, and `fallback_judge_is_not_used_again_after_rework_on_the_main` exercises findings and rework. |
+| AC6 | Pass | `fallback_build_is_judged_on_the_other_harness_up_to_ship` checks first-try alternate Verify and Review after a fallback build and a queued Ship. The rework cycle checks the judge returning to main after the builder returns to main. |
+| AC7 | Pass | `fallback_judge_that_built_the_code_is_never_started` retries the allowed harness six times and names the barred builder in the hold. `a_judge_gets_the_harness_that_did_not_build` checks both harness directions. |
+| AC8 | Pass | `judge_without_a_harness_is_asked_about_before_it_starts` checks persistent and per-run judges, zero starts, renotification after an unchanged answer, and a successful start after repair and answer. The hand-filed and rework cases exercise the dispatcher hold and hand-claim refusal. |
+| AC9 | Pass | `a_run_records_what_its_session_is_started_with`, `a_run_command_names_its_run_and_uses_what_is_on_its_record`, and the failed-start cycle check recorded values, actual arguments, omitted defaults, and the event. The live CLI probe changed settings during startup and confirmed the ready run kept its original Codex model and effort. |
+| AC10 | Pass for ticket runs, known limit v2 | Chrome rendered harness, model, effort, the fallback reason, and older records. It showed the live ticket run's configuration on the agent list and the terminal run's configuration on the detail page. Against the real probe hub, the detail page showed the open non-ticket Codex run while the list showed the configured main harness and idle state. |
+| AC11 | Pass | The failed-start cycle checks the actual launch prompt. `the_startup_file_of_a_per_run_seat_names_no_harness` and `a_change_takes_the_harness_out_of_a_running_projects_startup_file` check new and refreshed startup files. |
+| AC12 | Pass | `odd_settings_are_refused`, `a_fallback_is_checked_in_the_team_spec`, and `a_setting_replaces_the_role_and_the_project_wins` check validation, optional values, the per-run restriction, and replacement of the spec settings. The live CLI probe saved an alternate model and effort for the next run. |
+| AC13 | Pass | Chrome exercised the fallback control, Other…, main-harness changes, model clearing, the lead row, the locked settings view, and the exact save payload. |
+| AC14 | Pass | `a_change_may_not_take_the_last_judge_from_built_work` checks the last eligible harness. `a_ticket_nobody_could_judge_blocks_no_change` checks that an existing hold allows unrelated changes and repairs. |
+| AC15 | Pass | The reservation tests check legacy retry values on main and fallback-only values on the alternate. Chrome checked that editing another field preserves legacy values, adding a fallback removes them, and switching harness clears the old retry model. |
+| AC16 | Pass | The named tests cover the specified launch, judge, and settings cases. Chrome exercised both dashboard criteria after the T-17 merge. The [design transcript](evidence/verify-q-0205-design.log) locates the selection, records, admission, settings, dashboard, and known-limit documentation. The [lint transcript](evidence/verify-q-0205-checks.log) and Cargo transcript show successful exits. |
+
+The suite also exercised refusal of a same-harness verdict, capacity and
+reservation, failed starts that use no attempt, and legacy run records. The
+starter spec preview validated and the bundled spec and skill trees match
+`origin/main`.
 
 ## Findings
 
-- **v1, major. AC4 leaves work without a ticket retrying after six failed starts.** The [reproduction](evidence/verify-adhoc.log) queues supported non-ticket work through the CLI. Four Claude Code starts and two Codex starts fail. The item stays queued, the human queue is empty, and Codex starts on try seven. `src/runner.rs:289` exits its escalation path when there is no ticket ID. Apply the six-start hold to fallback-enabled non-ticket work and include the per-harness failure counts in the human handoff.
-- **v2, minor. AC10 shows an active non-ticket fallback as idle on the agents list.** The [real-hub Chrome transcript](evidence/verify-adhoc.log) shows Claude Code and “Starts when needed” in the list while the detail page and terminal API show Codex, its model and effort. `src/web/app.js:91` fills the list from ticket work only. This is documented in `docs/DESIGN.md:2016` and limited to work without a ticket. Include open non-ticket runs in the list's active-run data.
+- **v1, minor. Work without a ticket continues after six failed starts.**
+  Answer 1 scopes the cap to ticket work and keeps existing behavior for
+  non-ticket work. The independent probe reproduced that boundary. The
+  [Known limits](../../DESIGN.md#known-limits) describe continued retries and
+  backoff.
+- **v2, minor. The agents list displays the main harness and idle state for an
+  active non-ticket fallback run.** The live browser probe reproduced it while
+  the detail page showed the actual fallback. Answer 1 calls for documenting
+  this limit, and Known limits describes both views.
 
-## Checks and limits
+## Checks at the merged candidate
 
-- [Chrome](evidence/verify-browser.log) passed the ticket/settings fixture. [The independent reproduction](evidence/verify-adhoc.py) uses a real loopback hub, private tmux server, stand-in executables and Chrome. It ages only the recorded end timestamps to sample backoff without waiting through all six intervals.
-- [Cargo test](evidence/verify-cargo-test.log) passed all 288 tests. [Repository lint](evidence/verify-lint.log) passed. The [starter spec preview](evidence/verify-spec-preview.log) reported `Validation: ok`. The bundled starter spec and skills match the base. The CLI checks exercised launch/outcome handling with stand-ins. Live provider billing, account state and provider-specific startup prompts were outside this proof.
+- `cargo test --locked` passed all 300 tests (154 library, 12 CLI flow, 116
+  cycle, 18 machines). The hub pause and unread-body checks, update test,
+  machine action test, unlock, and local port tests passed in that run.
+- Repository formatting and Clippy checks passed. The starter preview
+  reported `Validation: ok`. The retained factory gate record matches the
+  candidate SHA and policy and covers lint and tests.
+- The T-17 browser suite exercised the merged dashboard, including its real
+  hub fixture. The T-18 Chrome fixtures and real loopback probe used disposable
+  homes and stand-ins. The probe advanced recorded timestamps to sample
+  backoff. Real provider account state, credit, and startup dialogs were
+  outside this run's scope.

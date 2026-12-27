@@ -1,0 +1,106 @@
+$ git rev-parse f6e49b2 origin/main
+f6e49b24010524c0a37ebbb6b164dbd7d10946df
+979e77388a87b084df16f4a14e604d2e780f6416
+
+$ git merge-base --is-ancestor 979e773 f6e49b2
+exit=0
+
+$ git diff --exit-code 8ced90f..f6e49b2 -- src/{runs,agent,runner,queue,team,specs,sdlc,proof,supervise}.rs specs skills
+exit=0
+
+$ git diff --exit-code origin/main f6e49b2 -- specs skills
+exit=0
+
+$ git diff --check origin/main...f6e49b2 -- src tests docs/DESIGN.md
+exit=0
+
+$ rg -n -i "fallback|trial hub|two minutes|locked page|six failed starts|work without a ticket" docs/DESIGN.md
+226:        fallback:                           # per-run: the other harness (see Fallback)
+270:  is at least 1; `capacity`, `retry_model`, `retry_effort`, and `fallback` need
+271:  `per-run`; efforts are known levels, the fallback's too; the runtime of a
+272:  fallback is a known one and not the seat's own;
+275:- when build and verify/review seats exist, their runtimes differ (fallbacks
+278:  fallbacks.
+377:The hub looks at the base branch every two minutes. For a commit it has not
+383:   answers on an empty home within two minutes;
+403:                         "fallback": {"harness": "codex", "model": "gpt-6-astra", "effort": "high"}}},
+410:  effort, fallback, and capacity as a whole; a model or effort left out is the
+411:  harness's own, a fallback left out is none.
+412:- `fallback` is for per-run roles and names the other harness. Its model and
+414:  still load, also beside a fallback; they apply to retries on the main only.
+419:  fallback, that may verify or review an open ticket's latest build. A judge
+432:- A per-run role has a fallback: "none" or the other harness, then its model
+434:- The model, and the fallback's model, are each a list: the empty choice
+440:- Changing the harness offers its models, moves a set fallback to the other
+444:  setting a fallback where there was none removes them.
+515:   fallback, capacity), is marked `per-run`, and gets no persistent session. An
+695:  admits work. It chooses the harness (see Fallback) and returns the run it
+754:  with a fallback the note says what was tried on each harness.
+784:the harness is not there); `fallback` is the reason when that is the seat's
+785:fallback, and `fallback_set` says the seat had one. Older records lack them.
+804:### Fallback
+806:A per-run seat runs on its main harness (`runtime`) and may have a `fallback`
+813:   failed do not count). When that is its main, it runs on the fallback; when
+814:   that is the fallback, on the main, however often it fails.
+817:   fallback, until the same is true of it; then the main again.
+821:(for work without a ticket phase: the item's runs). A run that ended in any
+825:A run on the fallback uses only the fallback's model and effort. A run on the
+832:code and it has no fallback, or it has its own session on that harness. Then
+836:main; the dispatcher starts it on the fallback.
+1435:`done`. `run-started` names the harness, and for a fallback the reason: fixed
+1472:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions |
+1473:| `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
+1719:   model, and effort are those of the run record (see Fallback). A retry on the
+1726:   Six failed starts in a row, on either harness, hold the ticket for a person;
+1727:   work without a ticket is tried on (see Known limits).
+1944:  also when a run is on a fallback;
+1992:- `team::tests` — settings over the spec, checks of a setting and its fallback,
+2037:  fallback after two failed starts and after a take-back, both harnesses
+2039:  ship and after rework, a judge whose fallback built the code, and a judge
+2075:Fallback harness:
+2081:- Six failed starts in a row send only a ticket's work to a person. Work
+2086:  the run is on the fallback. The agent's own page shows what the run uses.
+2087:- An older `factory` does not know `fallback` and refuses an `agents.json` that
+2088:  holds one, so no agent starts. Remove the fallbacks before going back.
+
+$ git log --oneline --ancestry-path 013c53a..f6e49b2 -- src/hub.rs src/update.rs tests/support/free_port.rs
+cee2e07 fix: a test's hub port is never one a stray child still listens at
+a5bad0c Merge remote-tracking branch 'origin/main' into t-18
+ee39b81 fix: the hub answers a request that pauses, and the answer arrives
+6802037 fix: a new version's hub gets two minutes to start on trial
+
+$ git show f6e49b2:tests/support/free_port.rs
+//! An address for a hub that a test starts.
+
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+
+/// An address of `ip` that nothing listens at.
+///
+/// macOS cannot make a socket that children never inherit in one step. A child
+/// that another test starts at that moment keeps the socket used here open. It
+/// would take the first connection in place of the hub, and reset it when the
+/// child ends. So an address that still answers is not used.
+pub fn free_port(ip: IpAddr) -> std::io::Result<SocketAddr> {
+    loop {
+        let address = TcpListener::bind((ip, 0))?.local_addr()?;
+        if TcpStream::connect(address).is_err() {
+            return Ok(address);
+        }
+    }
+}
+
+# gate_record is the instance gate record for T-18 at f6e49b2.
+$ jq -e --arg oid "$(git rev-parse f6e49b2)" --arg policy "main@$(git rev-parse origin/main)" 'select(.oid == $oid and .policy == $policy and .passed and .checks == ["lint", "test"])' "$gate_record"
+{
+  "ticket": "t-18",
+  "oid": "f6e49b24010524c0a37ebbb6b164dbd7d10946df",
+  "passed": true,
+  "policy": "main@979e77388a87b084df16f4a14e604d2e780f6416",
+  "policy_digest": "92fe9fe4f5fc0bf5",
+  "checks": [
+    "lint",
+    "test"
+  ],
+  "at": "2026-12-27T23:08:30Z"
+}
+exit=0

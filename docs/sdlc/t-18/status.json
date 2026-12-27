@@ -1,36 +1,36 @@
 {
   "ticket": "t-18",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying the pushed T-18 candidate under answer 1.",
+  "status": "pass",
+  "next": "review",
+  "summary": "Verified the pushed candidate under answer 1. Two documented minor limits remain.",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 2
+    "verify": 1
   },
   "run": {
     "id": "q-0205-r1",
     "agent": "codex",
     "started_at": "2026-12-27T23:09:26Z",
-    "heartbeat_at": "2026-12-27T23:09:26Z"
+    "heartbeat_at": "2026-12-27T23:15:50Z"
   },
   "findings": [
     {
       "id": "v1",
       "severity": "minor",
       "title": "Six failed starts leave non-ticket fallback work queued",
-      "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0205-browser.log",
       "open": true
     },
     {
       "id": "v2",
       "severity": "minor",
       "title": "Agents list omits non-ticket fallback run",
-      "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0205-browser.log",
       "open": true
     }
   ],
