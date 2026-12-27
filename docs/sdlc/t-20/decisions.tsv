@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Confirmed in code and on the T-18 question: the card has no reason and no lead note	factory default
+2026-12-27	triage	Not blocked on T-18 or T-21	They touch the same files or can use the result, but this work does not need them	code
+2026-12-27	triage	The note is bound to one question item and is not read from the brief file	The brief file has one name per ticket and is rewritten, so it cannot say which question a note is for	ticket: a recommendation belongs to its question
