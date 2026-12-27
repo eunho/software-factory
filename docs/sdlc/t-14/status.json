@@ -1,10 +1,10 @@
 {
   "ticket": "t-14",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification in progress",
-  "artifact": "docs/sdlc/t-14/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "Verification failed on an inherited triage question",
+  "artifact": "docs/sdlc/t-14/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,9 +16,17 @@
     "id": "q-0149-r1",
     "agent": "codex",
     "started_at": "2026-12-27T03:57:12Z",
-    "heartbeat_at": "2026-12-27T03:57:12Z"
+    "heartbeat_at": "2026-12-27T04:03:35Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Inherited triage question intercepts proposal approval",
+      "evidence": "docs/sdlc/t-14/evidence/router-probe.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }

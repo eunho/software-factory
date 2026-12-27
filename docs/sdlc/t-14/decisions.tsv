@@ -12,3 +12,4 @@ date	phase	decision	why	authority
 2026-12-27	plan	A proposal sent back to needs-triage gets a new triage run also when its result was an ask	S5 as written; today it holds only once the ask was set aside	spec S5
 2026-12-27	plan	The lane check for a proposal's triage result ships in the same commit as following it	Apart, code from before triage would pass unseen	spec AC8
 2026-12-27	build	The lane check of a proposal also holds while no phase after triage has run, whatever phase its status names	An answered block of another phase would otherwise start work on code from before triage	spec AC8
+2026-12-27	verify	Require inherited asks to be set aside at proposal approval	The candidate dispatches a human item before the first triage run	spec S1 and AC10
