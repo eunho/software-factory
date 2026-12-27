@@ -5584,3 +5584,173 @@ fn fresh_result_is_not_a_run_that_only_started() {
     settles_on(&cycle, "running", TRIAGE);
     assert_eq!(human_items(&cycle), 0);
 }
+
+/// The triage packet that is queued for T-1.
+fn triage_packet(cycle: &Cycle) -> String {
+    let item = cycle.open_item(TRIAGE);
+    fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap()
+}
+
+/// The reply to a question goes to triage, whatever state the run that asked
+/// had set, unless that run made the ticket ready when the reply was there.
+#[test]
+fn fresh_ask_answered_after_the_ticket_was_made_ready_is_triaged_again() {
+    let check = |proposal: bool, kind: &str| {
+        let cycle = fresh_ticket(&format!("fresh-ask-late-{kind}"), proposal, None);
+        let (id, run) = claim(&cycle, TRIAGE);
+        let claimed = cycle.records();
+        for (state, next, order) in [
+            (
+                "pass",
+                "human",
+                "push, tick, ready, tick, done, tick, answer",
+            ),
+            ("blocked", "human", "push, tick, ready, done, tick, answer"),
+            ("blocked", "", "push, tick, ready, done, answer"),
+            ("pass", "human", "ready, push, done, answer"),
+            ("blocked", "human", "push, ready, answer, done"),
+        ] {
+            let case = format!("{kind}: {state} -> '{next}', {order}");
+            for step in order.split(", ") {
+                match step {
+                    "ready" => set_ready(&cycle, &run),
+                    "push" => push_result(&cycle, result("triage", state, next)),
+                    "tick" => drop(cycle.tick()),
+                    "done" => complete(&cycle, Some(TRIAGE), &id, &run),
+                    "answer" => drop(cycle.ok(None, &["answer", "T-1", "the reply"])),
+                    other => panic!("{other}"),
+                }
+            }
+            dispatches(&cycle, &case, TRIAGE);
+            assert!(triage_packet(&cycle).contains("001.md"), "{case}");
+            // The reply stays triage's while the second run works, and when
+            // it ends without a result.
+            let (id, run) = claim(&cycle, TRIAGE);
+            cycle.tick();
+            assert_eq!(open_items(&cycle), [TRIAGE], "{case}, second run");
+            let working = cycle.records();
+            complete(&cycle, Some(TRIAGE), &id, &run);
+            cycle.tick();
+            assert!(routed(&cycle).starts_with("triage ("), "{case}, no result");
+            restore(&cycle, &working);
+            let mut value = result("triage", "pass", "define");
+            value["answers_consumed"] = json!(1);
+            push_result(&cycle, value);
+            complete(&cycle, Some(TRIAGE), &id, &run);
+            dispatches(&cycle, &case, DEFINE);
+            claim(&cycle, DEFINE);
+            restore(&cycle, &claimed);
+        }
+    };
+    std::thread::scope(|scope| {
+        for (proposal, kind) in KINDS {
+            scope.spawn(move || check(proposal, kind));
+        }
+    });
+}
+
+/// The earlier version set a proposal's result aside and queued triage again.
+/// That item cannot start once the result is followed; one that started stays.
+#[test]
+fn fresh_result_retires_the_triage_item_the_earlier_version_queued() {
+    let cycle = fresh_ticket("fresh-retry", true, None);
+    let (id, run) = claim(&cycle, TRIAGE);
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    cycle.ok(None, &["advance", "T-1", "--force"]);
+    let retry = cycle.open_item(TRIAGE)["id"].as_str().unwrap().to_string();
+    assert_ne!(retry, id);
+    let queued = cycle.records();
+
+    // A retry the earlier version started on that result goes on.
+    let (id, run) = claim(&cycle, TRIAGE);
+    push_result(&cycle, result("triage", "pass", "define"));
+    mark_set_aside(&cycle);
+    let file = cycle.home().join(format!("instances/demo/runs/{run}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    record["start_sha"] = json!(git(&cycle.work(), &["rev-parse", "origin/t-1"]).trim());
+    fs::write(&file, record.to_string()).unwrap();
+    cycle.tick();
+    assert_eq!(open_items(&cycle), [TRIAGE]);
+    assert_eq!(cycle.item_status(&id), "claimed");
+    let mut value = result("triage", "pass", "define");
+    value["summary"] = json!("sorted again");
+    push_result(&cycle, value);
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    settles_on(&cycle, "started", DEFINE);
+    claim(&cycle, DEFINE);
+    restore(&cycle, &queued);
+
+    for (state, next, seat) in [("pass", "define", DEFINE), ("pass", "human", "human@demo")] {
+        let case = format!("{state} {next}");
+        push_result(&cycle, result("triage", state, next));
+        mark_set_aside(&cycle);
+        // Before the router looked, and after.
+        let start = ["queue", "claim", &retry];
+        let refused = cycle.run(Some(TRIAGE), &start);
+        assert!(!refused.status.success(), "{case}: the retry started");
+        settles_on(&cycle, &case, seat);
+        assert_eq!(cycle.item_status(&retry), "done", "{case}");
+        assert!(!cycle.run(Some(TRIAGE), &start).status.success(), "{case}");
+        if seat == DEFINE {
+            claim(&cycle, DEFINE);
+        }
+        restore(&cycle, &queued);
+    }
+}
+
+/// `running` is no result, whatever state its run left the ticket in: triage
+/// is due again, until a person says the ticket is ready.
+#[test]
+fn fresh_result_that_only_started_never_starts_define() {
+    let cycle = fresh_ticket("fresh-started", true, None);
+    let (id, run) = claim(&cycle, TRIAGE);
+    let claimed = cycle.records();
+    let finish = |case: &str, answers: u32| {
+        settles_on(&cycle, case, TRIAGE);
+        let (id, run) = claim(&cycle, TRIAGE);
+        cycle.tick();
+        assert_eq!(open_items(&cycle), [TRIAGE], "{case}, open");
+        let mut value = result("triage", "pass", "define");
+        value["answers_consumed"] = json!(answers);
+        push_result(&cycle, value);
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        settles_on(&cycle, case, DEFINE);
+        claim(&cycle, DEFINE);
+    };
+    for order in ["ready, push, tick", "push, tick, ready"] {
+        for step in order.split(", ") {
+            match step {
+                "ready" => set_ready(&cycle, &run),
+                "push" => push_result(&cycle, result("triage", "running", "")),
+                "tick" => {
+                    cycle.tick();
+                    assert_eq!(open_items(&cycle), [TRIAGE], "{order}");
+                }
+                other => panic!("{other}"),
+            }
+        }
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        let ended = cycle.records();
+        finish(order, 0);
+        restore(&cycle, &ended);
+        cycle.ok(None, &["ticket", "state", "T-1", "ready-for-agent"]);
+        settles_on(&cycle, &format!("{order}, a person"), DEFINE);
+        restore(&cycle, &claimed);
+    }
+
+    // A second run, after a reply: the ticket is in progress by then.
+    push_result(&cycle, result("triage", "blocked", "human"));
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    dispatches(&cycle, "asked", "human@demo");
+    cycle.ok(None, &["answer", "T-1", "the reply"]);
+    dispatches(&cycle, "answered", TRIAGE);
+    let (id, run) = claim(&cycle, TRIAGE);
+    let mut value = result("triage", "running", "");
+    value["answers_consumed"] = json!(1);
+    push_result(&cycle, value);
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    dispatches(&cycle, "after a reply", TRIAGE);
+    // The run that did not finish has not dealt with the reply.
+    assert!(triage_packet(&cycle).contains("001.md"));
+    finish("after a reply", 1);
+}

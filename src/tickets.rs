@@ -17,6 +17,10 @@ pub struct TicketEvent {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The answers there were when a seat or a person set this state: a
+    /// later one did not count in that decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,6 +368,7 @@ pub fn release_children(
             actor: "factory".to_string(),
             state: child.state.clone(),
             note: Some(RELEASED.to_string()),
+            answers: None,
         });
         save_ticket(paths, instance, &child)?;
         emit_event(
@@ -535,6 +540,7 @@ fn file_ticket(
             actor: "factory".to_string(),
             state: state.to_string(),
             note: None,
+            answers: None,
         }],
     };
     // Publish the ticket and its triage item as one step: a hub tick between
@@ -725,6 +731,7 @@ pub fn set_ticket_state(
         actor: caller.unwrap_or_else(|| "operator".to_string()),
         state: normalized_state.clone(),
         note: note.map(str::to_string),
+        answers: Some(ticket.answers_recorded),
     });
     save_ticket(paths, instance, &ticket)?;
     drop(queue_lock);
@@ -1028,6 +1035,7 @@ fn settle_answer(
             },
             state: next_state,
             note: Some("answer recorded".to_string()),
+            answers: None,
         });
     }
     save_ticket(paths, instance, ticket)?;

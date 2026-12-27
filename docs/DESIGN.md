@@ -645,7 +645,9 @@ Rules:
   evidence under the ticket lock, which is held through the claim (ticket
   lock before queue lock, as in `advance`). New commits, a pending gate, a
   changed policy, or an unreadable remote keep the item queued; the next
-  advance withdraws or replaces it.
+  advance withdraws or replaces it. A queued triage item the router created is
+  refused only when the route is a phase, a person, or done, which the next
+  advance withdraws it for; it starts when the branch cannot be read.
 - A claim or launch that starts a triage run first tries to bring the
   checkout up to date, for at most 60 seconds, and notes in the packet when it
   may be behind (see Checkout update).
@@ -713,7 +715,8 @@ Rules:
 - `withdraw_stale_for_ticket` (the router) closes a ticket's queued,
   unclaimed work items that the current route no longer wants, with outcome
   `withdrawn: ...`. Claimed and blocked items keep their custody. Queued
-  triage work is withdrawn only when the ticket is done or with a person.
+  triage work the router did not create is withdrawn only when the ticket is
+  done or with a person.
 - `archive_closed` (every tick) moves items closed more than 7 days ago to
   `queue-archive.jsonl`; `queue show` still finds them. Recent closed items
   stay so a replayed dispatch still finds its `dedup_key`. Under the lock it
@@ -1157,19 +1160,26 @@ passphrase question. One update runs at a time per instance.
      - *routes*: what the ticket's latest run pushed itself, when that is a
        triage run that ended (launches that failed do not count, and `running`
        is no result), and every status not set aside below. A question for a
-       person wins over `ready-for-agent` set by the same run;
+       person wins over `ready-for-agent` set by the same run: the ticket is
+       `ready-for-human` while the question is open, and a reply to it goes to
+       triage;
      - *unfinished*: the open triage run wrote it and it would be set aside
        if it were old. The router waits and records nothing, since the run may
        still correct it;
      - *set aside*: a triage question that was there when a later run started,
        once the ticket is `ready-for-agent`; one settled after its run by a
        person's `ready-for-agent`, or by a reply the run's packet did not hold
-       when the run made the ticket ready; what a proposal's branch held
+       and that was there when the run made the ticket ready (the state event
+       keeps the number of `answers`; a later reply goes to triage); what a proposal's branch held
        before triage, a question included (one the first triage run did not
        start from is the ticket's own); and the result of a proposal a person sent back to
        `needs-triage`. Its digest is kept as the ticket's `void_status` until
        another status is pushed, and the next packet says so on a
        `Factory route:` line;
+     - *only started*: set aside too, but a proposal's latest triage run ended
+       on its own `running` status. Where define would be due, triage is due
+       again and the ticket is `needs-triage`, unless a person made it ready.
+       The new packet lists the replies that run was given;
      reuse an open triage item; otherwise write `packets/<id>-triage.md`
      listing the ticket file and the reporter replies triage has not seen
      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
@@ -1861,7 +1871,10 @@ with `check` has no round to start: a running hub covers it in its next one.
   triage, build, and verify, and every other completion left as it was; what
   a triage run pushed itself followed on plain tickets and approved proposals
   (a question to a person, a pass to define once), with old and settled text,
-  a proposal sent back, and code from before triage told apart from it.
+  a proposal sent back, and code from before triage told apart from it; a
+  reply after the ticket was made ready read by triage, a triage item an
+  earlier version queued beside a result withdrawn, and a proposal's triage
+  that only started made due again.
 
 ## Known limits
 

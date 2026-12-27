@@ -237,9 +237,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
     report
 }
 
-/// `Some`: the item may start, under the returned ticket lock (none for work
-/// that is not a ticket's phase). `None`: its decision no longer holds; the
-/// next advance replaces it.
+/// `Some`: the item may start, under the returned ticket lock (none for
+/// triage, and for work that is not a ticket's phase). `None`: its decision no
+/// longer holds; the next advance withdraws or replaces it.
 fn admitted(
     paths: &FactoryPaths,
     instance: &str,
@@ -253,18 +253,25 @@ fn admitted(
     else {
         return Ok(Some(None));
     };
+    let triage = crate::sdlc::routed_triage(item);
     let repo = crate::tickets::load_ticket(paths, instance, ticket)?.repo;
-    if unreadable.contains(&repo) {
-        return Ok(None);
-    }
-    if !crate::branch::readable(Path::new(&repo)) {
+    let known = unreadable.contains(&repo);
+    if known || !crate::branch::readable(Path::new(&repo)) {
         unreadable.insert(repo.clone());
+        // Triage needs no proof from the branch.
+        if triage {
+            return Ok(Some(None));
+        }
+        if known {
+            return Ok(None);
+        }
         anyhow::bail!("could not read {repo}; nothing starts from it this tick");
     }
     let lock = crate::tickets::lock_ticket(paths, instance, ticket)?;
+    // Triage starts without the lock, which its checkout update may outlast.
     Ok(crate::sdlc::not_admitted(paths, instance, item)?
         .is_none()
-        .then_some(Some(lock)))
+        .then_some((!triage).then_some(lock)))
 }
 
 /// Seconds to wait before starting an item again after its session failed
