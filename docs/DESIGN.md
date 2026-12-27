@@ -380,7 +380,7 @@ tried, whose changes reach beyond `docs/` and `tests/`, it starts
 
 1. builds the commit in a worktree under `$FACTORY_HOME/update`;
 2. tries the program: it reads the real records with `status`, and its hub
-   answers on an empty home;
+   answers on an empty home within two minutes;
 3. holds `state/update-hold.lock`, so no agent and no check starts, and waits
    up to two hours until no run, claimed item, or check is left;
 4. keeps the old program as `update/previous`, puts the new one in its place,

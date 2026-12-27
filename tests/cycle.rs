@@ -4345,7 +4345,14 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
             .map(|value| value["stage"].as_str().unwrap_or("").to_string())
             .unwrap_or_default()
     };
-    eventually("it waits", || stage() == "waiting");
+    // As long as the update itself allows; it ends by itself when it fails.
+    while stage() != "waiting" {
+        if let Some(status) = update.try_wait().unwrap() {
+            let state = fs::read_to_string(cycle.home().join("state/update.json"));
+            panic!("the update ended before it waited ({status}): {state:?}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(stage(), "waiting");
     assert_eq!(fs::read(&installed).unwrap(), first);
