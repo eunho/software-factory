@@ -1,7 +1,7 @@
 # Ship T-17
 
 [PR #23](https://github.com/eunho/software-factory/pull/23) is open against
-`main`. The base policy requires an operator merge. The PR remains unmerged.
+`main`. The base policy requires an operator merge. The operator authorized Ship to obtain fresh clearance and merge the cleared head.
 
 - Base `2ca069f123b1bf466f4437170552e28ba4f9bce4` was already an ancestor.
   The routed head's product diff against verified candidate `747b8fd` was empty.
@@ -21,7 +21,6 @@ Finding r5 remains documented in the review.
 For rollback after merge, revert the PR through a new PR and run the base
 gate. Keep the remote ticket branch available for Factory closeout.
 
-## Operator handoff
+## Operator authorization
 
-Authorize resuming Ship for a fresh clearance, then merge the cleared PR
-head under the repository's human merge policy.
+[Answer 1](answers.md) authorizes Ship to merge the freshly cleared PR head and retain the ticket branch for closeout.
