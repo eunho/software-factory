@@ -5336,18 +5336,30 @@ fn sent_back_is_triaged_again(tag: &str, value: Value) {
             cycle.ok(None, &["ticket", "state", "T-1", "wontfix"]);
         }
         cycle.ok(None, &["ticket", "state", "T-1", "needs-triage"]);
+        // A step queued before is still listed, but nobody can start it.
+        let no_define = || {
+            let items = cycle.json(None, &["queue", "list", "--status", "queued"]);
+            for item in items.as_array().unwrap() {
+                if item["destination"] == DEFINE {
+                    let claim = ["queue", "claim", item["id"].as_str().unwrap()];
+                    let output = cycle.run(Some(DEFINE), &claim);
+                    assert!(!output.status.success(), "{case}: define started");
+                }
+            }
+        };
         for _ in 0..4 {
             cycle.tick();
             let open = open_items(&cycle);
-            let work: Vec<_> = open.iter().filter(|to| *to != "human@demo").collect();
-            assert_eq!(work, [TRIAGE], "{case}");
+            let triage = open.iter().filter(|to| *to == TRIAGE).count();
+            assert_eq!(triage, 1, "{case}: {open:?}");
+            no_define();
         }
         assert!(routed(&cycle).starts_with("triage ("), "{case}");
         // The old result stays set aside while the new run works, and after
         // it made the ticket ready without another.
         let (id, run) = claim(&cycle, TRIAGE);
         cycle.tick();
-        assert!(!open_items(&cycle).contains(&DEFINE.to_string()), "{case}");
+        no_define();
         set_ready(&cycle, &run);
         complete(&cycle, Some(TRIAGE), &id, &run);
         cycle.tick();
@@ -5359,4 +5371,164 @@ fn sent_back_is_triaged_again(tag: &str, value: Value) {
 #[test]
 fn fresh_ask_on_a_proposal_sent_back_is_triaged_again() {
     sent_back_is_triaged_again("back-ask", result("triage", "blocked", "human"));
+}
+
+#[test]
+fn fresh_result_on_a_proposal_starts_define_once() {
+    let cycle = fresh_ticket("fresh-pass", true, None);
+    let (id, run) = claim(&cycle, TRIAGE);
+    let claimed = cycle.records();
+    // `mark`: as the version before the fix left it.
+    for order in [
+        "push",
+        "ready, push",
+        "push, tick",
+        "ready, push, tick",
+        "push, mark",
+    ] {
+        for step in order.split(", ") {
+            match step {
+                "ready" => set_ready(&cycle, &run),
+                "push" => push_result(&cycle, result("triage", "pass", "define")),
+                "tick" => {
+                    cycle.tick();
+                    assert_eq!(open_items(&cycle), [TRIAGE], "{order}");
+                }
+                "mark" => mark_set_aside(&cycle),
+                other => panic!("{other}"),
+            }
+        }
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        settles_on(&cycle, order, DEFINE);
+        let item = cycle.open_item(DEFINE);
+        let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+        assert!(!packet.contains("Factory route:"), "{order}: {packet}");
+        claim(&cycle, DEFINE);
+        // The mark does not come back with the later run.
+        settles_on(&cycle, order, DEFINE);
+        restore(&cycle, &claimed);
+    }
+}
+
+/// A result nobody can follow goes to a person, on an approved proposal as
+/// on any other ticket.
+#[test]
+fn fresh_result_the_router_cannot_follow_goes_to_a_person() {
+    let mut asked = Vec::new();
+    for (proposal, kind) in KINDS {
+        let cycle = fresh_ticket(&format!("fresh-bad-{kind}"), proposal, None);
+        let (id, run) = claim(&cycle, TRIAGE);
+        let claimed = cycle.records();
+        let mut reasons = Vec::new();
+        for text in [
+            result("triage", "fail", "").to_string(),
+            result("triage", "unknown", "define").to_string(),
+            result("triage", "pass", "ship").to_string(),
+            result("build", "pass", "verify").to_string(),
+            "{ not json".to_string(),
+        ] {
+            for order in ["push", "ready, push, tick", "ready, push, mark"] {
+                // The earlier version set these aside only on a proposal.
+                if order.ends_with("mark") && !proposal {
+                    continue;
+                }
+                let case = format!("{kind}: {text}, {order}");
+                for step in order.split(", ") {
+                    match step {
+                        "ready" => set_ready(&cycle, &run),
+                        "push" => cycle.push_ticket("result", |work| {
+                            write(work, "docs/sdlc/t-1/status.json", &text);
+                        }),
+                        "tick" => drop(cycle.tick()),
+                        "mark" => mark_set_aside(&cycle),
+                        other => panic!("{other}"),
+                    }
+                }
+                // The completion check refuses the agent some of these.
+                complete(&cycle, None, &id, &run);
+                dispatches(&cycle, &case, "human@demo");
+                if order == "push" {
+                    settles_on(&cycle, &case, "human@demo");
+                    reasons.push(routed(&cycle));
+                }
+                restore(&cycle, &claimed);
+            }
+        }
+        asked.push(reasons);
+    }
+    assert_eq!(asked[0], asked[1]);
+}
+
+/// What a proposal's branch changed before triage is not triage's work: a
+/// person accepts it before define builds on it.
+#[test]
+fn fresh_result_does_not_hide_what_a_proposals_branch_changed_before() {
+    for (name, path) in [
+        ("code", "src/a.rs"),
+        ("protected", "ci/run.sh"),
+        ("artifacts", "docs/sdlc/t-2/spec.md"),
+    ] {
+        let before = |work: &Path| write(work, path, "before\n");
+        let cycle = fresh_ticket(&format!("fresh-lane-{name}"), true, Some(&before));
+        let (id, run) = claim(&cycle, TRIAGE);
+        let claimed = cycle.records();
+        for ready in [false, true] {
+            let case = format!("{name}, ready {ready}");
+            if ready {
+                set_ready(&cycle, &run);
+            }
+            push_result(&cycle, result("triage", "pass", "define"));
+            complete(&cycle, Some(TRIAGE), &id, &run);
+            settles_on(&cycle, &case, "human@demo");
+            let route = routed(&cycle);
+            assert!(route.contains(path), "{case}: {route}");
+            assert!(!route.contains("no status.json"), "{case}: {route}");
+            cycle.ok(None, &["answer", "T-1", "fine"]);
+            settles_on(&cycle, &case, DEFINE);
+            claim(&cycle, DEFINE);
+            restore(&cycle, &claimed);
+        }
+        // Nor does a result of another phase, whose block an answer resumes.
+        push_result(&cycle, result("build", "blocked", "human"));
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        settles_on(&cycle, name, "human@demo");
+        cycle.ok(None, &["answer", "T-1", "go on"]);
+        settles_on(&cycle, name, "human@demo");
+        assert!(routed(&cycle).contains(path), "{name}");
+    }
+}
+
+#[test]
+fn fresh_result_is_not_what_a_proposals_branch_held_before() {
+    let old = [
+        result("triage", "pass", "ship"),
+        result("triage", "pass", "define"),
+        result("build", "running", ""),
+    ];
+    for (number, value) in old.into_iter().enumerate() {
+        let before = |work: &Path| status(work, value.clone());
+        let cycle = fresh_ticket(&format!("fresh-old-{number}"), true, Some(&before));
+        let (id, run) = claim(&cycle, TRIAGE);
+        set_ready(&cycle, &run);
+        complete(&cycle, Some(TRIAGE), &id, &run);
+        settles_on(&cycle, &value.to_string(), DEFINE);
+        assert!(directive(&cycle, DEFINE).contains("define is due"));
+        claim(&cycle, DEFINE);
+    }
+}
+
+#[test]
+fn fresh_result_of_a_proposal_sent_back_is_triaged_again() {
+    sent_back_is_triaged_again("back-pass", result("triage", "pass", "define"));
+}
+
+#[test]
+fn fresh_result_is_not_a_run_that_only_started() {
+    let cycle = fresh_ticket("fresh-running", true, None);
+    let (id, run) = claim(&cycle, TRIAGE);
+    push_result(&cycle, result("triage", " Running ", ""));
+    cycle.tick();
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    settles_on(&cycle, "running", TRIAGE);
+    assert_eq!(human_items(&cycle), 0);
 }

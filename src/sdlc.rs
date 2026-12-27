@@ -1129,8 +1129,9 @@ enum Standing {
 /// Whether the router follows the status `raw` of `ticket`, read at `head`.
 /// Set aside are a triage question settled since (`ready-for-agent` without
 /// another status), and what the branch of an agent's proposal held before
-/// the factory worked on it. A question the latest triage run pushed itself
-/// is neither, whatever state that run set and whatever mark the ticket has.
+/// the factory worked on it. What the latest triage run pushed itself is
+/// neither, whatever state that run set and whatever mark the ticket has,
+/// until a person sends the ticket back or its question is settled.
 fn standing(
     paths: &FactoryPaths,
     instance: &str,
@@ -1170,7 +1171,7 @@ fn standing(
     let author = runs
         .iter()
         .rfind(|run| run.outcome.as_deref() != Some("launch-failed"))
-        .filter(|run| asked && !running && run.phase.as_deref() == Some("triage"))
+        .filter(|run| !running && run.phase.as_deref() == Some("triage"))
         .filter(|run| {
             let repo = Path::new(&ticket.repo);
             !held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
