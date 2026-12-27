@@ -429,6 +429,8 @@ fn api_actions_refuse_what_the_page_would() {
     };
     assert_eq!(act("nope", b"{}"), "not found");
     assert_eq!(act("/api/do/ticket", b"{}"), "not found");
+    // `factory open` is that command.
+    assert_eq!(act("unlock", b"{}"), "not found");
     assert!(act("add-ticket", b"{").starts_with("the request is not complete"));
     let limit = sdlc_factory::actions::MAX_BODY;
     assert_eq!(act("add-ticket", &vec![b' '; limit + 1]), "too long");
