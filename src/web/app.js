@@ -110,8 +110,9 @@ const value = name => (typed.get(name) != null ? typed.get(name) : ($('f-' + nam
 const labeled = (words, input, hint) => h('label.field', null, h('span', null, words), input, hint && h('small', null, hint));
 const forget = prefix => { for (const key of [...typed.keys()]) if (key.startsWith(prefix)) typed.delete(key); };
 // One action at a time per place; what went wrong stays beside its button.
+// Those a locked page shows are switched off, except the one that unlocks it.
 function button(words, place, run, tone, ask) {
-  return h('button.act' + (tone ? '.' + tone : ''), {type: 'button', disabled: busy.has(place), onclick: async () => {
+  return h('button.act' + (tone ? '.' + tone : ''), {type: 'button', disabled: busy.has(place) || locked_ && place !== 'unlock', onclick: async () => {
     if (ask && !confirm(ask)) return;
     busy.add(place); notes.delete(place); render();
     try { const said = await run(); if (said) notes.set(place, [said, 'green']); }
@@ -255,23 +256,22 @@ function questionCard(item) {
     h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || item.summary), when(item.created_at)),
     asks.map(q => h('div', null, h('h3', null, q.question), q.recommendation && h('p.sub', null, h('span.green', null, 'Recommended: '), q.recommendation), q.why_human && h('p.sub', null, 'Why you: ' + q.why_human))),
     detail && detail.status && detail.status.summary && h('p.sub', null, detail.status.summary),
-    ref ? (locked_ ? command('factory --instance ' + instance + ' answer ' + ref + ' --question ' + item.id + ' "your answer"') : reply(instance, ref, item.id, asks)) : command('factory --instance ' + instance + ' queue show ' + item.id));
+    ref ? reply(instance, ref, item.id, asks) : command('factory --instance ' + instance + ' queue show ' + item.id));
 }
 function reply(instance, ref, id, asks) {
   const name = 'answer-' + instance + '-' + id;
   const send = text => async () => { if (!text) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
   const advice = asks.length && asks.every(q => q.recommendation) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
-  return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer'}),
+  return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer', disabled: locked_}),
     actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), button('Send my answer', name, () => send(value(name))(), advice ? '' : 'main')));
 }
 const move = (instance, ticket, to) => () => post('ticket', {project: instance, ticket, to}).then(() => '');
 function proposalCard(p) {
-  const start = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket;
+  const place = 'ticket-' + p.instance + p.ticket;
   return h('div.card', null,
     h('div.row', null, pill('proposed', 'purple'), h('a.ref', {href: ticketLink(p)}, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')),
     h('p.sub', null, 'An agent suggested this' + (p.parent ? ' while working on ' + p.parent : '') + '. It starts only if you approve it.'),
-    locked_ ? [command(start + ' needs-triage'), command(start + ' wontfix')]
-      : actions('ticket-' + p.instance + p.ticket, button('Approve', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'approve'), 'main'), button('Decline', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'decline'))));
+    actions(place, button('Approve', place, move(p.instance, p.ticket, 'approve'), 'main'), button('Decline', place, move(p.instance, p.ticket, 'decline'))));
 }
 function ticketActions(w) {
   const place = 'ticket-' + w.instance + w.ticket;
