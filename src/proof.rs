@@ -42,6 +42,8 @@ pub struct Checked {
     /// The judge's result this status reports, once its scope checked out:
     /// the phase and whether it passed. `advance` records it.
     pub verdict: Option<(String, bool)>,
+    /// The status is the result of a finished phase that kept to its lane.
+    pub finished: bool,
 }
 
 /// A judge's pass, recorded by the factory when the router accepted it.
@@ -436,11 +438,13 @@ fn human(reason: String, label: &str) -> Route {
 pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
     let mut notes = Vec::new();
     let mut verdict = None;
-    let route = check_inner(facts, route, &mut notes, &mut verdict);
+    let mut finished = false;
+    let route = check_inner(facts, route, &mut notes, &mut verdict, &mut finished);
     Checked {
         route,
         notes,
         verdict,
+        finished,
     }
 }
 
@@ -449,6 +453,7 @@ fn check_inner(
     route: Route,
     notes: &mut Vec<String>,
     verdict: &mut Option<(String, bool)>,
+    finished_result: &mut bool,
 ) -> Route {
     let ticket_id = facts.ticket.id.as_str();
     if let (Some(head), Ok(base)) = (facts.head, facts_base(facts)) {
@@ -506,6 +511,7 @@ fn check_inner(
             match scope_violation(facts, status) {
                 Ok(Some(violation)) => return human(violation, "scope"),
                 Ok(None) => {
+                    *finished_result = true;
                     if matches!(phase.as_str(), "verify" | "review") {
                         // A judge at work may still change its result, and a
                         // retry has not judged yet.

@@ -1730,6 +1730,9 @@ fn advance_ticket_locked(
         if let Some((phase, passed)) = &checked.verdict {
             crate::proof::record_verdict(&facts, phase, *passed)?;
         }
+        if checked.finished {
+            crate::merging::record_risk(&facts)?;
+        }
         checked
     };
     // A hold (the watchdog's "stalled") stands until what it was decided on

@@ -272,12 +272,24 @@ pub struct Case {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     EveryMerge,
+    HumanRisk,
+    NoRisk,
+    ProtectedPath,
+    PolicyFile,
+    Tries,
+    CannotTell,
 }
 
 impl Kind {
     pub fn words(self) -> &'static str {
         match self {
             Kind::EveryMerge => "every merge",
+            Kind::HumanRisk => "a risk kept for people",
+            Kind::NoRisk => "no usable risk recorded",
+            Kind::ProtectedPath => "a protected path",
+            Kind::PolicyFile => "the policy file",
+            Kind::Tries => "tries used up",
+            Kind::CannotTell => "something that cannot be told",
         }
     }
 }
@@ -330,7 +342,7 @@ pub fn approvals(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<V
 pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
     let base = &facts.config.base_branch;
     let now = in_effect(facts.paths, facts.instance, facts.repo, base);
-    let cases = cases(&now);
+    let cases = cases(facts, &now, commit);
     // An approval that cannot be read or compared is none.
     let approval = approvals(facts.paths, facts.instance, &facts.ticket.id)
         .unwrap_or_default()
@@ -344,16 +356,159 @@ pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
     }
 }
 
-/// Every reason to ask a person first; none: the proof is enough.
-fn cases(now: &InEffect) -> Vec<Case> {
+/// Every reason to ask a person first; none: the proof is enough. What cannot
+/// be read is a reason of its own and hides no other.
+fn cases(facts: &Facts<'_>, now: &InEffect, commit: &str) -> Vec<Case> {
     let mut cases = Vec::new();
+    let mut unknown = Vec::new();
+    let mut add = |kind, about: Vec<String>| cases.push(Case { kind, about });
     if now.merge == Merge::Ask {
-        cases.push(Case {
-            kind: Kind::EveryMerge,
-            about: now.why.iter().cloned().collect(),
-        });
+        add(Kind::EveryMerge, now.why.iter().cloned().collect());
+    }
+    match risks(facts.paths, facts.instance, &facts.ticket.id) {
+        Ok(risks) => {
+            let (known, unusable): (Vec<_>, Vec<_>) =
+                risks.iter().partition(|risk| risk.level().is_some());
+            let human = &facts.config.autonomy.human_risks;
+            let kept: BTreeSet<String> = known
+                .iter()
+                .filter_map(|risk| risk.level())
+                .filter(|level| {
+                    human
+                        .iter()
+                        .any(|risk| risk.trim().eq_ignore_ascii_case(level))
+                })
+                .map(str::to_string)
+                .collect();
+            if !kept.is_empty() {
+                add(Kind::HumanRisk, kept.into_iter().collect());
+            }
+            if known.is_empty() || !unusable.is_empty() {
+                let said: BTreeSet<_> = unusable
+                    .iter()
+                    .map(|risk| format!("{}: {}", risk.phase, risk.value))
+                    .collect();
+                add(Kind::NoRisk, said.into_iter().collect());
+            }
+        }
+        Err(_) => unknown.push("the recorded risks cannot be read".to_string()),
+    }
+    match change(facts, commit) {
+        Ok(changed) => {
+            let patterns = &facts.config.protected_paths;
+            let protected: Vec<_> = changed
+                .iter()
+                .filter(|path| {
+                    patterns
+                        .iter()
+                        .any(|pattern| proof::matches_protected(pattern, path))
+                })
+                .cloned()
+                .collect();
+            if !protected.is_empty() {
+                add(Kind::ProtectedPath, protected);
+            }
+            if changed.iter().any(|path| path == sdlc::CONFIG_RELATIVE) {
+                add(Kind::PolicyFile, vec![sdlc::CONFIG_RELATIVE.to_string()]);
+            }
+        }
+        Err(why) => unknown.push(why),
+    }
+    match tickets::last_answer_by_a_person(facts.paths, facts.instance, facts.ticket) {
+        Ok(answered) => {
+            let used: Vec<_> = PHASES
+                .iter()
+                .filter(|phase| {
+                    let id = &facts.ticket.id;
+                    crate::runs::attempts(facts.paths, facts.instance, id, phase, answered)
+                        >= facts.config.limits.max_attempts
+                })
+                .map(|phase| phase.to_string())
+                .collect();
+            if !used.is_empty() {
+                add(Kind::Tries, used);
+            }
+        }
+        Err(_) => unknown.push("the ticket's answers cannot be read".to_string()),
+    }
+    if crate::runs::some_unreadable(facts.paths, facts.instance) {
+        unknown.push("a record of an earlier run cannot be read".to_string());
+    }
+    if !unknown.is_empty() {
+        add(Kind::CannotTell, unknown);
     }
     cases
+}
+
+const PHASES: [&str; 7] = [
+    "triage", "define", "plan", "build", "verify", "review", "ship",
+];
+
+/// Every path that differs between the base and the commit. While a question
+/// waits the base may move on; others' work there is not the ticket's.
+fn change(facts: &Facts<'_>, commit: &str) -> Result<Vec<String>, String> {
+    let base = proof::facts_base(facts)?;
+    branch::merge_base(facts.repo, &base, commit)
+        .and_then(|fork| branch::changed_paths(facts.repo, &fork, commit))
+        .ok_or_else(|| "the ticket's changes cannot be listed".to_string())
+}
+
+/// `risk.json`: a risk a finished phase pushed, as it wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Risk {
+    pub value: Value,
+    pub phase: String,
+    pub run: Option<String>,
+    pub commit: Option<String>,
+    pub at: String,
+}
+
+impl Risk {
+    /// `low`, `medium`, or `high`; `None` for anything else.
+    pub fn level(&self) -> Option<&str> {
+        self.value
+            .as_str()
+            .filter(|value| ["low", "medium", "high"].contains(value))
+    }
+}
+
+pub fn risks(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<Risk>> {
+    read_record(&record_path(paths, instance, ticket, "risk")).map(Option::unwrap_or_default)
+}
+
+/// Keep the risk a finished phase pushed. None is ever removed, so a later
+/// phase cannot talk an earlier one down.
+pub fn record_risk(facts: &Facts<'_>) -> Result<()> {
+    let id = &facts.ticket.id;
+    let Some(status) = facts.status.filter(|_| crate::util::is_safe_name(id)) else {
+        return Ok(());
+    };
+    let Some(value) = status.extra.get("risk").filter(|value| !value.is_null()) else {
+        return Ok(());
+    };
+    // What cannot be read stays as it is: it asks a person.
+    let Ok(mut known) = risks(facts.paths, facts.instance, id) else {
+        return Ok(());
+    };
+    let phase = status.phase.trim().to_ascii_lowercase();
+    let run = crate::runs::latest(facts.paths, facts.instance, id, &phase).map(|run| run.id);
+    if known
+        .iter()
+        .any(|risk| risk.value == *value && risk.phase == phase && risk.run == run)
+    {
+        return Ok(());
+    }
+    known.push(Risk {
+        value: value.clone(),
+        phase,
+        run,
+        commit: facts.head.map(str::to_string),
+        at: now_iso(),
+    });
+    write_json(
+        &record_path(facts.paths, facts.instance, id, "risk"),
+        &known,
+    )
 }
 
 /// `step.json`: a merge command that was started and whose end is not known.
@@ -662,4 +817,306 @@ fn run(
     let _ = child.wait();
     stopped.context("the merge command could not be stopped; run this again")?;
     Ok((step, passed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdlc::ProjectConfig;
+
+    /// A proven-looking ticket on a local repository, and no reason to ask.
+    struct Desk {
+        paths: FactoryPaths,
+        repo: PathBuf,
+        ticket: Ticket,
+    }
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    impl Desk {
+        fn new(name: &str, policy: Value) -> Self {
+            let root = std::env::temp_dir().join(format!("merging-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let repo = root.join("repo");
+            fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "--quiet", "-b", "main"]);
+            let desk = Self {
+                paths: FactoryPaths {
+                    home: root.join("home"),
+                },
+                repo,
+                ticket: serde_json::from_value(json!({
+                    "id": "t-1", "title": "x", "body": "", "repo": root.join("repo"),
+                    "state": "in-progress", "created_at": now_iso(), "updated_at": now_iso(),
+                }))
+                .unwrap(),
+            };
+            desk.write(sdlc::CONFIG_RELATIVE, &policy.to_string());
+            desk.write("src/kept.rs", "one\ntwo\nthree\n");
+            desk.write("deploy/old.sh", "one\ntwo\nthree\n");
+            desk.commit("base");
+            git(&desk.repo, &["checkout", "--quiet", "-b", "t-1"]);
+            desk
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let path = self.repo.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        fn commit(&self, message: &str) {
+            git(&self.repo, &["add", "-A"]);
+            git(&self.repo, &["commit", "--quiet", "-m", message]);
+        }
+
+        fn risk(&self, phase: &str, value: Value) {
+            let mut config = ProjectConfig::default();
+            config.base_branch = "main".to_string();
+            let status = serde_json::from_value(json!({"phase": phase, "risk": value})).unwrap();
+            let facts = Facts {
+                paths: &self.paths,
+                instance: "demo",
+                ticket: &self.ticket,
+                repo: &self.repo,
+                config: &config,
+                status: Some(&status),
+                head: None,
+            };
+            record_risk(&facts).unwrap();
+        }
+
+        fn run(&self, number: u32, phase: &str, answers_seen: u32, outcome: Option<&str>) {
+            let id = format!("q-{number:04}-r1");
+            let path = self.paths.instance_dir("demo").join("runs");
+            fs::create_dir_all(&path).unwrap();
+            let run = json!({
+                "id": id, "item": format!("q-{number:04}"), "seat": "x@demo", "ticket": "t-1",
+                "phase": phase, "started_at": now_iso(), "heartbeat_at": now_iso(), "outcome": outcome,
+                "answers_seen": answers_seen,
+            });
+            write_json(&path.join(format!("{id}.json")), &run).unwrap();
+        }
+
+        fn answer(&mut self, text: &str) {
+            self.ticket.answers_recorded += 1;
+            let dir = self.paths.instance_dir("demo").join("tickets/t-1.answers");
+            fs::create_dir_all(&dir).unwrap();
+            let file = format!("{:03}.md", self.ticket.answers_recorded);
+            fs::write(dir.join(file), text).unwrap();
+        }
+
+        fn judged(&self) -> Judged {
+            let (policy, _) = gate::policy_at_base(&self.repo, "main").unwrap().unwrap();
+            let config = ProjectConfig {
+                base_branch: "main".to_string(),
+                ..policy
+            };
+            let head = git(&self.repo, &["rev-parse", "HEAD"]);
+            judge(
+                &Facts {
+                    paths: &self.paths,
+                    instance: "demo",
+                    ticket: &self.ticket,
+                    repo: &self.repo,
+                    config: &config,
+                    status: None,
+                    head: Some(&head),
+                },
+                &head,
+            )
+        }
+
+        /// The one case that holds, and what it is about.
+        fn only(&self, kind: Kind) -> Vec<String> {
+            let cases = self.judged().cases;
+            assert_eq!(cases.len(), 1, "{cases:?}");
+            assert_eq!(cases[0].kind, kind, "{cases:?}");
+            cases[0].about.clone()
+        }
+
+        fn none(&self) {
+            let cases = self.judged().cases;
+            assert!(cases.is_empty(), "{cases:?}");
+        }
+    }
+
+    fn policy() -> Value {
+        json!({"commands": {"test": "cargo test"}, "protected_paths": ["deploy/"]})
+    }
+
+    /// A desk with an ordinary change and a low risk.
+    fn ordinary(name: &str, policy: Value) -> Desk {
+        let desk = Desk::new(name, policy);
+        desk.write("src/new.rs", "new\n");
+        desk.commit("change");
+        desk.risk("define", json!("low"));
+        desk.none();
+        desk
+    }
+
+    #[test]
+    fn merging_asks_for_every_merge_when_the_file_says_so() {
+        let mut policy = policy();
+        policy["gates"] = json!({"merge": "human"});
+        let desk = Desk::new("every", policy);
+        desk.risk("define", json!("low"));
+        desk.only(Kind::EveryMerge);
+    }
+
+    /// The repository is not the project's own: no instance names it.
+    #[test]
+    fn merging_choice_proven_is_for_the_projects_own_repository() {
+        let mut asks = policy();
+        asks["gates"] = json!({"merge": "human"});
+        let desk = Desk::new("other-repo", asks);
+        desk.risk("define", json!("low"));
+        let choose = |to| {
+            let at = now_iso();
+            write_json(&choice_path(&desk.paths, "demo"), &Choice { to, at }).unwrap();
+        };
+        choose(Merge::Proven);
+        desk.only(Kind::EveryMerge);
+        assert_eq!(desk.judged().now.by, "file");
+        let desk = ordinary("other-ask", policy());
+        let at = now_iso();
+        let to = Merge::Ask;
+        write_json(&choice_path(&desk.paths, "demo"), &Choice { to, at }).unwrap();
+        desk.only(Kind::EveryMerge);
+        assert_eq!(desk.judged().now.by, "person");
+    }
+
+    #[test]
+    fn merging_keeps_every_risk_a_finished_phase_pushed() {
+        let desk = ordinary("risk", policy());
+        desk.risk("verify", json!("high"));
+        desk.risk("review", json!("low"));
+        desk.risk("ship", Value::Null);
+        assert_eq!(desk.only(Kind::HumanRisk), ["high"]);
+
+        let mut medium = policy();
+        medium["autonomy"] = json!({"human_risks": ["medium"]});
+        let desk = ordinary("medium", medium);
+        desk.risk("verify", json!("high"));
+        desk.none();
+        desk.risk("review", json!("medium"));
+        assert_eq!(desk.only(Kind::HumanRisk), ["medium"]);
+
+        for (name, value) in [("word", json!("none")), ("number", json!(1))] {
+            let desk = ordinary(name, policy());
+            desk.risk("verify", value.clone());
+            desk.risk("review", json!("low"));
+            assert_eq!(desk.only(Kind::NoRisk), [format!("verify: {value}")]);
+        }
+        let desk = Desk::new("norisk", policy());
+        desk.write("src/new.rs", "new\n");
+        desk.commit("change");
+        assert!(desk.only(Kind::NoRisk).is_empty());
+
+        let desk = ordinary("broken", policy());
+        let path = record_path(&desk.paths, "demo", "t-1", "risk");
+        fs::write(&path, "[{").unwrap();
+        desk.risk("verify", json!("low"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[{");
+        desk.only(Kind::CannotTell);
+    }
+
+    #[test]
+    fn merging_asks_for_protected_paths_and_the_policy_file() {
+        let desk = ordinary("deleted", policy());
+        fs::remove_file(desk.repo.join("deploy/old.sh")).unwrap();
+        desk.commit("delete");
+        assert_eq!(desk.only(Kind::ProtectedPath), ["deploy/old.sh"]);
+
+        let desk = ordinary("renamed", policy());
+        git(&desk.repo, &["mv", "deploy/old.sh", "src/moved.sh"]);
+        desk.commit("rename");
+        assert_eq!(desk.only(Kind::ProtectedPath), ["deploy/old.sh"]);
+
+        let desk = ordinary("moved-in", policy());
+        git(&desk.repo, &["mv", "src/kept.rs", "deploy/kept.rs"]);
+        desk.commit("rename");
+        assert_eq!(desk.only(Kind::ProtectedPath), ["deploy/kept.rs"]);
+
+        let desk = ordinary("policy", policy());
+        desk.write(sdlc::CONFIG_RELATIVE, "{}");
+        desk.commit("policy");
+        assert_eq!(desk.only(Kind::PolicyFile), [sdlc::CONFIG_RELATIVE]);
+        // Others' work on the base is not the ticket's.
+        let desk = ordinary("base-moved", policy());
+        git(&desk.repo, &["checkout", "--quiet", "main"]);
+        desk.write("deploy/other.sh", "other\n");
+        desk.commit("other");
+        git(&desk.repo, &["checkout", "--quiet", "t-1"]);
+        desk.none();
+    }
+
+    #[test]
+    fn merging_asks_when_the_tries_were_used_up() {
+        const PERSON: &str = "## Answer 1: x at y\n\n<!-- factory:human-answer -->\n\ngo\n";
+        const LEAD: &str =
+            "## Answer 2: x at y\n\n<!-- factory:answered -->\n\n<!-- factory:human-answer -->\n";
+        let mut desk = ordinary("tries", policy());
+        desk.run(1, "build", 0, None);
+        desk.run(2, "build", 0, Some("completed"));
+        desk.run(3, "build", 0, Some("launch-failed"));
+        desk.run(4, "verify", 0, None);
+        desk.none();
+        desk.run(5, "build", 0, None);
+        assert_eq!(desk.only(Kind::Tries), ["build"]);
+        // The lead's answer resets nothing, whatever it quotes.
+        desk.answer(LEAD);
+        assert_eq!(desk.only(Kind::Tries), ["build"]);
+        desk.answer(PERSON);
+        desk.none();
+        for number in 6..9 {
+            desk.run(number, "triage", 2, None);
+        }
+        assert_eq!(desk.only(Kind::Tries), ["triage"]);
+        desk.answer(LEAD);
+        assert_eq!(desk.only(Kind::Tries), ["triage"]);
+        fs::remove_dir_all(desk.paths.instance_dir("demo").join("tickets")).unwrap();
+        desk.only(Kind::CannotTell);
+        let desk = ordinary("broken-run", policy());
+        desk.run(1, "build", 0, None);
+        desk.none();
+        fs::write(
+            crate::runs::runs_dir(&desk.paths, "demo").join("q-0002-r1.json"),
+            "{",
+        )
+        .unwrap();
+        desk.only(Kind::CannotTell);
+    }
+
+    #[test]
+    fn merging_shows_every_case_beside_what_cannot_be_told() {
+        let mut policy = policy();
+        policy["gates"] = json!({"merge": "human"});
+        let desk = Desk::new("all", policy);
+        desk.write("deploy/new.sh", "x\n");
+        desk.commit("change");
+        desk.risk("define", json!("high"));
+        desk.risk("verify", json!("?"));
+        for number in 1..4 {
+            desk.run(number, "plan", 0, None);
+        }
+        let judged = desk.judged();
+        let all: Vec<_> = judged.cases.iter().map(|case| case.kind).collect();
+        use Kind::*;
+        assert_eq!(all, [EveryMerge, HumanRisk, NoRisk, ProtectedPath, Tries]);
+        // The words say nothing an agent wrote.
+        let words = kinds(&judged.cases);
+        assert!(!words.contains("deploy") && !words.contains('?'), "{words}");
+        assert!(judged.needs_person());
+    }
 }

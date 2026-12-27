@@ -872,6 +872,8 @@ pub fn append_answer_to(
     } else {
         author.unwrap_or("operator").to_string()
     };
+    // One line: what follows it says who answered.
+    let actor = actor.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut existing = format!("## Answer {number}: {actor} at {now}\n\n");
     if factory_answer {
         existing.push_str("<!-- factory:answered -->\n\n");
@@ -962,6 +964,28 @@ pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Tick
         .and_then(|line| line.strip_prefix(QUESTION_MARK))
         .and_then(|rest| rest.strip_suffix(" -->"));
     settle_answer(paths, instance, ticket, number, factory_answer, question)
+}
+
+/// The number of the latest answer a person gave; 0 when none did. Only the
+/// mark before the text counts: the text may quote one.
+pub(crate) fn last_answer_by_a_person(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+) -> Result<u32> {
+    for number in (1..=ticket.answers_recorded).rev() {
+        let path = answer_path_for(paths, instance, &ticket.id, number);
+        let text = fs::read_to_string(&path).with_context(|| format!("read answer {number}"))?;
+        let mark = text
+            .lines()
+            .skip_while(|line| !line.starts_with("## Answer "))
+            .skip(1)
+            .find(|line| !line.is_empty());
+        if mark == Some("<!-- factory:human-answer -->") {
+            return Ok(number);
+        }
+    }
+    Ok(0)
 }
 
 const QUESTION_MARK: &str = "<!-- factory:question ";

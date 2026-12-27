@@ -6237,3 +6237,53 @@ fn merging_choice_stops_a_command_nobody_waits_for() {
     assert_eq!(code, 3, "{said}");
     assert_eq!(main_head(&cycle), before);
 }
+
+#[test]
+fn merging_never_forgets_a_risk_a_later_phase_lowers() {
+    let policy = json!({"commands": {"test": "true"}, "limits": {"max_attempts": 9}});
+    let cycle = Cycle::new("merging-risk", policy);
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        // Build's own status is written after this; its notes are not a risk.
+        write(work, "docs/sdlc/t-1/build.md", "risk: high\n");
+    });
+    let known = on_record(&cycle, "risk").unwrap();
+    assert_eq!(known.as_array().unwrap().len(), 1, "{known}");
+    assert_eq!(known[0]["value"], "low");
+    assert_eq!(known[0]["phase"], "define");
+    assert!(known[0]["run"].as_str().is_some() && known[0]["commit"].as_str().is_some());
+    // Ship sends it back; the failed phase judged it higher, the next lower.
+    let back = |phase: &str, state: &str, next: &str, risk: &str| json!({"ticket": "t-1", "phase": phase, "status": state, "next": next, "risk": risk});
+    push_status(&cycle, back("ship", "fail", "verify", "low"));
+    cycle.ok(
+        Some(SHIP),
+        &["queue", "complete", &held.0, "--run", &held.1],
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, back("verify", "fail", "build", "high"))
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    build(&cycle, |work| {
+        write(work, "src/more.rs", "pub fn more() {}\n")
+    });
+    cycle.tick();
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, back("verify", "pass", "review", "low"))
+    });
+    cycle.tick();
+    pass(&cycle, "assurance-review@demo", "review", "ship");
+    cycle.tick();
+    let (_, run) = claim(&cycle, SHIP);
+    push_status(&cycle, shipping());
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(
+        said["cases"],
+        json!([{"kind": "human-risk", "about": ["high"]}])
+    );
+    assert!(!cycle.root.join("ran").exists());
+    // Told in events by its kind only.
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    assert!(!events.contains("\"high\""), "{events}");
+}
