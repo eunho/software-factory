@@ -1,19 +1,20 @@
 {
   "ticket": "t-22",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: enhancement, a person's choice per project for merges, enforced by the factory; criteria A1 to A24 are settled in T-21's spec",
+  "summary": "Define is running",
   "artifact": "docs/sdlc/t-22/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0198-r1",
+    "id": "q-0200-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T22:33:29Z",
-    "heartbeat_at": "2026-12-27T22:34:24Z"
+    "started_at": "2026-12-27T22:34:51Z",
+    "heartbeat_at": "2026-12-27T22:34:51Z"
   },
   "findings": [],
   "questions": [],
