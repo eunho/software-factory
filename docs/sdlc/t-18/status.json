@@ -1,22 +1,22 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "pass",
-  "next": "verify",
-  "summary": "All 8 slices built: a per-run role can have a fallback on the other harness, judges never run on the harness that built the code, and the page offers and shows it. All tests, lint, and the page check pass.",
+  "status": "running",
+  "next": "build",
+  "summary": "Fixing the red factory gate (test) at 013c53a",
   "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 2
   },
   "run": {
-    "id": "q-0171-r1",
+    "id": "q-0174-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T08:48:44Z",
-    "heartbeat_at": "2026-12-27T09:17:06Z"
+    "started_at": "2026-12-27T09:25:43Z",
+    "heartbeat_at": "2026-12-27T09:25:43Z"
   },
   "findings": [],
   "questions": [],
