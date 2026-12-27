@@ -17,6 +17,10 @@ pub struct TicketEvent {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The answers there were when a seat or a person set this state: a
+    /// later one did not count in that decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,7 +65,7 @@ pub struct Ticket {
     /// crash may come between the two).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closing: Vec<String>,
-    /// The digest of a status that does not route (`sdlc::void_status`).
+    /// The digest of a status that does not route (`sdlc::standing`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void_status: Option<String>,
     /// The latest answer that settled what the ticket waited for, when a
@@ -97,6 +101,13 @@ pub struct Hold {
 impl Ticket {
     pub fn reference(&self) -> String {
         self.id.to_ascii_uppercase()
+    }
+
+    /// An agent filed it: it started only once a person approved it.
+    pub fn is_proposal(&self) -> bool {
+        self.history
+            .first()
+            .is_some_and(|event| event.state == PROPOSED)
     }
 
     /// The answers that let blocked work go on.
@@ -357,6 +368,7 @@ pub fn release_children(
             actor: "factory".to_string(),
             state: child.state.clone(),
             note: Some(RELEASED.to_string()),
+            answers: None,
         });
         save_ticket(paths, instance, &child)?;
         emit_event(
@@ -528,6 +540,7 @@ fn file_ticket(
             actor: "factory".to_string(),
             state: state.to_string(),
             note: None,
+            answers: None,
         }],
     };
     // Publish the ticket and its triage item as one step: a hub tick between
@@ -718,6 +731,7 @@ pub fn set_ticket_state(
         actor: caller.unwrap_or_else(|| "operator".to_string()),
         state: normalized_state.clone(),
         note: note.map(str::to_string),
+        answers: Some(ticket.answers_recorded),
     });
     save_ticket(paths, instance, &ticket)?;
     drop(queue_lock);
@@ -1021,6 +1035,7 @@ fn settle_answer(
             },
             state: next_state,
             note: Some("answer recorded".to_string()),
+            answers: None,
         });
     }
     save_ticket(paths, instance, ticket)?;

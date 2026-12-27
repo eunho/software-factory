@@ -587,7 +587,7 @@ pub fn claim_item(
 ) -> Result<QueueItem> {
     // Ticket lock before queue lock, as in `advance`.
     let item = get_item(paths, instance, id)?;
-    let _ticket = match item.ticket.as_deref() {
+    let ticket_lock = match item.ticket.as_deref() {
         Some(ticket) if crate::sdlc::needs_admission(&item) => {
             let lock = crate::tickets::lock_ticket(paths, instance, ticket)?;
             if let Some(why) = crate::sdlc::not_admitted(paths, instance, &item)? {
@@ -602,7 +602,9 @@ pub fn claim_item(
         }
         _ => None,
     };
-    let claimed = claim_item_with(paths, instance, id, by, None, _ticket.is_some())?;
+    let claimed = claim_item_with(paths, instance, id, by, None, ticket_lock.is_some())?;
+    // Not held while the checkout updates.
+    drop(ticket_lock);
     // A triage run starts here, unless this repeats the claim it holds.
     if item.status != QueueStatus::Claimed && crate::checkout::starts_triage(&claimed) {
         crate::checkout::before_triage(paths, instance, &claimed);
@@ -1415,9 +1417,12 @@ pub fn withdraw_stale_for_ticket(
         item.status == QueueStatus::Queued
             && item.ticket.as_deref() == Some(wanted_ticket.as_str())
             && !item.destination.starts_with("human@")
-            // A phase route leaves triage work alone; a ticket that is
-            // done or with a person has no runnable work at all.
-            && (keep_phase.is_none() || item.phase.as_deref() != Some("triage"))
+            // A phase route leaves triage work alone that the router did not
+            // queue; a ticket that is done or with a person has no runnable
+            // work at all.
+            && (keep_phase.is_none()
+                || item.phase.as_deref() != Some("triage")
+                || crate::sdlc::routed_triage(item))
     }) {
         let wanted = keep_phase.is_some()
             && item.phase.as_deref() == keep_phase

@@ -1,0 +1,856 @@
+$ python3 -u docs/sdlc/t-14/evidence/q-0153-send-back.py target/debug/factory
+$ $REPO/target/debug/factory --json add Fixture --repo $FIXTURE/repo
+{
+  "queue_item": null,
+  "ticket": {
+    "answer_pending": false,
+    "answers_recorded": 0,
+    "answers_triaged": 0,
+    "base_branch": "main",
+    "category": null,
+    "created_at": "2026-12-27T04:58:53Z",
+    "history": [
+      {
+        "actor": "factory",
+        "at": "2026-12-27T04:58:53Z",
+        "state": "proposed"
+      }
+    ],
+    "id": "t-1",
+    "repo": "$FIXTURE/repo",
+    "state": "proposed",
+    "title": "Fixture",
+    "updated_at": "2026-12-27T04:58:53Z"
+  },
+  "warning": null
+}
+skills: installed 39 bundled skills for Claude Code and Codex
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:58:53Z",
+  "updated_at": "2026-12-27T04:58:53Z",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "triage",
+      "seat": "intake-triage@demo",
+      "queue_item": "q-0001",
+      "reason": "new ticket",
+      "ticket_state": "needs-triage"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "triage",
+  "reason": "new ticket",
+  "route": "triage (new ticket)",
+  "seat_role": "triage",
+  "status": null,
+  "ticket": "T-1",
+  "ticket_state": "needs-triage"
+}
+exit=0
+Expected ['intake-triage@demo'] triage ( observed (['intake-triage@demo'], 'triage (new ticket)')
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json queue claim q-0001 --by intake-triage@demo
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "claimed",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:58:53Z",
+  "updated_at": "2026-12-27T04:58:54Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:58:54Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0,
+  "run": "q-0001-r1"
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 ready-for-agent --run q-0001-r1
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "ready-for-agent",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:58:53Z",
+  "updated_at": "2026-12-27T04:58:54Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:58:54Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+Pushing {'ticket': 't-1', 'phase': 'triage', 'status': 'pass', 'next': 'define', 'answers_consumed': 0}
+$ $REPO/target/debug/factory --json queue complete q-0001 --run q-0001-r1
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "done",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:58:53Z",
+  "updated_at": "2026-12-27T04:58:55Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:58:54Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    },
+    {
+      "at": "2026-12-27T04:58:55Z",
+      "actor": "intake-triage@demo",
+      "from": "claimed",
+      "to": "done"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:58:53Z",
+  "updated_at": "2026-12-27T04:58:56Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:58:53Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:58:54Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:58:56Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "triage",
+      "seat": "intake-triage@demo",
+      "queue_item": "q-0002",
+      "reason": "new ticket",
+      "ticket_state": "needs-triage"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "triage",
+  "reason": "new ticket",
+  "route": "triage (new ticket)",
+  "seat_role": "triage",
+  "status": null,
+  "ticket": "T-1",
+  "ticket_state": "needs-triage"
+}
+exit=0
+Open queue items [('q-0002', 'intake-triage@demo', 'queued')]
+ended=2026-12-27T04:58:55Z sent=2026-12-27T04:58:56Z route='triage (new ticket)' items=['intake-triage@demo']
+$ $REPO/target/debug/factory --json add Fixture --repo $FIXTURE/repo
+{
+  "queue_item": null,
+  "ticket": {
+    "answer_pending": false,
+    "answers_recorded": 0,
+    "answers_triaged": 0,
+    "base_branch": "main",
+    "category": null,
+    "created_at": "2026-12-27T04:59:00Z",
+    "history": [
+      {
+        "actor": "factory",
+        "at": "2026-12-27T04:59:00Z",
+        "state": "proposed"
+      }
+    ],
+    "id": "t-1",
+    "repo": "$FIXTURE/repo",
+    "state": "proposed",
+    "title": "Fixture",
+    "updated_at": "2026-12-27T04:59:00Z"
+  },
+  "warning": null
+}
+skills: installed 39 bundled skills for Claude Code and Codex
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:00Z",
+  "updated_at": "2026-12-27T04:59:00Z",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "triage",
+      "seat": "intake-triage@demo",
+      "queue_item": "q-0001",
+      "reason": "new ticket",
+      "ticket_state": "needs-triage"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "triage",
+  "reason": "new ticket",
+  "route": "triage (new ticket)",
+  "seat_role": "triage",
+  "status": null,
+  "ticket": "T-1",
+  "ticket_state": "needs-triage"
+}
+exit=0
+Expected ['intake-triage@demo'] triage ( observed (['intake-triage@demo'], 'triage (new ticket)')
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json queue claim q-0001 --by intake-triage@demo
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "claimed",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:59:01Z",
+  "updated_at": "2026-12-27T04:59:02Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:59:01Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:59:02Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0,
+  "run": "q-0001-r1"
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 ready-for-agent --run q-0001-r1
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "ready-for-agent",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:00Z",
+  "updated_at": "2026-12-27T04:59:02Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:02Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+Pushing {'ticket': 't-1', 'phase': 'triage', 'status': 'pass', 'next': 'define', 'answers_consumed': 0}
+$ $REPO/target/debug/factory --json queue complete q-0001 --run q-0001-r1
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "done",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:59:01Z",
+  "updated_at": "2026-12-27T04:59:03Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:59:01Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:59:02Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    },
+    {
+      "at": "2026-12-27T04:59:03Z",
+      "actor": "intake-triage@demo",
+      "from": "claimed",
+      "to": "done"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:00Z",
+  "updated_at": "2026-12-27T04:59:03Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:00Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:02Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:03Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "define",
+      "seat": "delivery-define@demo",
+      "queue_item": "q-0002",
+      "reason": "triage pass -> define",
+      "ticket_state": "in-progress"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "define",
+  "reason": "triage pass -> define",
+  "route": "define (triage pass -> define)",
+  "seat_role": "define",
+  "status": {
+    "answers_consumed": 0,
+    "artifact": null,
+    "attempts": {},
+    "findings": [],
+    "next": "define",
+    "phase": "triage",
+    "questions": [],
+    "run": null,
+    "status": "pass",
+    "summary": null,
+    "ticket": "t-1"
+  },
+  "ticket": "T-1",
+  "ticket_state": "in-progress"
+}
+exit=0
+Open queue items [('q-0002', 'delivery-define@demo', 'queued')]
+ended=2026-12-27T04:59:03Z sent=2026-12-27T04:59:03Z route='define (triage pass -> define)' items=['delivery-define@demo']
+OBSERVED S5 limit: old define result wins in the same second
+$ $REPO/target/debug/factory --json add Fixture --repo $FIXTURE/repo
+{
+  "queue_item": null,
+  "ticket": {
+    "answer_pending": false,
+    "answers_recorded": 0,
+    "answers_triaged": 0,
+    "base_branch": "main",
+    "category": null,
+    "created_at": "2026-12-27T04:59:09Z",
+    "history": [
+      {
+        "actor": "factory",
+        "at": "2026-12-27T04:59:09Z",
+        "state": "proposed"
+      }
+    ],
+    "id": "t-1",
+    "repo": "$FIXTURE/repo",
+    "state": "proposed",
+    "title": "Fixture",
+    "updated_at": "2026-12-27T04:59:09Z"
+  },
+  "warning": null
+}
+skills: installed 39 bundled skills for Claude Code and Codex
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:09Z",
+  "updated_at": "2026-12-27T04:59:09Z",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "triage",
+      "seat": "intake-triage@demo",
+      "queue_item": "q-0001",
+      "reason": "new ticket",
+      "ticket_state": "needs-triage"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "triage",
+  "reason": "new ticket",
+  "route": "triage (new ticket)",
+  "seat_role": "triage",
+  "status": null,
+  "ticket": "T-1",
+  "ticket_state": "needs-triage"
+}
+exit=0
+Expected ['intake-triage@demo'] triage ( observed (['intake-triage@demo'], 'triage (new ticket)')
+Open queue items [('q-0001', 'intake-triage@demo', 'queued')]
+$ $REPO/target/debug/factory --json queue claim q-0001 --by intake-triage@demo
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "claimed",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:59:09Z",
+  "updated_at": "2026-12-27T04:59:10Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:59:10Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0,
+  "run": "q-0001-r1"
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 ready-for-agent --run q-0001-r1
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "ready-for-agent",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:09Z",
+  "updated_at": "2026-12-27T04:59:11Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:11Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+Pushing {'ticket': 't-1', 'phase': 'triage', 'status': 'pass', 'next': 'define', 'answers_consumed': 0}
+$ $REPO/target/debug/factory --json queue complete q-0001 --run q-0001-r1
+{
+  "id": "q-0001",
+  "summary": "Triage T-1",
+  "body_file": "$FIXTURE/factory/instances/demo/packets/t-1-triage.md",
+  "destination": "intake-triage@demo",
+  "source": "sdlc-router",
+  "status": "done",
+  "ticket": "t-1",
+  "phase": "triage",
+  "context": [
+    "$FIXTURE/factory/instances/demo/tickets/t-1.md"
+  ],
+  "claimed_by": "intake-triage@demo",
+  "created_at": "2026-12-27T04:59:09Z",
+  "updated_at": "2026-12-27T04:59:12Z",
+  "history": [
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "factory",
+      "from": "new",
+      "to": "queued"
+    },
+    {
+      "at": "2026-12-27T04:59:10Z",
+      "actor": "intake-triage@demo",
+      "from": "queued",
+      "to": "claimed"
+    },
+    {
+      "at": "2026-12-27T04:59:12Z",
+      "actor": "intake-triage@demo",
+      "from": "claimed",
+      "to": "done"
+    }
+  ],
+  "dedup_key": "triage:2cdd5399b790f890",
+  "answers_delivered": 0
+}
+exit=0
+$ $REPO/target/debug/factory --json ticket state T-1 needs-triage
+{
+  "id": "t-1",
+  "title": "Fixture",
+  "state": "needs-triage",
+  "category": null,
+  "repo": "$FIXTURE/repo",
+  "created_at": "2026-12-27T04:59:09Z",
+  "updated_at": "2026-12-27T04:59:13Z",
+  "queue_item": "q-0001",
+  "queued_phase": "triage",
+  "answer_pending": false,
+  "answers_recorded": 0,
+  "base_branch": "main",
+  "answers_triaged": 0,
+  "history": [
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "factory",
+      "state": "proposed"
+    },
+    {
+      "at": "2026-12-27T04:59:09Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:11Z",
+      "actor": "intake-triage@demo",
+      "state": "ready-for-agent",
+      "answers": 0
+    },
+    {
+      "at": "2026-12-27T04:59:13Z",
+      "actor": "operator",
+      "state": "needs-triage",
+      "answers": 0
+    }
+  ]
+}
+exit=0
+$ $REPO/target/debug/factory --json serve --once
+{
+  "instances": 1,
+  "tickets": 1,
+  "queued": [
+    {
+      "ticket": "T-1",
+      "action": "queued",
+      "phase": "triage",
+      "seat": "intake-triage@demo",
+      "queue_item": "q-0002",
+      "reason": "new ticket",
+      "ticket_state": "needs-triage"
+    }
+  ],
+  "gates": [],
+  "taken_back": [],
+  "escalated": [],
+  "runs_started": [],
+  "errors": []
+}
+exit=0
+$ $REPO/target/debug/factory --json route T-1
+{
+  "phase": "triage",
+  "reason": "new ticket",
+  "route": "triage (new ticket)",
+  "seat_role": "triage",
+  "status": null,
+  "ticket": "T-1",
+  "ticket_state": "needs-triage"
+}
+exit=0
+Open queue items [('q-0002', 'intake-triage@demo', 'queued')]
+ended=2026-12-27T04:59:12Z sent=2026-12-27T04:59:13Z route='triage (new ticket)' items=['intake-triage@demo']
+PASS S5 control: later timestamp starts triage
+exit=0

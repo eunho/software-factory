@@ -1,0 +1,23 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category bug	Reproduced on the base with a cycle test; the outcome is checkable	factory default
+2026-12-27	triage	Not blocked; build on a base that has T-12	T-12 merged during triage, changes the same rule, and adds a check the fix can share	factory default
+2026-12-27	triage	Include the repeated triage of an approved proposal	Same cause as the reported cases	factory default
+2026-12-27	define	a fresh ask wins over ready-for-agent set by the same run, in either order	The pushed branch is the truth	AGENTS.md, triage brief
+2026-12-27	define	a person's later ready-for-agent still settles an ask	It is the person's decision and works so today	factory default
+2026-12-27	define	the lane check of the whole branch must hold for approved proposals with a fresh result	A trial fix let code from before triage through unseen	docs/DESIGN.md, Triage's lane
+2026-12-27	define	nothing is queued on an ask while its run is open and has set ready-for-agent	The run may still correct it, and an existing test relies on it	T-12 spec AC6
+2026-12-27	define	pass without questions	Every open point is reversible or settled by today's behaviour	factory-decide
+2026-12-27	plan	Three standings: routes, unfinished, set aside; an open triage run's text is never marked	AC5 and AC6 need the router to wait without recording anything	factory default
+2026-12-27	plan	Who made the ticket ready is read from the ticket history	It tells S3 from AC1 without a new field	factory default
+2026-12-27	plan	A proposal sent back to needs-triage gets a new triage run also when its result was an ask	S5 as written; today it holds only once the ask was set aside	spec S5
+2026-12-27	plan	The lane check for a proposal's triage result ships in the same commit as following it	Apart, code from before triage would pass unseen	spec AC8
+2026-12-27	build	The lane check of a proposal also holds while no phase after triage has run, whatever phase its status names	An answered block of another phase would otherwise start work on code from before triage	spec AC8
+2026-12-27	verify	Require inherited asks to be set aside at proposal approval	The candidate dispatches a human item before the first triage run	spec S1 and AC10
+2026-12-27	build	A question on a proposal's branch is inherited when its first triage run started from it, or none has started	It tells an old question from one an earlier triage run asked, without a new field	spec S1; finding v1
+2026-12-27	verify	Record the same-second S5 timing limit as minor	The operator action must share the triage completion second; a later action queues triage	AGENTS.md; plan known limits; evidence/q-0153-send-back.log
+2026-12-27	review	Return to build for r1 and r2	Both replays admitted a seat contrary to the required route	spec AC3, AC5, AC7 and AC9, review.md
+2026-12-27	review	Record r3 as minor	Reproducing this S6 limit requires completion with a running status	AGENTS.md, review.md
+2026-12-27	build	A reply that arrives after triage set ready-for-agent goes to triage, also while the run is open	S4 speaks of a reply that was there when the run set the state; the run did not decide with a later one	spec S4; review r1
+2026-12-27	build	The history event of a state change keeps the number of answers, an optional field	Times have whole seconds and cannot order a reply and a state change; old records still load (S9)	spec S9
+2026-12-27	verify	Close r1-r3 and retain v2 as minor	The review replays pass; send-back only reuses the old route when it shares the completion second	evidence/q-0158-review-replay.log; evidence/q-0158-send-back.log
+2026-12-27	review	Pass to ship with v2, r4 and r5 open as minor	r1-r3 are closed. The remaining cases require same-second timing, overlapping questions or a state change during checkout.	AGENTS.md, review.md round 2

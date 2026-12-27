@@ -324,6 +324,14 @@ fn missing_verdict(
     Ok(None)
 }
 
+/// Whether a phase after triage ever ran on the ticket.
+fn delivery_started(facts: &Facts<'_>) -> bool {
+    runs::list(facts.paths, facts.instance).iter().any(|run| {
+        run.ticket.as_deref() == Some(facts.ticket.id.as_str())
+            && run.phase.as_deref().is_some_and(|phase| phase != "triage")
+    })
+}
+
 fn own_dir(facts: &Facts<'_>) -> String {
     let root = facts.config.artifact_dir.trim_matches('/');
     format!("{root}/{}/", facts.ticket.id)
@@ -480,11 +488,17 @@ fn check_inner(
         }
     }
     // Before any status, only triage wrote to the branch: its lane is checked
-    // here, or its edits would be the starting point of the next phase. A
+    // here, or its edits would be the starting point of the next phase. The
+    // branch of an agent's proposal may hold more from before triage, which
+    // the scope check, looking only at what changed since, does not see. A
     // person's answer accepts exactly the head they were asked about.
     let accepted = facts.head.is_some() && facts.ticket.accepted_head.as_deref() == facts.head;
-    if let (false, None, Some(head), RouteKind::Phase { phase, .. }) =
-        (accepted, facts.status, facts.head, &route.kind)
+    let unjudged = facts.status.is_none_or(|status| {
+        facts.ticket.is_proposal()
+            && (status.phase.trim().eq_ignore_ascii_case("triage") || !delivery_started(facts))
+    });
+    if let (false, true, Some(head), RouteKind::Phase { phase, .. }) =
+        (accepted, unjudged, facts.head, &route.kind)
     {
         let own = own_dir(facts);
         let changed = facts_base(facts).and_then(|base| {
@@ -507,7 +521,7 @@ fn check_inner(
                     .find(|path| !path.starts_with(&own) || protected(path))
                 {
                     return human(
-                        format!("the branch already changes {path} before {phase} and has no status.json; triage may change only {own}. Answering accepts the branch as it is at {}; to have the change gone, take it off the branch and push, then answer", short(head)),
+                        format!("the branch already changes {path} before {phase}{}; triage may change only {own}. Answering accepts the branch as it is at {}; to have the change gone, take it off the branch and push, then answer", if facts.status.is_none() { " and has no status.json" } else { "" }, short(head)),
                         "lane",
                     );
                 }
