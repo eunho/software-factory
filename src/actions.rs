@@ -4,6 +4,8 @@
 //! An action needs the page key, which `factory open` hands to the browser.
 //! It keeps out other web sites and other accounts on the machine. It does
 //! not keep out an agent that runs as the same user and reads the key file.
+//! One request needs no key: `unlock`, which opens the page with its key for
+//! the person at this computer and tells the asker nothing.
 
 use crate::hub::{HttpResponse, HubContext};
 use crate::projects::{self, AddProject};
@@ -16,7 +18,10 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The largest action body: a long ticket fits.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -62,19 +67,99 @@ pub fn page_key(paths: &FactoryPaths) -> Result<String> {
     Ok(key)
 }
 
-/// A private file that sends the browser to the page with its key. The key
-/// is in the part of the address that is never sent to a server, and not on
-/// a command line, where other accounts could read it.
-pub fn doorway(paths: &FactoryPaths, url: &str) -> Result<PathBuf> {
+/// The pages of `app.js` that have an address of their own.
+const PLACES: [&str; 9] = [
+    "home", "needs", "work", "projects", "add", "new", "agents", "machines", "settings",
+];
+
+/// Whether `place` is an address of the page, such as `#/needs`. It is
+/// written into a script beside the key, so nothing else is let through.
+fn is_place(place: &str) -> bool {
+    place.len() <= 512
+        && place.strip_prefix("#/").is_some_and(|rest| {
+            PLACES.contains(&rest.split('/').next().unwrap_or(""))
+                && rest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-%@/".contains(&byte))
+        })
+}
+
+/// A private file that sends the browser to the page with its key, at `place`
+/// when that is one. The key is in the part of the address that is never sent
+/// to a server, and not on a command line, where other accounts could read it.
+pub fn doorway(paths: &FactoryPaths, url: &str, place: Option<&str>) -> Result<PathBuf> {
     let path = paths.state_dir().join("open.html");
     let key = page_key(paths)?;
+    let place = place
+        .filter(|place| is_place(place))
+        .map(|place| format!("&place={}", &place[1..]))
+        .unwrap_or_default();
     write_private(
         &path,
         &format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>Software Factory</title><script>location.replace(\"{url}#key={key}\")</script>"
+            "<!doctype html><meta charset=\"utf-8\"><title>Software Factory</title><script>location.replace(\"{url}#key={key}{place}\")</script>"
         ),
     )?;
     Ok(path)
+}
+
+/// The system command that opens a file in the default browser.
+pub const OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
+
+/// After an opening that worked, `unlock` opens nothing for this long.
+const OPEN_AGAIN: Duration = Duration::from_secs(30);
+
+/// An opener that still runs after this long counts as opened: `xdg-open` can
+/// stay until the browser closes.
+const OPENER_WAIT: Duration = Duration::from_secs(4);
+
+/// How `unlock` opens the page, and its last opening: one for the whole hub.
+#[derive(Debug)]
+pub struct Opener {
+    program: PathBuf,
+    /// When it ended and whether it worked. Held during an opening.
+    last: Mutex<Option<(Instant, bool)>>,
+}
+
+impl Opener {
+    pub fn new(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+            last: Mutex::new(None),
+        }
+    }
+
+    /// Open `door`, and tell whether that worked.
+    fn open(&self, door: &Path) -> bool {
+        let mut command = Command::new(&self.program);
+        command
+            .arg(door)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
+        let Ok(mut child) = command.spawn() else {
+            return false;
+        };
+        let due = Instant::now() + OPENER_WAIT;
+        while Instant::now() < due {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                Err(_) => return false,
+            }
+        }
+        std::thread::spawn(move || child.wait());
+        true
+    }
 }
 
 /// The request facts an action is judged by.
@@ -86,6 +171,7 @@ pub struct Caller<'a> {
     pub content_type: Option<&'a str>,
 }
 
+/// The guards of the port, which every action has.
 fn refused(caller: &Caller<'_>, context: &HubContext) -> Option<(u16, &'static str)> {
     if context.require_token {
         // Its page is not on this machine, and nothing encrypts the key.
@@ -107,12 +193,13 @@ fn refused(caller: &Caller<'_>, context: &HubContext) -> Option<(u16, &'static s
             return Some((403, "this page may not act here"));
         }
     }
+    None
+}
+
+fn has_key(caller: &Caller<'_>, context: &HubContext) -> bool {
     let key = page_key(&context.paths).unwrap_or_default();
     let given = caller.key.unwrap_or("").trim();
-    if key.is_empty() || !crate::hub::constant_time_eq(given.as_bytes(), key.as_bytes()) {
-        return Some((403, "locked"));
-    }
-    None
+    !key.is_empty() && crate::hub::constant_time_eq(given.as_bytes(), key.as_bytes())
 }
 
 pub fn is_action(path: &str) -> bool {
@@ -123,7 +210,51 @@ pub fn respond(path: &str, caller: &Caller<'_>, body: &[u8], context: &HubContex
     if let Some((status, why)) = refused(caller, context) {
         return HttpResponse::json(status, &json!({"error": why}));
     }
+    if path == "/api/do/unlock" {
+        return unlock(body, context);
+    }
+    if !has_key(caller, context) {
+        return HttpResponse::json(403, &json!({"error": "locked"}));
+    }
     perform(path.trim_start_matches("/api/do/"), body, &context.paths)
+}
+
+/// Open the unlocked page in this computer's default browser, as `factory
+/// open` does. The answer holds neither the key nor the file that carries it.
+fn unlock(body: &[u8], context: &HubContext) -> HttpResponse {
+    let arrived = Instant::now();
+    let Ok(body) = serde_json::from_slice::<Value>(body) else {
+        return HttpResponse::json(400, &json!({"error": "the request is not complete"}));
+    };
+    let mut last = context
+        .opener
+        .last
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let worked = match *last {
+        Some((ended, true)) if ended.elapsed() < OPEN_AGAIN => {
+            return HttpResponse::json(200, &json!({"opened": "before"}));
+        }
+        // It failed while this request waited for it: trying again for each
+        // that waited would keep the last one waiting too long.
+        Some((ended, false)) if ended >= arrived => false,
+        _ => {
+            // Never the name or port the request gives: another account can
+            // listen there, and would receive the key.
+            let url = format!("http://{}:{}/", context.host, context.port);
+            let place = body.get("place").and_then(Value::as_str);
+            let worked =
+                doorway(&context.paths, &url, place).is_ok_and(|door| context.opener.open(&door));
+            *last = Some((Instant::now(), worked));
+            worked
+        }
+    };
+    if worked {
+        HttpResponse::json(200, &json!({"opened": "now"}))
+    } else {
+        let why = "No browser could be opened. Run `factory open` in a terminal on the computer the factory runs on.";
+        HttpResponse::json(500, &json!({"error": why}))
+    }
 }
 
 /// The answer to a body over `MAX_BODY`.
@@ -377,7 +508,330 @@ mod tests {
             port: 4790,
             token: None,
             require_token: false,
+            // No test opens a window.
+            opener: Opener::new("/nonexistent/opener"),
         }
+    }
+
+    /// A hub whose opener notes its arguments in `calls`, then does `then`.
+    #[cfg(unix)]
+    fn unlockable(tag: &str, then: &str) -> HubContext {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut ctx = context(tag);
+        fs::create_dir_all(&ctx.paths.home).unwrap();
+        let program = ctx.paths.home.join("opener");
+        let calls = ctx.paths.home.join("calls");
+        let text = format!("#!/bin/sh\necho \"$@\" >>'{}'\n{then}\n", calls.display());
+        fs::write(&program, text).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        ctx.opener = Opener::new(program);
+        ctx
+    }
+
+    fn calls(ctx: &HubContext) -> Vec<String> {
+        let text = fs::read_to_string(ctx.paths.home.join("calls")).unwrap_or_default();
+        text.lines().map(str::to_string).collect()
+    }
+
+    fn door(ctx: &HubContext) -> PathBuf {
+        ctx.paths.state_dir().join("open.html")
+    }
+
+    fn asker() -> Caller<'static> {
+        Caller {
+            key: None,
+            origin: Some("http://127.0.0.1:4790"),
+            host: Some("127.0.0.1:4790"),
+            content_type: Some("application/json; charset=utf-8"),
+        }
+    }
+
+    /// The status and the text of the answer to a request to unlock.
+    fn ask(ctx: &HubContext, body: &str) -> (u16, String) {
+        let response = respond("/api/do/unlock", &asker(), body.as_bytes(), ctx);
+        (response.status, response.body_text())
+    }
+
+    fn opened(ctx: &HubContext, body: &str) -> String {
+        let (status, text) = ask(ctx, body);
+        assert_eq!(status, 200, "{text}");
+        let said: Value = serde_json::from_str(&text).unwrap();
+        said["opened"].as_str().unwrap().to_string()
+    }
+
+    /// Let the 30 seconds of the last opening pass.
+    fn later(ctx: &HubContext) {
+        let mut last = ctx.opener.last.lock().unwrap();
+        let (ended, worked) = last.unwrap();
+        *last = Some((ended.checked_sub(OPEN_AGAIN).unwrap(), worked));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_needs_no_key_and_gives_nothing_away() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let ctx = unlockable("unlock", "cat \"$1\"");
+        let (status, said) = ask(&ctx, r##"{"place": "#/needs"}"##);
+        assert_eq!(status, 200, "{said}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&said).unwrap(),
+            json!({"opened": "now"})
+        );
+        // The first request makes the key.
+        let key = fs::read_to_string(key_path(&ctx.paths)).unwrap();
+        assert_eq!(key.len(), 64);
+        assert_eq!(calls(&ctx), [door(&ctx).display().to_string()]);
+        let page = fs::read_to_string(door(&ctx)).unwrap();
+        let address = format!("\"http://127.0.0.1:4790/#key={key}&place=/needs\"");
+        assert!(page.contains(&address), "{page}");
+        let mode = fs::metadata(door(&ctx)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_has_the_other_guards_of_an_action() {
+        let mut ctx = unlockable("unlock-guards", "");
+        let refuse = |caller: Caller<'_>, body: &str, status: u16, ctx: &HubContext| {
+            let response = respond("/api/do/unlock", &caller, body.as_bytes(), ctx);
+            assert_eq!(response.status, status, "{caller:?} {body}");
+            assert!(calls(ctx).is_empty(), "{caller:?} {body}");
+            assert!(!door(ctx).exists(), "{caller:?} {body}");
+        };
+        for origin in ["http://evil.example", "null", "http://127.0.0.1:4791", ""] {
+            let origin = Some(origin);
+            refuse(Caller { origin, ..asker() }, "{}", 403, &ctx);
+        }
+        let host = Some("localhost:4790");
+        refuse(Caller { host, ..asker() }, "{}", 403, &ctx);
+        for content_type in [None, Some("text/plain"), Some("")] {
+            let caller = Caller {
+                content_type,
+                ..asker()
+            };
+            refuse(caller, "{}", 400, &ctx);
+        }
+        for body in ["", "place=#/needs", "{"] {
+            refuse(asker(), body, 400, &ctx);
+        }
+        ctx.require_token = true;
+        refuse(asker(), "{}", 403, &ctx);
+        ctx.require_token = false;
+        // As for an action, a request without an origin is let in.
+        let caller = Caller {
+            origin: None,
+            ..asker()
+        };
+        assert_eq!(respond("/api/do/unlock", &caller, b"{}", &ctx).status, 200);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_is_the_only_action_without_the_key() {
+        let ctx = unlockable("unlock-only", "");
+        for name in [
+            "inspect",
+            "add-project",
+            "project",
+            "add-ticket",
+            "answer",
+            "ticket",
+            "issues",
+            "update",
+            "agents",
+            "machine",
+            "nothing",
+            "",
+            "Unlock",
+            "unlock/",
+            "unlock/ticket",
+            "unlocked",
+            "/api/do/unlock",
+        ] {
+            for key in [None, Some(""), Some("wrong")] {
+                let caller = Caller { key, ..asker() };
+                let response = respond(&format!("/api/do/{name}"), &caller, b"{}", &ctx);
+                let said: Value = serde_json::from_slice(&response.body).unwrap();
+                assert_eq!(response.status, 403, "{name}");
+                assert_eq!(said["error"], "locked", "{name}");
+            }
+        }
+        assert!(calls(&ctx).is_empty());
+        // Not an action by itself: `factory api --do` does not have it.
+        assert_eq!(perform("unlock", b"{}", &ctx.paths).status, 404);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_goes_only_to_a_known_place() {
+        let ctx = unlockable("unlock-place", "");
+        let written = |place: Value| {
+            assert_eq!(opened(&ctx, &json!({"place": place}).to_string()), "now");
+            later(&ctx);
+            let page = fs::read_to_string(door(&ctx)).unwrap();
+            let (_, rest) = page.split_once("#key=").unwrap();
+            let (address, rest) = rest.split_once('"').unwrap();
+            assert_eq!(rest, ")</script>");
+            address[64..].to_string()
+        };
+        let long = format!("#/work/{}", "a".repeat(505));
+        assert_eq!(long.len(), 512);
+        for place in [
+            "#/home",
+            "#/needs",
+            "#/new/shop",
+            "#/settings/shop",
+            "#/work/shop/T-1/files/evidence/a_b.md",
+            "#/agents/shop/build%40shop",
+            "#/agents/shop/build@shop",
+            &long,
+        ] {
+            assert_eq!(written(json!(place)), format!("&place={}", &place[1..]));
+        }
+        for place in [
+            json!("#/needs\"+alert(1)+\""),
+            json!("#/needs'"),
+            json!("#/needs</script>"),
+            json!("#/needs\\"),
+            json!("#/needs\n"),
+            json!("#/needs\u{2028}"),
+            json!("#/needs#key=0"),
+            json!("#/needs&key=0"),
+            json!("#/needs?x"),
+            json!("#/needs x"),
+            json!("#/n\u{e9}eds"),
+            json!("#/"),
+            json!("#/nowhere"),
+            json!("#/ticket/shop"),
+            json!("#/agent"),
+            json!("#needs"),
+            json!("/needs"),
+            json!("//evil.example/#/needs"),
+            json!(""),
+            json!(format!("{long}a")),
+            json!(null),
+            json!(7),
+            json!(["#/needs"]),
+        ] {
+            assert_eq!(written(place.clone()), "", "{place}");
+        }
+        for body in ["{}", "[]", "\"#/needs\""] {
+            assert_eq!(opened(&ctx, body), "now");
+            later(&ctx);
+            assert!(!fs::read_to_string(door(&ctx)).unwrap().contains("&place"));
+        }
+    }
+
+    #[test]
+    fn unlock_knows_every_page_of_the_dashboard() {
+        let script = include_str!("web/app.js");
+        let (_, pages) = script.split_once("\nconst PAGES = {\n").unwrap();
+        let (pages, _) = pages.split_once("\n};").unwrap();
+        let mut named: Vec<&str> = pages
+            .lines()
+            .filter_map(|line| line.strip_prefix("  "))
+            .filter(|line| line.starts_with(|first: char| first.is_ascii_alphabetic()))
+            .filter_map(|line| Some(line.split_once('(')?.0))
+            // Drawn for a ticket and an agent, whose addresses start with
+            // `work` and `agents`.
+            .filter(|name| !["ticket", "agent"].contains(name))
+            .collect();
+        let mut places = PLACES.to_vec();
+        named.sort_unstable();
+        places.sort_unstable();
+        assert_eq!(named, places);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_opens_the_address_of_the_hub_itself() {
+        let mut ctx = unlockable("unlock-address", "");
+        ctx.port = 4999;
+        let caller = Caller {
+            origin: Some("http://localhost:4790"),
+            host: Some("localhost:4790"),
+            ..asker()
+        };
+        let body = br#"{"host": "localhost", "port": 4790, "url": "http://localhost:4790/"}"#;
+        let response = respond("/api/do/unlock", &caller, body, &ctx);
+        assert_eq!(response.status, 200);
+        let page = fs::read_to_string(door(&ctx)).unwrap();
+        assert!(page.contains("(\"http://127.0.0.1:4999/#key="), "{page}");
+        assert!(
+            !page.contains("localhost") && !page.contains("4790"),
+            "{page}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_opens_one_page_in_thirty_seconds() {
+        let ctx = unlockable("unlock-row", "sleep 0.3");
+        let answers: Vec<String> = std::thread::scope(|scope| {
+            let all: Vec<_> = (0..20)
+                .map(|_| scope.spawn(|| opened(&ctx, "{}")))
+                .collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        assert_eq!(answers.iter().filter(|said| *said == "now").count(), 1);
+        assert_eq!(answers.iter().filter(|said| *said == "before").count(), 19);
+        assert_eq!(calls(&ctx).len(), 1);
+        fs::write(door(&ctx), "as it was").unwrap();
+        assert_eq!(opened(&ctx, r##"{"place": "#/needs"}"##), "before");
+        assert_eq!(fs::read_to_string(door(&ctx)).unwrap(), "as it was");
+        later(&ctx);
+        assert_eq!(opened(&ctx, "{}"), "now");
+        assert_eq!(calls(&ctx).len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_says_when_no_browser_opened_and_can_be_tried_again() {
+        let ctx = unlockable("unlock-fail", "sleep 1; exit 3");
+        let fails = |ctx: &HubContext| {
+            let (status, said) = ask(ctx, "{}");
+            assert_eq!(status, 500, "{said}");
+            assert!(said.contains("factory open"), "{said}");
+            let home = ctx.paths.home.display().to_string();
+            assert!(
+                !said.contains(&home) && !said.contains("open.html"),
+                "{said}"
+            );
+            let key = fs::read_to_string(key_path(&ctx.paths)).unwrap_or("none".to_string());
+            assert!(!said.contains(&key), "{said}");
+        };
+        // Those that wait for one that fails do not each try again.
+        std::thread::scope(|scope| {
+            for _ in 0..20 {
+                scope.spawn(|| fails(&ctx));
+            }
+        });
+        assert_eq!(calls(&ctx).len(), 1);
+        fails(&ctx);
+        assert_eq!(calls(&ctx).len(), 2);
+        // No such program, and no place for the private file.
+        fails(&context("unlock-none"));
+        let ctx = unlockable("unlock-file", "");
+        fs::write(ctx.paths.state_dir(), "not a folder").unwrap();
+        fails(&ctx);
+        assert!(calls(&ctx).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlock_does_not_wait_for_an_opener_that_stays() {
+        let ctx = unlockable("unlock-stay", "echo $$ >\"$0.pid\"; exec sleep 60");
+        let asked = Instant::now();
+        assert_eq!(opened(&ctx, "{}"), "now");
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        assert_eq!(opened(&ctx, "{}"), "before");
+        let pid = fs::read_to_string(ctx.paths.home.join("opener.pid")).unwrap();
+        // It still runs; this ends it.
+        assert!(Command::new("kill")
+            .arg(pid.trim())
+            .status()
+            .unwrap()
+            .success());
     }
 
     #[test]
@@ -389,7 +843,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            doorway(&ctx.paths, "http://127.0.0.1:4790/").unwrap();
+            doorway(&ctx.paths, "http://127.0.0.1:4790/", None).unwrap();
             for file in ["page.key", "open.html"] {
                 let path = ctx.paths.state_dir().join(file);
                 let mode = fs::metadata(path).unwrap().permissions().mode();

@@ -496,6 +496,7 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
         port: config.daemon.port,
         token: None,
         require_token: false,
+        opener: actions::Opener::new(actions::OPENER),
     };
     hub::act_as_the_person();
     // Nothing relative is meant to be read from wherever the caller is; leave
@@ -1129,17 +1130,12 @@ pub fn run(cli: Cli) -> Result<i32> {
                 bail!("the dashboard is for a person; a seat uses the commands");
             }
             let status = service::daemon_start(&paths)?;
-            let door = crate::actions::doorway(&paths, &status.url)?;
+            let door = crate::actions::doorway(&paths, &status.url, None)?;
             if print {
                 println!("{}", door.display());
                 return Ok(0);
             }
-            let opener = if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
-            let opened = std::process::Command::new(opener)
+            let opened = std::process::Command::new(actions::OPENER)
                 .arg(&door)
                 .status()
                 .is_ok_and(|status| status.success());

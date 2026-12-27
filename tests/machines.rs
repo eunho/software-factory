@@ -401,7 +401,9 @@ fn write_program(path: &std::path::Path, body: &str) {
 }
 
 /// A served hub. `ssh` answers by the files in the sandbox, and `SHELL` stands
-/// in for this computer's login shell, so no tool of the host is run.
+/// in for this computer's login shell, so no tool of the host is run. What
+/// opens a browser is a stand-in too, so no test opens a window. What the hub
+/// says is in `log`.
 #[cfg(unix)]
 struct Hub {
     child: std::process::Child,
@@ -443,11 +445,25 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
         fs::create_dir_all(sandbox.home()).unwrap();
         let config = json!({"daemon": {"port": port, "poll_seconds": 1}});
         fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
+        let bin = sandbox.root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for opener in ["open", "xdg-open"] {
+            let opened = sandbox.root.join("opened");
+            let body = format!(
+                "#!/bin/sh\necho \"$@\" >>'{}'\ncat \"$1\"\ncat \"$1\" >&2\n",
+                opened.display()
+            );
+            write_program(&bin.join(opener), &body);
+        }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)));
+        let log = fs::File::create(sandbox.root.join("log")).unwrap();
         let child = sandbox
             .command(&["serve"])
             .env("SHELL", sandbox.root.join("shell"))
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .env("PATH", path.unwrap())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
             .spawn()
             .unwrap();
         let hub = Self { child, port };
@@ -459,12 +475,20 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
 
     /// The status and the JSON body.
     fn send(&self, head: &str, body: &str) -> (u16, Value) {
+        self.request(&format!(
+            "{head}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        ))
+    }
+
+    /// In one piece: the hub may refuse a request before it has read the rest.
+    fn request(&self, request: &str) -> (u16, Value) {
         use std::io::{Read as _, Write as _};
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
-        write!(stream, "{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
         let mut said = String::new();
         stream.read_to_string(&mut said).unwrap();
         let (head, body) = said.split_once("\r\n\r\n").unwrap();
@@ -817,4 +841,84 @@ fn machine_timed_out_check_of_this_computer_leaves_nothing_running() {
     assert_eq!(status, 200, "{said}");
     eventually("a later round", || hub.machine("").unwrap()["old"] == false);
     assert_eq!(hub.state(""), "online");
+}
+
+#[cfg(unix)]
+#[test]
+fn unlock_over_a_connection() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let sandbox = Sandbox::new("unlock");
+    let hub = Hub::start(&sandbox);
+    let own = format!("127.0.0.1:{}", hub.port);
+    let head = |method: &str, host: &str, origin: &str, more: &str| {
+        format!(
+            "{method} /api/do/unlock HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n\
+             Content-Type: application/json\r\n{more}"
+        )
+    };
+    let origin = format!("http://{own}");
+    let body = r##"{"place": "#/needs"}"##;
+    let opened = sandbox.root.join("opened");
+    let door = sandbox.home().join("state/open.html");
+    let evil = format!("evil.example:{}", hub.port);
+    let second = format!("Host: {own}\r\n");
+    for (head, body, status) in [
+        (head("POST", &evil, &origin, ""), body, 403),
+        (
+            head("POST", &evil, &format!("http://{evil}"), ""),
+            body,
+            403,
+        ),
+        (head("POST", &own, "http://evil.example", ""), body, 403),
+        (head("POST", &own, "null", ""), body, 403),
+        (head("POST", &own, &origin, &second), body, 400),
+        (
+            head("POST", &own, &origin, "Content-Type: text/plain\r\n"),
+            body,
+            400,
+        ),
+        (head("GET", &own, &origin, ""), "", 404),
+        (head("PUT", &own, &origin, ""), body, 405),
+        (head("OPTIONS", &own, &origin, ""), "", 405),
+    ] {
+        let (got, said) = hub.send(&head, body);
+        assert_eq!(got, status, "{head}{said}");
+        assert!(!opened.exists() && !door.exists(), "{head}");
+    }
+    // Refused by the length it gives, before any of it is read.
+    let large = head("POST", &own, &origin, "Content-Length: 262145\r\n");
+    assert_eq!(hub.request(&format!("{large}\r\n")).0, 413);
+    assert!(!opened.exists() && !door.exists());
+
+    let (status, first) = hub.send(&head("POST", &own, &origin, ""), body);
+    assert_eq!((status, &first), (200, &json!({"opened": "now"})));
+    let (status, second) = hub.send(&head("POST", &own, &origin, ""), body);
+    assert_eq!((status, &second), (200, &json!({"opened": "before"})));
+    let arguments = fs::read_to_string(&opened).unwrap();
+    assert_eq!(arguments, format!("{}\n", door.display()));
+    let mode = fs::metadata(&door).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+
+    // The key is in its own file and the private one, and nowhere else: not
+    // in the log, the events, or what the opener was given.
+    let key = fs::read_to_string(sandbox.home().join("state/page.key")).unwrap();
+    assert!(fs::read_to_string(&door)
+        .unwrap()
+        .contains(&format!("\"{origin}/#key={key}&place=/needs\"")));
+    let mut folders = vec![sandbox.root.clone()];
+    let mut holders = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            } else if fs::read(entry.path())
+                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(&key))
+            {
+                holders.push(entry.file_name().into_string().unwrap());
+            }
+        }
+    }
+    holders.sort_unstable();
+    assert_eq!(holders, ["open.html", "page.key"]);
 }

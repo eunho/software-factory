@@ -22,13 +22,14 @@ pub struct HubOptions {
     pub once: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct HubContext {
     pub paths: FactoryPaths,
     pub host: String,
     pub port: u16,
     pub token: Option<String>,
     pub require_token: bool,
+    pub opener: crate::actions::Opener,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -473,6 +474,7 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         port,
         token,
         require_token,
+        opener: crate::actions::Opener::new(crate::actions::OPENER),
     });
     println!("hub: http://{host}:{port}/");
     {
@@ -1292,6 +1294,7 @@ mod tests {
             port: 4790,
             token: token.map(str::to_string),
             require_token,
+            opener: crate::actions::Opener::new("/nonexistent/opener"),
         }
     }
 
