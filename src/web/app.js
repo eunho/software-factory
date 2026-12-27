@@ -49,15 +49,17 @@ async function get(path) {
 }
 const query = params => Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 
-// The key `factory open` puts in the address, kept out of the history.
-const arrived = location.hash.match(/^#key=([0-9a-f]+)$/);
-if (arrived) { localStorage.setItem('factory-key', arrived[1]); history.replaceState(null, '', '#/home'); }
+// The key `factory open` or "Unlock" puts in the address, with the page to go
+// to, kept out of the history.
+const arrived = location.hash.match(/^#key=([0-9a-f]+)(?:&place=(\/[\w.%@/-]*))?$/);
+if (arrived) { localStorage.setItem('factory-key', arrived[1]); history.replaceState(null, '', '#' + (arrived[2] || '/home')); }
+const LOCKED = 'This browser is locked, and nothing was changed.';
 let locked_ = !localStorage.getItem('factory-key');
 async function post(name, body) {
   const res = await fetch('/api/do/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Factory-Key': localStorage.getItem('factory-key') || ''}, body: JSON.stringify(body)});
   const got = await res.json().catch(() => ({}));
   if (res.status === 403 && got.error === 'locked') { locked_ = true; localStorage.removeItem('factory-key'); }
-  if (!res.ok) throw new Error(got.error === 'locked' ? 'The buttons are locked. Run `factory open` in a terminal.' : got.error || 'HTTP ' + res.status);
+  if (!res.ok) throw new Error(got.error === 'locked' ? LOCKED : got.error || 'HTTP ' + res.status);
   return got;
 }
 
@@ -112,8 +114,9 @@ const value = name => (typed.get(name) != null ? typed.get(name) : ($('f-' + nam
 const labeled = (words, input, hint) => h('label.field', null, h('span', null, words), input, hint && h('small', null, hint));
 const forget = prefix => { for (const key of [...typed.keys()]) if (key.startsWith(prefix)) typed.delete(key); };
 // One action at a time per place; what went wrong stays beside its button.
+// Those a locked page shows are switched off, except the one that unlocks it.
 function button(words, place, run, tone, ask) {
-  return h('button.act' + (tone ? '.' + tone : ''), {type: 'button', disabled: busy.has(place), onclick: async () => {
+  return h('button.act' + (tone ? '.' + tone : ''), {type: 'button', disabled: busy.has(place) || locked_ && place !== 'unlock', onclick: async () => {
     if (ask && !confirm(ask)) return;
     busy.add(place); notes.delete(place); render();
     try { const said = await run(); if (said) notes.set(place, [said, 'green']); }
@@ -123,7 +126,20 @@ function button(words, place, run, tone, ask) {
 }
 const drawn = new Set();
 const actions = (place, ...kids) => drawn.add(place) && h('div.actions', null, kids, busy.has(place) && h('span.dim', null, 'Working…'), notes.has(place) && h('span.' + notes.get(place)[1], {role: 'status'}, notes.get(place)[0]));
-const unlock = () => locked_ ? h('div.card', null, h('p', null, 'This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:'), command('factory open')) : null;
+// Opens this page unlocked, in the default browser of the hub's computer. What
+// it said stays when this page is unlocked too, until the person moves on.
+let noticed = false;
+const openUnlocked = () => post('unlock', {place: location.hash}).then(got => got.opened === 'before'
+  ? 'An unlocked page was opened a moment ago in the default browser of the computer the factory runs on. Go on there. If it is gone, try again in half a minute.'
+  : 'An unlocked page was opened in the default browser of the computer the factory runs on. Go on there.');
+function unlock() {
+  if (!locked_ && !notes.has('unlock')) return null;
+  noticed = true;
+  if (!locked_) return h('div.card', null, actions('unlock'));
+  return h('div.card.unlock', null, h('p', null, 'This browser is locked: nothing can be changed here until it is unlocked.'),
+    actions('unlock', button('Unlock', 'unlock', openUnlocked, 'main')),
+    h('p.sub', null, '"Unlock" opens this page, unlocked, in the default browser of the computer the factory runs on. For another browser, run this in a terminal there and open the file it prints in that browser:'), command('factory open --print'));
+}
 
 function command(text) {
   const button = h('button', {type: 'button', onclick: async () => {
@@ -244,23 +260,35 @@ function questionCard(item) {
     h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || item.summary), when(item.created_at)),
     asks.map(q => h('div', null, h('h3', null, q.question), q.recommendation && h('p.sub', null, h('span.green', null, 'Recommended: '), q.recommendation), q.why_human && h('p.sub', null, 'Why you: ' + q.why_human))),
     detail && detail.status && detail.status.summary && h('p.sub', null, detail.status.summary),
-    ref ? (locked_ ? command('factory --instance ' + instance + ' answer ' + ref + ' --question ' + item.id + ' "your answer"') : reply(instance, ref, item.id, asks)) : command('factory --instance ' + instance + ' queue show ' + item.id));
+    ref ? reply(instance, ref, item.id, asks) : command('factory --instance ' + instance + ' queue show ' + item.id));
 }
 function reply(instance, ref, id, asks) {
   const name = 'answer-' + instance + '-' + id;
-  const send = text => async () => { if (!text) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
+  const send = text => async () => { if (!text.trim()) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
   const advice = asks.length && asks.every(q => q.recommendation) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
-  return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer'}),
-    actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), button('Send my answer', name, () => send(value(name))(), advice ? '' : 'main')));
+  // Into the field, to change and send. Line ends as a field has them.
+  const text = asks.map(q => (asks.length > 1 ? q.question + '\n' : '') + q.recommendation).join('\n\n').replace(/\r\n?/g, '\n');
+  const edit = () => {
+    const el = $('f-' + name);
+    if (el.value !== text) {
+      if (el.value.trim() && !confirm('Replace what you wrote with the recommendation?')) return;
+      el.value = text; typed.set(name, text);
+      el.setSelectionRange(0, 0); el.scrollTop = 0;
+    }
+    el.focus();
+  };
+  return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer', disabled: locked_}),
+    actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), advice && h('button.act', {type: 'button', disabled: busy.has(name) || locked_, onclick: edit}, 'Edit the recommendation'),
+      // As it was written, the ends included.
+      button('Send my answer', name, () => send(typed.get(name) || '')(), advice ? '' : 'main')));
 }
 const move = (instance, ticket, to) => () => post('ticket', {project: instance, ticket, to}).then(() => '');
 function proposalCard(p) {
-  const start = 'factory --instance ' + p.instance + ' ticket state ' + p.ticket;
+  const place = 'ticket-' + p.instance + p.ticket;
   return h('div.card', null,
     h('div.row', null, pill('proposed', 'purple'), h('a.ref', {href: ticketLink(p)}, p.ticket), h('span.text', null, titleOf(p.instance, p.ticket) || '')),
     h('p.sub', null, 'An agent suggested this' + (p.parent ? ' while working on ' + p.parent : '') + '. It starts only if you approve it.'),
-    locked_ ? [command(start + ' needs-triage'), command(start + ' wontfix')]
-      : actions('ticket-' + p.instance + p.ticket, button('Approve', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'approve'), 'main'), button('Decline', 'ticket-' + p.instance + p.ticket, move(p.instance, p.ticket, 'decline'))));
+    actions(place, button('Approve', place, move(p.instance, p.ticket, 'approve'), 'main'), button('Decline', place, move(p.instance, p.ticket, 'decline'))));
 }
 function ticketActions(w) {
   const place = 'ticket-' + w.instance + w.ticket;
@@ -395,15 +423,16 @@ const PAGES = {
     let body;
     if (tab === 'files') {
       const text = file && extra[instance + '/' + ref + '/' + file];
-      body = files.length ? h('div.files', null, h('div.list', null, files.map(f => h('a', {href: base + '/files/' + f, 'aria-current': f === file ? 'page' : null}, f))),
+      body = [unlock(), files.length ? h('div.files', null, h('div.list', null, files.map(f => h('a', {href: base + '/files/' + f, 'aria-current': f === file ? 'page' : null}, f))),
         h('div.card', null, !file ? h('p.empty', null, 'Choose a file.') : text == null ? h('p.empty', null, 'Loading…') : file.endsWith('.md') ? markdown(text) : h('pre', {tabindex: 0}, text)))
-        : h('p.empty', null, 'The branch has no files yet.');
+        : h('p.empty', null, 'The branch has no files yet.')];
     } else if (tab === 'runs') {
       body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text.wrap', null, (r.phase || 'work') + ' · ' + seatName(r.seat), h('span.dim', null, ' ' + uses(r)), r.fallback && h('span.why', null, 'On the fallback: ' + r.fallback)), r.fallback && pill('fallback', 'orange'), pill(r.outcome || 'working'), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
     } else {
       const s = d.status || {}, findings = s.findings || [], gate = d.gates.slice().sort((a, b) => b.at.localeCompare(a.at))[0], v = d.verdicts;
       const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
       body = [
+        d.questions.length || w.column === 'proposed' ? unlock() : null,
         d.questions.length ? questionCard({id: d.questions[0].id, created_at: d.questions[0].created_at, ticket: ref, destination: 'human@' + instance, summary: ''}) : null,
         w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
         s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
@@ -551,7 +580,7 @@ const PAGES = {
 // ---- frame
 const route = () => location.hash.replace(/^#\/?/, '').split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
 function pageName(r) { return r[0] === 'work' && r[2] ? 'ticket' : r[0] === 'agents' && r[2] ? 'agent' : PAGES[r[0]] && !['ticket', 'agent'].includes(r[0]) ? r[0] : 'home'; }
-let shown = '';
+let shown = '', drawnLocked;
 // A dispatcher that stopped looks like quiet agents otherwise.
 function down() {
   const d = data.board.dispatcher;
@@ -574,19 +603,29 @@ function render() {
   const main = $('main'), here = location.hash, same = here === shown, top = main.scrollTop;
   const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
   // The field being typed in keeps its cursor.
-  const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd] : null;
-  drawn.clear();
+  const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd, on.selectionDirection] : null;
+  // Long answers: the selection in each field, where it was scrolled to, and the height it was dragged to.
+  const areas = same ? [...main.querySelectorAll('textarea')].map(el => ({id: el.id, height: el.style.height, top: el.scrollTop, range: [el.selectionStart, el.selectionEnd, el.selectionDirection]})) : [];
+  drawn.clear(); noticed = false;
   const body = PAGES[page](r).flat(9).filter(Boolean);
+  // An action was refused, or a page was opened, where no notice is drawn.
+  if (!noticed && (notes.has('unlock') || busy.has('unlock') || locked_ && [...notes.values()].some(note => note[0] === LOCKED))) {
+    const title = body.findIndex(el => el.className === 'title');
+    body.splice(title < 0 ? body.length : title + 1, 0, unlock() || '');
+  }
   // What went wrong with something that is no longer on the page.
   const lost = [...notes].filter(([place, note]) => note[1] === 'red' && !drawn.has(place)).map(([, note]) => h('div.card.wrong', {role: 'status'}, note[0]));
   main.replaceChildren(...lost, ...body);
+  for (const {id, height, range} of areas) if ($(id)) { $(id).style.height = height; $(id).setSelectionRange(...range); }
   main.scrollTop = same ? top : 0;
   const back = held && $(held[0]);
-  if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2]); } catch { /* a select */ } }
+  if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2], held[3]); } catch { /* a select */ } }
+  // After the cursor, which can scroll its field.
+  for (const {id, top} of areas) if ($(id)) $(id).scrollTop = top;
   const term = main.querySelector('.term');
   if (term) term.scrollTop = same && !stick ? at : term.scrollHeight;
   document.title = (count ? '(' + count + ') ' : '') + main.querySelector('h1, p').textContent + ' · Software Factory';
-  shown = here;
+  shown = here; drawnLocked = locked_;
 }
 async function details() {
   const r = route(), page = pageName(r), want = {}, ask = (key, path) => { want[key] = get(path).catch(error => { if (error.locked) throw error; return {error: error.message}; }); };
@@ -628,9 +667,11 @@ async function refresh() {
     extra = got;
     // Drawn again only for news, or once a minute for the times: a selection
     // or a scroll is not lost to an identical page. Not while a button is held
-    // down: the click would be lost with the button.
-    const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000)]);
-    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
+    // down: the click would be lost with the button, as would the drag that
+    // sizes a text field or selects in it. Locked or unlocked cannot wait for
+    // selected text: the controls would stay wrong for as long as it is there.
+    const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000), locked_]);
+    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active, textarea:active') && !(reading() && location.hash === shown && locked_ === drawnLocked)) { seen = news; render(); }
     failing = false;
   } catch (error) {
     if (mine !== turn) return;
@@ -645,6 +686,13 @@ async function refresh() {
   if (document.hidden) next = 15000;
   wait = setTimeout(refresh, next);
 }
-addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if ((note[1] === 'red' || place === 'team') && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
+addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if ((note[1] === 'red' || ['team', 'unlock'].includes(place)) && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
+// Another page of this browser got the key, or lost it.
+addEventListener('storage', event => {
+  if (event.key !== 'factory-key' && event.key !== null) return;
+  locked_ = !localStorage.getItem('factory-key');
+  if (!locked_) for (const [place, note] of [...notes]) if (note[0] === LOCKED || place === 'unlock' && note[1] === 'red') notes.delete(place);
+  refresh();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();

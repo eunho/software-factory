@@ -1,0 +1,35 @@
+ok    unlocked cards can be used, #/needs
+FAIL  AC13 AC14 locked cards have the same controls, #/needs  -> {"got":[["question",[]],["question",[]],["question",[]],["question",[]],["question",[]],["proposed",[]]],"want":[["question",["TEXTAREA Your answer","BUTTO
+FAIL  AC13 AC14 all are switched off, no command, #/needs  -> false
+ok    unlocked cards can be used, #/work/shop/T-1
+FAIL  AC13 AC14 locked cards have the same controls, #/work/shop/T-1  -> {"got":[["question",[]]],"want":[["question",["TEXTAREA Your answer","BUTTON Go with the recommendation","BUTTON Send my answer"]]]}
+FAIL  AC13 AC14 all are switched off, no command, #/work/shop/T-1  -> false
+ok    unlocked cards can be used, #/work/shop/T-9
+FAIL  AC13 AC14 locked cards have the same controls, #/work/shop/T-9  -> {"got":[["proposed",[]]],"want":[["proposed",["BUTTON Approve","BUTTON Decline"]]]}
+FAIL  AC13 AC14 all are switched off, no command, #/work/shop/T-9  -> false
+ok    Edge: a question without a ticket keeps its command
+FAIL  AC2 notice, #/needs  -> "Needs you6 things waiting for you.This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:factory openCopy
+FAIL  AC2 notice, #/new/shop  -> "New ticketThis browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:factory openCopy"
+FAIL  AC2 notice, #/add  -> "Add a repositoryThis browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:factory openCopy"
+FAIL  AC2 notice, #/machines  -> "MachinesThis computer and the ones you added, checked about once a minute.This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock 
+FAIL  AC2 notice, #/settings/shop  -> "Agents › SettingsAgent settings for shopWhat is set here counts for shop only. The rest follows the settings for every project, then the team sdlc-factory.This browser is locked: se
+FAIL  AC2 notice, #/work/shop/T-1  -> "Work › T-1Ticket 1T-1 · shopneeds youTriagenot yetDefineneeds youPlannot yetBuildnot yetVerifynot yetReviewnot yetShipnot yetOverviewFiles 1Runs questionT-1Ticket 1360 dWhich colour
+FAIL  AC2 notice, #/work/shop/T-9  -> "Work › T-9Ticket 9T-9 · shopproposedTriagenot yetDefinenot yetPlannot yetBuildnot yetVerifynot yetReviewnot yetShipnot yetOverviewFiles 1Runs proposedT-9Ticket 9An agent suggested t
+FAIL  AC2 after an action was refused as locked  -> "The buttons are locked. Run `factory open` in a terminal.Projects1 repositoryAdd a repositoryshoprunning5 open tickets · 0 agents working/srv/shop · team sdlc-factory"
+FAIL  AC3 what a click that worked says  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC4 no browser: the page says so, and Unlock can be clicked again  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC15 offered only where the recommendation is  -> false
+FAIL  AC15 one question: the recommendation alone, focus, nothing sent  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC15 several questions: each with its answer  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC16 the same text again asks nothing  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC16 refusing keeps the text  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC16 agreeing replaces it  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC16 blank space is replaced without asking  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+ok    AC18 only blank space is not sent
+FAIL  AC18 sent unchanged, ends included  -> {"got":[["answer",{"project":"shop","ticket":"T-3","question":"q-3","text":"Yes."}]],"want":[["answer",{"project":"shop","ticket":"T-3","question":"q-3","text":"  Yes.\n\n"}]]
+ok    AC18 the recommendation is sent as today, whatever the field holds
+FAIL  AC17 a redraw keeps text, selection, scroll, and height  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC17 a redraw keeps text, selection, scroll, and height, field without focus  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC3 the message stays when the page that asked unlocks too  -> "threw: TypeError: Cannot read properties of undefined (reading 'scrollIntoView')"
+FAIL  AC5 another page gets the key: this one unlocks in place  -> "threw: TypeError: Cannot read properties of null (reading 'disabled')"
+28 failed

@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{IpAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -22,13 +22,15 @@ pub struct HubOptions {
     pub once: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct HubContext {
     pub paths: FactoryPaths,
     pub host: String,
-    pub port: u16,
+    /// Where the hub listens. None: it answers without a connection.
+    pub address: Option<SocketAddr>,
     pub token: Option<String>,
     pub require_token: bool,
+    pub opener: crate::actions::Opener,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -467,12 +469,18 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     act_as_the_person();
     let listener = TcpListener::bind((host.as_str(), port))
         .with_context(|| format!("bind hub on {host}:{port}"))?;
+    // `localhost` can be two addresses, and port 0 is any free one.
+    let address = listener
+        .local_addr()
+        .context("read the address of the hub")?;
+    let port = address.port();
     let context = Arc::new(HubContext {
         paths: paths.clone(),
         host: host.clone(),
-        port,
+        address: Some(address),
         token,
         require_token,
+        opener: crate::actions::Opener::new(crate::actions::OPENER),
     });
     println!("hub: http://{host}:{port}/");
     {
@@ -1310,9 +1318,10 @@ mod tests {
         HubContext {
             paths,
             host: "127.0.0.1".to_string(),
-            port: 4790,
+            address: None,
             token: token.map(str::to_string),
             require_token,
+            opener: crate::actions::Opener::new("/nonexistent/opener"),
         }
     }
 

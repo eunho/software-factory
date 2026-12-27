@@ -426,9 +426,9 @@ instances keep their team spec until the next `up`.
 
 On the page:
 
-- Without a valid page key the page is locked. The notice says that settings
-  cannot be changed until the browser is unlocked and gives `factory open` to
-  copy. The lists and fields look switched off; their values stay readable.
+- Without a valid page key the page is locked and shows the lock notice (see
+  Locked and unlocked). The lists and fields look switched off; their values
+  stay readable.
 - A per-run role has a fallback: "none" or the other harness, then its model
   and effort, which are off while it is "none". The lead has none.
 - The model, and the fallback's model, are each a list: the empty choice
@@ -1491,6 +1491,38 @@ endpoint takes a seat, never a tmux session name; the session comes from the
 factory's own records. These endpoints read what the dispatcher last fetched
 and never contact a remote.
 
+#### Locked and unlocked
+
+A browser without a valid page key is locked: it can read, not change.
+
+- The lock notice says that nothing can be changed until the browser is
+  unlocked. Its "Unlock" button sends the unlock request (see Actions), which
+  opens the page at the same place, unlocked, in the default browser of the
+  computer the hub runs on. For another browser it gives `factory open --print`
+  to copy, whose file is to be opened there. When no browser could be opened,
+  the page says so and names `factory open`.
+- The notice is on Needs you when something waits, on New ticket, Add a
+  repository, Machines, and the agent settings, on a ticket page with a
+  question or a proposal, on every ticket's Files, and wherever an action was
+  just refused as locked.
+- When a browser gets the key, its other open pages at the same address unlock
+  by themselves, in place and with what was typed; when it loses the key, they
+  lock. Text selected on a page holds back other news, not this. Browsers keep
+  the key per address, so a page opened as `localhost` stays locked when
+  `127.0.0.1` is unlocked.
+- A question or proposal card has the same field and buttons locked and
+  unlocked; locked, they are switched off. A question without a ticket shows a
+  command instead, since no button answers it. Other controls are hidden while
+  locked.
+- "Go with the recommendation" sends the recommendation as it is. "Edit the
+  recommendation" puts it in the answer field and sends nothing; with several
+  questions, each question stands above its recommendation. It asks before it
+  replaces other text. Both are offered only when every question has a
+  recommendation.
+- "Send my answer" sends the field as it was written, blank space at the ends
+  included; recording an answer drops that space. A redraw keeps the field's
+  text, selection, scroll position, and height. Loading the page anew does not.
+
 #### Actions
 
 `POST /api/do/<action>` with a JSON body does what a person's command does,
@@ -1510,13 +1542,17 @@ through the same function, as the operator:
 | `machine` | `name, to: add\|remove\|check, destination?` | `factory machine add\|remove`; `check` asks for a round; an empty `name` is this computer |
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in
-  `state/page.key`, readable by its owner only. `factory open` passes it to the
+  `state/page.key`, readable by its owner only. The one exception is the
+  unlock request, below. `factory open` passes the key to the
   browser through a private file and the address fragment, never a command
-  line or a request; the page keeps it and removes it from the address. It
+  line or a request; the page keeps it and removes it from the address and from
+  what Back and Forward reach. A browser's own list of visited pages can still
+  hold the address with the key; no page can remove it there. An action
   must also be sent as JSON and, when `Origin` is present, from the hub's own
   page. This keeps out other web sites and other accounts. It does not keep
   out an agent that runs as the same user and reads the file (Known limits).
-- A hub that listens beyond this machine refuses every action.
+- A hub that listens beyond this machine refuses every action, and the unlock
+  request too.
 - Bodies are at most 256 KB. The hub drops `FACTORY_SEAT`, `FACTORY_RUN`,
   `FACTORY_RUN_SESSION`, and `FACTORY_INSTANCE` from its own environment, so
   an action is never taken for an agent's.
@@ -1526,6 +1562,28 @@ through the same function, as the operator:
 - `pause` starts nothing new; agents finish what they are on. It is held on
   the instance (`paused`) and ends with `resume` or the next `up`.
 - An action wakes the dispatcher instead of waiting for the next poll.
+
+`POST /api/do/unlock` with `{"place": "#/needs"}` does what `factory open`
+does, for a person at the page: it writes the private file and starts the
+system's opener (`open`, `xdg-open`) on it.
+
+- It needs no key and has every other guard of an action. It gives the asker
+  nothing: the answer is `{"opened": "now"}`, `{"opened": "before"}`, or, with
+  status 500, an error that names `factory open`. The key and the private
+  file's path are in no answer, log, or event, and the key is not in the
+  opener's arguments. What the opener prints is dropped.
+- `place` is where the opened page goes. It counts only when it is `#/`, the
+  name of a page, and further parts of letters, digits, and `._-%@/`, at most
+  512 characters. Anything else, or none, opens Home and is not written to the
+  private file: the place stands in a script beside the key.
+- The opened address is the IP address and port the hub's socket has, never a
+  name and never one from the request: `localhost` can be two addresses, and
+  another account could listen at the other one and would receive the key.
+- For 30 seconds after an opening that worked, further requests open nothing
+  and get `before`. A failed one can be tried again at once; requests that were
+  waiting for it share its failure.
+- An opener that has not ended after 4 seconds counts as opened and is left
+  running: `xdg-open` can stay until the browser closes.
 
 Adding a project: addresses are `https://` (no user or password), `ssh://`,
 `git@host:path`, or GitHub's `owner/name`; anything else is a folder that is
@@ -1606,6 +1664,7 @@ HTTP call and works from the records on disk, with or without a running hub.
   already is that person. The action's own checks and the 256 KB limit do. A
   relative folder in `inspect` or `add-project` is read from the current
   directory.
+- `--do` does not offer `unlock` (`not found`): `factory open` is that command.
 - `--do` is refused when `FACTORY_SEAT` or `FACTORY_RUN` (or `--run`) is set:
   actions are for a person. Reads are allowed to agents. Like the page key,
   this does not stop an agent that clears its own environment.
@@ -1903,8 +1962,10 @@ with `check` has no round to start: a running hub covers it in its next one.
 - `machines::tests` (`tests/support/machines.rs`) and `tests/machines.rs` —
   the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
   commands, what a timed-out check of this computer stops, and the real probe under a fake home; a served hub's rounds,
-  `/api/machines`, and the `machine` action; `ssh` and this computer's login
-  shell are always stand-ins;
+  `/api/machines`, and the `machine` action; the unlock request over a
+  connection, where its key is found afterwards, and the address it opens for
+  `localhost` and for port 0; `ssh`, this computer's
+  login shell, and what opens a browser are always stand-ins;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
 - `skills::tests` — frontmatter, index consistency, no old brand;
 - `specs::tests` — starter team validity, eight seats, edge errors, family
@@ -1931,6 +1992,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   the last judge of built work kept, repair one judge at a time;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
 - `supervise::tests` — session names, dry-run up, startup packet, ps projection;
+- `actions::tests` — the guards of an action and of the unlock request, its
+  places, address, 30 seconds, and openers that fail or stay, with a stand-in
+  opener;
 - `hub::tests` — endpoints, security headers, token checks, artifact path
   restrictions, queue API;
 - `tests/cli_flow.rs` — first-run skill install for both agent targets, conflict
