@@ -23,3 +23,4 @@ date	phase	decision	why	authority
 2026-12-27	build	Runs without a ticket are not added to the agent list	The list shows tickets today; the agent's own page shows the run	factory default
 2026-12-27	build	Give the trial start of a new version's hub two minutes instead of 20 seconds, though the code is not part of this ticket	The factory gate was red on it; a busy machine refused a good version	factory route; reversible
 2026-12-27	build	Fix how the hub reads and closes a connection, though the code is not part of this ticket	The factory gate was red with a reset connection; this defect gives the same error and loses answers in normal use	factory route; reversible
+2026-12-27	verify	Apply the six-start cap to fallback-enabled non-ticket work	The work definition explicitly includes non-ticket items and AC4 gives the cap for the item	spec AC4

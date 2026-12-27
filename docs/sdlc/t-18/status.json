@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "Six failed starts leave non-ticket fallback work queued. The agents list also omits its active run.",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,24 @@
     "id": "q-0179-r1",
     "agent": "codex",
     "started_at": "2026-12-27T10:01:47Z",
-    "heartbeat_at": "2026-12-27T10:01:47Z"
+    "heartbeat_at": "2026-12-27T10:08:13Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Six failed starts leave non-ticket fallback work queued",
+      "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "minor",
+      "title": "Agents list omits non-ticket fallback run",
+      "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
