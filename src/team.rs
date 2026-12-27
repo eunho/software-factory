@@ -13,7 +13,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const HARNESSES: &[&str] = &["claude-code", "codex"];
@@ -154,7 +154,7 @@ fn resolved(
     state: &InstanceState,
 ) -> Result<LoadedFactory> {
     let mut factory = specs::load_factory_spec(Some(&state.spec_ref), paths)?;
-    factory.read_agents_from(std::path::Path::new(&state.cwd))?;
+    factory.read_agents_from(Path::new(&state.cwd))?;
     settings.overlay(&state.name, &mut factory);
     // The usual mistake, in words for the page; the spec rule stays the guard.
     let harness = |role: &str| {
@@ -214,6 +214,7 @@ pub(crate) fn refresh(
                 yolo: run.yolo,
                 ..agent::run_template(&wanted)?
             };
+            supervise::unname_harness(&Path::new(&state.cwd).join(&seat.startup_path));
         } else {
             let changed = seat.runtime != wanted.runtime || seat.model != wanted.member.model;
             let plan = agent::build_launch_plan_with_env(
@@ -238,6 +239,7 @@ pub(crate) fn refresh(
         }
         seat.runtime = wanted.runtime.clone();
         seat.model = wanted.member.model.clone();
+        seat.effort = wanted.member.effort.clone();
     }
     Ok(waiting)
 }

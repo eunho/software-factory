@@ -8,7 +8,7 @@
 //! agent writes into `status.json`.
 
 use crate::queue::QueueItem;
-use crate::state::FactoryPaths;
+use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
 use crate::util::{is_safe_name, now_iso, read_json, write_json};
 use anyhow::{bail, Result};
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Run {
     pub id: String,
     pub item: String,
@@ -27,10 +27,16 @@ pub struct Run {
     pub phase: Option<String>,
     /// The claimant (canonical seat address).
     pub seat: String,
-    /// The seat's runtime when the run started: the model family that did
-    /// the work, whatever the seat is configured with later.
+    /// The harness when the run started: the model family that did the work,
+    /// whatever the seat is configured with later. A session the dispatcher
+    /// starts is started with exactly this harness, model, and effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// `None`: left to the harness, or not known (work claimed by hand).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,7 +147,61 @@ pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
     runs
 }
 
-/// Record the start of the run a claim just created (`item.run`).
+/// Whether the run of `item` is a retry: a takeover, or a phase that already
+/// ran since the latest answer. It may use a stronger model.
+pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> bool {
+    if item.retries > 0 {
+        return true;
+    }
+    let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
+        return false;
+    };
+    let answers =
+        tickets::load_ticket(paths, instance, ticket).map_or(0, |ticket| ticket.answers_recorded);
+    let earlier = list(paths, instance)
+        .iter()
+        .filter(|run| item.run.as_ref() != Some(&run.id))
+        .filter(|run| is_attempt(run, ticket, phase, answers))
+        .count();
+    let own = usize::from(item.answers_delivered.unwrap_or(0) >= answers);
+    earlier + own > 1
+}
+
+/// Harness, model, and effort of the run that `item` starts on `seat`. A
+/// claim by hand on a per-run seat started no session of the factory's, so
+/// only the harness is known.
+fn started_with(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    seat: &SeatState,
+    per_run: bool,
+) -> [Option<String>; 3] {
+    let (runtime, model, effort) = match (&seat.run_template, per_run) {
+        (Some(template), true) => {
+            let retry = is_retry(paths, instance, item);
+            let or_main = |retried: &Option<String>, main: &Option<String>| {
+                retried.clone().filter(|_| retry).or_else(|| main.clone())
+            };
+            (
+                &template.runtime,
+                or_main(&template.retry_model, &template.model),
+                or_main(&template.retry_effort, &template.effort),
+            )
+        }
+        (Some(_), false) => (&seat.runtime, None, None),
+        (None, _) => (&seat.runtime, seat.model.clone(), seat.effort.clone()),
+    };
+    [Some(runtime.clone()), model, effort].map(|value| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    })
+}
+
+/// Record the start of the run a claim just created (`item.run`). Called under
+/// the queue lock, as is every change of the seat's settings: what is recorded
+/// here is what the session is started with.
 pub fn begin(
     paths: &FactoryPaths,
     instance: &str,
@@ -173,10 +233,12 @@ pub fn begin(
     let per_run = session.is_some();
     let now = now_iso();
     let seat = item.claimed_by.clone().unwrap_or_default();
-    let runtime = crate::state::load_instance(paths, instance)
+    let known = crate::state::load_instance(paths, instance)
         .ok()
-        .and_then(|state| state.seats.into_iter().find(|known| known.address == seat))
-        .map(|known| known.runtime);
+        .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
+    let [runtime, model, effort] = known
+        .map(|known| started_with(paths, instance, item, &known, per_run))
+        .unwrap_or_default();
     let run = Run {
         id,
         item: item.id.clone(),
@@ -184,6 +246,8 @@ pub fn begin(
         phase: item.phase.clone(),
         seat,
         runtime,
+        model,
+        effort,
         session,
         per_run,
         started_at: now.clone(),
@@ -275,13 +339,15 @@ pub fn attempts(
 ) -> u32 {
     list(paths, instance)
         .iter()
-        .filter(|run| {
-            run.ticket.as_deref() == Some(ticket)
-                && run.phase.as_deref() == Some(phase)
-                && run.answers_seen >= answers_recorded
-                && run.outcome.as_deref() != Some("launch-failed")
-        })
+        .filter(|run| is_attempt(run, ticket, phase, answers_recorded))
         .count() as u32
+}
+
+fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
+    run.ticket.as_deref() == Some(ticket)
+        && run.phase.as_deref() == Some(phase)
+        && run.answers_seen >= answers_recorded
+        && run.outcome.as_deref() != Some("launch-failed")
 }
 
 /// The session of an ended run of the ticket that is still there. Its agent
@@ -393,4 +459,163 @@ pub fn heartbeat_held(
         }
     }
     Ok(renewed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::RunTemplate;
+    use crate::queue::{self, NewQueueItem, QueueStatus};
+    use crate::state::{load_instance, save_instance, InstanceState};
+    use serde_json::json;
+
+    /// An instance `demo` with a per-run build seat and a review seat that has
+    /// its own session.
+    fn fixture(tag: &str) -> FactoryPaths {
+        let home = std::env::temp_dir().join(format!(
+            "sdlc-factory-runs-{tag}-{}-{}",
+            std::process::id(),
+            now_iso().replace(':', "-")
+        ));
+        let paths = FactoryPaths::with_home(&home);
+        fs::create_dir_all(paths.instance_dir("demo")).unwrap();
+        let seat = |pod: &str, role: &str, runtime: &str| {
+            json!({
+                "address": format!("{pod}-{role}@demo"), "pod": pod, "member": role,
+                "role": role, "runtime": runtime, "model": "seat-model", "effort": "low",
+                "cwd": ".", "session": format!("factory-demo-{role}"),
+                "startup_path": "startup.md", "status": "running",
+            })
+        };
+        let mut build = seat("delivery", "build", "claude-code");
+        build["run_template"] = json!({
+            "runtime": "claude-code", "yolo": true, "model": "small", "effort": "medium",
+            "retry_model": "large", "retry_effort": "high", "capacity": 1,
+        });
+        let state: InstanceState = serde_json::from_value(json!({
+            "name": "demo", "spec_name": "sdlc-factory", "cwd": home, "host": "test-host",
+            "created_at": now_iso(), "updated_at": now_iso(), "status": "running",
+            "seats": [build, seat("assurance", "review", "codex")],
+        }))
+        .unwrap();
+        save_instance(&paths, &state).unwrap();
+        paths
+    }
+
+    fn template(paths: &FactoryPaths, change: impl FnOnce(&mut RunTemplate)) {
+        let mut state = load_instance(paths, "demo").unwrap();
+        change(state.seats[0].run_template.as_mut().unwrap());
+        save_instance(paths, &state).unwrap();
+    }
+
+    fn item(paths: &FactoryPaths, seat: &str, phase: &str) -> QueueItem {
+        queue::create_item(
+            paths,
+            "demo",
+            NewQueueItem {
+                destination: seat.to_string(),
+                summary: "work".to_string(),
+                ticket: Some("t-1".to_string()),
+                phase: Some(phase.to_string()),
+                ..NewQueueItem::default()
+            },
+        )
+        .unwrap()
+    }
+
+    fn reserve(paths: &FactoryPaths, id: &str) -> Run {
+        queue::reserve_for_run(paths, "demo", id, "delivery-build@demo", 1)
+            .unwrap()
+            .unwrap()
+            .1
+    }
+
+    /// Harness, model, and effort of a run.
+    fn setup(run: &Run) -> [Option<&str>; 3] {
+        [&run.runtime, &run.model, &run.effort].map(Option::as_deref)
+    }
+
+    #[test]
+    fn a_run_records_what_its_session_is_started_with() {
+        let paths = fixture("setup");
+        let build = item(&paths, "delivery-build", "build");
+        // The record as it is when the item is reserved counts, not a copy
+        // the dispatcher read before.
+        template(&paths, |template| template.model = Some("new".to_string()));
+        let first = reserve(&paths, &build.id);
+        assert_eq!(
+            setup(&first),
+            [Some("claude-code"), Some("new"), Some("medium")]
+        );
+        assert_eq!(
+            setup(&load(&paths, "demo", &first.id).unwrap()),
+            setup(&first)
+        );
+        // Another try uses the retry values.
+        queue::take_back(&paths, "demo", &build.id, &first.id, "gone", 9, None).unwrap();
+        let second = reserve(&paths, &build.id);
+        assert_eq!(
+            setup(&second),
+            [Some("claude-code"), Some("large"), Some("high")]
+        );
+        queue::take_back(&paths, "demo", &build.id, &second.id, "gone", 9, None).unwrap();
+        // What is left to the harness is not recorded.
+        template(&paths, |template| {
+            template.retry_model = None;
+            template.model = Some(" ".to_string());
+        });
+        assert_eq!(
+            setup(&reserve(&paths, &build.id)),
+            [Some("claude-code"), None, Some("high")]
+        );
+    }
+
+    #[test]
+    fn rework_is_a_retry_and_a_failed_start_is_none() {
+        let paths = fixture("retry");
+        let first = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &first.id);
+        queue::release_launch(&paths, "demo", &first.id, &run.id).unwrap();
+        let run = reserve(&paths, &first.id);
+        assert_eq!(run.model.as_deref(), Some("small"));
+        queue::complete_item(&paths, "demo", &first.id, None, Some("delivery-build")).unwrap();
+        let rework = item(&paths, "delivery-build", "build");
+        assert_eq!(reserve(&paths, &rework.id).model.as_deref(), Some("large"));
+    }
+
+    #[test]
+    fn a_claim_by_hand_records_what_is_known() {
+        let paths = fixture("by-hand");
+        let claim = |seat: &str, phase: &str| {
+            let item = item(&paths, seat, phase);
+            let claimed = queue::claim_item(&paths, "demo", &item.id, Some(seat)).unwrap();
+            assert_eq!(claimed.status, QueueStatus::Claimed);
+            load(&paths, "demo", &claimed.run.unwrap()).unwrap()
+        };
+        assert_eq!(
+            setup(&claim("assurance-review", "review")),
+            [Some("codex"), Some("seat-model"), Some("low")]
+        );
+        assert_eq!(
+            setup(&claim("delivery-build", "build")),
+            [Some("claude-code"), None, None]
+        );
+    }
+
+    #[test]
+    fn records_from_before_still_load() {
+        let run: Run = serde_json::from_value(json!({
+            "id": "q-0001-r1", "item": "q-0001", "seat": "delivery-build@demo",
+            "runtime": "codex", "started_at": now_iso(), "heartbeat_at": now_iso(),
+        }))
+        .unwrap();
+        assert_eq!(setup(&run), [Some("codex"), None, None]);
+        let seat: SeatState = serde_json::from_value(json!({
+            "address": "a-b@demo", "pod": "a", "member": "b", "role": "b", "cwd": ".",
+            "runtime": "codex", "session": "s", "startup_path": "s.md", "status": "running",
+            "run_template": {"runtime": "codex", "yolo": true, "capacity": 1},
+        }))
+        .unwrap();
+        assert!(seat.effort.is_none());
+    }
 }

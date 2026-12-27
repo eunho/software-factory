@@ -455,6 +455,26 @@ fn guidance_relative(_instance: &str, local_address: &str, filename: &str) -> St
     format!(".factory/guidance/{local_address}/{filename}")
 }
 
+const RUNTIME_LINE: &str = "- Runtime: ";
+const MODEL_LINE: &str = "- Model: ";
+
+/// Take the harness and model out of a startup file an earlier version wrote
+/// for a per-run seat: a run may use others. A file that cannot be changed is
+/// left as it is; the next `up` writes it anew.
+pub(crate) fn unname_harness(startup: &Path) {
+    let Ok(text) = std::fs::read_to_string(startup) else {
+        return;
+    };
+    let (head, rest) = text.split_at(text.find("\n## Skills").unwrap_or(0));
+    let kept: String = head
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with(RUNTIME_LINE) && !line.starts_with(MODEL_LINE))
+        .collect();
+    if kept.len() != head.len() {
+        let _ = write_text(startup, &format!("{kept}{rest}"));
+    }
+}
+
 fn startup_packet(
     seat: &ResolvedSeat,
     instance: &str,
@@ -475,9 +495,12 @@ fn startup_packet(
     for path in guidance_paths {
         out.push_str(&format!("- Guidance: `{path}`\n"));
     }
-    out.push_str(&format!("- Runtime: {}\n", seat.runtime));
-    if let Some(model) = &seat.member.model {
-        out.push_str(&format!("- Model: {model}\n"));
+    // What a per-run session runs on is decided run by run.
+    if !seat.member.per_run() {
+        out.push_str(&format!("{RUNTIME_LINE}{}\n", seat.runtime));
+        if let Some(model) = &seat.member.model {
+            out.push_str(&format!("{MODEL_LINE}{model}\n"));
+        }
     }
     out.push_str(&format!(
         "- Launch policy: {} (permission bypass is the default)\n",
@@ -772,6 +795,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             role: seat.member.id.clone(),
             runtime: seat.runtime.clone(),
             model: seat.member.model.clone(),
+            effort: seat.member.effort.clone(),
             policy: Some(plan.policy.clone()),
             cwd: seat.member.cwd.clone(),
             session: session.clone(),
@@ -1671,6 +1695,31 @@ mod tests {
     }
 
     #[test]
+    fn the_startup_file_of_a_per_run_seat_names_no_harness() {
+        let paths = FactoryPaths::with_home(temp_home("startup-file"));
+        let factory = crate::specs::load_factory_spec(None, &paths).unwrap();
+        let mut seats = resolve_all_seats(&factory, &paths).unwrap();
+        for seat in &mut seats {
+            seat.member.model = Some("model-x".to_string());
+            let text = startup_packet(seat, "demo", Path::new("/repo"), "CULTURE.md", &[]);
+            let named = text.contains(RUNTIME_LINE) || text.contains("model-x");
+            assert_eq!(named, !seat.member.per_run(), "{text}");
+            assert!(text.contains("- Launch policy: "), "{text}");
+        }
+
+        // One written by an earlier version loses the two lines, and nothing
+        // that the role's own guidance says.
+        let file = paths.home.join("startup.md");
+        let old = "# Seat\n\n- Repository: /repo\n- Runtime: codex\n- Model: x\n- Launch policy: default\n\n## Skills\n\n- Model: a word\n";
+        fs::write(&file, old).unwrap();
+        unname_harness(&file);
+        let kept = "# Seat\n\n- Repository: /repo\n- Launch policy: default\n\n## Skills\n\n- Model: a word\n";
+        assert_eq!(fs::read_to_string(&file).unwrap(), kept);
+        unname_harness(&paths.home.join("missing.md"));
+        assert!(!paths.home.join("missing.md").exists());
+    }
+
+    #[test]
     fn ps_reports_recorded_state_when_tmux_is_absent() {
         let home = temp_home("ps");
         let paths = FactoryPaths::with_home(&home);
@@ -1694,6 +1743,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "factory-demo-delivery-build".to_string(),

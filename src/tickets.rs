@@ -1094,6 +1094,7 @@ mod tests {
                 role: "triage".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: format!("factory-{name}-intake-triage"),

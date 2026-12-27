@@ -361,54 +361,32 @@ fn launch(
     let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {
         return Ok(None);
     };
-    let Some((claimed, session)) =
+    let Some((claimed, run)) =
         queue::reserve_for_run(paths, instance, &item.id, &seat.address, template.capacity)?
     else {
         return Ok(None);
     };
-    let run = claimed.run.clone().unwrap_or_default();
+    let session = run.session.clone().unwrap_or_default();
     // The session name is unique to this run; one left over from a crash
     // of this same run is stale.
     if supervise::tmux_has_session(&session) {
         let _ = supervise::kill_session(&session);
     }
-    // A retry is a takeover, or a phase that already ran since the latest
-    // answer: it may use a stronger model.
-    let retry = claimed.retries > 0
-        || match (claimed.ticket.as_deref(), claimed.phase.as_deref()) {
-            (Some(ticket), Some(phase)) => {
-                let answers = crate::tickets::load_ticket(paths, instance, ticket)
-                    .map(|ticket| ticket.answers_recorded)
-                    .unwrap_or(0);
-                runs::attempts(paths, instance, ticket, phase, answers) > 1
-            }
-            _ => false,
-        };
     // An item without a packet file carries its task in the item itself.
     let packet = claimed
         .body_file
         .clone()
         .unwrap_or_else(|| format!("printed by `factory queue show {}`", claimed.id));
-    let started = agent::run_command(
-        template,
-        &seat.address,
-        instance,
-        &run,
-        &session,
-        &claimed.id,
-        &packet,
-        &seat.startup_path,
-        retry,
-    )
-    .and_then(|command| supervise::isolated_command(paths, &command))
-    .and_then(|command| {
-        let cwd = Path::new(&state.cwd).join(&seat.cwd);
-        supervise::tmux_new_session(&session, &cwd, &command)
-    });
+    let started = agent::run_command(&run, template.yolo, instance, &packet, &seat.startup_path)
+        .and_then(|command| supervise::isolated_command(paths, &command))
+        .and_then(|command| {
+            let cwd = Path::new(&state.cwd).join(&seat.cwd);
+            supervise::tmux_new_session(&session, &cwd, &command)
+        });
     if let Err(error) = started {
         // Give the item back without counting an attempt; the next tick
         // tries again after a backoff.
-        let _ = queue::release_launch(paths, instance, &claimed.id, &run);
+        let _ = queue::release_launch(paths, instance, &claimed.id, &run.id);
         return Err(error);
     }
     let _ = crate::state::emit_event(
@@ -419,14 +397,23 @@ fn launch(
             seat: Some(&seat.address),
             ticket: claimed.ticket.as_deref(),
             queue_item: Some(&claimed.id),
-            detail: Some(if retry { "retry" } else { "first" }),
-            message: &format!("{} run {run} started in {session}", claimed.id),
+            detail: Some(if runs::is_retry(paths, instance, &claimed) {
+                "retry"
+            } else {
+                "first"
+            }),
+            message: &format!(
+                "{} run {} started in {session} on {}",
+                claimed.id,
+                run.id,
+                run.runtime.as_deref().unwrap_or("an unknown harness")
+            ),
         },
     );
     let watcher = supervise::clear_startup_dialogs_async(
         paths.clone(),
         instance.to_string(),
-        run.clone(),
+        run.id.clone(),
         session.clone(),
     );
     Ok(Some((session, watcher)))

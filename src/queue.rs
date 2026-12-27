@@ -769,7 +769,8 @@ pub(crate) fn lock_queue(paths: &state::FactoryPaths, instance: &str) -> Result<
 /// Reserve a queued item for one new per-run session, atomically: only if
 /// it is still `queued` for `seat`, the seat holds fewer than `capacity`
 /// claims, and the instance admits work. The run and its session name are
-/// written under the queue lock. `None`: another dispatcher got it first or
+/// written under the queue lock; the session is started from that record.
+/// `None`: another dispatcher got it first or
 /// there is no room; the caller must not start anything.
 pub fn reserve_for_run(
     paths: &state::FactoryPaths,
@@ -777,7 +778,7 @@ pub fn reserve_for_run(
     id: &str,
     seat: &str,
     capacity: u32,
-) -> Result<Option<(QueueItem, String)>> {
+) -> Result<Option<(QueueItem, crate::runs::Run)>> {
     let lock = acquire_lock(paths, instance)?;
     let instance_state = load_instance(paths, instance)?;
     if matches!(instance_state.status.as_str(), "stopping" | "stopped") || instance_state.paused {
@@ -822,7 +823,7 @@ pub fn reserve_for_run(
         note: Some(format!("reserved for run {run}")),
     });
     let result = item.clone();
-    crate::runs::begin(paths, instance, &result, Some(session.clone()))?;
+    let started = crate::runs::begin(paths, instance, &result, Some(session))?;
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
     emit_event(
@@ -837,7 +838,7 @@ pub fn reserve_for_run(
             message: &format!("{} reserved for run {run}", result.id),
         },
     )?;
-    Ok(Some((result, session)))
+    Ok(Some((result, started)))
 }
 
 /// Give back an item whose per-run session could not start. Only while
@@ -1671,6 +1672,7 @@ mod tests {
             role: role.to_string(),
             runtime: "claude-code".to_string(),
             model: None,
+            effort: None,
             policy: None,
             cwd: ".".to_string(),
             session: format!("factory-{instance}-{pod}-{member}"),
@@ -1852,7 +1854,7 @@ mod tests {
     fn two_dispatchers_reserving_the_same_item_start_one_run() {
         let (paths, instance, _) = fixture("reserve-race");
         let item = build_item(&paths, &instance, "one item");
-        let winners: Vec<Option<(QueueItem, String)>> = std::thread::scope(|scope| {
+        let winners: Vec<Option<(QueueItem, crate::runs::Run)>> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..4)
                 .map(|_| {
                     scope.spawn(|| {
@@ -1865,7 +1867,8 @@ mod tests {
         });
         let won: Vec<_> = winners.into_iter().flatten().collect();
         assert_eq!(won.len(), 1, "exactly one reservation wins");
-        let (claimed, session) = &won[0];
+        let (claimed, run) = &won[0];
+        let session = run.session.as_deref().unwrap();
         assert_eq!(claimed.run.as_deref(), Some("q-0001-r1"));
         assert!(
             session.ends_with("q-0001-r1"),
@@ -1902,7 +1905,7 @@ mod tests {
     fn a_failed_launch_requeues_without_an_attempt_and_the_retry_gets_a_new_session() {
         let (paths, instance, _) = fixture("release");
         let item = build_item(&paths, &instance, "launch");
-        let (claimed, first_session) =
+        let (claimed, first) =
             reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
                 .unwrap()
                 .unwrap();
@@ -1913,11 +1916,11 @@ mod tests {
         let items = load_all_items(&paths, &instance).unwrap();
         assert_eq!(items[0].status, QueueStatus::Queued);
         assert_eq!(items[0].retries, 0);
-        let (retry, second_session) =
+        let (retry, second) =
             reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
                 .unwrap()
                 .unwrap();
-        assert_ne!(first_session, second_session);
+        assert_ne!(first.session, second.session);
         assert_ne!(retry.run.as_deref(), Some(run.as_str()));
         let ended = crate::runs::load(&paths, &instance, &run).unwrap();
         assert_eq!(ended.outcome.as_deref(), Some("launch-failed"));

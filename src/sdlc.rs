@@ -3506,6 +3506,7 @@ mod tests {
                     "claude-code".to_string()
                 },
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: format!("factory-{name}-{pod}-{member}"),
