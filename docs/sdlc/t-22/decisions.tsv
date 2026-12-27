@@ -9,3 +9,10 @@ date	phase	decision	why	authority
 2026-12-27	define	factory merge has ship-check's caller rule, and a person at a terminal gets no exception	One rule for who may approve, and the approval stays on record	T-21 spec, A4, A12, A14
 2026-12-27	define	A merge command that runs past 60 seconds is ended, and the base decides whether it merged	No step waits without end, and nothing is merged twice	T-21 spec, A14, A18
 2026-12-27	define	The approver's name stays in the factory's records and on the page	The repository may be public	factory-sdlc-contract
+2026-12-27	plan	The question about a merge is decided in the evidence checks, from the clearance and the recorded cases	Advance, route, and claims then agree, and no second state machine is needed	AGENTS.md
+2026-12-27	plan	An approval is also recorded as an answer, without the person's name	It closes the question, resets the tries, and wakes ship as answers do today; ship copies answers to the branch	A10, A13, spec decisions
+2026-12-27	plan	The merge step holds the project's merge lock and the ticket lock while the command runs	No choice, answer, or question can come between the check and the merge	A15, A17
+2026-12-27	plan	A policy file without gates.merge says auto	The documented default; a missing or unreadable file asks	docs/DESIGN.md, A3
+2026-12-27	plan	Once per commit means one open question; after a text answer the same commit is asked about again	A text answer is no approval, and the ticket must not wait without a question	A9, A10
+2026-12-27	plan	The mark for a merge outside the factory is for merges without an approval; an approved one names the approval	The mark says that no approval is on record	A19, A21
+2026-12-27	plan	Unknown programs are also looked for in package scripts, shell scripts, and make and just recipes	A check behind a script steers the result as much; check_files settles it	A7
