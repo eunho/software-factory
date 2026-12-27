@@ -1,7 +1,27 @@
 # Build: T-17
 
-All six slices of `plan.md` are built, in its order. No new dependency. No
-finding was open.
+All six slices of `plan.md` are built, in its order. No new dependency. The
+second run fixed finding `v1`; none is open.
+
+## Findings fixed
+
+### v1 — Ticket Files view has no Unlock button
+
+- Reproduced with `verify-real.mjs` on the head that failed.
+- Cause: the ticket page drew the lock notice only in its Overview, and only for
+  a ticket with a question or a proposal. The Files view drew none. `page.mjs`
+  did not show it: without a button it clicked "Unlock" on New ticket instead.
+- Fix, `fix: a ticket's Files offer Unlock too`: the Files view draws the notice
+  above the files while the browser is locked, for every ticket, since AC1 names
+  a file without a condition. `docs/DESIGN.md` says so.
+- `page.mjs`: the detour is gone. Its real hubs now have a project with a
+  question, a proposal, and a file, and each click is on the page itself. New
+  checks: the notice on Files with and without a chosen file, the click there for
+  a ticket with and without a question, and no notice when unlocked. Before the
+  fix 6 of 46 failed, all for the missing button; after it, none.
+- `node docs/sdlc/t-17/evidence/verify-real.mjs target/debug/factory`: all `ok`,
+  exit 0. On the run before the fix, the hub for `#/needs` once did not answer
+  within that script's 8 seconds; it did on the run after it.
 
 ## Slices
 
@@ -23,13 +43,14 @@ missing from the list of places.
 - `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`:
   pass.
 - `cargo test --locked`, run as its parts side by side (`--lib --bins`, each
-  file in `tests/`, `--doc`): 135 + 12 + 108 + 16 passed, 0 failed.
-- `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory`: 39 of 39
+  file in `tests/`, `--doc`), again after the fix of `v1`: 135 + 12 + 108 + 16
+  passed, 0 failed.
+- `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory`: 46 of 46
   `ok` (`evidence/build.log`). It is not part of the gate.
 
 ## Choices within the plan
 
-- `page.mjs` has one more check: news that arrives while the field's corner is
+- `page.mjs` has one more check for AC17: news that arrives while the field's corner is
   dragged does not end the drag. It fails without the change to `refresh()`. No
   check was relaxed.
 - Loading a recommendation puts the cursor at its start, so a long one is read
@@ -46,6 +67,5 @@ missing from the list of places.
   on the base. None opens anything.
 - A body over the limit is refused by the length it gives. A client that sends
   all of it may see the connection reset before it reads the 413, as today.
-- Not run: Firefox, Linux, the page open as `localhost`, a real opener, and the
-  cards of a real project on a real hub.
+- Not run: Firefox, Linux, and a real opener.
 - Never click "Unlock" on the operator's hub: it opens a window on their screen.
