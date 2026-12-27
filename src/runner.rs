@@ -11,6 +11,7 @@
 //! that cleanup never reaches it.
 
 use crate::agent;
+use crate::questions::{step, Why};
 use crate::queue::{self, QueueStatus};
 use crate::runs;
 use crate::state::{FactoryPaths, InstanceState};
@@ -71,7 +72,7 @@ pub fn cancel(paths: &FactoryPaths, instance: &str, reference: &str) -> anyhow::
         .filter(own)
         .filter(|item| item.status == QueueStatus::Blocked)
     {
-        queue::unblock(paths, instance, &item.id, "cancelled", false)?;
+        queue::unblock(paths, instance, &item.id, "cancelled", None)?;
     }
     queue::withdraw_stale_for_ticket(paths, instance, &ticket.id, None, None, "cancelled")?;
     queue::resolve_human_items_for_ticket(
@@ -297,6 +298,10 @@ pub(crate) fn hold_if_unstartable(
         paths,
         instance,
         ticket,
+        Why::NotStarted {
+            step: step(item.phase.as_deref().unwrap_or_default()),
+            starts: failures,
+        },
         &format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
     )
     .err()

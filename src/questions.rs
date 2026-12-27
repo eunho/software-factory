@@ -43,6 +43,23 @@ pub enum Why {
         step: String,
         tries: u32,
     },
+    /// The step's agent did not start, this many times in a row.
+    NotStarted {
+        step: String,
+        starts: u32,
+    },
+    /// Nothing is queued, and nothing new came for so long.
+    Stalled {
+        minutes: i64,
+    },
+    /// Blocked on something that is no ticket, or on what is already over.
+    CannotFollow,
+    WaitForEachOther,
+    /// Work taken back from agents that stopped responding.
+    TakenBack {
+        step: String,
+        times: u32,
+    },
     /// The step's changes reach outside its lane.
     OutsideLane {
         step: String,
@@ -68,6 +85,14 @@ pub enum Why {
     },
     /// The ticket itself is set to wait for a person.
     TicketWaits,
+    /// A seat filed the question.
+    Filed {
+        seat: String,
+    },
+    /// A seat handed its work over.
+    HandedOver {
+        seat: String,
+    },
     /// Anything else, a question from before this record included.
     #[default]
     #[serde(other)]
@@ -108,6 +133,18 @@ impl Why {
             known if known.is_empty() => "A step".to_string(),
             known => format!("The {known} step"),
         };
+        let times = |count: u32| match count {
+            1 => "once".to_string(),
+            count => format!("{count} times"),
+        };
+        let seat_name = |address: &str| {
+            let name = address.split('@').next().unwrap_or_default();
+            if is_safe_name(name) {
+                format!("The {name} seat")
+            } else {
+                "A seat".to_string()
+            }
+        };
         match self {
             Self::Asks { step } => format!("{} is blocked and waits for your answer.", the(step)),
             Self::Silent { step } => {
@@ -119,6 +156,31 @@ impl Why {
             Self::TriesUsedUp { step, tries } => {
                 format!("{} has used up its tries: it had {tries}.", the(step))
             }
+            Self::NotStarted { step, starts } => format!(
+                "{} cannot start: its agent failed to start {}.",
+                the(step),
+                match starts {
+                    1 => "once".to_string(),
+                    starts => format!("{starts} times in a row"),
+                }
+            ),
+            Self::Stalled { minutes } => format!(
+                "Nothing is queued for this ticket, and nothing new has come for {minutes} minutes."
+            ),
+            Self::CannotFollow => {
+                "The work is blocked and waits for something the factory cannot follow.".to_string()
+            }
+            Self::WaitForEachOther => {
+                "The work is blocked by tickets that wait for each other.".to_string()
+            }
+            Self::TakenBack { step: name, times: count } => format!(
+                "The agents on {} stopped responding, and the work was taken back {}.",
+                match step(name) {
+                    known if known.is_empty() => "this work".to_string(),
+                    known => format!("the {known} step"),
+                },
+                times(*count)
+            ),
             Self::OutsideLane { step } => {
                 format!("{} changed files that it may not change.", the(step))
             }
@@ -139,6 +201,10 @@ impl Why {
                 }
             ),
             Self::TicketWaits => "The ticket is set to wait for a person.".to_string(),
+            Self::Filed { seat } => format!("{} filed this question for you.", seat_name(seat)),
+            Self::HandedOver { seat } => {
+                format!("{} handed this work over to you.", seat_name(seat))
+            }
             Self::Other => format!(
                 "The factory needs your decision on this {}.",
                 if has_ticket { "ticket" } else { "work" }
@@ -153,6 +219,77 @@ pub struct Asked {
     pub why: Why,
     /// The router's exact reason. Kept only where the card shows it.
     pub finding: Option<String>,
+    /// What was written with it: the body, or the note of a handoff.
+    pub body: Option<String>,
+    /// The text of the body file, as it was then.
+    pub file: Option<String>,
+}
+
+/// The longest text a card shows, and the longest note the lead may leave.
+pub const MAX_TEXT: usize = 8000;
+
+/// Text as it was written, up to `MAX_TEXT` characters.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Text {
+    text: String,
+    /// It went on.
+    #[serde(default)]
+    cut: bool,
+}
+
+impl Text {
+    fn new(text: String) -> Option<Self> {
+        let kept = crate::util::truncate_chars(&text, MAX_TEXT);
+        (!text.trim().is_empty()).then_some(Self {
+            cut: kept.len() < text.len(),
+            text: kept,
+        })
+    }
+}
+
+/// What `factory queue create` asks a person: who files it, and the text.
+/// `None` when the item is not for a person. The file is read here, once, so
+/// nothing that is put in its place later is ever shown.
+pub fn filed(
+    paths: &FactoryPaths,
+    instance: &str,
+    destination: &str,
+    body: Option<&str>,
+    file: Option<&Path>,
+) -> Option<Asked> {
+    let state = state::load_instance(paths, instance).ok()?;
+    if !matches!(
+        state::resolve_destination(&state, destination),
+        Ok(state::ResolvedDestination::Human)
+    ) {
+        return None;
+    }
+    Some(Asked {
+        why: match queue::calling_seat(&state) {
+            Ok(Some(seat)) => Why::Filed { seat },
+            _ => Why::Other,
+        },
+        finding: None,
+        body: body.map(str::to_string),
+        file: file.and_then(read_start),
+    })
+}
+
+/// The start of a regular file, a little more than a card shows.
+fn read_start(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    // Asked first: opening a pipe would wait for a writer.
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        // No character is longer than four bytes.
+        .take(4 * (MAX_TEXT as u64 + 1))
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The file of one question.
@@ -166,6 +303,10 @@ struct Record {
     why: Why,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<Text>,
 }
 
 fn record_path(paths: &FactoryPaths, instance: &str, id: &str) -> Result<PathBuf> {
@@ -189,6 +330,8 @@ pub(crate) fn begin(paths: &FactoryPaths, instance: &str, id: &str, asked: Asked
             asked_at: now_iso(),
             why: asked.why,
             finding,
+            body: asked.body.and_then(Text::new),
+            file: asked.file.and_then(Text::new),
         },
     )
 }
@@ -209,7 +352,8 @@ fn load(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Record {
 
 /// What the card of one question shows. `status` is the ticket's pushed one.
 fn card(instance: &str, item: &QueueItem, record: &Record, status: Option<&Status>) -> Value {
-    let routed = item.source.as_deref() == Some(sdlc::ROUTER_SOURCE);
+    let routed = item.source.as_deref() == Some(sdlc::ROUTER_SOURCE)
+        && !matches!(record.why, Why::HandedOver { .. });
     let about = status.filter(|_| routed);
     // Only the question this very status caused is the step's own.
     let asking = status
@@ -230,6 +374,8 @@ fn card(instance: &str, item: &QueueItem, record: &Record, status: Option<&Statu
         "created_at": item.created_at,
         "reason": record.why.sentence(item.ticket.is_some()),
         "finding": record.finding,
+        "body": record.body,
+        "file": record.file,
         "status_summary": about.and_then(|status| status.summary.as_deref()),
         "findings": findings
             .iter()

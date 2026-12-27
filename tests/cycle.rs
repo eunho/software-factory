@@ -5938,7 +5938,6 @@ fn card_counts_the_findings_that_stop_ship() {
 fn card_says_when_a_result_cannot_be_followed() {
     let cycle = Cycle::new("card-unfollowed", json!({"commands": {"test": "true"}}));
     to_build(&cycle, "Unfollowed");
-    let build_says = "The build step pushed a result that the factory cannot follow.";
     // One of a step that never ran.
     cycle.seat_run("delivery-build@demo", |work| {
         write(work, "src/a.rs", "\n");
@@ -5949,6 +5948,13 @@ fn card_says_when_a_result_cannot_be_followed() {
         "The review step pushed a result that the factory cannot follow.",
         Some("no run of it on record"),
     );
+}
+
+#[test]
+fn card_says_what_in_a_result_cannot_be_followed() {
+    let cycle = Cycle::new("card-values", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Values");
+    cycle.push_ticket("start", |work| status(work, shipping()));
     let mut other = result("build", "pass", "verify");
     other["ticket"] = json!("t-7");
     let mut answers = result("build", "pass", "verify");
@@ -5960,8 +5966,19 @@ fn card_says_when_a_result_cannot_be_followed() {
         (answers, "acknowledges 9 answers"),
     ] {
         push_status(&cycle, value);
-        says(&asked(&cycle), build_says, Some(finding));
+        says(
+            &asked(&cycle),
+            "The build step pushed a result that the factory cannot follow.",
+            Some(finding),
+        );
     }
+}
+
+#[test]
+fn card_names_no_step_that_an_agent_made_up() {
+    let cycle = Cycle::new("card-made-up", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Made up");
+    cycle.push_ticket("start", |work| status(work, shipping()));
     // A name an agent made up is no step, and is nowhere in the reason.
     push_status(&cycle, result("moonshot", "running", ""));
     says(
@@ -6017,7 +6034,10 @@ fn card_of_used_up_tries_has_the_reason_and_the_findings() {
     assert_eq!(card["questions"], json!([]));
     assert_eq!(card["ticket"], "T-1");
     assert_eq!(card["instance"], "demo");
-    // The factory's own count of runs says it the same way.
+}
+
+#[test]
+fn card_counts_the_tries_the_factory_saw() {
     let cycle = Cycle::new(
         "card-count",
         json!({"commands": {"test": "true"}, "limits": {"max_attempts": 1}}),
@@ -6132,4 +6152,247 @@ fn card_of_a_ticket_set_to_wait_says_so() {
         "The ticket is set to wait for a person.",
         None,
     );
+}
+
+/// Change every open item in the factory's records, as time would.
+fn age_items(cycle: &Cycle, wanted: &str, at: &str) {
+    let file = cycle.home().join("instances/demo/queue.json");
+    let mut queue: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    for item in queue["items"].as_array_mut().unwrap() {
+        if item["status"] == wanted {
+            item["updated_at"] = json!(at);
+        }
+    }
+    fs::write(&file, queue.to_string()).unwrap();
+}
+
+fn minutes_ago(minutes: i64) -> String {
+    (chrono::Utc::now() - chrono::Duration::minutes(minutes))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+#[test]
+fn card_says_how_long_nothing_came() {
+    let cycle = Cycle::new("card-stalled", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Stalled");
+    // Its seat closes the item and pushes nothing.
+    let seat = "delivery-define@demo";
+    let (_, id, run) = cycle.claim(seat);
+    cycle.ok(Some(seat), &["queue", "complete", &id, "--run", &run]);
+    age_items(&cycle, "done", &minutes_ago(47));
+    cycle.tick();
+    says(
+        &the_card(&cycle),
+        "Nothing is queued for this ticket, and nothing new has come for 47 minutes.",
+        None,
+    );
+}
+
+#[test]
+fn card_says_what_blocked_work_waits_for() {
+    let cycle = Cycle::new("card-blocked", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    let block = |seat: &str, id: &str, on: &str| {
+        let claimed = cycle.json(Some(seat), &["queue", "claim", id]);
+        let run = claimed["run"].as_str().unwrap();
+        cycle.ok(
+            Some(seat),
+            &["queue", "block", id, "--on", on, "--run", run],
+        );
+    };
+    for title in ["First", "Second", "Third"] {
+        cycle.ok(None, &["add", title, "--repo", &repo]);
+    }
+    block("intake-triage@demo", "q-0001", "legal approval");
+    block("intake-triage@demo", "q-0002", "T-3");
+    block("intake-triage@demo", "q-0003", "T-2");
+    // Work of no ticket goes to the person itself.
+    let build = "delivery-build@demo";
+    let create = ["queue", "create", "--destination", build, "--summary", "x"];
+    cycle.ok(None, &create);
+    block(build, "q-0004", "the weather");
+    age_items(&cycle, "blocked", "2026-01-01T00:00:00Z");
+    cycle.tick();
+    let mut found: Vec<(Value, Value)> = cards(&cycle)
+        .into_iter()
+        .map(|card| (card["ticket"].clone(), card["reason"].clone()))
+        .collect();
+    found.sort_by_key(|(ticket, _)| ticket.to_string());
+    let follow = "The work is blocked and waits for something the factory cannot follow.";
+    let circle = "The work is blocked by tickets that wait for each other.";
+    assert_eq!(
+        json!(found),
+        json!([
+            ["T-1", follow],
+            ["T-2", circle],
+            ["T-3", circle],
+            [null, follow]
+        ])
+    );
+}
+
+#[test]
+fn card_says_how_often_work_was_taken_back() {
+    let cycle = Cycle::new(
+        "card-silent",
+        json!({"commands": {"test": "true"}, "limits": {"max_attempts": 1}}),
+    );
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Silent", "--repo", &repo]);
+    let (_, _, run) = cycle.claim("intake-triage@demo");
+    let file = cycle.home().join(format!("instances/demo/runs/{run}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    record["started_at"] = json!("2026-01-01T00:00:00Z");
+    record["heartbeat_at"] = json!("2026-01-01T00:00:00Z");
+    fs::write(&file, record.to_string()).unwrap();
+    cycle.tick();
+    says(
+        &the_card(&cycle),
+        "The agents on the triage step stopped responding, and the work was taken back once.",
+        None,
+    );
+}
+
+#[test]
+fn card_says_when_an_agent_does_not_start() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("card-start", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("intake-triage@demo");
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Start", "--repo", &repo]);
+    // A runtime this host cannot start, which failed five times before.
+    let file = cycle.home().join("instances/demo/instance.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let text = text.replace(
+        "\"runtime\": \"claude-code\",\n        \"yolo\"",
+        "\"runtime\": \"no-such-runtime\",\n        \"yolo\"",
+    );
+    assert!(text.contains("no-such-runtime"));
+    fs::write(&file, text).unwrap();
+    for n in 1..=5 {
+        let old = "2026-01-01T00:00:00Z";
+        write(
+            &cycle.home(),
+            &format!("instances/demo/runs/q-0001-r10{n}.json"),
+            &json!({"id": format!("q-0001-r10{n}"), "item": "q-0001", "ticket": "t-1",
+                    "phase": "triage", "seat": "intake-triage@demo", "per_run": true,
+                    "started_at": old, "heartbeat_at": old, "ended_at": old,
+                    "outcome": "launch-failed"})
+            .to_string(),
+        );
+    }
+    cycle.tick();
+    says(
+        &the_card(&cycle),
+        "The triage step cannot start: its agent failed to start 6 times in a row.",
+        None,
+    );
+}
+
+#[test]
+fn card_of_a_filed_question_shows_what_was_filed() {
+    let cycle = Cycle::new("card-filed", json!({"commands": {"test": "true"}}));
+    let file = cycle.root.join("body.md");
+    let long = format!("{}end", "\u{1f600}".repeat(8000));
+    fs::write(&file, "one\n<img src=x>\n").unwrap();
+    let file_name = file.display().to_string();
+    let ask = |seat: Option<&str>, more: &[&str]| {
+        let mut args = vec![
+            "queue",
+            "create",
+            "--destination",
+            "human",
+            "--summary",
+            "May I?",
+        ];
+        args.extend_from_slice(more);
+        cycle.json(seat, &args)["id"].as_str().unwrap().to_string()
+    };
+    let show = |id: &str| {
+        cards(&cycle)
+            .into_iter()
+            .find(|card| card["id"] == id)
+            .unwrap()
+    };
+
+    let id = ask(
+        Some("delivery-build@demo"),
+        &["--body", "Because.", "--body-file", &file_name],
+    );
+    let card = show(&id);
+    says(
+        &card,
+        "The delivery-build seat filed this question for you.",
+        None,
+    );
+    assert_eq!(card["ticket"], Value::Null);
+    assert_eq!(
+        card["body"],
+        json!({"text": "May I?\n\nBecause.", "cut": false})
+    );
+    assert_eq!(
+        card["file"],
+        json!({"text": "one\n<img src=x>\n", "cut": false})
+    );
+    // Read once: neither another text nor another file is shown later.
+    fs::write(&file, "a secret").unwrap();
+    assert_eq!(show(&id), card);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(show(&id), card);
+
+    fs::write(&file, &long).unwrap();
+    let id = ask(None, &["--body", &long, "--body-file", &file_name]);
+    let card = show(&id);
+    says(&card, "The factory needs your decision on this work.", None);
+    for part in ["body", "file"] {
+        assert_eq!(card[part]["cut"], true, "{part}");
+        let shown = card[part]["text"].as_str().unwrap();
+        assert_eq!(shown.chars().count(), 8000, "{part}");
+        assert!(!shown.contains('\u{fffd}'), "{part}");
+    }
+    // A folder is no text, and nothing waits for one.
+    let folder = cycle.root.display().to_string();
+    let id = ask(None, &["--body-file", &folder]);
+    assert_eq!(show(&id)["file"], Value::Null);
+}
+
+#[test]
+fn card_of_a_handoff_names_the_seat_and_its_note() {
+    let cycle = Cycle::new("card-handoff", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Handoff");
+    let seat = "delivery-define@demo";
+    let (_, id, run) = cycle.claim(seat);
+    cycle.push_ticket("asks", |work| {
+        let mut value = result("define", "blocked", "human");
+        value["questions"] = json!([{"id": "q1", "question": "old?", "recommendation": "x"}]);
+        status(work, value);
+    });
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    cycle.ok(
+        Some(seat),
+        &[
+            "queue",
+            "handoff",
+            &id,
+            "--to",
+            "human",
+            "--note",
+            "Please look.",
+            "--run",
+            &run,
+        ],
+    );
+    let card = the_card(&cycle);
+    says(
+        &card,
+        "The delivery-define seat handed this work over to you.",
+        None,
+    );
+    assert_eq!(card["body"], json!({"text": "Please look.", "cut": false}));
+    // The status on the branch did not cause this question.
+    assert_eq!(card["questions"], json!([]));
+    assert_eq!(card["status_summary"], Value::Null);
 }

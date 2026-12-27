@@ -1582,6 +1582,7 @@ pub fn escalate_ticket(
     paths: &FactoryPaths,
     instance: &str,
     reference: &str,
+    why: Why,
     reason: &str,
 ) -> Result<AdvanceResult> {
     let _lock = tickets::lock_ticket(paths, instance, reference)?;
@@ -1592,6 +1593,7 @@ pub fn escalate_ticket(
         false,
         false,
         Some(Escalation {
+            why,
             reason,
             only_if_idle: false,
         }),
@@ -1606,6 +1608,7 @@ pub fn escalate_idle_ticket(
     instance: &str,
     reference: &str,
     seen_key: Option<&str>,
+    why: Why,
     reason: &str,
 ) -> Result<Option<AdvanceResult>> {
     let _lock = tickets::lock_ticket(paths, instance, reference)?;
@@ -1623,6 +1626,7 @@ pub fn escalate_idle_ticket(
         false,
         false,
         Some(Escalation {
+            why,
             reason,
             only_if_idle: true,
         }),
@@ -1632,6 +1636,7 @@ pub fn escalate_idle_ticket(
 
 /// Why a ticket is held for a person.
 struct Escalation<'a> {
+    why: Why,
     reason: &'a str,
     /// Only while the decision is still the one last dispatched: when new
     /// work was pushed meanwhile, the ticket simply advances.
@@ -1801,10 +1806,11 @@ fn advance_ticket_locked(
                 == Some(key_of(&checked.route, &ticket.state).as_str())
     });
     let hold_before = ticket.hold.clone();
-    if let Some(Escalation { reason, .. }) = escalation {
+    if let Some(Escalation { why, reason, .. }) = escalation {
         ticket.hold = Some(tickets::Hold {
             generation: generation.clone(),
             reason: reason.to_string(),
+            why: Some(why),
         });
     } else if ticket
         .hold
@@ -1833,7 +1839,7 @@ fn advance_ticket_locked(
         Some(hold) => Route {
             kind: RouteKind::Human {
                 reason: hold.reason.clone(),
-                why: Why::Other,
+                why: hold.why.clone().unwrap_or_default(),
             },
             reason: "stalled".to_string(),
         },
@@ -2148,6 +2154,7 @@ fn advance_ticket_locked(
                     asked: Some(Asked {
                         why: why.clone(),
                         finding: Some(reason.clone()),
+                        ..Asked::default()
                     }),
                     // The branch as it is, which the answer accepts.
                     head: ticket_status
@@ -2703,7 +2710,7 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
         Some(hold) => Route {
             kind: RouteKind::Human {
                 reason: hold.reason.clone(),
-                why: Why::Other,
+                why: hold.why.clone().unwrap_or_default(),
             },
             reason: "stalled".to_string(),
         },
@@ -4333,7 +4340,7 @@ mod tests {
             ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
         queue::complete_item(&paths, &instance, &triage.id, Some("ok"), None).unwrap();
         tickets::set_ticket_state(&paths, &instance, "T-1", "ready-for-agent", None).unwrap();
-        let asked = escalate_ticket(&paths, &instance, "T-1", "stalled: test")
+        let asked = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: test")
             .unwrap()
             .queue_item
             .unwrap();
@@ -4347,8 +4354,8 @@ mod tests {
         let item = queue::get_item(&paths, &instance, &asked).unwrap();
         assert_eq!(item.outcome.as_deref(), Some("answered"));
         // A new question replaces the brief of an old one.
-        let first = escalate_ticket(&paths, &instance, "T-1", "stalled: one").unwrap();
-        let second = escalate_ticket(&paths, &instance, "T-1", "stalled: two").unwrap();
+        let first = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: one").unwrap();
+        let second = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: two").unwrap();
         assert_ne!(first.queue_item, second.queue_item);
         // Answering the old one is refused; the open one is accepted.
         let answer = |question: &str| {
@@ -4371,7 +4378,16 @@ mod tests {
         let seen = tickets::load_ticket(&paths, &instance, "T-1")
             .unwrap()
             .last_route_key;
-        let idle = || escalate_idle_ticket(&paths, &instance, "T-1", seen.as_deref(), "stalled");
+        let idle = || {
+            escalate_idle_ticket(
+                &paths,
+                &instance,
+                "T-1",
+                seen.as_deref(),
+                Why::Other,
+                "stalled",
+            )
+        };
         fs::create_dir_all(repo.join("docs/sdlc/t-1")).unwrap();
         write_json(
             &status_path(&repo, "docs/sdlc", "t-1"),
@@ -4502,7 +4518,7 @@ mod tests {
             ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
         queue::complete_item(&paths, &instance, &triage.id, Some("ok"), None).unwrap();
         tickets::set_ticket_state(&paths, &instance, "T-1", "ready-for-agent", None).unwrap();
-        escalate_ticket(&paths, &instance, "T-1", "stalled: test").unwrap();
+        escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: test").unwrap();
         // The answer file is complete; the ticket was never saved.
         let dir = tickets::answers_dir(&paths, &instance, &ticket.id);
         fs::create_dir_all(&dir).unwrap();
@@ -4532,7 +4548,8 @@ mod tests {
             &status("define", "pass", "plan"),
         )
         .unwrap();
-        let held = escalate_ticket(&paths, &instance, &reference, "stalled: test").unwrap();
+        let held =
+            escalate_ticket(&paths, &instance, &reference, Why::Other, "stalled: test").unwrap();
         assert_eq!(held.action, "human");
         // Unchanged status: still held, nothing dispatched beside the person.
         let again = advance_ticket(&paths, &instance, &reference, false).unwrap();

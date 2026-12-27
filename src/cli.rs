@@ -1381,6 +1381,13 @@ fn run_queue(
                 None => summary,
             });
             let summary = label;
+            let asked = crate::questions::filed(
+                paths,
+                instance,
+                &destination,
+                body.as_deref(),
+                body_file.as_deref(),
+            );
             let item = queue::create_item(
                 paths,
                 instance,
@@ -1397,7 +1404,7 @@ fn run_queue(
                     answers_delivered: None,
                     basis: None,
                     head: None,
-                    asked: None,
+                    asked,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);

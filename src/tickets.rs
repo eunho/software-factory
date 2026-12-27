@@ -96,6 +96,9 @@ pub struct Hold {
     /// Digest of the status text, branch head, and answer count it was made on.
     pub generation: String,
     pub reason: String,
+    /// The reason as facts, for the person's card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<crate::questions::Why>,
 }
 
 impl Ticket {
