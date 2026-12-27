@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the criteria are settled and pushed at ca41eec	factory default
+2026-12-27	triage	Treat the ticket as high risk	The ticket says so; merged code can run on this computer	ticket
+2026-12-27	triage	Not blocked on T-18 or T-20	They change the same areas, but this work does not need them	T-21 spec
