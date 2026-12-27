@@ -1,0 +1,62 @@
+Trailing horizontal whitespace trimmed in command output.
+
+$ git show 0230b25:docs/DESIGN.md | nl -ba | sed -n "109,115p;1477,1493p;1680,1712p;2027,2028p"
+   109	  logs/                            # seat-run gate logs, hub.log
+   110	  state/hub.pid                    # daemon pid
+   111	  state/hub-start.lock             # one daemon start at a time
+   112	  state/hubs/<pid>.json            # where that hub listens; counts while the hub holds its lock
+   113	  state/tick.json                  # dispatcher health: last tick, errors
+   114	  state/page.key                   # guards the page's actions (0600)
+   115	  state/open.html                  # sends the browser to the hub's own address, with the key (0600)
+  1477	- An action needs the page key in `X-Factory-Key`: 32 random bytes in
+  1478	  `state/page.key`, readable by its owner only. The one exception is the
+  1479	  unlock request, below. `factory open` sends the browser to the address the
+  1480	  hub's own socket has (see Daemon), never to one from the settings, where
+  1481	  another program can listen. When it is not known, `factory open` waits up to
+  1482	  6 seconds, as for a hub that is just starting, then sends nothing and says to
+  1483	  restart the hub. It passes the key to the
+  1484	  browser through a private file and the address fragment, never a command
+  1485	  line or a request; the page keeps it and removes it from the address and from
+  1486	  what Back and Forward reach. A browser's own list of visited pages can still
+  1487	  hold the address with the key; no page can remove it there. An action
+  1488	  must also be sent as JSON and, when `Origin` is present, from the hub's own
+  1489	  page. This keeps out other web sites and other accounts. It does not keep
+  1490	  out an agent that runs as the same user and reads the file (Known limits).
+  1491	- A hub that listens beyond this machine refuses every action, and the unlock
+  1492	  request too. `factory open` opens its page without the key and says that the
+  1493	  buttons stay locked.
+  1680	`factory daemon start` spawns the current binary with `serve`, redirects output
+  1681	to `$FACTORY_HOME/logs/hub.log`, writes the child pid to
+  1682	`$FACTORY_HOME/state/hub.pid`, and waits up to 6 seconds until that child says
+  1683	where it listens. That the port answers is not enough: another program can have
+  1684	it. A child that exits early or does not listen in time fails the command with
+  1685	what was logged since this start, and leaves no `hub.pid`. Starts take turns
+  1686	(`state/hub-start.lock`), so two at once give one hub.
+  1687
+  1688	Every hub, the daemon and one run by hand (`factory serve`), writes the address
+  1689	and port of its bound socket to `state/hubs/<pid>.json`, as
+  1690	`{"address": "[::1]:4790"}`, and holds an exclusive OS lock on that file until
+  1691	it ends. A hub that cannot write it does not start.
+  1692
+  1693	- A record counts only while its lock is held. The system drops the lock
+  1694	  however the hub ends, so an address of an earlier hub is never used, also
+  1695	  when its pid is in use again. Where the system is not Unix, a locked file
+  1696	  cannot be read; there the process being alive decides.
+  1697	- A record that is cut, has a name in place of an IP address, or has port 0
+  1698	  counts as not known. The next hub removes the records that nobody holds.
+  1699	- The daemon's record is the one of the pid in `hub.pid`.
+  1700	- When no daemon runs, a hub run by hand counts if it listens at the configured
+  1701	  port on the configured address, or on one of the addresses of a configured
+  1702	  name. `daemon start` then starts nothing and shows its address. `running`,
+  1703	  `pid`, and `daemon stop` are about the daemon only. A hub run by hand on
+  1704	  another port changes nothing.
+  1705
+  1706	`status` reports running, address, URL, reachability, and log path. `address`
+  1707	in the JSON is the bound address, such as `"127.0.0.1:4790"`, or `null` when it
+  1708	is not known; `url` and `reachable` are about it. `host` and `port` are the
+  1709	settings, which can have changed since the start. Without a known address, `url`
+  1710	and `reachable` are about the settings, and the text output of a running daemon
+  1711	says so: a hub of an earlier version writes no record until it is restarted.
+  1712	Such a hub run by hand cannot be recognised, so `daemon start` fails while it has
+  2027	- When the hub ends after `factory open` checked it and before the browser loads
+  2028	  the page, another program can take the address in between and get the key.

@@ -1,0 +1,36 @@
+macOS arm64; candidate 0230b25a15b8a5cc9461c6376263c6be3db8f2e6
+$ git archive 979e77388a87b084df16f4a14e604d2e780f6416 | tar -x -C "$BASE_SRC"
+$ CARGO_TARGET_DIR="$BASE_SRC/target" cargo build --locked --manifest-path "$BASE_SRC/Cargo.toml"
+Base build exit 0
+$ python3 -u docs/sdlc/t-19/evidence/live-checks.py target/debug/factory "$BASE_SRC/target/debug/factory" --addresses-only
+AC1 localhost resolves to 127.0.0.1 and ::1
+  occupied ::1, lsof=['127.0.0.1:53690']
+  open and open --print exit 0, destination=http://127.0.0.1:53690/, key=True, mode=0600
+  occupied 127.0.0.1, lsof=['[::1]:53740']
+  open and open --print exit 0, destination=http://[::1]:53740/, key=True, mode=0600
+AC2/AC9/AC12 port 0, default and IPv6 hosts, settings changed
+  open and open --print exit 0, destination=http://127.0.0.1:53773/, key=True, mode=0600
+  start/status and serve log agree with lsof=127.0.0.1:53773; changed settings stay separate
+  open and open --print exit 0, destination=http://127.0.0.1:53773/, key=True, mode=0600
+  open and open --print exit 0, destination=http://[::1]:53795/, key=True, mode=0600
+  start/status and serve log agree with lsof=[::1]:53795; changed settings stay separate
+  open and open --print exit 0, destination=http://[::1]:53795/, key=True, mode=0600
+AC3/AC8 busy port
+  daemon start exit 1, no URL or pid file
+  open exit 1 (0.08s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:53813: Address already in use (os error 48)
+  open --print exit 1 (0.08s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:53813: Address already in use (os error 48)
+AC5/AC9 earlier daemon binary
+  running=true, address=null, reachable=true, fallback IPv6 URL bracketed, source explained
+  open exit 1 (6.06s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open --print exit 1 (6.09s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open and open --print exit 0, destination=http://[::1]:53834/, key=True, mode=0600
+AC8 older foreground hub on configured port
+  daemon start exit 1 with bind error; no daemon pid file
+Live address checks passed
+Exit: 0

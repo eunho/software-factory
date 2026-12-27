@@ -1,0 +1,71 @@
+Trailing horizontal whitespace trimmed in command output.
+
+$ git grep -n -A4 "A unit test that let go" 0230b25 -- docs/sdlc/t-19/build.md
+0230b25:docs/sdlc/t-19/build.md:63:- A unit test that let go of a record failed once in a full run: a program that
+0230b25:docs/sdlc/t-19/build.md-64-  another test was just starting still had the lock. The tests wait for the
+0230b25:docs/sdlc/t-19/build.md-65-  release now. In use, a killed hub that was starting a program at that moment
+0230b25:docs/sdlc/t-19/build.md-66-  has its record trusted until that program is loaded.
+0230b25:docs/sdlc/t-19/build.md-67-
+
+$ git show 0230b25:src/service.rs | nl -ba | sed -n "168,206p;225,236p;250,257p"
+   168	/// The record of `pid`, open, while a hub holds it.
+   169	fn held_record(paths: &FactoryPaths, pid: u32) -> Option<fs::File> {
+   170	    let file = fs::File::open(record_file(paths, pid)).ok()?;
+   171	    // Shared: two readers that each tried for the whole lock would take one
+   172	    // another for a living hub.
+   173	    #[cfg(unix)]
+   174	    let held = matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock));
+   175	    // A locked file cannot be read there.
+   176	    #[cfg(not(unix))]
+   177	    let held = pid_alive(pid);
+   178	    held.then_some(file)
+   179	}
+   180
+   181	/// Where the hub with process number `pid` listens. None: not known, or it is
+   182	/// the record of an earlier hub.
+   183	fn hub_address(paths: &FactoryPaths, pid: u32) -> Option<SocketAddr> {
+   184	    let mut text = String::new();
+   185	    held_record(paths, pid)?.read_to_string(&mut text).ok()?;
+   186	    let record: HubRecord = serde_json::from_str(&text).ok()?;
+   187	    let address = SocketAddr::new(record.address.ip(), record.address.port());
+   188	    (address.port() != 0).then_some(address)
+   189	}
+   190
+   191	/// Where a hub run by hand listens, if that is where the settings want one.
+   192	fn hub_by_hand(paths: &FactoryPaths, host: &str, port: u16) -> Option<SocketAddr> {
+   193	    let listening: Vec<_> = recorded_hubs(paths)
+   194	        .into_iter()
+   195	        .filter_map(|pid| hub_address(paths, pid))
+   196	        .filter(|address| address.port() == port)
+   197	        .collect();
+   198	    if listening.is_empty() {
+   199	        return None;
+   200	    }
+   201	    (host, port)
+   202	        .to_socket_addrs()
+   203	        .ok()?
+   204	        .find_map(|wanted| listening.iter().find(|address| address.ip() == wanted.ip()))
+   205	        .copied()
+   206	}
+   225	}
+   226
+   227	pub fn daemon_status(paths: &FactoryPaths) -> Result<DaemonStatus> {
+   228	    let config = paths.load_config()?;
+   229	    let pid = read_pid(paths).filter(|pid| pid_is_hub(*pid));
+   230	    let address = match pid {
+   231	        Some(pid) => hub_address(paths, pid),
+   232	        None => hub_by_hand(paths, &config.daemon.host, config.daemon.port),
+   233	    };
+   234	    let shown = address.map_or_else(
+   235	        || settings_address(&config.daemon.host, config.daemon.port),
+   236	        |address| address.to_string(),
+   250	/// Make sure a hub listens, and tell where.
+   251	pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
+   252	    paths.ensure_dirs()?;
+   253	    skills::ensure_installed(paths, false)?;
+   254	    let current = daemon_status(paths)?;
+   255	    if current.address.is_some() {
+   256	        return Ok(current);
+   257	    }
+
+The recorded Build observation and the verifier source inspection establish that the record lock can outlive its listening process. The routine killed-hub check does not establish the handoff behavior during that interval. No live probe exercised the interval.

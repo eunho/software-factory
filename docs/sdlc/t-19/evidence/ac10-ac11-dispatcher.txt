@@ -1,0 +1,8 @@
+$ python3 -u docs/sdlc/t-19/evidence/live-checks.py target/debug/factory "$BASE_SRC/target/debug/factory" --dispatcher-only
+AC10 foreground hub is the dispatcher
+  open and open --print exit 0, destination=http://127.0.0.1:53644/, key=True, mode=0600
+  factory up exit 0, status=running, dispatcher=running; one hub record and no daemon PID
+AC11 foreground hub on another port
+  open and open --print exit 0, destination=http://127.0.0.1:53694/, key=True, mode=0600
+Live CLI checks passed
+Exit: 0

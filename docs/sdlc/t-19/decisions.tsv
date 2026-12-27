@@ -14,3 +14,4 @@ date	phase	decision	why	authority
 2026-12-27	plan	With --print beyond loopback, the private file is written without the key	AC7 opens the page without the key, and --print prints that file	spec.md, factory default
 2026-12-27	plan	A failed start shows only what was logged since that start	Older lines can name the address that another program has now	code, factory default
 2026-12-27	build	daemon start returns before the start lock only when the address is known	A second start would report success for a hub that may still fail (AC8)	spec.md, factory default
+2026-12-27	verify	Route v1 to Build as major	The candidate can trust a record after the listening process exits, before open has validated its destination	spec.md AC4, build.md, and src/service.rs
