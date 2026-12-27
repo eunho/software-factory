@@ -1437,8 +1437,9 @@ A browser without a valid page key is locked: it can read, not change.
   just refused as locked.
 - When a browser gets the key, its other open pages at the same address unlock
   by themselves, in place and with what was typed; when it loses the key, they
-  lock. Browsers keep the key per address, so a page opened as `localhost`
-  stays locked when `127.0.0.1` is unlocked.
+  lock. Text selected on a page holds back other news, not this. Browsers keep
+  the key per address, so a page opened as `localhost` stays locked when
+  `127.0.0.1` is unlocked.
 - A question or proposal card has the same field and buttons locked and
   unlocked; locked, they are switched off. A question without a ticket shows a
   command instead, since no button answers it. Other controls are hidden while
@@ -1450,7 +1451,7 @@ A browser without a valid page key is locked: it can read, not change.
   recommendation.
 - "Send my answer" sends the field as it was written, blank space at the ends
   included; recording an answer drops that space. A redraw keeps the field's
-  text, cursor, scroll position, and height. Loading the page anew does not.
+  text, selection, scroll position, and height. Loading the page anew does not.
 
 #### Actions
 
@@ -1505,8 +1506,9 @@ system's opener (`open`, `xdg-open`) on it.
   name of a page, and further parts of letters, digits, and `._-%@/`, at most
   512 characters. Anything else, or none, opens Home and is not written to the
   private file: the place stands in a script beside the key.
-- The opened address is the one the hub listens on, never one from the request.
-  Another account could listen there and would receive the key.
+- The opened address is the IP address and port the hub's socket has, never a
+  name and never one from the request: `localhost` can be two addresses, and
+  another account could listen at the other one and would receive the key.
 - For 30 seconds after an opening that worked, further requests open nothing
   and get `before`. A failed one can be tried again at once; requests that were
   waiting for it share its failure.
@@ -1888,7 +1890,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   the list, its refusals, the `ssh` options, messages, time limit, sharing, fix
   commands, what a timed-out check of this computer stops, and the real probe under a fake home; a served hub's rounds,
   `/api/machines`, and the `machine` action; the unlock request over a
-  connection, and where its key is found afterwards; `ssh`, this computer's
+  connection, where its key is found afterwards, and the address it opens for
+  `localhost` and for port 0; `ssh`, this computer's
   login shell, and what opens a browser are always stand-ins;
 - `yolo::tests` — default-on, env off, policy precedence, harness flags;
 - `skills::tests` — frontmatter, index consistency, no old brand;
