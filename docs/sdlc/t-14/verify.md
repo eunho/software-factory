@@ -1,46 +1,55 @@
 # Verify T-14
 
-**Pass. Route to Review.** The judged candidate is
-`e91d7531c88fbe78b1fe3c2a579e4202cd8d8c03`. Its pushed build result was
-covered by the factory gate. Verification ran the repository checks on the
-same code and drove the candidate CLI with local bare Git remotes, isolated
-factory state, and scripted seats.
+**Pass. Route to Review.** Run `q-0158-r1` judged the pushed candidate
+`9038a22207fe23f81a22d71dfa009c9b75de1e4a`. The task packet recorded a
+green factory gate at that commit. The checks used the candidate CLI, bare
+local Git remotes, isolated factory homes, and scripted seats.
 
-| Criterion | Verdict | Proof |
+| Criterion | Verdict | Evidence |
 | --- | --- | --- |
-| AC1, AC2 | Pass | `fresh_ask_reaches_a_person` covers all three forms of ask on both ticket kinds, with readiness set before and after the push. Each case leaves one human item. |
-| AC3 | Pass | `fresh_result_starts_define_once` covers both readiness paths. Three further ticks preserve the one define item, the packet has no `Factory route:` line, and define can claim it. |
-| AC4 | Pass | `fresh_result_the_router_cannot_follow_goes_to_a_person` compares the routes and reasons on both ticket kinds, including fail without a next phase, unknown status, and malformed JSON. |
-| AC5 | Pass | Those ask, define, and invalid-result cycles tick before completion and exercise set-aside marks in the cases that the old router marked. The update cycle also checks a mark left after triage and preserves work already started. |
-| AC6 | Pass | `fresh_ask_can_be_corrected_while_its_run_is_open` checks the waiting route and the sole triage item on repeated ticks. After the correction, define is claimable and the history contains no human item. |
-| AC7 | Pass | `fresh_ask_after_a_reply_is_a_new_question` checks the reply packet, a renewed ask, and a clean result on the second run. The independent replay claims define after the clean result on both ticket kinds. |
-| AC8 | Pass | `fresh_result_does_not_hide_what_a_proposals_branch_changed_before` checks preexisting code, a protected path, and another ticket's artifacts. The answer accepts the branch and define can claim. |
-| AC9 | Pass | The cycle assertions compare `factory route` with the tick's queued step. Define claims are exercised in the cycles and the direct CLI replay. |
-| AC10 | Pass | The cycle suite covers AC1–AC9 and S1–S9, with the S5 boundary below. The diff adds 537 lines to `tests/cycle.rs` without removing existing lines. Changes in the Rust modules precede their existing test modules. The design describes inherited and fresh status at intake, the lane check, and the router's standings. |
+| AC1, AC2 | Pass | `fresh_ask_reaches_a_person` exercises all three forms of ask on plain tickets and approved proposals. It varies the order of the readiness change and push, and checks there is exactly one human item. The replay also checks reuse of the same question when a tick opened it before readiness was set. |
+| AC3 | Pass | `fresh_result_starts_define_once` proves the define item stays unique over three further ticks, its packet has no `Factory route:` override, and define can claim it. Both readiness paths are covered. |
+| AC4 | Pass | `fresh_result_the_router_cannot_follow_goes_to_a_person` checks identical routes and reasons on both ticket kinds, including failure without a next step, unknown status, and malformed JSON. |
+| AC5 | Pass | The ask, pass, and invalid-result cycles cover a tick before completion and saved digests. The real upgrade replay preserves the queue and ticket records the base wrote, then verifies the stale triage item is refused before the first candidate tick and withdrawn on the tick. |
+| AC6 | Pass | `fresh_ask_can_be_corrected_while_its_run_is_open` checks that ticks leave triage as the sole open item. The correction dispatches claimable define without creating a human item. |
+| AC7 | Pass | `fresh_ask_after_a_reply_is_a_new_question` and the independent replay check that the reply goes to a claimable triage item with `001.md` in the packet. A renewed ask opens a different human item, and a pass opens claimable define. |
+| AC8 | Pass | `fresh_result_does_not_hide_what_a_proposals_branch_changed_before` exercises preexisting code, a protected path, and another ticket's artifacts. An answer accepts the head and permits a define claim. |
+| AC9 | Pass | The cycle dispatch assertions and CLI replay compare `factory route` with the queue. The replay claims define after a clean pass and after the upgrade retires the old retry. |
+| AC10 | Pass | The repository checks pass. The diff adds 707 cycle-test lines and preserves existing tests. The intake and router sections of the design document describe status ownership, the lane check, and the routing rules. |
 
-The [repository checks](evidence/q-0153-checks.log) record 258 passing tests, formatting,
-and Clippy. The [diff checks](evidence/q-0153-diff.txt) record test preservation and
-the design changes. The independent [CLI replay](evidence/q-0153-router.log)
-reuses the first verification's fixture. Evidence paths in the command
-transcripts use `$REPO` and `$TMPDIR` for the checkout and temporary roots.
+The [test and lint transcript](evidence/q-0158-checks.log) records 261 passing tests
+(126 library, 12 CLI, 108 cycle, and 15 machines) from `cargo test --locked`.
+It also records a clean `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`. The [scope transcript](evidence/q-0158-scope.log)
+checks test preservation and shows the design diff. The [CLI replay](evidence/q-0158-review-replay.log)
+records the three Review findings, including the upgrade from a binary built
+with `cargo build --offline --locked --bin factory` from a temporary archive of
+`1ddbd95`. The [inherited status replay](evidence/q-0158-router.log) rechecks S1
+and the path from an answer to a define claim.
+
+The passing cycles also cover S2–S4 and S6–S8. The upgrade replay loads records
+written before the optional history field was added (S9). The S5 cycles check
+send-back with and without a prior decline, with the send-back later than run
+completion. The [timestamp replay](evidence/q-0158-send-back.log) covers the
+boundary at the same second.
 
 ## Findings
 
-- **v1 — Closed.** An approved proposal with an inherited blocked triage
-  question now queues triage on approval. After triage leaves the inherited
-  text in place and makes the ticket ready, the define packet says define is
-  due, and a define seat can claim it. The independent CLI replay proved that
-  sequence. The cycle tests cover all three inherited ask forms and a fresh
-  ask replacing inherited text. [Original failing replay](evidence/router-probe.log).
-- **v2 — Minor — A same-second send-back reuses the old define route.** The
-  operator command returned `needs-triage`, but the next tick and
-  `factory route` both chose define when the send-back shared the prior
-  run's end timestamp. A later timestamp queued triage. The limitation
-  requires both actions within the same UTC second and was recorded in the
-  plan and build notes. The router compares whole-second timestamps with
-  strict ordering. A future change can use event ordering that
-  distinguishes the two actions. [Send-back transcript](evidence/q-0153-send-back.log).
-  [Timestamp comparison](../../../src/sdlc.rs#L1204).
+- **v1 closed.** The inherited blocked status permits triage on approval, and
+  define can claim after triage makes the proposal ready without writing a new
+  status. Its packet says define is due.
+- **r1 closed.** For both ticket kinds and all three forms of ask, reusing the
+  human item after readiness still sends its reply to triage. The second run
+  can publish either a fresh ask or a pass to define.
+- **r2 closed.** The base queued a retry and saved a digest. After switching
+  binaries on the same records, the retry claim was refused before the first
+  tick. The tick retired it and dispatched one claimable define item. The
+  cycle suite also confirms a retry that already started retains custody.
+- **r3 closed.** A proposal's unfinished run routes back to claimable triage
+  both after setting readiness and after receiving a reply. The replacement
+  run can publish a pass and start define.
+- **v2 open, minor.** A send-back in the same UTC second as triage completion
+  reused the old define route. A later send-back queued triage. The candidate
+  still compares the whole-second timestamps with strict ordering.
 
-The verification used local Git remotes and scripted seats. The build's
-documented superseded-human-item behavior is outside the ticket scope.
+The replays exercised sequential dispatch and claim. Concurrent production
+dispatch was outside the evidence collected for this run.
