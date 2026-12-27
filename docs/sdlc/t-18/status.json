@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build started",
-  "artifact": "docs/sdlc/t-18/plan.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "All 8 slices built: a per-run role can have a fallback on the other harness, judges never run on the harness that built the code, and the page offers and shows it. All tests, lint, and the page check pass.",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-27T08:48:44Z",
-    "heartbeat_at": "2026-12-27T09:17:04Z"
+    "heartbeat_at": "2026-12-27T09:17:06Z"
   },
   "findings": [],
   "questions": [],
