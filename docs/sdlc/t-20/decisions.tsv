@@ -9,3 +9,9 @@ date	phase	decision	why	authority
 2026-12-27	define	The reason holds fixed words only; the router's exact finding is shown apart	The router's reason has held an agent's own text (T-10)	records
 2026-12-27	define	Card data comes from /api/questions and /api/ticket; the board and queue outputs carry no agents' text	A question can have no ticket, and the board has no text by design	ticket.md, docs/DESIGN.md
 2026-12-27	define	No question for a person	Every open point is reversible and settled by the ticket, the code, or the records	factory default
+2026-12-27	plan	A question's reason, filed text, and note are in a file of their own, not on the queue item	The queue's outputs print the whole item, and AC20 keeps agents' text out of them	code
+2026-12-27	plan	A step's questions are shown when they give the item's `basis`	The router already makes it from them; no new state, and it works for older questions	code
+2026-12-27	plan	The router's reason texts stay as they are; `why` is added beside them	They are part of the route key and the `basis`; a change would ask open questions again	code, spec.md
+2026-12-27	plan	A result no run of the step reported has the reason for a result that cannot be followed	The table has no row of its own for it, and the finding says the rest	factory default
+2026-12-27	plan	The card does not say that the lead is looking at a question the lead filed	It has already said what it has; AC14 only limits when the card may say so	factory default
+2026-12-27	plan	The text of a withdrawn item no longer holds the router's reason	It puts a status's `next` into events and the queue today, against AC20	code

@@ -1,10 +1,10 @@
 {
   "ticket": "t-20",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Planning the slices.",
-  "artifact": "docs/sdlc/t-20/spec.md",
+  "status": "pass",
+  "next": "build",
+  "summary": "Plan with 7 slices: reasons for the router's questions, the other ways to a person, the lead's note, still looking, no agent text in public outputs, the page, and the documents. The spec can be built as written.",
+  "artifact": "docs/sdlc/t-20/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -15,7 +15,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-27T22:27:07Z",
-    "heartbeat_at": "2026-12-27T22:27:07Z"
+    "heartbeat_at": "2026-12-27T22:31:17Z"
   },
   "findings": [],
   "questions": [],
