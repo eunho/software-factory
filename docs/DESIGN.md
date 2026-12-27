@@ -1723,7 +1723,8 @@ HTTP call and works from the records on disk, with or without a running hub.
    `config.json`: nothing starts without the configured wrapper) releases
    the item without counting an attempt, and the item waits 15 seconds,
    doubling per consecutive failure up to 10 minutes, before the next try.
-   Six failed starts in a row, on either harness, hold the ticket for a person.
+   Six failed starts in a row, on either harness, hold the ticket for a person;
+   work without a ticket is tried on (see Known limits).
    First-run dialogs are cleared on a background thread, which records the
    run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
    `run-startup` when it is not `ready`; `serve --once` waits for it. A
@@ -2077,8 +2078,12 @@ Fallback harness:
   latest build run decides who may judge.
 - Any two failed starts, or one lost session, count against the harness,
   also when it was not at fault.
-- The agent list shows the open run of a ticket. A run without a ticket shows
-  on the agent's own page only.
+- Six failed starts in a row send only a ticket's work to a person. Work
+  without a ticket stays queued and is tried again, on either harness, with
+  waits of up to 10 minutes. `factory queue list` shows it.
+- The agent list shows the open run of a ticket. While a run without a ticket
+  is open, the list shows its agent as idle, with the main harness also when
+  the run is on the fallback. The agent's own page shows what the run uses.
 - An older `factory` does not know `fallback` and refuses an `agents.json` that
   holds one, so no agent starts. Remove the fallbacks before going back.
 

@@ -44,7 +44,9 @@ When the fallback is used:
   the next run stays on the same harness. When the settings changed and the
   harness last used is no longer one of the role's two, it starts on the main.
 - AC4: the limits count over both harnesses: `max_attempts` runs of the phase,
-  or six failed starts in a row of the item, then a person. The growing delay
+  or six failed starts in a row of the item, then a person. The limit of six
+  counts for a ticket's work only: work without a ticket keeps today's
+  behaviour and is tried on (changed by answer 1). The growing delay
   between failed starts counts over both too. The reason names each harness that
   was tried and what happened on it.
 - AC5: other work starts on the main: the role's next item, rework after

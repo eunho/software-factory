@@ -24,3 +24,6 @@ date	phase	decision	why	authority
 2026-12-27	build	Give the trial start of a new version's hub two minutes instead of 20 seconds, though the code is not part of this ticket	The factory gate was red on it; a busy machine refused a good version	factory route; reversible
 2026-12-27	build	Fix how the hub reads and closes a connection, though the code is not part of this ticket	The factory gate was red with a reset connection; this defect gives the same error and loses answers in normal use	factory route; reversible
 2026-12-27	verify	Apply the six-start cap to fallback-enabled non-ticket work	The work definition explicitly includes non-ticket items and AC4 gives the cap for the item	spec AC4
+2026-12-27	build	The limit of six failed starts in AC4 counts for a ticket's work only	Work without a ticket keeps today's behaviour; the spec now says so	human, answer 1
+2026-12-27	build	Record v1 and v2 as known limits, without code for either	The answer makes v1 minor, and v2 is minor	human, answer 1
+2026-12-27	build	Merge origin/main (T-17) and keep both sides of each conflict	The base moved in the same places	human, answer 1

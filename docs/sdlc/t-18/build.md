@@ -134,3 +134,37 @@ Commands run on ee39b81:
 | `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
 
 `cargo test --locked` as one command was again left to the factory gate.
+
+## Fourth run: answer 1
+
+The answer is in `answers.md`. It changes AC4 and asks for this build. No
+product code was written for it; the code changes are the merge.
+
+- **Base merged** (a5bad0c): `origin/main` at 979e773, with T-17. Conflicts, with
+  both sides kept:
+  - `docs/DESIGN.md`, settings page: T-17's lock notice, and this ticket's
+    fallback fields in place of the second-try model.
+  - `docs/DESIGN.md`, list of tests: the entries of both.
+  - `tests/machines.rs`: T-17's `request`, which sends in one piece to the
+    address of the hub, now holds this ticket's message for a failed read.
+- **Kept:** the fixes in `src/update.rs` (6802037) and `src/hub.rs` (ee39b81).
+- **AC4** in `spec.md` now says that the limit of six failed starts counts for a
+  ticket's work only.
+
+| Finding | What was done |
+| --- | --- |
+| v1, now minor | No code, as the answer says. Recorded under Known limits in `docs/DESIGN.md`; the text on failed starts points there. |
+| v2, minor | No code, as the answer says. The known limit now says what the list shows: the agent as idle, with its main harness. |
+
+Both are closed in `status.json` as recorded limits, not as fixed behaviour. The
+reproduction in `evidence/verify-adhoc.py` still shows both.
+
+Commands run on the merged code, with the document changes above in place:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| `cargo test --locked`, as one command | exit 0: 154 unit, 116 `cycle`, 12 `cli_flow`, 18 `machines` |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+| `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory` | exit 0, all passed |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |

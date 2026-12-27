@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build after answer 1: merge the base and record v1 and v2 as known limits",
-  "artifact": "docs/sdlc/t-18/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "The base with T-17 is merged. As answer 1 says, AC4 is limited to work of a ticket, and v1 and v2 are recorded as known limits. All tests, lint, and both page checks pass.",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,22 +17,22 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-27T22:13:45Z",
-    "heartbeat_at": "2026-12-27T22:13:45Z"
+    "heartbeat_at": "2026-12-27T22:19:27Z"
   },
   "findings": [
     {
       "id": "v1",
-      "severity": "major",
+      "severity": "minor",
       "title": "Six failed starts leave non-ticket fallback work queued",
       "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v2",
       "severity": "minor",
       "title": "Agents list omits non-ticket fallback run",
       "evidence": "docs/sdlc/t-18/evidence/verify-adhoc.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
