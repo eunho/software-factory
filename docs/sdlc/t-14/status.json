@@ -1,9 +1,9 @@
 {
   "ticket": "t-14",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review of bf30a0c in progress.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Review passed. r1-r3 confirmed closed. Minor limits v2, r4 and r5 remain open.",
   "artifact": "docs/sdlc/t-14/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0159-r1",
     "agent": "codex",
     "started_at": "2026-12-27T05:03:17Z",
-    "heartbeat_at": "2026-12-27T05:03:17Z"
+    "heartbeat_at": "2026-12-27T05:08:01Z"
   },
   "findings": [
     {
@@ -54,6 +54,20 @@
       "title": "An unfinished proposal can advance to define",
       "evidence": "docs/sdlc/t-14/review.md",
       "open": false
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "Answering a separate question can release define",
+      "evidence": "docs/sdlc/t-14/review.md",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "title": "A route can change during the checkout update",
+      "evidence": "docs/sdlc/t-14/review.md",
+      "open": true
     }
   ],
   "questions": [],

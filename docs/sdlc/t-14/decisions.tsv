@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2026-12-27	build	A reply that arrives after triage set ready-for-agent goes to triage, also while the run is open	S4 speaks of a reply that was there when the run set the state; the run did not decide with a later one	spec S4; review r1
 2026-12-27	build	The history event of a state change keeps the number of answers, an optional field	Times have whole seconds and cannot order a reply and a state change; old records still load (S9)	spec S9
 2026-12-27	verify	Close r1-r3 and retain v2 as minor	The review replays pass; send-back only reuses the old route when it shares the completion second	evidence/q-0158-review-replay.log; evidence/q-0158-send-back.log
+2026-12-27	review	Pass to ship with v2, r4 and r5 open as minor	r1-r3 are closed. The remaining cases require same-second timing, overlapping questions or a state change during checkout.	AGENTS.md, review.md round 2

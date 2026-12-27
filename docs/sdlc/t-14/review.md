@@ -1,4 +1,118 @@
-# T-14 independent review
+# T-14 independent review, round 2
+
+**Pass to Ship with three minor limits.** No open major or blocker. The
+previous review below records the failures on the earlier candidate.
+
+I reviewed the changes from `1ddbd9553bea21132a9ae3286edfccd426539fc5`
+to `bf30a0c490ccc2d3c36589122ce7ccd88b999db8`. Verify judged
+`9038a22207fe23f81a22d71dfa009c9b75de1e4a`.
+`git diff --exit-code 9038a22 bf30a0c -- . ':!docs/sdlc/t-14'` exited 0
+with no output. The review claim changed only this ticket's status.
+
+## Review by axis
+
+- **Correctness passes with limits.** I traced the status from the run's
+  starting commit through classification, routing, dispatch and claim.
+  The router now follows a fresh result even with a saved digest. It waits
+  on an open run that could still correct the result. The exceptions I
+  found require simultaneous questions or a state change during launch.
+- **Scope passes.** The changes to queue and runner address the old retry
+  in r2. The optional answer count in ticket history preserves the order
+  needed by r1 and lets older records load. The CLI, pushed status format,
+  skills and dependencies are unchanged.
+- **Security passes.** The proposal check at `src/proof.rs:490-529`
+  examines the branch from the fork even when triage's own changes are
+  clean. It checks protected paths and other tickets' artifacts and binds
+  acceptance to the head named in the question. The normal phase scope
+  check still runs. I found no new disclosure or change to permissions.
+- **Tests pass.** `git diff --numstat origin/main...bf30a0c -- tests`
+  reported 707 additions and zero deletions in `tests/cycle.rs`. Existing
+  in-module tests are intact. The cycles exercise real CLI claims, route
+  output, packet contents and repeat ticks. Add the two cases below.
+- **Simplicity passes.** Sharing `standing` between advance, admission and
+  completion keeps the rules consistent. The separate unfinished and
+  only-started cases have different effects on dispatch and reply delivery.
+
+## Fresh checks
+
+`cargo test` exited 0 with 261 passed and zero failed or ignored
+(126 library, 12 CLI, 108 cycle, 15 machines).
+`cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`
+and `git diff --check origin/main...bf30a0c` exited 0 without diagnostics.
+Verify's [locked test run](evidence/q-0158-checks.log) covers the same code.
+
+## Previous findings
+
+- **v1 closed.** The [approval replay](evidence/q-0158-router.log) and
+  inherited-question cycles show that an old question leaves triage due.
+- **r1 closed.** The [replay](evidence/q-0158-review-replay.log) covers
+  both ticket types and three ask forms through a later answer and second
+  result. Reusing a human item now restores the waiting state. A reply
+  after readiness goes back to triage.
+- **r2 closed.** The upgrade replay at lines 6542–6774 shows the old
+  retry refused before the first tick and after withdrawal. Only define
+  could claim. The cycle also preserves a retry that already started.
+- **r3 closed.** The same replay at lines 6775–7753 and the new cycles
+  cover readiness and a prior reply. The replacement triage run gets
+  the reply and can publish a pass.
+- **v2 minor, open.** A send-back in the same second as completion can
+  reuse the prior route. The [timing control](evidence/q-0158-send-back.log)
+  confirms that a later timestamp works. See `src/sdlc.rs:1261-1268`.
+
+## r4 — Minor, open — Answering a separate question can release define
+
+The design at `docs/DESIGN.md:1229-1231` holds the router's question open
+when a reply concerns another item. The ticket keeps that distinction at
+`src/tickets.rs:980-986`, but the state event at line 734 stores every
+recorded answer. At `src/sdlc.rs:1242-1249` even a context-only answer
+then counts as settling the ask.
+
+I built with `cargo build --locked --bin factory` and used
+[Fixture](evidence/router-probe.py) in temporary homes with bare remotes.
+On both a plain ticket and an approved proposal, claim triage, push
+`blocked` with next `human`, and tick. With the router's q-0002 open, run
+`queue create --destination human --ticket T-1 --summary context` and
+`answer T-1 --question q-0003 reply`. Have triage set ready, complete and
+tick. Both cases had one recorded answer, zero released, and the following
+result.
+
+```text
+define (no status.json yet)
+q-0002 human@demo
+q-0004 delivery-define@demo
+define claim succeeded as q-0004-r1
+```
+
+In the proposal controls, no reply or the same unrelated reply after
+readiness left only q-0002 open. Answering q-0002 before readiness sent
+only define, as S4 requires. Record the released count at readiness and
+test these orders. This requires two open questions and a reply to the
+other one within the original run, an unusual setup under AGENTS.md.
+
+## r5 — Minor, open — A route can change during the checkout update
+
+Dispatcher admission drops the ticket lock for triage at
+`src/runner.rs:270-274`. After the update at lines 354–365, reservation
+checks custody and approval but does not recompute the route
+(`src/queue.rs:774-818`). An operator state change to ready-for-human
+leaves the queued item in place until advance (`src/tickets.rs:736-740`).
+
+I approved a proposal in the same fixture and ticked to queue triage.
+I enabled its per-run template with capacity one and ran `serve --once`
+with a recording tmux stand-in. A Git wrapper paused the first checkout
+command after `checkout.lock` appeared. During that pause I ran
+`ticket state T-1 ready-for-human` and `route T-1`. The route printed
+`human: ticket is blocked` while q-0001 was queued. After releasing Git,
+the tick reported zero errors, q-0001 was claimed as q-0001-r1 and tmux
+received a new-session request for that run. No live agent was launched.
+
+This requires an operator action between admission and reservation.
+Recheck routed triage under the ticket lock after checkout and hold it
+through reservation. Keep the existing behavior for an unreadable remote.
+The probe controlled this one interleaving and did not exercise concurrent
+production agents.
+
+## Historical round 1 on 11f59a9
 
 **Fail. Return to Build, then Verify again.** Two major findings affect ordinary
 routing. One additional minor finding concerns an unfinished run.
