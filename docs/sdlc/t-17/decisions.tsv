@@ -22,3 +22,6 @@ date	phase	decision	why	authority
 2026-12-27	build	The lock notice is on the Files view of every ticket, not only of one with a question	AC1 names a file on a ticket page without a condition	spec.md AC1
 2026-12-27	verify	Check direct Files unlock with and without a pending question	Both fixtures must reopen the selected artifact after one click on the Files view	spec.md AC1 and build.md v1
 2026-12-27	review	Judge AC10 against the actual bound socket	A localhost name can reach a different loopback service, exposing the key to the wrong page	spec.md AC10 and address decision, AGENTS.md security severity
+2026-12-27	build	Unlock opens the socket's own IP address and port, never the configured name	A name can lead to another listener; the socket's address cannot	review.md r1, spec.md AC10
+2026-12-27	build	factory open keeps the configured name; noted as a follow-up	The spec keeps factory open as it is	spec.md, Must stay the same
+2026-12-27	build	A change between locked and unlocked is drawn even while page text is selected	The controls would stay wrong for as long as the selection does; it is lost once	review.md r3, spec.md AC5

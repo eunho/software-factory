@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing review findings r1 to r4.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r1 to r4. Unlock opens the address of the hub's own socket. Lint and all tests pass.",
   "artifact": "docs/sdlc/t-17/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-27T09:55:22Z",
-    "heartbeat_at": "2026-12-27T09:55:22Z"
+    "heartbeat_at": "2026-12-27T10:03:51Z"
   },
   "findings": [
     {
@@ -33,28 +33,28 @@
       "severity": "major",
       "title": "Unlock can send the browser to a different listener",
       "evidence": "docs/sdlc/t-17/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r2",
       "severity": "minor",
       "title": "A redraw loses the selection in a second answer",
       "evidence": "docs/sdlc/t-17/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "Selected page text defers the other tab's unlock",
       "evidence": "docs/sdlc/t-17/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r4",
       "severity": "minor",
       "title": "A randomly generated test key can fail the port assertion",
       "evidence": "docs/sdlc/t-17/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

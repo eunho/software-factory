@@ -1,9 +1,47 @@
 # Build: T-17
 
 All six slices of `plan.md` are built, in its order. No new dependency. The
-second run fixed finding `v1`; none is open.
+second run fixed finding `v1`, the third `r1` to `r4`; none is open.
 
 ## Findings fixed
+
+### r1 — Unlock can send the browser to a different listener
+
+- Reproduced with two new tests in `tests/machines.rs` on real hubs. With
+  `--host localhost` the private file held `localhost:<port>`; with `--port 0`
+  the hub itself announced port 0.
+- Cause: the hub kept the host and port it was asked for, not those it got.
+- Fix: `HubContext.address` is the socket's own `local_addr()`, and `unlock()`
+  builds the address from it alone, so it is always an IP address, with brackets
+  for IPv6. `Host` and `Origin` are judged as before. The line the hub prints at
+  its start has the real port too; it is the same as before for any other port
+  than 0.
+- `unlock_leads_to_the_listening_address_of_localhost` runs once for each
+  address `localhost` has here, while a listener of the test holds the same port
+  on the others: the case of the finding.
+  `unlock_leads_to_the_port_the_system_chose` covers `--port 0`.
+- On a hub started with `--host localhost`, the opened page is now at
+  `127.0.0.1` or `[::1]`, so a page open as `localhost` stays locked. The spec
+  names this edge case, and the message of AC3 covers it.
+
+### r2 — A redraw loses the selection in a second answer
+
+- Reproduced with a new check in `page.mjs` (`[1349,1349,none]`).
+- Fix: `render()` keeps the range and direction of every answer field, beside
+  its scroll position and height. Only the active field gets the focus.
+- The check of a field without focus now also compares its cursor.
+
+### r3 — Selected page text defers the other tab's unlock
+
+- Reproduced with a new check in `page.mjs`.
+- Fix: `refresh()` draws despite selected text when the page was last drawn
+  locked and is now unlocked, or the other way round. The same check shows that
+  other news still waits for the selection. The drawing ends the selection once.
+
+### r4 — A randomly generated test key can fail the port assertion
+
+- Fix: the test compares the whole destination with the key of its hub, for an
+  IPv4 and an IPv6 address, and does not print the page when it fails.
 
 ### v1 — Ticket Files view has no Unlock button
 
@@ -43,9 +81,9 @@ missing from the list of places.
 - `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`:
   pass.
 - `cargo test --locked`, run as its parts side by side (`--lib --bins`, each
-  file in `tests/`, `--doc`), again after the fix of `v1`: 135 + 12 + 108 + 16
-  passed, 0 failed.
-- `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory`: 46 of 46
+  file in `tests/`, `--doc`), again after the fixes of `r1` to `r4`: 135 + 12 +
+  108 + 18 passed, 0 failed.
+- `node docs/sdlc/t-17/evidence/page.mjs src/web target/debug/factory`: 48 of 48
   `ok` (`evidence/build.log`). It is not part of the gate.
 
 ## Choices within the plan
@@ -62,6 +100,12 @@ missing from the list of places.
   it for the key.
 
 ## For verify
+
+- `factory open` still uses the configured name, so with `daemon.host` set to
+  `localhost` it has the risk of `r1`. The spec keeps `factory open` as it is;
+  this is a follow-up for ship to file, not part of this ticket.
+- The spec's known limit about `::1` without brackets now holds for
+  `factory open` only.
 
 - `GET /api/do/unlock` answers 404 and other methods 405, as for every action
   on the base. None opens anything.
