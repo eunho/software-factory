@@ -2,3 +2,9 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the outcome is checkable	factory default
 2026-12-27	triage	Known models are the names the server already sends	The ticket keeps the server checks and adds no settings; easy to change later	factory default
 2026-12-27	triage	The second-try model gets the same list	Same field type and same problem	factory default
+2026-12-27	define	Other… without a name refuses to save	Saving the default silently would start agents on a model nobody chose	factory default
+2026-12-27	define	Changing the harness clears both models, also on the way back	Today's behavior; the row stays marked as changed	code
+2026-12-27	define	The first click on Save after typing must save, for At once too	Seen in a browser on the base: the first click is lost; one shared cause	factory default
+2026-12-27	define	Model names are readable in full at 1280 px	Seen on the base: claude-opus-5-6 is cut before its version	factory default
+2026-12-27	define	Disabled values keep a contrast of 4.5:1	A locked page is still how a person reads the settings	factory default
+2026-12-27	define	No script test framework; verify drives a browser	The repository has none and keeps dependencies few	AGENTS.md
