@@ -64,3 +64,35 @@ gate runs it.
 `only_the_assigned_judge_can_pass_a_ticket`: the claim of a judge on the
 builder's harness is now refused. The assertion that such a verdict does not
 count is kept; the test changes the run record after the claim to reach it.
+
+## Second run: the factory gate was red (test) at 013c53a
+
+`the_factory_updates_itself_and_goes_back_when_it_must` failed. The other 115
+`cycle` tests passed.
+
+- **Cause.** The update file the failed test left says "the new version does not
+  work: its hub does not start", and the update ended 25 seconds after it could
+  begin. Before a new version is put in place, its hub had 20 seconds to answer
+  on an empty home, where it first installs the bundled skills. That start took
+  4 to 9 seconds when measured on this machine, on this branch and on an older
+  build of the base alike, so the limit is short when it is busy. The code is
+  from the base; this ticket had not changed it.
+- **Fix** (6802037). `try_out` in `src/update.rs` uses `HEALTH_LIMIT`, two minutes,
+  as the start of the real hub does. A hub that ends is still refused at once.
+  `docs/DESIGN.md` names the limit.
+- **Changed test.** It waited a minute for the stage `waiting`. It now waits
+  until the update gets there or ends, and then shows the error. What it asserts
+  is the same.
+- **Proof.** In two copies outside the repository, the new version's trial hub
+  started 25 seconds late. With the old limit the test fails with the error of
+  the gate; with the new one it passes.
+
+Commands run on 6802037:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean (run just before the commit, same code) |
+| test binaries of `cargo test --locked` | 143 unit, 116 `cycle` (two halves side by side), 12 `cli_flow`, 15 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+
+`cargo test --locked` as one command was again left to the factory gate.
