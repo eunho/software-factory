@@ -1,22 +1,22 @@
 {
   "ticket": "t-20",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "All seven slices are built; the gate and the page checks pass.",
-  "artifact": "docs/sdlc/t-20/build.md",
+  "summary": "Independent verification started.",
+  "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0197-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T23:03:45Z",
-    "heartbeat_at": "2026-12-27T23:32:16Z"
+    "id": "q-0208-r1",
+    "agent": "codex",
+    "started_at": "2026-12-27T23:38:10Z",
+    "heartbeat_at": "2026-12-27T23:38:10Z"
   },
   "findings": [],
   "questions": [],
