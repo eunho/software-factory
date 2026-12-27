@@ -82,6 +82,10 @@ const seatName = address => String(address || '').split('@')[0];
 const ticketLink = w => '#/work/' + encodeURIComponent(w.instance) + '/' + w.ticket;
 const agentLink = s => '#/agents/' + encodeURIComponent(s.instance) + '/' + encodeURIComponent(s.address);
 const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+// What a run or a seat works with; a value left to the harness is not there.
+const uses = on => [on.runtime, on.model, on.effort].filter(Boolean).join(' · ');
+// A working seat shows its open run. Records from before say nothing of the harness.
+const inUse = (seat, run = seat.job && seat.job.run) => run && run.runtime ? run : seat;
 const brand = runtime => h('span.brand' + (runtime === 'codex' ? '.codex' : ''), {title: runtime}, runtime === 'codex' ? 'X' : 'C');
 
 function seats() {
@@ -395,7 +399,7 @@ const PAGES = {
         h('div.card', null, !file ? h('p.empty', null, 'Choose a file.') : text == null ? h('p.empty', null, 'Loading…') : file.endsWith('.md') ? markdown(text) : h('pre', {tabindex: 0}, text)))
         : h('p.empty', null, 'The branch has no files yet.');
     } else if (tab === 'runs') {
-      body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text', null, (r.phase || 'work') + ' · ' + seatName(r.seat)), pill(r.outcome || 'working'), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
+      body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text.wrap', null, (r.phase || 'work') + ' · ' + seatName(r.seat), h('span.dim', null, ' ' + uses(r)), r.fallback && h('span.why', null, 'On the fallback: ' + r.fallback)), r.fallback && pill('fallback', 'orange'), pill(r.outcome || 'working'), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
     } else {
       const s = d.status || {}, findings = s.findings || [], gate = d.gates.slice().sort((a, b) => b.at.localeCompare(a.at))[0], v = d.verdicts;
       const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
@@ -418,7 +422,7 @@ const PAGES = {
       h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
   },
   agents() {
-    return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working', h('a.act', {href: '#/settings'}, 'Settings')), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(s.runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? when(s.job.run.started_at) : null)))];
+    return [heading('Agents', many(seats().filter(s => s.job).length, 'agent') + ' working', h('a.act', {href: '#/settings'}, 'Settings')), h('div.card', null, seats().map(s => h('a.row', {href: agentLink(s)}, h('span.dot.' + s.state), brand(inUse(s).runtime), h('span.text', null, seatName(s.address), h('span.dim', null, s.job ? ' ' + s.job.ticket + ' · ' + s.job.title : ' ' + SEAT_WORDS[s.state] + inst(s.instance))), s.queued ? pill(s.queued + ' queued', 'blue') : null, s.job ? h('span.when.uses', null, uses(inUse(s))) : null, s.job ? when(s.job.run.started_at) : null)))];
   },
   machines() {
     const got = extra.machines;
@@ -457,27 +461,44 @@ const PAGES = {
     if (s.error) return [heading('Agent settings', s.error)];
     const mine = project ? s.projects[project] : Object.values(s.projects).find(p => p.roles);
     if (!mine || mine.error) return [heading('Agent settings', mine ? mine.error : project ? 'Project not found.' : 'Add a repository first.')];
-    const scope = 'team-' + (project || '') + '-', FIELDS = ['harness', 'model', 'effort', 'retry_model', 'retry_effort', 'capacity'];
+    const scope = 'team-' + (project || '') + '-', FIELDS = ['harness', 'model', 'effort', 'fallback', 'fallback_model', 'fallback_effort', 'retry_model', 'retry_effort', 'capacity'];
+    const HARNESS = {'claude-code': 'Claude Code', codex: 'Codex'};
+    // The saved value of a field: the fallback is one of its own in the setting.
+    const was = (r, f) => { const own = r.setting.fallback || {}; return String({fallback: own.harness, fallback_model: own.model, fallback_effort: own.effort, capacity: r.setting.capacity || 1}[f] || (f.startsWith('fallback') ? '' : r.setting[f]) || ''); };
     // For every project, a role without a setting is up to each team.
     const shown = mine.roles.map(r => project ? r : {...r, setting: s.defaults[r.role] || r.setting, from: s.defaults[r.role] ? 'default' : typed.has(scope + r.role + '-harness') ? 'new' : 'team'});
-    const now = (r, f) => { const kept = typed.get(scope + r.role + '-' + f); return String(kept != null ? kept : r.setting[f] || (f === 'capacity' ? 1 : '')).trim(); };
+    const now = (r, f) => { const kept = typed.get(scope + r.role + '-' + f); return String(kept != null ? kept : was(r, f)).trim(); };
     // "Other…" is a mark beside the model, which stays the name to save: empty until one is written.
-    const MODELS = {model: 'model', retry_model: 'model on a second try'}, OTHER = '-other';
+    const MODELS = {model: 'model', fallback_model: 'fallback model'}, OTHER = '-other';
     const other = (r, f) => typed.has(scope + r.role + '-' + f + OTHER);
-    const differs = r => r.from === 'new' || Object.keys(MODELS).some(f => other(r, f)) || FIELDS.some(f => now(r, f) !== String(r.setting[f] || (f === 'capacity' ? 1 : '')));
+    const differs = r => r.from === 'new' || Object.keys(MODELS).some(f => other(r, f)) || FIELDS.some(f => now(r, f) !== was(r, f));
+    // The second try gave way to the fallback: its old values go once a person sets one.
+    const drops = r => now(r, 'fallback') && !was(r, 'fallback');
+    const retry = (r, f) => drops(r) ? '' : now(r, f);
     const changed = () => shown.filter(differs), saveWords = () => changed().length ? 'Save ' + many(changed().length, 'change') : 'Save';
     // Typing marks the page in place: drawing it again would replace Save under the pointer, and the click would be lost.
     const lines = new Map(), mark = () => { for (const [r, line] of lines) line.classList.toggle('changed', differs(r)); if (saving) saving.textContent = saveWords(); };
-    const entry = r => ({harness: now(r, 'harness'), model: now(r, 'model') || null, effort: now(r, 'effort') || null, ...(r.per_run ? {retry_model: now(r, 'retry_model') || null, retry_effort: now(r, 'retry_effort') || null, capacity: Number(now(r, 'capacity')) || 1} : {})});
+    const entry = r => ({harness: now(r, 'harness'), model: now(r, 'model') || null, effort: now(r, 'effort') || null, ...(r.per_run ? {...(drops(r) ? {} : {retry_model: now(r, 'retry_model') || null, retry_effort: now(r, 'retry_effort') || null}), fallback: now(r, 'fallback') ? {harness: now(r, 'fallback'), model: now(r, 'fallback_model') || null, effort: now(r, 'fallback_effort') || null} : null, capacity: Number(now(r, 'capacity')) || 1} : {})});
     const save = (roles, prefix) => async () => { const got = await post('agents', {project: project || null, roles}); forget(prefix); return got.waiting.length ? 'Saved. ' + 'It counts when ' + got.waiting.map(seatName).join(', ') + ' next ' + (got.waiting.length > 1 ? 'start.' : 'starts.') : 'Saved. It counts from the next run.'; };
-    const put = (r, f, words, tag, props, ...kids) => { const name = scope + r.role + '-' + f; const el = field(tag, name, {'aria-label': r.role + ' ' + words, value: r.setting[f] || (f === 'capacity' ? 1 : ''), disabled: locked_, ...props}, ...kids); if (tag === 'select') el.addEventListener('change', () => { if (f === 'harness') for (const m of Object.keys(MODELS)) { typed.set(scope + r.role + '-' + m, ''); typed.delete(scope + r.role + '-' + m + OTHER); } render(); }); else el.addEventListener('input', mark); return el; };
+    const empty = (r, f) => { typed.set(scope + r.role + '-' + f, ''); typed.delete(scope + r.role + '-' + f + OTHER); };
+    // What a chosen harness means for the fields that hang on it.
+    const follow = {
+      harness: r => {
+        for (const f of ['model', 'retry_model']) empty(r, f);
+        if (!now(r, 'fallback')) return;
+        typed.set(scope + r.role + '-fallback', now(r, 'harness') === 'codex' ? 'claude-code' : 'codex');
+        empty(r, 'fallback_model');
+      },
+      fallback: r => { for (const f of ['fallback_model', 'fallback_effort']) { empty(r, f); if (now(r, 'fallback') && now(r, 'fallback') === was(r, 'fallback')) typed.delete(scope + r.role + '-' + f); } },
+    };
+    const put = (r, f, words, tag, props, ...kids) => { const name = scope + r.role + '-' + f; const el = field(tag, name, {'aria-label': r.role + ' ' + words, value: was(r, f), disabled: locked_, ...props}, ...kids); if (tag === 'select') el.addEventListener('change', () => { if (follow[f]) follow[f](r); render(); }); else el.addEventListener('input', mark); return el; };
     // The harness's known models, a set or chosen one that is not among them, and "Other…" with a field for the name.
-    const models = (r, f, first) => {
-      const name = scope + r.role + '-' + f, label = r.role + ' ' + MODELS[f], open = other(r, f), harness = now(r, 'harness');
-      const chosen = open ? '' : now(r, f), set = harness === r.setting.harness && r.setting[f] || '';
-      const names = [...new Set(['', ...(s.models[harness] || []), set, chosen])];
+    const models = (r, f, on, first) => {
+      const name = scope + r.role + '-' + f, label = r.role + ' ' + MODELS[f], open = other(r, f), harness = now(r, on);
+      const chosen = open ? '' : now(r, f), set = harness === was(r, on) && was(r, f);
+      const names = [...new Set(['', ...(s.models[harness] || []), set || '', chosen])];
       // Entries are told apart by their place: a model may be called anything.
-      const list = field('select', name, {'aria-label': label, disabled: locked_, oninput: null, onchange: () => {
+      const list = field('select', name, {'aria-label': label, disabled: locked_ || !harness, oninput: null, onchange: () => {
         const at = list.selectedIndex;
         typed.set(name, names[at] || '');
         if (at === names.length) typed.set(name + OTHER, 'yes'); else typed.delete(name + OTHER);
@@ -491,12 +512,16 @@ const PAGES = {
     };
     const efforts = first => [h('option', {value: ''}, first), s.efforts.map(e => h('option', {value: e}, e))];
     const rows = shown.map(r => {
-      if (r.from === 'team' && !project) return h('div.role', null, h('div', {title: r.about}, h('b', null, r.role)), h('p.dim.span', null, 'Each project\'s team decides.'), h('div', null, !locked_ && h('button.act', {type: 'button', onclick: () => { for (const f of FIELDS) typed.set(scope + r.role + '-' + f, String(r.setting[f] || (f === 'capacity' ? 1 : ''))); render(); }}, 'Set')));
+      if (r.from === 'team' && !project) return h('div.role', null, h('div', {title: r.about}, h('b', null, r.role)), h('p.dim.span', null, 'Each project\'s team decides.'), h('div', null, !locked_ && h('button.act', {type: 'button', onclick: () => { for (const f of FIELDS) typed.set(scope + r.role + '-' + f, was(r, f)); render(); }}, 'Set')));
       const line = h('div.role' + (differs(r) ? '.changed' : ''), null, h('div', {title: r.about}, h('b', null, r.role), h('small', null, {project: 'set here', default: project ? 'as every project' : 'set here', team: 'from the team', new: 'not saved'}[r.from])),
-        put(r, 'harness', 'harness', 'select', {}, h('option', {value: 'claude-code'}, 'Claude Code'), h('option', {value: 'codex'}, 'Codex')),
-        models(r, 'model', 'its default'), put(r, 'effort', 'effort', 'select', {}, efforts('its default')),
-        r.per_run ? [models(r, 'retry_model', 'same'), put(r, 'retry_effort', 'effort on a second try', 'select', {}, efforts('same')), put(r, 'capacity', 'at once', 'input', {type: 'number', min: 1, max: s.max_at_once})] : [h('i'), h('i'), h('i')],
-        h('div', null, !locked_ && (r.from === (project ? 'project' : 'default') ? button('Reset', 'team', save({[r.role]: null}, scope + r.role + '-')) : r.from === 'new' ? h('button.act', {type: 'button', onclick: () => { forget(scope + r.role + '-'); render(); }}, 'Leave out') : null)));
+        put(r, 'harness', 'harness', 'select', {}, Object.keys(HARNESS).map(name => h('option', {value: name}, HARNESS[name]))),
+        models(r, 'model', 'harness', 'its default'), put(r, 'effort', 'effort', 'select', {}, efforts('its default')),
+        r.per_run ? [put(r, 'fallback', 'fallback', 'select', {}, h('option', {value: ''}, 'none'), Object.keys(HARNESS).filter(name => name !== now(r, 'harness')).map(name => h('option', {value: name}, HARNESS[name]))),
+          models(r, 'fallback_model', 'fallback', now(r, 'fallback') ? 'its default' : '–'), put(r, 'fallback_effort', 'fallback effort', 'select', {disabled: locked_ || !now(r, 'fallback')}, efforts(now(r, 'fallback') ? 'its default' : '–')), put(r, 'capacity', 'at once', 'input', {type: 'number', min: 1, max: s.max_at_once})] : [h('i'), h('i'), h('i'), h('i')],
+        h('div', null, !locked_ && (r.from === (project ? 'project' : 'default') ? button('Reset', 'team', save({[r.role]: null}, scope + r.role + '-')) : r.from === 'new' ? h('button.act', {type: 'button', onclick: () => { forget(scope + r.role + '-'); render(); }}, 'Leave out') : null)),
+        r.per_run && (was(r, 'retry_model') || was(r, 'retry_effort')) && h('p.dim.kept', null, retry(r, 'retry_model') || retry(r, 'retry_effort')
+          ? 'A second try on ' + HARNESS[now(r, 'harness')] + ' uses ' + [retry(r, 'retry_model') && 'model ' + retry(r, 'retry_model'), retry(r, 'retry_effort') && 'effort ' + retry(r, 'retry_effort')].filter(Boolean).join(' and ') + '. This is an older setting; setting a fallback removes it.'
+          : 'Saving removes the older setting for a second try.'));
       lines.set(r, line);
       return line;
     });
@@ -507,16 +532,16 @@ const PAGES = {
       return save(Object.fromEntries(roles.map(r => [r.role, entry(r)])), scope)(); }, 'main');
     return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › Settings'), heading(project ? 'Agent settings for ' + project : 'Agent settings for every project', project ? 'What is set here counts for ' + project + ' only. The rest follows the settings for every project, then the team ' + mine.team + '.' : 'A project can still set its own.'),
       unlock(),
-      h('div.card.roles', null, h('div.role.head', null, ['Role', 'Harness', 'Model', 'Effort', 'Second try: model', 'Second try: effort', 'At once', ''].map(w => h('span', null, w))), rows),
-      h('p.sub.rule', null, 'The agents that verify and review must use a different harness from the one that builds.'),
+      h('div.card.roles', null, h('div.role.head', null, ['Role', 'Harness', 'Model', 'Effort', 'Fallback', 'Fallback model', 'Fallback effort', 'At once', ''].map(w => h('span', null, w))), rows),
+      h('p.sub.rule', null, 'The agents that verify and review must use a different harness from the one that builds. The fallback takes over when the harness cannot run the work, and when it built the code that is to be verified or reviewed.'),
       saving && actions('team', saving)];
   },
   agent([, instance, address]) {
     const s = seats().find(seat => seat.instance === instance && seat.address === address);
     if (!s) return [heading('Agent not found', address)];
-    const t = extra['terminal/' + address];
+    const t = extra['terminal/' + address], on = inUse(s, t && t.run || undefined);
     return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › ' + seatName(address)),
-      h('div.title', null, brand(s.runtime), h('div.grow', null, h('h1', null, seatName(address)), h('p.sub', null, [s.runtime, s.model, s.instance].filter(Boolean).join(' · ')),
+      h('div.title', null, brand(on.runtime), h('div.grow', null, h('h1', null, seatName(address)), h('p.sub', null, [uses(on), on.fallback && 'fallback', s.instance].filter(Boolean).join(' · ')),
         h('p.' + (s.job ? 'green' : 'dim'), null, SEAT_WORDS[s.state], s.job ? [' on ', h('a.ref', {href: ticketLink(s.job)}, s.job.ticket), ' ' + s.job.title] : ''))),
       t && t.live ? h('div.term', {tabindex: 0, 'data-keep': 'term'}, screen(t.text)) : h('div.card', null, h('p.empty', null, t ? (s.state === 'idle' ? 'This agent starts when there is work for it. It has no terminal now.' : 'Its terminal is not running.') : 'Loading…')),
       t && t.live && h('div', null, h('p.sub', null, 'Read-only. To take part, attach to it:'), command('tmux attach -t ' + t.session))];
@@ -543,7 +568,7 @@ function render() {
   const side = page === 'ticket' ? [h('h2', null, 'Tickets'), data.work.filter(w => w.instance === r[1]).map(w => h('a', {href: ticketLink(w), 'aria-current': w.ticket === r[2] && w.instance === r[1] ? 'page' : null, title: w.title}, h('span.ref', null, w.ticket), h('span.name', null, w.title)))]
     : page === 'work' && data.board.instances.length > 1 ? [h('h2', null, 'Projects'), h('a', {href: '#/work', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'All projects')), data.board.instances.map(i => h('a', {href: '#/work/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name), h('span.when', null, String(data.work.filter(w => w.instance === i.name && w.column !== 'done').length || ''))))]
     : page === 'settings' ? [h('h2', null, 'Settings for'), h('a', {href: '#/settings', 'aria-current': r[1] ? null : 'page'}, h('span.name', null, 'Every project')), data.board.instances.map(i => h('a', {href: '#/settings/' + encodeURIComponent(i.name), 'aria-current': i.name === r[1] ? 'page' : null}, h('span.name', null, i.name)))]
-    : place === 'agents' ? data.board.instances.map(i => [h('h2', null, i.name), seats().filter(s => s.instance === i.name).map(s => h('a', {href: agentLink(s), 'aria-current': s.address === r[2] ? 'page' : null}, brand(s.runtime), h('span.name', null, seatName(s.address)), h('span.dot.' + s.state, {title: SEAT_WORDS[s.state]})))]) : [];
+    : place === 'agents' ? data.board.instances.map(i => [h('h2', null, i.name), seats().filter(s => s.instance === i.name).map(s => h('a', {href: agentLink(s), 'aria-current': s.address === r[2] ? 'page' : null}, brand(inUse(s).runtime), h('span.name', null, seatName(s.address)), h('span.dot.' + s.state, {title: SEAT_WORDS[s.state]})))]) : [];
   document.body.classList.toggle('wide', !side.length);
   $('side').replaceChildren(...side.flat(9));
   const main = $('main'), here = location.hash, same = here === shown, top = main.scrollTop;
