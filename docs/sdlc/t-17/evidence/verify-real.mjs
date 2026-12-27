@@ -233,13 +233,27 @@ try {
           await asker.cdp('Input.insertText', {text: '  A draft answer.  '});
           const other = await tab(h.base + '#/home');
           try {
+            const selectHeading = `(() => {
+              const heading = document.querySelector("main h1");
+              const range = document.createRange();
+              range.selectNodeContents(heading);
+              const selection = getSelection();
+              selection.removeAllRanges();
+              selection.addRange(range);
+              return selection.toString();
+            })()`;
+            assert.ok(await asker.evaluate(selectHeading), 'the first tab has selected page text before relock');
+            const beforeRelock = await asker.evaluate(`(window.beforeRelock = ${answer}, window.beforeRelock.disabled)`);
+            assert.equal(beforeRelock, false);
             await other.evaluate('localStorage.removeItem("factory-key")');
-            await until(() => asker.evaluate(`(${answer}).disabled`), 'other tab removed key');
+            await until(() => asker.evaluate(`(${answer}).disabled && (${answer}) !== window.beforeRelock`), 'other tab removed key while heading was selected');
             assert.equal(await asker.evaluate(`(${answer}).value`), '  A draft answer.  ');
+            assert.ok(await asker.evaluate(selectHeading), 'the first tab has selected page text before unlock');
+            await asker.evaluate(`(window.beforeUnlock = ${answer}, true)`);
             await follow(h, place);
-            await until(() => asker.evaluate(`!(${answer}).disabled`), 'other tab restored key');
+            await until(() => asker.evaluate(`!(${answer}).disabled && (${answer}) !== window.beforeUnlock`), 'other tab restored key while heading was selected');
             assert.equal(await asker.evaluate(`location.hash === '#/needs' && window.fixturePage === 1 && (${answer}).value === '  A draft answer.  '`), true);
-            console.log('ok AC5 other tab restored the key; the draft, route, and document survived');
+            console.log('ok AC5 r3 selecting page text did not prevent either redraw; the draft, route, and document survived');
           } finally {await other.close();}
         }
         return fileText

@@ -1,60 +1,54 @@
 # Verify T-17
 
-**Pass.** Verified candidate `f40fbd619b96ff53e12dc108a57d7e505d3bcb19`
-in run `q-0175-r1`. All 21 acceptance criteria passed. Route to Review.
+**Pass.** Run `q-0181-r1` verified the pushed candidate
+`747b8fd44e160acf12181c337a8ddb88fc6dbe60`. All 21 acceptance criteria passed.
+Route to Review.
 
 ## Findings
 
-### v1 — Closed — Ticket Files view has no Unlock button
-
-From a locked browser, navigate directly to the real fixture tickets at
-`#/work/fixture/T-1/files/spec.md` and `#/work/fixture/T-3/files/spec.md`.
-The first ticket has a pending question and the second has none. Both loaded
-their tracked document and displayed Unlock. A click on each Files view
-invoked the opener once and restored the selected document in an unlocked
-tab. The lock notice disappeared in the reopened tab.
-
-[Reproduction](evidence/verify-real.mjs) ·
-[Current results](evidence/verify-q-0175-real.txt) ·
-[Previous failure](evidence/verify-real.txt)
+| Finding | Verdict | Verification |
+| --- | --- | --- |
+| v1 | Closed | A direct locked navigation to Files showed Unlock on tickets with and without a pending question. One click opened the selected file in the unlocked tab. [Real hub][real] |
+| r1 | Closed | The served hub opened the bound endpoint for `--host localhost`, including when the other loopback address held the same port, and used the system-assigned port with `--port 0`. A Chrome tab requesting from `localhost` saw the success message while the new tab unlocked at the numeric address. [Rust checks][gate] · [Real hub][real] |
+| r2 | Closed | A confirmed redraw preserved backward and forward selections in two answer fields and kept focus in the active field. Separate cases preserved scroll and height with and without focus. [Browser checks][page] |
+| r3 | Closed | With the heading selected, a second tab removed and restored the key. Both transitions replaced the answer control in place and preserved the draft, route, and document. The dashboard fixture also verified that a selection defers ordinary updates. [Real hub][real] · [Browser checks][page] |
+| r4 | Closed | The IPv4 and IPv6 unit assertions passed. They compare the complete destination against the fixture's actual key and omit the page from the failure message. The old whole-file substring check is gone. [Rust checks][gate] |
 
 ## Acceptance criteria
 
 | Criterion | Verdict | Evidence |
 | --- | --- | --- |
-| AC1 | Pass | [Real hub](evidence/verify-q-0175-real.txt). One click on each locked route opened the same place. Both Files cases restored the selected document. The key was absent from tab navigation history and HTTP request URLs. |
-| AC2 | Pass | [Browser](evidence/verify-q-0175-page.txt). Notices appeared on all required routes and after an action returned locked. Checked the notice text and the alternative browser command. |
-| AC3 | Pass | [Browser](evidence/verify-q-0175-page.txt) and [real hub](evidence/verify-q-0175-real.txt). The success notice identified the hub computer's default browser and persisted on the page that also unlocked. The `localhost` tab kept the notice and stayed locked when the IP-address origin acquired the key. |
-| AC4 | Pass | [Real hub](evidence/verify-q-0175-real.txt). An opener exiting with code 7 produced the fallback and a second click invoked it again immediately. |
-| AC5 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [browser](evidence/verify-q-0175-page.txt). Storage changes switched the controls in place. Draft text, route, and the document survived loss and restoration of the key in another tab. |
-| AC6 | Pass | [Rust and HTTP tests](evidence/verify-q-0175-gate.txt) and [real hub](evidence/verify-q-0175-real.txt). Compared guard responses and absence of file/opener side effects for refused host, origins, media, body size, and methods. Also confirmed refusal on a non-loopback listener with a valid hub token. |
-| AC7 | Pass | [Rust tests](evidence/verify-q-0175-gate.txt). All action names, including unknown names, returned 403 locked with absent, empty, or invalid keys. |
-| AC8 | Pass | [Rust and HTTP tests](evidence/verify-q-0175-gate.txt) and [real hub](evidence/verify-q-0175-real.txt). Verified owner-only mode, opener arguments, HTTP response and browser URLs, hub logs and event output. The real opener stand-in printed the private file to both streams and the hub log contained no key. |
-| AC9 | Pass | [Rust tests](evidence/verify-q-0175-gate.txt). Checked known routes and the 512-character boundary. Invalid or omitted places produced the Home doorway without a place field, including inputs with a quote, less-than sign, backslash, line break, and second hash. |
-| AC10 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [Rust tests](evidence/verify-q-0175-gate.txt). The opened page used the actual IP and `serve --port` listener despite the alternate hostname, Origin, body values, and configured port. |
-| AC11 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [Rust tests](evidence/verify-q-0175-gate.txt). Twenty concurrent requests yielded one `now`, nineteen `before`, and one recorded opener invocation. A follow-up left the file and its mtime intact. The Rust clock-boundary check reopened after expiry. |
-| AC12 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [Rust tests](evidence/verify-q-0175-gate.txt). The response arrived under ten seconds while the opener was still running, and the opener completed afterward. |
-| AC13 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [browser](evidence/verify-q-0175-page.txt). Locked question controls matched the enabled set in order and wording, were disabled, and replaced terminal commands on Needs you and ticket overview. A question without a ticket kept its command. |
-| AC14 | Pass | [Real hub](evidence/verify-q-0175-real.txt) and [browser](evidence/verify-q-0175-page.txt). Approve and Decline matched in order and wording, and were disabled on locked cards on both routes. |
-| AC15 | Pass | [Browser](evidence/verify-q-0175-page.txt). Verified button availability, focus, single and multiple recommendation text, and no request on edit. |
-| AC16 | Pass | [Browser](evidence/verify-q-0175-page.txt). Declining replacement kept the draft, confirming replaced it, and equal or whitespace-only drafts filled without a prompt. |
-| AC17 | Pass | [Browser](evidence/verify-q-0175-page.txt). Confirmed actual node replacement with the text, focus, selection direction, scroll offset, and resized height preserved. The live drag also survived a refresh. |
-| AC18 | Pass | [Browser](evidence/verify-q-0175-page.txt). Checked exact request text, including leading spaces and trailing line breaks, rejection of whitespace-only text, and the unchanged recommendation payload. |
-| AC19 | Pass | [Rust tests](evidence/verify-q-0175-gate.txt). Nine unlock unit tests and one HTTP integration test ran with stand-in openers or a page-name check. |
-| AC20 | Pass | [Design and CLI](evidence/verify-q-0175-design.txt). Confirmed the request, guards, cooldown, notice, cards, and CLI exclusion in the contract. The built CLI returned `not found` for `api --do unlock`. |
-| AC21 | Pass | [Fresh gate commands](evidence/verify-q-0175-gate.txt). Formatting and Clippy passed. Rust passed 271 tests with zero failures. |
+| AC1 | Pass | One click reopened Needs you, project New ticket and settings, and both Files cases at the same place. The selected files loaded. The key stayed out of Back and Forward history and HTTP URLs. [Real hub][real] · [Browser checks][page] |
+| AC2 | Pass | The required pages and a refused action showed the lock notice, Unlock, and the alternative browser instructions. [Browser checks][page] |
+| AC3 | Pass | The success notice named the computer's default browser and persisted whether the asking tab unlocked or stayed locked at the `localhost` alias. [Real hub][real] · [Browser checks][page] |
+| AC4 | Pass | A failed opener showed the command fallback. A second click immediately started another attempt. [Real hub][real] |
+| AC5 | Pass | Same-origin tabs updated in place on key changes and kept their draft, including with selected page text. [Real hub][real] · [Browser checks][page] |
+| AC6 | Pass | The refused host, origins, media type, size and methods had no opener or private-file side effects. A non-loopback listener refused even an authenticated request. [Rust checks][gate] · [Real hub][real] |
+| AC7 | Pass | Other and unknown actions refused missing, empty, and invalid keys with 403 locked. [Rust checks][gate] |
+| AC8 | Pass | Responses, requests, logs, events, and opener arguments excluded the key. The response excluded the private path. Both opener streams were discarded and the file mode was 0600. [Rust checks][gate] · [Real hub][real] |
+| AC9 | Pass | Verified allowed routes, the 512-character boundary, and Home fallback for absent or invalid places, including the requested special characters. [Rust checks][gate] |
+| AC10 | Pass | The actual bound IP and port determined the destination, including both loopback families and port 0. Request headers, body fields, and a different configured port left the destination unchanged. [Rust checks][gate] · [Real hub][real] |
+| AC11 | Pass | Twenty concurrent requests returned one `now` and nineteen `before`. The repeat kept the file and its mtime. The Rust clock-boundary check reopened after expiry. [Real hub][real] · [Rust checks][gate] |
+| AC12 | Pass | The response arrived at 4.040 seconds while the slow opener was still running. The opener finished on its own. [Real hub][real] · [Rust checks][gate] |
+| AC13 | Pass | Question controls kept the same order and wording and were disabled while locked on Needs you and ticket overview. A question without a ticket kept its queue command. [Browser checks][page] · [Real hub][real] |
+| AC14 | Pass | Approve and Decline kept their order and wording and were disabled while locked on Needs you and ticket overview. [Browser checks][page] · [Real hub][real] |
+| AC15 | Pass | Edit the recommendation focused the field without sending. One question loaded its recommendation alone, and several loaded labeled recommendations. [Browser checks][page] |
+| AC16 | Pass | Declining replacement kept the draft. Accepting replaced it. Equal, empty and whitespace-only values needed no confirmation. [Browser checks][page] |
+| AC17 | Pass | Replaced DOM nodes retained text, selection, scroll, height, and active focus. Refreshing during a resize left the drag in progress. [Browser checks][page] |
+| AC18 | Pass | The browser sent the answer payload untrimmed, rejected a whitespace-only draft, and sent the same recommendation payload regardless of the draft. [Browser checks][page] |
+| AC19 | Pass | Nine unlock unit tests and three served-hub integration tests exercised the guards, opener and destination. [Rust checks][gate] |
+| AC20 | Pass | The design covers the unlock request, guards, cooldown, notice, and cards. The built CLI returned `not found` for `api --do unlock`. [Design and CLI][design] |
+| AC21 | Pass | Fresh formatting and Clippy passed. All 273 Rust tests passed. [Rust checks][gate] |
 
-## Verification scope
+## Scope
 
-Browser coverage used headless Chrome on macOS with temporary profiles,
-disposable hubs, and a fixture HTTP server. Stand-in openers supplied the
-private file to Chrome in place of an operating-system browser handoff.
-History coverage was the tab's Back and Forward entries, checked through
-Chrome DevTools Protocol. The plan and design describe Chrome's separate
-visited-pages list.
+Browser checks used headless Chrome on macOS with isolated profiles, disposable
+hub state, and stand-in openers. The browser followed the private file produced
+by the hub. System opener behavior, Linux, and other browsers were outside this
+run. History coverage followed the plan's Back and Forward definition. Chrome's
+visited-pages list can retain the fragment, as documented in the design.
 
-The first real-hub probe reached its eight-second startup limit before the
-hub was listening. The rerun used a 30-second fixture startup allowance and
-one temporary skill installation per hub. The ten-second unlock criterion
-was measured independently of fixture startup. The slow-opener request
-returned in 4.087 seconds.
+[page]: evidence/verify-q-0181-page.txt
+[real]: evidence/verify-q-0181-real.txt
+[gate]: evidence/verify-q-0181-gate.txt
+[design]: evidence/verify-q-0181-design.txt

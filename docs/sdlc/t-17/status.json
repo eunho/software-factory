@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification is running.",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 21 acceptance criteria pass. Verified the fixes for v1 and r1 through r4.",
   "artifact": "docs/sdlc/t-17/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T10:10:44Z",
-    "heartbeat_at": "2026-12-27T10:10:44Z"
+    "heartbeat_at": "2026-12-27T10:15:56Z"
   },
   "findings": [
     {
