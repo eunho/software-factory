@@ -1,19 +1,20 @@
 {
   "ticket": "t-14",
-  "phase": "triage",
-  "status": "pass",
-  "next": "define",
-  "summary": "Ready for an agent: bug, reproduced; sync the base first (T-12 merged)",
-  "artifact": "docs/sdlc/t-14/ticket.md",
+  "phase": "define",
+  "status": "running",
+  "next": "plan",
+  "summary": "Writing the spec",
+  "artifact": "docs/sdlc/t-14/spec.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0140-r1",
+    "id": "q-0143-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T02:55:59Z",
-    "heartbeat_at": "2026-12-27T02:56:03Z"
+    "started_at": "2026-12-27T02:56:40Z",
+    "heartbeat_at": "2026-12-27T02:56:40Z"
   },
   "findings": [],
   "questions": [],
