@@ -108,9 +108,11 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
     gate-worktrees/<ticket>/       # detached checkout while a gate runs
   logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
+  state/hub-start.lock             # one daemon start at a time
+  state/hubs/<pid>.json            # where that hub listens; counts while the hub holds its lock
   state/tick.json                  # dispatcher health: last tick, errors
   state/page.key                   # guards the page's actions (0600)
-  state/open.html                  # sends the browser to the page with the key (0600)
+  state/open.html                  # sends the browser to the hub's own address, with the key (0600)
   projects/<name>/                 # repositories added by address
   events.jsonl                     # append-only event stream (+ .lock)
 ```
@@ -518,7 +520,8 @@ last positional argument for both harnesses.
     start. A seat whose session exits during startup is killed if still
     present and marked failed.
 11. Emit `up`, then make sure the dispatcher runs (`factory daemon start`
-    unless it is already running); `--no-daemon` skips this. The report's
+    unless it is already running, as the daemon or as a hub run by hand on the
+    configured address); `--no-daemon` skips this. The report's
     `dispatcher` field says `running`, `started`, `skipped`, or why it failed;
     a failed dispatcher is an error and marks the instance `degraded`, since
     nothing would route its work.
@@ -1473,7 +1476,11 @@ through the same function, as the operator:
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in
   `state/page.key`, readable by its owner only. The one exception is the
-  unlock request, below. `factory open` passes the key to the
+  unlock request, below. `factory open` sends the browser to the address the
+  hub's own socket has (see Daemon), never to one from the settings, where
+  another program can listen. When it is not known, `factory open` waits up to
+  6 seconds, as for a hub that is just starting, then sends nothing and says to
+  restart the hub. It passes the key to the
   browser through a private file and the address fragment, never a command
   line or a request; the page keeps it and removes it from the address and from
   what Back and Forward reach. A browser's own list of visited pages can still
@@ -1482,7 +1489,8 @@ through the same function, as the operator:
   page. This keeps out other web sites and other accounts. It does not keep
   out an agent that runs as the same user and reads the file (Known limits).
 - A hub that listens beyond this machine refuses every action, and the unlock
-  request too.
+  request too. `factory open` opens its page without the key and says that the
+  buttons stay locked.
 - Bodies are at most 256 KB. The hub drops `FACTORY_SEAT`, `FACTORY_RUN`,
   `FACTORY_RUN_SESSION`, and `FACTORY_INSTANCE` from its own environment, so
   an action is never taken for an agent's.
@@ -1671,10 +1679,40 @@ own thread, so a slow branch fetch never stalls the HTTP server.
 
 `factory daemon start` spawns the current binary with `serve`, redirects output
 to `$FACTORY_HOME/logs/hub.log`, writes the child pid to
-`$FACTORY_HOME/state/hub.pid`, and waits up to 6 seconds for the hub port to
-accept a TCP connection. A child that exits early fails the command with the
-log tail. `status` reports running, URL, reachability, and log path. Running
-means the pid is alive and, where `ps` exists, its command line is
+`$FACTORY_HOME/state/hub.pid`, and waits up to 6 seconds until that child says
+where it listens. That the port answers is not enough: another program can have
+it. A child that exits early or does not listen in time fails the command with
+what was logged since this start, and leaves no `hub.pid`. Starts take turns
+(`state/hub-start.lock`), so two at once give one hub.
+
+Every hub, the daemon and one run by hand (`factory serve`), writes the address
+and port of its bound socket to `state/hubs/<pid>.json`, as
+`{"address": "[::1]:4790"}`, and holds an exclusive OS lock on that file until
+it ends. A hub that cannot write it does not start.
+
+- A record counts only while its lock is held. The system drops the lock
+  however the hub ends, so an address of an earlier hub is never used, also
+  when its pid is in use again. Where the system is not Unix, a locked file
+  cannot be read; there the process being alive decides.
+- A record that is cut, has a name in place of an IP address, or has port 0
+  counts as not known. The next hub removes the records that nobody holds.
+- The daemon's record is the one of the pid in `hub.pid`.
+- When no daemon runs, a hub run by hand counts if it listens at the configured
+  port on the configured address, or on one of the addresses of a configured
+  name. `daemon start` then starts nothing and shows its address. `running`,
+  `pid`, and `daemon stop` are about the daemon only. A hub run by hand on
+  another port changes nothing.
+
+`status` reports running, address, URL, reachability, and log path. `address`
+in the JSON is the bound address, such as `"127.0.0.1:4790"`, or `null` when it
+is not known; `url` and `reachable` are about it. `host` and `port` are the
+settings, which can have changed since the start. Without a known address, `url`
+and `reachable` are about the settings, and the text output of a running daemon
+says so: a hub of an earlier version writes no record until it is restarted.
+Such a hub run by hand cannot be recognised, so `daemon start` fails while it has
+the port.
+
+Running means the pid is alive and, where `ps` exists, its command line is
 `factory serve` (the program is `factory` and its subcommand, the first
 non-flag word, is `serve`): a pid file left by a crash can name a reused pid,
 which must neither block `start` nor be signalled. `stop` sends SIGTERM (or
@@ -1723,7 +1761,8 @@ another run).
 - `api <path>` | `api --do <action>`: read or act as the page does (see The
   same from the command line). It skips the first-run skill install.
 - `open [--print]`: start the daemon if needed and open the dashboard with its
-  buttons unlocked. Refused for a seat.
+  buttons unlocked, at the address the hub listens at. Exit 1, with nothing
+  opened or written, when that is not known. Refused for a seat.
 - `update [--project P]`
 - `serve [--host H] [--port P] [--once]`
 - `daemon start|stop|status`
@@ -1985,6 +2024,8 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
 - When the factory dies while it records an answer and another answer is given
   before its next tick, the first question can stay open.
 - A gate check that refuses to be killed is taken for stopped after a crash.
+- When the hub ends after `factory open` checked it and before the browser loads
+  the page, another program can take the address in between and get the key.
 
 Checkout update:
 

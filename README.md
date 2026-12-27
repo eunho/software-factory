@@ -416,8 +416,10 @@ Environment variables:
   `factory up` in the repository. `factory events -n 50` shows recent errors.
 - **`factory down` refuses while work is claimed** — complete or release the
   claimed queue items, or run `factory down --force` to release them.
-- **The hub port is already in use** — set another `daemon.port` in
-  `~/.factory/config.json`, or start the hub with `factory serve --port N`.
+- **The hub port is already in use** — `factory daemon start` and `factory open`
+  fail while another program has it, and `factory up` ends `degraded`. Set
+  another `daemon.port` in `~/.factory/config.json`, or start a hub for the
+  moment with `factory serve --port N`, which `factory open` does not use.
 
 ## Project layout
 
