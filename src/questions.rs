@@ -493,8 +493,9 @@ fn looking(record: &Record, lead: &str, session: Option<i64>, now: i64) -> bool 
             .ok()
             .map(|at| at.timestamp())
     };
-    let started =
-        Some(session).filter(|_| seconds(&record.asked_at).is_some_and(|asked| session >= asked));
+    let started = seconds(&record.asked_at)
+        .is_some_and(|asked| session >= asked)
+        .then_some(session);
     let told = record.told_at.as_deref().and_then(seconds).max(started);
     !has_said && told.is_some_and(|told| now - told < LOOKING_MINUTES * 60)
 }
