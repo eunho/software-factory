@@ -13,3 +13,4 @@ date	phase	decision	why	authority
 2026-12-27	plan	Fit the table into 1280 px instead of only widening the model columns	Widening alone moved Reset out of view	factory default
 2026-12-27	plan	Keep a browser check script in the evidence folder, outside the gate	The gate cannot run the page's script and must not need Chrome	factory default
 2026-12-27	verify	Use a disposable hub fixture and the full read-only model list	Exercise real browser interactions and save bodies without writing operator settings	T-15 spec and isolated browser evidence
+2026-12-27	ship	Hold for operator merge	Factory ship-check cleared the reviewed code	Base merge gate

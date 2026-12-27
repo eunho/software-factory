@@ -1,9 +1,9 @@
 {
   "ticket": "t-15",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing pull request",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Pull request awaits the configured human merge gate",
   "artifact": "docs/sdlc/t-15/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-27T04:21:30Z",
-    "heartbeat_at": "2026-12-27T04:21:30Z"
+    "heartbeat_at": "2026-12-27T04:21:57Z"
   },
   "findings": [
     {
@@ -37,6 +37,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "ship-merge",
+      "question": "Will you approve and merge https://github.com/eunho/software-factory/pull/20?",
+      "recommendation": "Review the PR, refresh ship clearance for the pushed head, and merge the cleared commit.",
+      "why_human": "The base configuration sets gates.merge to human."
+    }
+  ],
   "answers_consumed": 0
 }
