@@ -54,10 +54,15 @@ function seed(home, repo, env) {
   git('add', 'docs');
   commit('fixture ticket');
   git('checkout', 'main');
+  git('checkout', '-b', 't-3');
+  put(path.join(repo, 'docs/sdlc/t-3/spec.md'), '# Fixture file without a question\n');
+  git('add', 'docs');
+  commit('fixture ticket without a question');
+  git('checkout', 'main');
   const instance = path.join(home, 'instances/fixture');
   json(path.join(instance, 'instance.json'), {name: 'fixture', spec_name: 'sdlc-factory', spec_ref: 'builtin:sdlc-factory',
     cwd: repo, host: 'fixture', created_at: now, updated_at: now, status: 'running', paused: true, seats: []});
-  for (const [id, state] of [['t-1', 'blocked'], ['t-2', 'proposed']]) {
+  for (const [id, state] of [['t-1', 'blocked'], ['t-2', 'proposed'], ['t-3', 'in-progress']]) {
     json(path.join(instance, 'tickets', id + '.json'), {id, title: 'Fixture ' + id, state, repo, created_at: now, updated_at: now});
   }
   json(path.join(instance, 'queue.json'), {next_id: 2, items: [{
@@ -68,7 +73,7 @@ function seed(home, repo, env) {
 async function hub(name, useFixture = false, opener = 'exit 0', host = '127.0.0.1') {
   const folder = path.join(root, name), home = path.join(folder, 'home'), bin = path.join(folder, 'bin');
   const env = {PATH: bin + ':' + process.env.PATH, HOME: path.join(folder, 'user'), FACTORY_HOME: home,
-    FACTORY_CLAUDE_SKILLS_DIR: path.join(folder, 'claude'), FACTORY_AGENTS_SKILLS_DIR: path.join(folder, 'agents'),
+    FACTORY_CLAUDE_SKILLS_DIR: path.join(home, 'skills'), FACTORY_AGENTS_SKILLS_DIR: path.join(home, 'skills'),
     SHELL: path.join(bin, 'fixture-shell'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
   const calls = path.join(folder, 'calls'), log = path.join(folder, 'hub.log'), door = path.join(home, 'state/open.html');
   for (const name of ['open', 'xdg-open']) put(path.join(bin, name), `#!/bin/sh
@@ -89,7 +94,13 @@ ${opener}
   const child = start(binary, ['serve', '--host', host, '--port', String(port)], {env, stdio: ['ignore', out, out]});
   fs.closeSync(out);
   const base = 'http://127.0.0.1:' + port + '/';
-  await until(async () => (await fetch(base + 'healthz')).ok, 'fixture hub health');
+  // Starting the fixture server has a separate budget from the action under test.
+  try {
+    await until(async () => (await fetch(base + 'healthz', {signal: AbortSignal.timeout(1000)})).ok, 'fixture hub health', 30000);
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
   return {base, port, home, calls, log, door, child};
 }
 function connect(url) {
@@ -140,13 +151,17 @@ async function click(tab) {
   const [x, y] = await tab.evaluate(`(b => {const r = b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]})((${unlock}))`);
   for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
 }
-async function follow(h, place) {
+async function follow(h, place, fileText) {
   const arg = await until(() => fs.existsSync(h.calls) && fs.readFileSync(h.calls, 'utf8').trim(), 'opener invocation');
   assert.equal(arg === h.door, true, 'sole opener argument is the private file');
   const opened = await tab(pathToFileURL(arg).href);
   try {
     const key = fs.readFileSync(path.join(h.home, 'state/page.key'), 'utf8');
     assert.equal(await opened.evaluate('location.hash'), place);
+    if (fileText) {
+      await until(() => opened.evaluate('document.querySelector("main .files").textContent.includes(' + JSON.stringify(fileText) + ')'), 'opened fixture artifact contents');
+      assert.equal(await opened.evaluate(`!!(${unlock})`), false, 'opened Files page has no Unlock button');
+    }
     assert.equal(await opened.evaluate('localStorage.getItem("factory-key") === ' + JSON.stringify(key)), true);
     const history = await opened.cdp('Page.getNavigationHistory');
     assert.equal(history.entries.some(e => e.url.includes(key)), false, 'tab navigation history holds no key');
@@ -185,7 +200,12 @@ try {
     const message = JSON.parse(event.data);
     if (pending.has(message.id)) {pending.get(message.id)(message); pending.delete(message.id);}
   });
-  for (const [index, place] of ['#/needs', '#/new/fixture', '#/settings/fixture', '#/work/fixture/T-1/files/spec.md'].entries()) {
+  const openingRoutes = [
+    ['#/needs'], ['#/new/fixture'], ['#/settings/fixture'],
+    ['#/work/fixture/T-1/files/spec.md', 'Fixture file'],
+    ['#/work/fixture/T-3/files/spec.md', 'Fixture file without a question'],
+  ];
+  for (const [index, [place, fileText]] of openingRoutes.entries()) {
     await check('AC1 real hub at ' + place, async () => {
       const h = await hub('page-' + index, true);
       const asker = await tab(h.base + place);
@@ -196,10 +216,13 @@ try {
           assert.deepEqual(controls, [['Your answer', true], ['Go with the recommendation', true], ['Edit the recommendation', true], ['Send my answer', true], ['Approve', true], ['Decline', true]]);
           console.log('ok AC13 AC14 real Needs you shows the question and proposal controls disabled');
         }
-        if (index === 3) await until(() => asker.evaluate('document.querySelector("main").textContent.includes("Fixture file")'), 'real fixture artifact contents');
+        if (fileText) await until(() => asker.evaluate('document.querySelector("main .files").textContent.includes(' + JSON.stringify(fileText) + ')'), 'real fixture artifact contents');
+        assert.equal(await asker.evaluate('localStorage.getItem("factory-key")'), null, 'asking tab begins locked');
+        assert.equal(count(h.calls), 0, 'opener has not run before the click');
         assert.equal(await asker.evaluate(`!!(${unlock})`), true, 'Unlock button on the page itself');
         await click(asker);
-        assert.equal(await follow(h, place) + '/', h.base);
+        assert.equal(await follow(h, place, fileText) + '/', h.base);
+        assert.equal(count(h.calls), 1, 'one click starts one opener');
         await until(() => asker.evaluate('document.querySelector("main").textContent.includes("An unlocked page was opened")'), 'success notice');
         assert.equal(await asker.evaluate('location.hash'), place);
         if (index === 0) {
@@ -219,7 +242,9 @@ try {
             console.log('ok AC5 other tab restored the key; the draft, route, and document survived');
           } finally {await other.close();}
         }
-        return 'click opens same place and tab history holds no key';
+        return fileText
+          ? 'one click restores the selected file and removes Unlock; tab history holds no key'
+          : 'one click opens the same place; tab history holds no key';
       } finally {await asker.close(); h.child.kill();}
     });
   }

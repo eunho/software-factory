@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying the pushed candidate after the v1 fix",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 21 acceptance criteria passed; v1 fix verified",
   "artifact": "docs/sdlc/t-17/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0175-r1",
     "agent": "codex",
     "started_at": "2026-12-27T09:30:50Z",
-    "heartbeat_at": "2026-12-27T09:30:50Z"
+    "heartbeat_at": "2026-12-27T09:38:51Z"
   },
   "findings": [
     {

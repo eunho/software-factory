@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2026-12-27	build	page.mjs gets one more check, for dragging the field's corner while news arrives	The plan asks for the behavior and had no check for it	plan
 2026-12-27	verify	Judge the Files view from a direct locked navigation	AC1 requires one click at the original place; the bundled harness can substitute a button from another page	spec.md AC1
 2026-12-27	build	The lock notice is on the Files view of every ticket, not only of one with a question	AC1 names a file on a ticket page without a condition	spec.md AC1
+2026-12-27	verify	Check direct Files unlock with and without a pending question	Both fixtures must reopen the selected artifact after one click on the Files view	spec.md AC1 and build.md v1
