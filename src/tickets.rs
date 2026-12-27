@@ -57,8 +57,8 @@ pub struct Ticket {
     /// triage packet lists the ones after this.
     #[serde(default)]
     pub answers_triaged: u32,
-    /// A decision to hold the ticket for a person (the watchdog's "stalled"),
-    /// kept until what it was made on changes: a new status, head, or answer.
+    /// A decision to hold the ticket for a person (the watchdog's "stalled",
+    /// or no harness that may judge the code), kept until what it was made on changes: a new status, head, or answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<Hold>,
     /// Questions an answer settled whose items are still to be closed (a

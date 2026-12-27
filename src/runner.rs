@@ -230,6 +230,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     report
                         .errors
                         .extend(hold_if_unstartable(paths, instance, item));
+                    report
+                        .errors
+                        .extend(hold_if_unjudgeable(paths, instance, item));
                 }
             }
         }
@@ -304,6 +307,25 @@ pub(crate) fn hold_if_unstartable(
     )
     .err()
     .map(|error| format!("{ticket}: {error}"))
+}
+
+/// Ask a person when no harness of the seat may judge the code. The router asks
+/// before it queues a judge; an item somebody filed by hand never met it.
+fn hold_if_unjudgeable(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+) -> Option<String> {
+    let (ticket, phase) = (item.ticket.as_deref()?, item.phase.as_deref()?);
+    let state = crate::state::load_instance(paths, instance).ok()?;
+    let seat = state
+        .seats
+        .iter()
+        .find(|seat| seat.address == item.destination)?;
+    let reason = runs::no_judge(paths, instance, seat, ticket, phase)?;
+    crate::sdlc::escalate_ticket(paths, instance, ticket, &reason)
+        .err()
+        .map(|error| format!("{ticket}: {error}"))
 }
 
 fn item_runs(paths: &FactoryPaths, instance: &str, item: &str) -> Vec<runs::Run> {

@@ -619,6 +619,9 @@ fn check_inner(
             // The phase is already running; advance reuses its item.
             return route;
         }
+        if let Some(reason) = no_judge(facts, phase) {
+            return human(reason, NO_JUDGE);
+        }
         let attempts = runs::attempts(
             facts.paths,
             facts.instance,
@@ -635,6 +638,16 @@ fn check_inner(
         }
     }
     route
+}
+
+/// The label of a route to a person because nobody may judge the code.
+/// `advance` holds the ticket on it: a repair counts once it is answered.
+pub const NO_JUDGE: &str = "no-judge";
+
+fn no_judge(facts: &Facts<'_>, phase: &str) -> Option<String> {
+    let state = crate::state::load_instance(facts.paths, facts.instance).ok()?;
+    let seat = crate::state::seat_for_role(&state, phase).ok()?;
+    runs::no_judge(facts.paths, facts.instance, &seat, &facts.ticket.id, phase)
 }
 
 /// The line that makes `phase` due whatever `next` in `status.json` says.
@@ -1051,7 +1064,7 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(
             .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
     };
     let judge = family(run);
-    if let Some(author) = run_series(facts, "build").pop() {
+    if let Some(author) = runs::builder(facts.paths, facts.instance, &facts.ticket.id) {
         if judge.is_none() || family(&author) == judge {
             return Err(refused(format!(
                 "it ran on the same model family as the build ({})",

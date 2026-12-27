@@ -11,7 +11,7 @@ use crate::queue::QueueItem;
 use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
 use crate::util::{is_safe_name, now_iso, read_json, write_json};
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -252,14 +252,22 @@ struct Setup {
 
 /// The setup of the run that `item` starts on `seat`. A claim by hand on a
 /// per-run seat started no session of the factory's, so only the harness is
-/// known.
+/// known. An error when the run could not judge what it is to judge.
 fn setup(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     seat: &SeatState,
     per_run: bool,
-) -> Setup {
+) -> Result<Setup> {
+    let work = item.ticket.as_deref().zip(item.phase.as_deref());
+    let author = work.and_then(|(ticket, phase)| {
+        if let Some(why) = no_judge(paths, instance, seat, ticket, phase) {
+            return Some(Err(anyhow!(why)));
+        }
+        author_barred(paths, instance, seat, ticket, phase).map(Ok)
+    });
+    let author = author.transpose()?;
     let main = |runtime: &String, model, effort| Setup {
         runtime: Some(runtime.clone()),
         model,
@@ -273,9 +281,18 @@ fn setup(
     let chosen = match (&seat.run_template, per_run) {
         (Some(template), true) => {
             let reason = template.fallback.as_ref().and_then(|fallback| {
-                let earlier = same_work(paths, instance, item);
-                fallback_reason(&template.runtime, &fallback.runtime, &earlier)
-                    .map(|why| (fallback, why))
+                let why = match &author {
+                    Some((built, run)) if *built == template.runtime => {
+                        Some(format!("{built} built the code (run {run})"))
+                    }
+                    Some((built, _)) if *built == fallback.runtime => None,
+                    _ => fallback_reason(
+                        &template.runtime,
+                        &fallback.runtime,
+                        &same_work(paths, instance, item),
+                    ),
+                };
+                why.map(|why| (fallback, why))
             });
             if let Some((fallback, why)) = reason {
                 Setup {
@@ -298,7 +315,15 @@ fn setup(
                 )
             }
         }
-        (Some(_), false) => main(&seat.runtime, None, None),
+        (Some(_), false) => {
+            if let Some((built, run)) = author.filter(|(built, _)| *built == seat.runtime) {
+                bail!(
+                    "{built} built the code (run {run}), so {} may not judge it on {built}; the dispatcher starts this item on the fallback",
+                    seat.address
+                );
+            }
+            main(&seat.runtime, None, None)
+        }
         (None, _) => main(&seat.runtime, seat.model.clone(), seat.effort.clone()),
     };
     // As `agent::harness` reads them: blank is left to the harness.
@@ -307,16 +332,69 @@ fn setup(
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
     };
-    Setup {
+    Ok(Setup {
         model: given(chosen.model),
         effort: given(chosen.effort),
         ..chosen
+    })
+}
+
+/// The ticket's latest build run. Its harness may not judge the code.
+pub(crate) fn builder(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<Run> {
+    list(paths, instance).into_iter().rfind(|run| {
+        run.ticket.as_deref() == Some(ticket)
+            && run.phase.as_deref() == Some("build")
+            && run.outcome.as_deref() != Some("launch-failed")
+    })
+}
+
+/// Harness and id of the build run that `phase` judges, when `seat` is a judge.
+fn author_barred(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &SeatState,
+    ticket: &str,
+    phase: &str,
+) -> Option<(String, String)> {
+    if !matches!(phase, "verify" | "review") || (seat.role != phase && seat.member != phase) {
+        return None;
     }
+    let built = builder(paths, instance, ticket)?;
+    Some((built.runtime?, built.id))
+}
+
+/// Why `seat` cannot judge the ticket's latest build: every harness it has is
+/// the one that built it. `None`: it can, or it is no judge.
+pub(crate) fn no_judge(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &SeatState,
+    ticket: &str,
+    phase: &str,
+) -> Option<String> {
+    let (built, run) = author_barred(paths, instance, seat, ticket, phase)?;
+    let (has_other, way_out) = match &seat.run_template {
+        Some(template) => (
+            template.runtime != built
+                || template
+                    .fallback
+                    .as_ref()
+                    .is_some_and(|fallback| fallback.runtime != built),
+            "another harness, or a fallback on another one,",
+        ),
+        None => (seat.runtime != built, "another harness"),
+    };
+    (!has_other).then(|| {
+        format!(
+            "{phase} has no harness that may judge the code: {built} built it (run {run}), and {phase} runs on {built} only. Give {phase} {way_out} in the agent settings, then answer"
+        )
+    })
 }
 
 /// Record the start of the run a claim just created (`item.run`). Called under
 /// the queue lock, as is every change of the seat's settings: what is recorded
-/// here is what the session is started with.
+/// here is what the session is started with. An error, with nothing written,
+/// when the seat may not judge this code.
 pub fn begin(
     paths: &FactoryPaths,
     instance: &str,
@@ -353,6 +431,7 @@ pub fn begin(
         .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
     let setup = known
         .map(|known| setup(paths, instance, item, &known, per_run))
+        .transpose()?
         .unwrap_or_default();
     let run = Run {
         id,
@@ -484,7 +563,7 @@ pub(crate) fn tried(
 ) -> Option<String> {
     let mut runs = list(paths, instance);
     runs.retain(|run| is_of(run, ticket, phase, answers));
-    in_words(&runs)
+    in_words(&runs, builder(paths, instance, ticket))
 }
 
 /// `tried` for the work of `item`: the ticket's phase or, when it is none, the
@@ -496,11 +575,13 @@ pub(crate) fn tried_for(
     ending: Option<&str>,
 ) -> Option<String> {
     let mut runs = list(paths, instance);
+    let mut built = None;
     match (item.ticket.as_deref(), item.phase.as_deref()) {
         (Some(ticket), Some(phase)) => {
             let answers = tickets::load_ticket(paths, instance, ticket)
                 .map_or(0, |ticket| ticket.answers_released());
             runs.retain(|run| is_of(run, ticket, phase, answers));
+            built = builder(paths, instance, ticket);
         }
         _ => runs.retain(|run| run.item == item.id),
     }
@@ -510,13 +591,22 @@ pub(crate) fn tried_for(
     {
         run.outcome = Some("stalled".to_string());
     }
-    in_words(&runs)
+    in_words(&runs, built)
 }
 
-fn in_words(runs: &[Run]) -> Option<String> {
+/// `built` is the ticket's latest build run: a judge does not get its harness.
+fn in_words(runs: &[Run], built: Option<Run>) -> Option<String> {
     if !runs.iter().any(|run| run.fallback_set) {
         return None;
     }
+    let judges = matches!(runs[0].phase.as_deref(), Some("verify" | "review"));
+    let barred = built
+        .filter(|_| judges)
+        .and_then(|built| Some((built.runtime?, built.id)))
+        .map(|(harness, run)| {
+            format!(". {harness} built the code (run {run}), so it may not judge it")
+        })
+        .unwrap_or_default();
     // Harnesses and outcomes in the order they first came up.
     let mut harnesses: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
     for run in runs {
@@ -552,7 +642,7 @@ fn in_words(runs: &[Run]) -> Option<String> {
             format!("{harness}: {}", outcomes.join(", "))
         })
         .collect();
-    Some(format!("Tried: {}", harnesses.join("; ")))
+    Some(format!("Tried: {}{barred}", harnesses.join("; ")))
 }
 
 /// `reason`, with what was tried when there is anything to say.
@@ -1125,5 +1215,86 @@ mod tests {
             taken.blocked_reason.as_deref(),
             Some("stalled: taken back 1 times (gone)")
         );
+    }
+
+    #[test]
+    fn a_judge_gets_the_harness_that_did_not_build() {
+        let paths = fixture("judge");
+        let seat = "assurance-review@demo";
+        let change = |change: &dyn Fn(&mut SeatState)| {
+            let mut state = load_instance(&paths, "demo").unwrap();
+            change(&mut state.seats[1]);
+            save_instance(&paths, &state).unwrap();
+        };
+        let judge = |fallback: Option<&str>| {
+            let template: RunTemplate = serde_json::from_value(json!({
+                "runtime": "codex", "yolo": true, "capacity": 9,
+                "fallback": fallback.map(|runtime| json!({"runtime": runtime})),
+            }))
+            .unwrap();
+            change(&|seat| seat.run_template = Some(template.clone()));
+        };
+        let start = |id: &str| {
+            queue::reserve_for_run(&paths, "demo", id, seat, 9)
+                .map(|started| started.unwrap().1)
+                .map_err(|error| error.to_string())
+        };
+        let built_on = |runtime: &str| {
+            let mut run = ended(1, runtime, "done");
+            (run.ticket, run.phase) = (Some("t-1".to_string()), Some("build".to_string()));
+            run.started_at = "2026-01-01T00:00:00Z".to_string();
+            save(&paths, "demo", &run).unwrap();
+        };
+        let review = item(&paths, seat, "review");
+
+        // Its main built the code: the fallback, and never anything else.
+        judge(Some("claude-code"));
+        built_on("codex");
+        for _ in 0..3 {
+            let run = start(&review.id).unwrap();
+            assert_eq!(run.runtime.as_deref(), Some("claude-code"));
+            assert_eq!(
+                run.fallback.as_deref(),
+                Some("codex built the code (run r1)")
+            );
+            queue::release_launch(&paths, "demo", &review.id, &run.id).unwrap();
+        }
+        // The fallback did: the main, however often it fails.
+        built_on("claude-code");
+        for _ in 0..3 {
+            let run = start(&review.id).unwrap();
+            assert_eq!(run.runtime.as_deref(), Some("codex"));
+            assert_eq!(run.fallback, None);
+            take_back(&paths, &run);
+        }
+        let said = tried(&paths, "demo", "t-1", "review", 0).unwrap();
+        assert_eq!(
+            said,
+            "Tried: claude-code: 3 failed starts; codex: 3 taken back. claude-code built the code (run r1), so it may not judge it"
+        );
+
+        // Nobody is left: refused, and nothing is written.
+        built_on("codex");
+        judge(None);
+        let runs = list(&paths, "demo").len();
+        let why = start(&review.id).unwrap_err();
+        assert!(why.starts_with("review has no harness"), "{why}");
+        let state = load_instance(&paths, "demo").unwrap();
+        let known = no_judge(&paths, "demo", &state.seats[1], "t-1", "review");
+        assert_eq!(known.as_ref(), Some(&why));
+        change(&|seat| seat.run_template = None);
+        assert!(queue::claim_item(&paths, "demo", &review.id, Some(seat)).is_err());
+        assert_eq!(list(&paths, "demo").len(), runs);
+        let untouched = queue::get_item(&paths, "demo", &review.id).unwrap();
+        assert_eq!(untouched.status, QueueStatus::Queued);
+
+        // The phase alone does not make a judge, nor a failed start a builder.
+        let own = item(&paths, "delivery-build", "review");
+        assert!(queue::claim_item(&paths, "demo", &own.id, Some("delivery-build")).is_ok());
+        let mut failed = ended(2, "claude-code", "launch-failed");
+        (failed.ticket, failed.phase) = (Some("t-1".to_string()), Some("build".to_string()));
+        failed.started_at = "2026-01-02T00:00:00Z".to_string();
+        save(&paths, "demo", &failed).unwrap();
+        assert_eq!(builder(&paths, "demo", "t-1").unwrap().id, "r1");
     }
 }

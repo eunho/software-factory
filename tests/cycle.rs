@@ -228,7 +228,10 @@ impl Cycle {
             .map(|value| value.subsec_nanos())
             .unwrap_or(0);
         // A short path: tmux socket paths have a small length limit.
-        let tmux = PathBuf::from(format!("/tmp/sf-{}-{nanos}", std::process::id()));
+        let tmux = self
+            .tmux
+            .take()
+            .unwrap_or_else(|| PathBuf::from(format!("/tmp/sf-{}-{nanos}", std::process::id())));
         fs::create_dir_all(&tmux).unwrap();
         for name in ["fake-harness", "fake-codex"] {
             let fake = tmux.join(name);
@@ -272,6 +275,15 @@ impl Cycle {
         fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
     }
 
+    /// A paused instance routes, and starts no session.
+    fn set_paused(&self, paused: bool) {
+        let file = self.home().join("instances/demo/instance.json");
+        let mut instance: Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        instance["paused"] = json!(paused);
+        fs::write(&file, instance.to_string()).unwrap();
+    }
+
     /// Give a per-run seat a fallback on the other harness.
     fn with_fallback(self, seat: &str, runtime: &str) -> Self {
         self.edit_seat(seat, |entry| {
@@ -281,6 +293,44 @@ impl Cycle {
                 json!({"runtime": runtime, "model": "fallback-model", "effort": "low"});
         });
         self
+    }
+
+    /// Finish the run the dispatcher started for the seat's open item.
+    fn finish_run(&self, seat: &str, phase: &str, state: &str, next: &str) -> Value {
+        let item = self.open_item(seat);
+        let run = item["run"].as_str().unwrap();
+        self.push_ticket(seat, |work| {
+            write(work, &format!("docs/sdlc/t-1/{phase}.md"), "done\n");
+            if phase == "build" {
+                write(work, "src/a.rs", "pub fn a() {}\n");
+            }
+            status(work, result(phase, state, next));
+        });
+        let id = item["id"].as_str().unwrap();
+        self.ok(Some(seat), &["queue", "complete", id, "--run", run]);
+        self.run_record(run)
+    }
+
+    /// Say that the ticket's latest build ran on `runtime`.
+    fn built_on(&self, runtime: &str) -> String {
+        let run = fs::read_dir(self.home().join("instances/demo/runs"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|file| -> Value {
+                serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+            })
+            .filter(|run| run["phase"] == "build")
+            .max_by_key(|run| run["id"].as_str().unwrap().to_string())
+            .unwrap();
+        let id = run["id"].as_str().unwrap().to_string();
+        self.set_runtime(&id, runtime);
+        id
+    }
+
+    fn set_runtime(&self, run: &str, runtime: &str) {
+        let mut record = self.run_record(run);
+        record["runtime"] = json!(runtime);
+        fs::write(self.run_file(run), record.to_string()).unwrap();
     }
 
     fn run_file(&self, run: &str) -> PathBuf {
@@ -2019,7 +2069,23 @@ fn only_the_assigned_judge_can_pass_a_ticket() {
     let file = cycle.home().join("instances/demo/instance.json");
     let record = fs::read_to_string(&file).unwrap();
     fs::write(&file, record.replace("\"codex\"", "\"claude-code\"")).unwrap();
-    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    let judge = "assurance-verify@demo";
+    let id = cycle.open_item(judge)["id"].as_str().unwrap().to_string();
+    let output = cycle.run(Some(judge), &["queue", "claim", &id, "--by", judge]);
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success(), "a judge of its own build started");
+    assert!(
+        why.contains("verify has no harness that may judge"),
+        "{why}"
+    );
+    // Whatever let one start: its verdict does not count.
+    fs::write(&file, &record).unwrap();
+    let (_, id, run) = cycle.claim(judge);
+    cycle.set_runtime(&run, "claude-code");
+    cycle.push_ticket(judge, |work| {
+        status(work, result("verify", "pass", "review"))
+    });
+    cycle.ok(Some(judge), &["queue", "complete", &id, "--run", &run]);
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     let why = routed(&cycle);
@@ -2258,6 +2324,217 @@ fn fallback_after_two_failed_starts() {
         events.contains(&format!("on codex (fallback: {why})")),
         "{events}"
     );
+}
+
+const VERIFY: &str = "assurance-verify@demo";
+const REVIEW: &str = "assurance-review@demo";
+
+/// A cycle whose judges are per-run, on codex, with Claude Code as fallback.
+fn with_judges(tag: &str) -> Cycle {
+    Cycle::new(tag, json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW)
+        .with_fallback(VERIFY, "claude-code")
+        .with_fallback(REVIEW, "claude-code")
+}
+
+#[test]
+fn fallback_build_is_judged_on_the_other_harness_up_to_ship() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = with_judges("fb-judged")
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    let claude = cycle.tmux.clone().unwrap().join("fake-harness");
+    let away = claude.with_extension("away");
+    fs::rename(&claude, &away).unwrap();
+    to_build(&cycle, "Built on the fallback");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    cycle.fails_to_start(&format!("{id}-r2"));
+    cycle.tick();
+    let built = cycle.finish_run(seat, "build", "pass", "verify");
+    assert_eq!(built["runtime"], "codex", "{built}");
+    fs::rename(&away, &claude).unwrap();
+    for (judge, phase, next) in [(VERIFY, "verify", "review"), (REVIEW, "review", "ship")] {
+        cycle.tick();
+        let run = cycle.finish_run(judge, phase, "pass", next);
+        assert_eq!(run["runtime"], "claude-code", "{run}");
+        assert_eq!(
+            run["fallback"],
+            format!("codex built the code (run {id}-r3)").as_str(),
+            "{run}"
+        );
+        assert!(run["id"].as_str().unwrap().ends_with("-r1"), "{run}");
+    }
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
+fn fallback_judge_is_not_used_again_after_rework_on_the_main() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("fb-rework");
+    to_build(&cycle, "Rework");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    cycle.built_on("codex");
+    // By hand it would run on the seat's own harness, which built the code.
+    cycle.set_paused(true);
+    cycle.tick();
+    let id = cycle.open_item(VERIFY)["id"].as_str().unwrap().to_string();
+    let output = cycle.run(Some(VERIFY), &["queue", "claim", &id, "--by", VERIFY]);
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success(), "claimed by hand");
+    assert!(why.contains("the dispatcher starts this item"), "{why}");
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    cycle.set_paused(false);
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "fail", "build");
+    assert_eq!(judged["runtime"], "claude-code", "{judged}");
+    // The author stays the same with the rework, so its judge changes back.
+    cycle.tick();
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn b() {}\n"));
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
+    assert!(judged.get("fallback").is_none(), "{judged}");
+}
+
+#[test]
+fn fallback_judge_that_built_the_code_is_never_started() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("fb-barred");
+    fs::remove_file(cycle.tmux.clone().unwrap().join("fake-codex")).unwrap();
+    to_build(&cycle, "Barred");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    cycle.tick();
+    let id = cycle.open_item(VERIFY)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 2..=6 {
+        let run = cycle.fails_to_start(&format!("{id}-r{attempt}"));
+        assert_eq!(run["runtime"], "codex", "{run}");
+    }
+    let brief = asked(&cycle);
+    assert!(
+        brief.contains("Tried: codex: 6 failed starts. claude-code built the code"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn judge_without_a_harness_is_asked_about_before_it_starts() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let runs_of_verify = |cycle: &Cycle| {
+        fs::read_dir(cycle.home().join("instances/demo/runs"))
+            .unwrap()
+            .filter(|entry| {
+                let text = fs::read_to_string(entry.as_ref().unwrap().path()).unwrap();
+                serde_json::from_str::<Value>(&text).unwrap()["phase"] == "verify"
+            })
+            .count()
+    };
+    // A per-run judge, and one with its own session.
+    for per_run in [true, false] {
+        let cycle = Cycle::new("no-judge", json!({"commands": {"test": "true"}}));
+        let cycle = if per_run {
+            cycle.with_per_run_seat(VERIFY)
+        } else {
+            cycle
+        };
+        to_build(&cycle, "No judge");
+        build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+        let built = cycle.built_on("codex");
+        let report = cycle.tick();
+        assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+        let brief = asked(&cycle);
+        let why = format!(
+            "verify has no harness that may judge the code: codex built it (run {built}), and verify runs on codex only"
+        );
+        assert!(brief.contains(&why), "{brief}");
+        let first = cycle.open_item("human@demo")["id"].clone();
+        // An answer that changed nothing asks again.
+        cycle.ok(None, &["answer", "T-1", "go on"]);
+        asked(&cycle);
+        assert_ne!(cycle.open_item("human@demo")["id"], first);
+        assert_eq!(runs_of_verify(&cycle), 0);
+        // A repair counts once it is answered.
+        cycle.edit_seat(VERIFY, |seat| {
+            if per_run {
+                seat["run_template"]["fallback"] = json!({"runtime": "claude-code"});
+            } else {
+                seat["runtime"] = json!("claude-code");
+            }
+        });
+        asked(&cycle);
+        cycle.ok(None, &["answer", "T-1", "it has a fallback now"]);
+        let run = if per_run {
+            cycle.tick();
+            cycle.open_item(VERIFY)["run"].as_str().unwrap().to_string()
+        } else {
+            cycle.claim(VERIFY).2
+        };
+        assert_eq!(cycle.run_record(&run)["runtime"], "claude-code");
+    }
+}
+
+#[test]
+fn judge_filed_by_hand_without_a_harness_is_held_once() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("hand-judge", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW);
+    to_build(&cycle, "Filed by hand");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    // Verify is at work: it can judge, and a later record does not disturb it.
+    cycle.tick();
+    let run = cycle.open_item(VERIFY)["run"].as_str().unwrap().to_string();
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "verify", "status": "running"}),
+    );
+    cycle.built_on("codex");
+    cycle.tick();
+    assert_eq!(human_items(&cycle), 0);
+    assert!(cycle.run_record(&run).get("outcome").is_none());
+    let filed = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            REVIEW,
+            "--summary",
+            "look",
+            "--ticket",
+            "T-1",
+            "--phase",
+            "review",
+        ],
+    );
+    let id = filed["id"].as_str().unwrap();
+    cycle.tick();
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    assert_eq!(cycle.item_status(id), "done", "withdrawn");
+    let brief = asked(&cycle);
+    assert!(brief.contains("review has no harness"), "{brief}");
+    let quiet = cycle.tick();
+    assert!(quiet["errors"].as_array().unwrap().is_empty(), "{quiet}");
 }
 
 /// What the person is asked about the ticket, and by which item. Later ticks

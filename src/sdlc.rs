@@ -1743,6 +1743,14 @@ fn advance_ticket_locked(
     {
         ticket.hold = None;
     }
+    if let (None, RouteKind::Human { reason }) = (&ticket.hold, &checked.route.kind) {
+        if checked.route.reason == crate::proof::NO_JUDGE {
+            ticket.hold = Some(tickets::Hold {
+                generation: generation.clone(),
+                reason: reason.clone(),
+            });
+        }
+    }
     if ticket.hold != hold_before {
         tickets::save_ticket(paths, instance, &ticket)?;
     }
