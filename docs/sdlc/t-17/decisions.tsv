@@ -18,3 +18,4 @@ date	phase	decision	why	authority
 2026-12-27	plan	page.mjs drives the page for build; it is not part of the gate	The gate does not run the page's script; it needs Chrome	code
 2026-12-27	build	Loading a recommendation puts the cursor at its start	A long one is read from the top; nothing else depends on it	factory default
 2026-12-27	build	page.mjs gets one more check, for dragging the field's corner while news arrives	The plan asks for the behavior and had no check for it	plan
+2026-12-27	verify	Judge the Files view from a direct locked navigation	AC1 requires one click at the original place; the bundled harness can substitute a button from another page	spec.md AC1

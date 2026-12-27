@@ -1,0 +1,16 @@
+$ node docs/sdlc/t-17/evidence/verify-real.mjs target/debug/factory
+ok AC13 AC14 real Needs you shows the question and proposal controls disabled
+ok AC5 other tab restored the key; the draft, route, and document survived
+ok AC1 real hub at #/needs click opens same place and tab history holds no key
+ok AC1 real hub at #/new/fixture click opens same place and tab history holds no key
+ok AC1 real hub at #/settings/fixture click opens same place and tab history holds no key
+FAIL AC1 real hub at #/work/fixture/T-1/files/spec.md Unlock button on the page itself
+
+false !== true
+
+ok AC3 AC10 localhost tab with listener port override asking tab stays locked; opened identity is the actual 127.0.0.1 listener
+ok AC4 a real failed opener allows a second click two attempts recorded, both show the terminal fallback
+ok AC6 a non-loopback listener rejects unlock with a valid hub token HTTP 403 actions work only on a hub that listens on this machine; no side effects
+ok AC8 AC10 AC11 20 concurrent HTTP requests and intact private file one now, 19 before, one opener, mode 0600, no key in observed outputs
+ok AC12 a slow opener is still running when the hub replies reply at 4013 ms; opener completed afterward
+exit 1

@@ -1,10 +1,10 @@
 {
   "ticket": "t-17",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Independent verification started",
-  "artifact": "docs/sdlc/t-17/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC1 failed, 1 major finding v1",
+  "artifact": "docs/sdlc/t-17/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,9 +16,17 @@
     "id": "q-0172-r1",
     "agent": "codex",
     "started_at": "2026-12-27T08:53:57Z",
-    "heartbeat_at": "2026-12-27T08:53:57Z"
+    "heartbeat_at": "2026-12-27T09:00:13Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Ticket Files view has no Unlock button",
+      "evidence": "docs/sdlc/t-17/evidence/verify-real.txt",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
