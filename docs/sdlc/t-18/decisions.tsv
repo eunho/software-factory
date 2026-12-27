@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	No fallback exists in the code; the ticket gives checkable outcomes	factory default
+2026-12-27	triage	Not blocked by T-17	Both touch the dashboard script and DESIGN.md, but neither needs the other's behavior	factory default
+2026-12-27	triage	Old retry values without a fallback keep today's behavior, rework included	The ticket says they keep their meaning	factory default
