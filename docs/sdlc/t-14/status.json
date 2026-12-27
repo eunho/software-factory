@@ -1,9 +1,9 @@
 {
   "ticket": "t-14",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Refreshing clearance for the operator-authorized PR merge.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #21 merged after fresh ship clearance.",
   "artifact": "docs/sdlc/t-14/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0163-r1",
     "agent": "codex",
     "started_at": "2026-12-27T08:12:49Z",
-    "heartbeat_at": "2026-12-27T08:12:49Z"
+    "heartbeat_at": "2026-12-27T08:17:53Z"
   },
   "findings": [
     {
@@ -72,5 +72,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "2ca069f123b1bf466f4437170552e28ba4f9bce4"
 }
