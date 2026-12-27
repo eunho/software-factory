@@ -4,14 +4,19 @@
 //! The choice is kept in the factory's home, where no branch, checkout, or
 //! merged file changes it. Whatever cannot be read asks a person first.
 
+use crate::proof::{self, Clearance, Facts, Landing};
 use crate::state::{self, emit_event, FactoryPaths, InstanceState, NewEvent};
-use crate::util::{now_iso, read_json, write_json};
-use crate::{branch, gate, tickets, update};
+use crate::tickets::Ticket;
+use crate::util::{now_iso, read_json, write_json, FileLock};
+use crate::{branch, gate, queue, sdlc, supervise, tickets, update};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -106,7 +111,7 @@ pub fn in_effect(paths: &FactoryPaths, instance: &str, repo: &Path, base: &str) 
         Ok(Some(choice)) if own_project() => return proven("person", Some(choice.at)),
         Ok(_) => {}
     }
-    let file = crate::sdlc::CONFIG_RELATIVE;
+    let file = sdlc::CONFIG_RELATIVE;
     match gate::policy_at_base(repo, base) {
         Ok(Some((policy, _))) => match policy.gates.merge.as_str() {
             "human" => ask("file", None, None),
@@ -131,7 +136,7 @@ pub fn in_effect(paths: &FactoryPaths, instance: &str, repo: &Path, base: &str) 
 /// A project's setting, for the page.
 pub fn view(paths: &FactoryPaths, state: &InstanceState) -> Value {
     let repo = Path::new(&state.cwd);
-    let base = crate::sdlc::known_base(repo);
+    let base = sdlc::known_base(repo);
     let now = in_effect(paths, &state.name, repo, base.as_deref().unwrap_or("main"));
     let chosen = choice(paths, &state.name).ok().flatten();
     json!({
@@ -143,8 +148,10 @@ pub fn view(paths: &FactoryPaths, state: &InstanceState) -> Value {
     })
 }
 
-/// Record what a person chose: `ask`, `proven`, or `file` (no choice).
-pub fn choose(paths: &FactoryPaths, project: &str, to: &str) -> Result<()> {
+/// Record what a person chose: `ask`, `proven`, or `file` (no choice). A
+/// merge under way ends first; the tickets whose merge that was are returned.
+/// Once this returns, no merge command starts on the setting from before.
+pub fn choose(paths: &FactoryPaths, project: &str, to: &str) -> Result<Vec<String>> {
     if tickets::by_an_agent() {
         bail!("only a person chooses which merges need them");
     }
@@ -157,7 +164,7 @@ pub fn choose(paths: &FactoryPaths, project: &str, to: &str) -> Result<()> {
     };
     if to == Some(Merge::Proven) {
         let repo = Path::new(&state.cwd);
-        let own = crate::sdlc::trusted_base(repo)
+        let own = sdlc::trusted_base(repo)
             .and_then(|base| branch::base_head(repo, &base).context("read the base branch"))
             .and_then(|head| update::is_source(repo, &head))
             .context("it cannot be told whether this is the factory's own repository")?;
@@ -165,13 +172,14 @@ pub fn choose(paths: &FactoryPaths, project: &str, to: &str) -> Result<()> {
             bail!("{OWN}");
         }
     }
+    let (_lock, waited_for) = wait_for_merges(paths, project)?;
     let path = choice_path(paths, project);
     let before = choice(paths, project);
     if before
         .as_ref()
         .is_ok_and(|before| before.as_ref().map(|choice| choice.to) == to)
     {
-        return Ok(());
+        return Ok(waited_for);
     }
     match to {
         Some(to) => write_json(&path, &Choice { to, at: now_iso() })?,
@@ -191,5 +199,467 @@ pub fn choose(paths: &FactoryPaths, project: &str, to: &str) -> Result<()> {
             message: &format!("{project} merging: {word}"),
             ..NewEvent::default()
         },
-    )
+    )?;
+    Ok(waited_for)
+}
+
+/// `merge.lock`, once no merge command runs, and the tickets whose merge ran
+/// meanwhile.
+fn wait_for_merges(paths: &FactoryPaths, instance: &str) -> Result<(FileLock, Vec<String>)> {
+    let mut seen = BTreeSet::new();
+    let started = Instant::now();
+    let lock = loop {
+        seen.extend(
+            open_steps(paths, instance)
+                .into_iter()
+                .map(|step| step.ticket),
+        );
+        match FileLock::acquire(&lock_path(paths, instance), Duration::ZERO, "merging") {
+            Ok(lock) => break lock,
+            Err(_) if started.elapsed() < CHOICE_WAIT => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(error) => {
+                return Err(error.context("a merge is still under way; nothing was changed"))
+            }
+        }
+    };
+    // Whoever holds the lock ends its command first. What is still on record
+    // here was left by a step that died.
+    for step in open_steps(paths, instance) {
+        stop_command(&step).context("a merge is still under way; nothing was changed")?;
+        seen.insert(step.ticket);
+    }
+    Ok((lock, seen.iter().map(|id| id.to_uppercase()).collect()))
+}
+
+const CHOICE_WAIT: Duration = Duration::from_secs(180);
+/// How long a merge command may run, and then the base be read for its merge.
+const COMMAND_SECONDS: u64 = 60;
+const LANDING_SECONDS: u64 = 10;
+
+fn lock_path(paths: &FactoryPaths, instance: &str) -> PathBuf {
+    paths.instance_dir(instance).join("merge.lock")
+}
+
+fn record_path(paths: &FactoryPaths, instance: &str, ticket: &str, name: &str) -> PathBuf {
+    paths
+        .instance_dir(instance)
+        .join("merges")
+        .join(ticket)
+        .join(format!("{name}.json"))
+}
+
+/// A record that may be missing, but not unreadable.
+fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    read_json(path).map(Some)
+}
+
+/// A reason to ask a person before a merge, and what it is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Case {
+    pub kind: Kind,
+    /// Paths, risks, phases, or why it cannot be told. For the page only:
+    /// parts of it were written by agents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    EveryMerge,
+}
+
+impl Kind {
+    pub fn words(self) -> &'static str {
+        match self {
+            Kind::EveryMerge => "every merge",
+        }
+    }
+}
+
+/// The kinds of `cases` in words: what an event or a route may say.
+pub fn kinds(cases: &[Case]) -> String {
+    let words: Vec<_> = cases.iter().map(|case| case.kind.words()).collect();
+    words.join(", ")
+}
+
+/// A person's "Merge it".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approval {
+    /// The person. Never written to a branch.
+    pub by: String,
+    pub at: String,
+    pub commit: String,
+    pub question: String,
+}
+
+/// Whether a commit may be merged without asking (again).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Judged {
+    pub now: InEffect,
+    pub cases: Vec<Case>,
+    /// The person's approval that covers the commit.
+    pub approval: Option<Approval>,
+}
+
+impl Judged {
+    pub fn needs_person(&self) -> bool {
+        !self.cases.is_empty() && self.approval.is_none()
+    }
+
+    /// The cases that still need a person.
+    pub fn open_cases(&self) -> Vec<Case> {
+        if self.needs_person() {
+            self.cases.clone()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// Every approval given for a ticket, oldest first.
+pub fn approvals(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<Approval>> {
+    read_record(&record_path(paths, instance, ticket, "approvals")).map(Option::unwrap_or_default)
+}
+
+pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
+    let base = &facts.config.base_branch;
+    let now = in_effect(facts.paths, facts.instance, facts.repo, base);
+    let cases = cases(&now);
+    // An approval that cannot be read or compared is none.
+    let approval = approvals(facts.paths, facts.instance, &facts.ticket.id)
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .find(|approval| proof::covers(facts, &approval.commit, commit) == Ok(true));
+    Judged {
+        now,
+        cases,
+        approval,
+    }
+}
+
+/// Every reason to ask a person first; none: the proof is enough.
+fn cases(now: &InEffect) -> Vec<Case> {
+    let mut cases = Vec::new();
+    if now.merge == Merge::Ask {
+        cases.push(Case {
+            kind: Kind::EveryMerge,
+            about: now.why.iter().cloned().collect(),
+        });
+    }
+    cases
+}
+
+/// `step.json`: a merge command that was started and whose end is not known.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Step {
+    ticket: String,
+    clearance: Clearance,
+    judged: Judged,
+    /// The command's process group, and when its leader started.
+    pgid: u32,
+    started: Option<String>,
+    /// Unix seconds after which the command may no longer run.
+    until: i64,
+}
+
+/// `merged.json`: how a ticket was merged.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Merged {
+    pub ticket: String,
+    /// The commit that was checked, and the one that brought it in.
+    pub commit: String,
+    pub merged: String,
+    pub at: String,
+    pub judged: Judged,
+}
+
+/// How a merge step ended.
+#[derive(Debug)]
+pub enum Ended {
+    /// On the base, now or before.
+    Merged { commit: String, merged: String },
+    /// The command was not run: a person decides first.
+    NeedsPerson { commit: String, cases: Vec<Case> },
+}
+
+/// Steps on record. Only one can be under way in an instance.
+fn open_steps(paths: &FactoryPaths, instance: &str) -> Vec<Step> {
+    let Ok(dirs) = fs::read_dir(paths.instance_dir(instance).join("merges")) else {
+        return Vec::new();
+    };
+    dirs.flatten()
+        .filter_map(|dir| read_json(&dir.path().join("step.json")).ok())
+        .collect()
+}
+
+/// Stop what is left of a step's command, unless its id now names another
+/// process.
+fn stop_command(step: &Step) -> Result<()> {
+    let started = supervise::process_started(step.pgid)?;
+    if started.is_none() || started == step.started {
+        gate::stop_group(step.pgid)?;
+    }
+    Ok(())
+}
+
+/// Find out how a merge ended that nobody is left to report: its command gets
+/// the rest of its time, then the base decides. An error leaves the record,
+/// and nothing may be merged before it is gone. The caller holds the ticket
+/// lock, so no live step works on this ticket.
+pub fn settle(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Result<Option<Merged>> {
+    let path = record_path(paths, instance, &ticket.id, "step");
+    let Some(step) = read_record::<Step>(&path)? else {
+        return Ok(None);
+    };
+    while chrono::Utc::now().timestamp() < step.until && !supervise::group_is_gone(step.pgid)? {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    stop_command(&step)?;
+    finish(paths, instance, ticket, &step, Duration::ZERO)
+}
+
+/// Read the base for a step whose command is over, for up to `wait`, and
+/// record what it says.
+fn finish(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    step: &Step,
+    wait: Duration,
+) -> Result<Option<Merged>> {
+    let started = Instant::now();
+    let landing = loop {
+        let landing = read_landing(paths, instance, ticket, &step.clearance);
+        if matches!(landing, Ok(Landing::As(_) | Landing::Altered(_))) || started.elapsed() >= wait
+        {
+            break landing;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    let path = record_path(paths, instance, &ticket.id, "step");
+    match landing? {
+        Landing::As(merged) => {
+            let record = Merged {
+                ticket: ticket.id.clone(),
+                commit: step.clearance.oid.clone(),
+                merged,
+                at: now_iso(),
+                judged: step.judged.clone(),
+            };
+            write_json(&record_path(paths, instance, &ticket.id, "merged"), &record)?;
+            fs::remove_file(&path)?;
+            Ok(Some(record))
+        }
+        // The router judges an altered merge when ship ends.
+        Landing::No | Landing::Altered(_) => {
+            fs::remove_file(&path)?;
+            Ok(None)
+        }
+    }
+}
+
+fn read_landing(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    clearance: &Clearance,
+) -> Result<Landing> {
+    if !sdlc::refresh_ticket_base(ticket)? {
+        bail!("the base branch could not be read to see whether the merge went through");
+    }
+    let config = sdlc::ticket_config(ticket)?;
+    let facts = Facts {
+        paths,
+        instance,
+        ticket,
+        repo: Path::new(&ticket.repo),
+        config: &config,
+        status: None,
+        head: None,
+    };
+    let base = proof::facts_base(&facts).map_err(anyhow::Error::msg)?;
+    proof::landing(&facts, clearance, &base).map_err(anyhow::Error::msg)
+}
+
+/// `factory merge`: check the pushed commit again and, when nothing needs a
+/// person, run the merge command and record what the base says. Errors say
+/// what ship does next.
+pub fn merge(
+    paths: &FactoryPaths,
+    instance: &str,
+    reference: &str,
+    command: &[String],
+    quiet: bool,
+) -> Result<Ended> {
+    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    let ended = |record: Merged| Ended::Merged {
+        commit: record.commit,
+        merged: record.merged,
+    };
+    sdlc::ship_custody(paths, instance, &ticket)?;
+    {
+        // The merge may have deleted the branch the gate would read.
+        let _ticket = tickets::lock_ticket(paths, instance, reference)?;
+        if let Some(record) = settle(paths, instance, &ticket)? {
+            return Ok(ended(record));
+        }
+    }
+    sdlc::ship_gate(paths, instance, &ticket)?;
+    let _merging = FileLock::acquire(&lock_path(paths, instance), CHOICE_WAIT, "merging")?;
+    let _ticket = tickets::lock_ticket(paths, instance, reference)?;
+    sdlc::ship_custody(paths, instance, &ticket)?;
+    if let Some(record) = settle(paths, instance, &ticket)? {
+        return Ok(ended(record));
+    }
+    sdlc::with_ship_facts(paths, instance, reference, |facts, unread| {
+        // Merged already, by whomever: also squashed, which `prove` would
+        // take for a base that moved.
+        let base = proof::facts_base(facts).map_err(anyhow::Error::msg)?;
+        if let Some(earlier) = facts.head.and_then(|head| proof::cleared(facts, head)) {
+            match proof::landing(facts, &earlier, &base).map_err(anyhow::Error::msg)? {
+                Landing::As(merged) => {
+                    return Ok(Ended::Merged {
+                        commit: earlier.oid,
+                        merged,
+                    })
+                }
+                Landing::Altered(why) => bail!("{}", altered(&why)),
+                Landing::No => {}
+            }
+        }
+        if let Some(why) = unread {
+            bail!("{why}");
+        }
+        if !queue::open_human_items(paths, instance, &facts.ticket.id)?.is_empty() {
+            bail!("a question about this ticket is open; end this run, the answer starts the next one");
+        }
+        let (mut clearance, _) = proof::prove(facts)?;
+        let judged = judge(facts, &clearance.oid);
+        clearance.person = Some(judged.needs_person());
+        if judged.needs_person() {
+            let _queue = queue::lock_queue(paths, instance)?;
+            sdlc::ship_custody(paths, instance, facts.ticket)?;
+            proof::keep_clearance(facts, &clearance)?;
+            return Ok(Ended::NeedsPerson {
+                commit: clearance.oid,
+                cases: judged.cases,
+            });
+        }
+        let commit = clearance.oid.clone();
+        let (step, passed) = run(facts, clearance, judged, command, quiet)?;
+        let wait = Duration::from_secs(LANDING_SECONDS).min(limit());
+        match finish(paths, instance, facts.ticket, &step, wait) {
+            Ok(Some(record)) => Ok(ended(record)),
+            Ok(None) => {
+                let read = read_landing(paths, instance, facts.ticket, &step.clearance)?;
+                if let Landing::Altered(why) = read {
+                    bail!("{}", altered(&why));
+                }
+                bail!(
+                    "{} was not merged: {}. Fix what stopped it and run this again, or set status blocked and next human when only a person can",
+                    proof::short(&commit),
+                    match passed {
+                        Some(true) => "the command ended without an error, but the base does not have the commit",
+                        Some(false) => "the command failed",
+                        None => "the command took too long and was stopped",
+                    }
+                )
+            }
+            Err(error) => Err(error.context(
+                "the command ran, and whether it merged is not known yet. Run this again: it looks at the base first and merges nothing twice",
+            )),
+        }
+    })
+}
+
+fn altered(why: &str) -> String {
+    format!("the ticket is on the base, but not as it was checked: {why}. Do not merge again; set status blocked and next human")
+}
+
+/// `FACTORY_MERGE_SECONDS` can only shorten a merge command's time.
+fn limit() -> Duration {
+    let asked = std::env::var("FACTORY_MERGE_SECONDS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(COMMAND_SECONDS);
+    Duration::from_secs(asked.min(COMMAND_SECONDS))
+}
+
+/// Run the merge command: no input, no terminal, and no longer than `limit`.
+/// Whether it passed; `None`: it was stopped. Nothing it started is left.
+fn run(
+    facts: &Facts<'_>,
+    clearance: Clearance,
+    judged: Judged,
+    command: &[String],
+    quiet: bool,
+) -> Result<(Step, Option<bool>)> {
+    use std::io::Write as _;
+    let limit = limit();
+    // The shell waits for a word before it becomes the command. Should this
+    // process die before the step is on record, the command never starts.
+    let mut shell = Command::new("/bin/sh");
+    shell
+        .args(["-c", "read -r _ && exec \"$@\" </dev/null", "merge"])
+        .args(command)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::piped());
+    if quiet {
+        // Standard output is this command's own answer.
+        shell.stdout(std::io::stderr());
+    }
+    branch::own_session(&mut shell);
+    let mut child = shell.spawn().context("start the merge command")?;
+    let mut go = child.stdin.take();
+    let recorded = (|| {
+        let step = Step {
+            ticket: facts.ticket.id.clone(),
+            clearance,
+            judged,
+            pgid: child.id(),
+            started: supervise::process_started(child.id())?,
+            until: chrono::Utc::now().timestamp() + limit.as_secs() as i64,
+        };
+        // The queue lock keeps a take-back from ending the run in between.
+        let _queue = queue::lock_queue(facts.paths, facts.instance)?;
+        sdlc::ship_custody(facts.paths, facts.instance, facts.ticket)?;
+        proof::keep_clearance(facts, &step.clearance)?;
+        write_json(
+            &record_path(facts.paths, facts.instance, &facts.ticket.id, "step"),
+            &step,
+        )?;
+        Ok(step)
+    })();
+    let step = match recorded {
+        Ok(step) => step,
+        Err(error) => {
+            drop(go.take()); // End of input: the shell ends by itself.
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    if let Some(mut go) = go.take() {
+        let _ = go.write_all(b"go\n");
+    }
+    let begun = Instant::now();
+    let passed = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status.success()),
+            Ok(None) if begun.elapsed() < limit => std::thread::sleep(Duration::from_millis(50)),
+            _ => break None,
+        }
+    };
+    // Also what it left in the background.
+    let stopped = gate::stop_group(step.pgid);
+    let _ = child.wait();
+    stopped.context("the merge command could not be stopped; run this again")?;
+    Ok((step, passed))
 }

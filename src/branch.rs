@@ -685,6 +685,17 @@ pub fn first_change(
     commit: &str,
     paths: &[String],
 ) -> Result<Option<String>, String> {
+    changes_after(repo, base, commit, paths).map(|listed| listed.into_iter().next())
+}
+
+/// Every commit after `base` on `commit`'s first-parent line that changed one
+/// of `paths`, oldest first.
+pub fn changes_after(
+    repo: &Path,
+    base: &str,
+    commit: &str,
+    paths: &[String],
+) -> Result<Vec<String>, String> {
     let without = format!("^{base}");
     let specs: Vec<String> = paths
         .iter()
@@ -692,10 +703,10 @@ pub fn first_change(
         .collect();
     let mut args = vec!["rev-list", "--first-parent", commit, &without, "--"];
     args.extend(specs.iter().map(String::as_str));
-    git_output(repo, &args)
+    let listed = git_output(repo, &args)
         .map(text)
-        .map(|listed| listed.lines().last().map(str::to_string))
-        .ok_or_else(|| "git could not list the base's history".to_string())
+        .ok_or_else(|| "git could not list the base's history".to_string())?;
+    Ok(listed.lines().rev().map(str::to_string).collect())
 }
 
 /// The base as it was before `commit` landed on it: `base_head` when it has

@@ -84,6 +84,10 @@ pub struct Clearance {
     /// The base head the commit contains.
     pub base: String,
     pub at: String,
+    /// Whether the merge needed a person when it was cleared. The router asks
+    /// one from this. `None`: written by a version that did not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<bool>,
 }
 
 /// The clearance that covers `head`: the same code, whatever ship wrote into
@@ -96,16 +100,12 @@ pub fn cleared(facts: &Facts<'_>, head: &str) -> Option<Clearance> {
         })
 }
 
-/// Clear the head for merging. The gate has run; everything is read again
-/// here, also for code cleared before: the base or its policy may have moved
-/// since. `true`: the code is already on the base, nothing is left to merge.
-/// An error says what ship does next. `custody` checks once more that the
-/// caller holds the work; what it returns is held while the clearance is
-/// written.
-pub fn clear_for_merge<T>(
-    facts: &Facts<'_>,
-    custody: impl FnOnce() -> anyhow::Result<T>,
-) -> anyhow::Result<(Clearance, bool)> {
+/// Whether the head is proven: what a merge needs, for exactly this commit.
+/// The gate has run; everything is read again here, also for code cleared
+/// before: the base or its policy may have moved since. `true`: the code is
+/// already on the base, nothing is left to merge. An error says what ship
+/// does next. Nothing is recorded (`keep_clearance` does that).
+pub fn prove(facts: &Facts<'_>) -> anyhow::Result<(Clearance, bool)> {
     use anyhow::{anyhow, bail};
     let (Some(head), Some(status)) = (facts.head, facts.status) else {
         bail!("no pushed status.json on the ticket branch");
@@ -166,14 +166,84 @@ pub fn clear_for_merge<T>(
         oid: head.to_string(),
         base: base_head,
         at: now_iso(),
+        person: None,
     };
     // Kept before the merge is allowed: the merge may delete the branch.
     if !branch::retain(facts.repo, facts.instance, &facts.ticket.id, head) {
         bail!("could not keep the cleared head in the local repository; run this again");
     }
-    let _held = custody()?;
-    write_json(&verdict_path(facts, "cleared"), &clearance)?;
     Ok((clearance, false))
+}
+
+/// Record what `prove` found. The caller holds the queue lock and has checked
+/// once more that it holds the work.
+pub fn keep_clearance(facts: &Facts<'_>, clearance: &Clearance) -> anyhow::Result<()> {
+    write_json(&verdict_path(facts, "cleared"), clearance)
+}
+
+/// How a cleared commit stands on the base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Landing {
+    No,
+    /// Merged as it is: the commit that brought it in.
+    As(String),
+    /// Its code is there, but the merge changed more than it: why.
+    Altered(String),
+}
+
+/// Whether the cleared commit is on the base: merged, fast-forwarded,
+/// squashed, or rebased, whoever did it.
+pub fn landing(
+    facts: &Facts<'_>,
+    clearance: &Clearance,
+    base_head: &str,
+) -> Result<Landing, String> {
+    let (repo, commit, own) = (facts.repo, clearance.oid.as_str(), own_dir(facts));
+    let found = |merged: String, altered: Option<String>| {
+        altered.map_or(Landing::As(merged), Landing::Altered)
+    };
+    if branch::ancestry(repo, commit, base_head)? {
+        // Its merge, or the commit itself when it lies on the base's line.
+        let merged = branch::landed_by(repo, commit, base_head)?
+            .filter(|landing| {
+                branch::rev_parse(repo, &format!("{landing}^1")).as_deref() != Some(commit)
+            })
+            .unwrap_or_else(|| commit.to_string());
+        return Ok(found(
+            merged,
+            faithful_merge(facts, commit, base_head, &own)?,
+        ));
+    }
+    let changed = branch::changed_paths(repo, &clearance.base, commit)
+        .ok_or_else(|| "could not list the branch's changes".to_string())?;
+    let paths = merged_paths(changed, &own);
+    if paths.is_empty() {
+        return Ok(Landing::No);
+    }
+    for merged in branch::changes_after(repo, &clearance.base, base_head, &paths)? {
+        match branch::same_paths(repo, &merged, commit, &paths) {
+            None => return Err("could not compare the base with the cleared commit".to_string()),
+            Some(false) => {}
+            Some(true) => {
+                let altered =
+                    faithful_squash(facts, &clearance.base, &merged, commit, &paths, &own)?;
+                return Ok(found(merged, altered));
+            }
+        }
+    }
+    Ok(Landing::No)
+}
+
+/// What a merge must have brought in of the branch's changes: its code. A
+/// ticket that changed only its own artifacts landed when they did; ship
+/// still writes two of them after the merge.
+fn merged_paths(changed: Vec<String>, own: &str) -> Vec<String> {
+    let (notes, code): (Vec<_>, Vec<_>) = changed.into_iter().partition(|p| p.starts_with(own));
+    if !code.is_empty() {
+        return code;
+    }
+    let late = [format!("{own}status.json"), format!("{own}ship.md")];
+    notes.into_iter().filter(|p| !late.contains(p)).collect()
 }
 
 /// The branch's code is on the base through the ticket's own commits, and
@@ -299,7 +369,6 @@ fn missing_verdict(
     if accept_clearance && cleared(facts, head).is_some() {
         return Ok(None);
     }
-    let own = own_dir(facts);
     for phase in ["verify", "review"] {
         if current
             .as_ref()
@@ -310,18 +379,24 @@ fn missing_verdict(
         let Ok(verdict) = read_json::<Verdict>(&verdict_path(facts, phase)) else {
             return Ok(Some(phase));
         };
-        // A judged commit is the ticket's own. When it is already on the
-        // base, compare against the base from before the ticket landed.
-        let base = facts_base(facts)?;
-        let before = branch::base_before(facts.repo, &verdict.oid, &base)?;
-        if changes_since(facts, &before, &verdict.oid, head)?
-            .iter()
-            .any(|path| !path.starts_with(&own))
-        {
+        if !covers(facts, &verdict.oid, head)? {
             return Ok(Some(phase));
         }
     }
     Ok(None)
+}
+
+/// Whether what was said about `judged` holds for `head`: the same code, plus
+/// at most a clean merge of the base and the ticket's own notes.
+pub fn covers(facts: &Facts<'_>, judged: &str, head: &str) -> Result<bool, String> {
+    let own = own_dir(facts);
+    // A judged commit is the ticket's own. When it is already on the base,
+    // compare against the base from before the ticket landed.
+    let base = facts_base(facts)?;
+    let before = branch::base_before(facts.repo, judged, &base)?;
+    Ok(changes_since(facts, &before, judged, head)?
+        .iter()
+        .all(|path| path.starts_with(&own)))
 }
 
 /// Whether a phase after triage ever ran on the ticket.
@@ -332,12 +407,12 @@ fn delivery_started(facts: &Facts<'_>) -> bool {
     })
 }
 
-fn own_dir(facts: &Facts<'_>) -> String {
+pub(crate) fn own_dir(facts: &Facts<'_>) -> String {
     let root = facts.config.artifact_dir.trim_matches('/');
     format!("{root}/{}/", facts.ticket.id)
 }
 
-fn facts_base(facts: &Facts<'_>) -> Result<String, String> {
+pub(crate) fn facts_base(facts: &Facts<'_>) -> Result<String, String> {
     branch::base_head(facts.repo, &facts.config.base_branch)
         .ok_or_else(|| "could not read the base branch".to_string())
 }
@@ -784,7 +859,7 @@ fn gate_route(
     }
 }
 
-fn short(oid: &str) -> &str {
+pub(crate) fn short(oid: &str) -> &str {
     &oid[..oid.len().min(12)]
 }
 
@@ -825,20 +900,13 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
         "the code being closed was never cleared for merging (`factory ship-check`)".to_string()
     })?;
     let own = own_dir(facts);
-    let outside = |paths: Vec<String>| -> Vec<String> {
-        paths
-            .into_iter()
-            .filter(|path| !path.starts_with(&own))
-            .collect()
-    };
     // The newest of the branch's commits the base contains.
     let fork = branch::merge_base(facts.repo, &base_head, head)
         .ok_or_else(|| format!("the ticket branch shares no history with {base}"))?;
     let changed = branch::changed_paths(facts.repo, &fork, head)
         .ok_or_else(|| "could not list the branch's changes".to_string())?;
-    let code = outside(changed.clone());
     if landed(facts, head, &base_head)? {
-        return faithful_merge(facts, &fork, &base_head, &own);
+        return faithful_merge(facts, &fork, &base_head, &own)?.map_or(Ok(()), Err);
     }
     let merged = match status.extra.get("merged_sha") {
         None => {
@@ -863,22 +931,13 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
             short(&merged)
         ));
     }
-    // A ticket that changed only its own artifacts landed when they did;
-    // ship still writes these two after the merge.
-    let compared = if code.is_empty() {
-        let late = [format!("{own}status.json"), format!("{own}ship.md")];
-        changed
-            .into_iter()
-            .filter(|path| !late.contains(path))
-            .collect()
-    } else {
-        code
-    };
+    let compared = merged_paths(changed, &own);
     if compared.is_empty() {
         return Err("the ticket branch changed nothing that could have been merged".to_string());
     }
     match branch::same_paths(facts.repo, &merged, head, &compared) {
-        Some(true) => faithful_squash(facts, &clearance.base, &merged, head, &compared, &own),
+        Some(true) => faithful_squash(facts, &clearance.base, &merged, head, &compared, &own)?
+            .map_or(Ok(()), Err),
         Some(false) => Err(format!(
             "the code at merged_sha {} differs from the gated head {} on the ticket's paths",
             short(&merged),
@@ -894,6 +953,7 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
 /// The base ship was cleared on bounds the search, so the integration never
 /// vouches for itself. A commit that touches none of the ticket's paths and
 /// lands before that point looks like anyone else's push and is not judged.
+/// `Some`: why it is no such merge.
 fn faithful_squash(
     facts: &Facts<'_>,
     cleared_base: &str,
@@ -901,55 +961,64 @@ fn faithful_squash(
     head: &str,
     ticket_paths: &[String],
     own: &str,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let unreadable = || "could not read the merge on the base".to_string();
     if !branch::ancestry(facts.repo, cleared_base, merged)? {
-        return Err(format!(
+        return Ok(Some(format!(
             "merged_sha {} does not contain the base ship was cleared on",
             short(merged)
-        ));
+        )));
     }
-    let first = branch::first_change(facts.repo, cleared_base, merged, ticket_paths)?
-        .ok_or_else(|| format!("merged_sha {} did not bring the change in", short(merged)))?;
+    let Some(first) = branch::first_change(facts.repo, cleared_base, merged, ticket_paths)? else {
+        return Ok(Some(format!(
+            "merged_sha {} did not bring the change in",
+            short(merged)
+        )));
+    };
     let before = branch::rev_parse(facts.repo, &format!("{first}^1")).ok_or_else(unreadable)?;
     let fork = branch::merge_base(facts.repo, &before, head).ok_or_else(unreadable)?;
     let edited = branch::changed_beyond_merge(facts.repo, &fork, &before, head, merged)
         .ok_or_else(unreadable)?;
-    match edited.iter().find(|path| !path.starts_with(own)) {
-        None => Ok(()),
-        Some(path) => Err(format!(
-            "merged_sha {} changed {path} beyond merging the ticket branch",
-            short(merged)
-        )),
-    }
+    Ok(edited
+        .iter()
+        .find(|path| !path.starts_with(own))
+        .map(|path| {
+            format!(
+                "merged_sha {} changed {path} beyond merging the ticket branch",
+                short(merged)
+            )
+        }))
 }
 
 /// The merge that landed `commit` is the plain merge of it: a merge that
-/// resolved the ticket's change away, or edited it, proves nothing.
+/// resolved the ticket's change away, or edited it, proves nothing. `Some`:
+/// what it changed beyond that.
 fn faithful_merge(
     facts: &Facts<'_>,
     commit: &str,
     base_head: &str,
     own: &str,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let unreadable = || "could not read the merge on the base".to_string();
     let Some(landing) = branch::landed_by(facts.repo, commit, base_head)? else {
-        return Ok(()); // The base's head is the commit itself.
+        return Ok(None); // The base's head is the commit itself.
     };
     let before = branch::rev_parse(facts.repo, &format!("{landing}^1")).ok_or_else(unreadable)?;
     if before == commit {
-        return Ok(()); // Fast-forwarded: the commit is on the base's line.
+        return Ok(None); // Fast-forwarded: the commit is on the base's line.
     }
     let fork = branch::merge_base(facts.repo, &before, commit).ok_or_else(unreadable)?;
     let edited = branch::changed_beyond_merge(facts.repo, &fork, &before, commit, &landing)
         .ok_or_else(unreadable)?;
-    match edited.iter().find(|path| !path.starts_with(own)) {
-        None => Ok(()),
-        Some(path) => Err(format!(
-            "the merge {} changed {path} beyond merging the ticket branch",
-            short(&landing)
-        )),
-    }
+    Ok(edited
+        .iter()
+        .find(|path| !path.starts_with(own))
+        .map(|path| {
+            format!(
+                "the merge {} changed {path} beyond merging the ticket branch",
+                short(&landing)
+            )
+        }))
 }
 
 fn split_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
@@ -992,7 +1061,7 @@ fn split_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
     Ok(())
 }
 
-fn matches_protected(pattern: &str, path: &str) -> bool {
+pub(crate) fn matches_protected(pattern: &str, path: &str) -> bool {
     let pattern = pattern.trim().trim_start_matches("./");
     if pattern.is_empty() {
         return false;

@@ -5920,3 +5920,320 @@ fn merging_always_asks_for_the_factorys_own_repository() {
     let (code, said) = choose(&cycle, "proven");
     assert_eq!(code, 1, "{said}");
 }
+
+const SHIP: &str = "delivery-ship@demo";
+
+/// A proven ticket at ship whose define recorded a low risk, and ship's claim
+/// with `running` pushed: the item and the run.
+fn at_ship(cycle: &Cycle, change: impl FnOnce(&Path)) -> (String, String) {
+    triaged(cycle, "Merge me");
+    let seat = "delivery-define@demo";
+    cycle.seat_run(seat, |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "plan", "risk": "low"}),
+        )
+    });
+    cycle.tick();
+    pass(cycle, "delivery-plan@demo", "plan", "build");
+    cycle.tick();
+    build(cycle, change);
+    cycle.tick();
+    pass(cycle, "assurance-verify@demo", "verify", "review");
+    cycle.tick();
+    pass(cycle, "assurance-review@demo", "review", "ship");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let held = claim(cycle, SHIP);
+    push_status(cycle, shipping());
+    held
+}
+
+fn feature(work: &Path) {
+    write(work, "src/feature.rs", "pub fn feature() {}\n");
+}
+
+/// `factory merge T-1 -- sh -c <script>` as ship's run, in the work clone.
+fn merge_step(cycle: &Cycle, run: &str, script: &str) -> Command {
+    let work = cycle.work().display().to_string();
+    let script = format!("cd '{work}' && {script}");
+    let args = ["--run", run, "--json", "merge", "T-1", "--", "sh", "-c"];
+    let mut command = cycle.command(Some(SHIP), &args);
+    command.arg(script);
+    command
+}
+
+/// Exit code and answer.
+fn stepped(command: &mut Command) -> (i32, Value) {
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let answer = serde_json::from_str(&said)
+        .unwrap_or_else(|_| panic!("{said}{}", String::from_utf8_lossy(&output.stderr)));
+    (output.status.code().unwrap(), answer)
+}
+
+const FETCH: &str = "git fetch -q origin && git checkout -q -B main origin/main";
+const PUSH: &str = "git push -q origin main";
+
+fn by_merge() -> String {
+    format!("{FETCH} && git merge -q --no-ff -m merged origin/t-1 && {PUSH}")
+}
+
+/// Ship's end after a merge: the final status, and the ticket is closed.
+fn closes(cycle: &Cycle, (id, run): &(String, String), merged: &str) {
+    push_status(cycle, shipped(merged));
+    cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
+    let report = cycle.tick();
+    assert_eq!(state_of(cycle, "T-1"), "done", "{report}");
+}
+
+fn main_head(cycle: &Cycle) -> String {
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["rev-parse", "origin/main"])
+}
+
+fn on_record(cycle: &Cycle, name: &str) -> Option<Value> {
+    let path = format!("instances/demo/merges/t-1/{name}.json");
+    let text = fs::read_to_string(cycle.home().join(path)).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+#[test]
+fn merging_step_merges_in_every_way_a_forge_does() {
+    let ways = [
+        ("merge", by_merge()),
+        (
+            "forward",
+            format!("{FETCH} && git push -q origin origin/t-1:main"),
+        ),
+        (
+            "squash",
+            format!(
+                "{FETCH} && git merge -q --squash origin/t-1 && git commit -qm squashed && {PUSH}"
+            ),
+        ),
+        (
+            "rebase",
+            format!("{FETCH} && git cherry-pick --allow-empty main..origin/t-1 >&2 && {PUSH}"),
+        ),
+        // What it says about itself does not count.
+        ("fails", format!("{} && exit 7", by_merge())),
+    ];
+    std::thread::scope(|scope| {
+        for (way, script) in &ways {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, feature);
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, script));
+                assert_eq!(code, 0, "{way}: {said}");
+                assert_eq!(said["result"], "merged", "{way}");
+                // A rebase puts the notes on the base after the code.
+                if *way != "rebase" {
+                    assert_eq!(said["merged_sha"], main_head(&cycle), "{way}");
+                }
+                assert!(on_record(&cycle, "step").is_none(), "{way}");
+                assert_eq!(
+                    on_record(&cycle, "merged").unwrap()["merged"],
+                    said["merged_sha"]
+                );
+                // Asked again, it merges nothing.
+                let (code, again) = stepped(&mut merge_step(&cycle, &held.1, "touch ran-again"));
+                assert_eq!((code, &again), (0, &said), "{way}");
+                assert!(!cycle.work().join("ran-again").exists(), "{way}");
+                closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+            });
+        }
+    });
+}
+
+#[test]
+fn merging_step_reports_what_was_not_merged() {
+    let cycle = Cycle::new("merging-not", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let quick = |script: &str| {
+        let mut command = merge_step(&cycle, &held.1, script);
+        command.env("FACTORY_MERGE_SECONDS", "2");
+        stepped(&mut command)
+    };
+    let (code, said) = quick("exit 1");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("failed"), "{said}");
+    let (code, said) = quick("true");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("does not have"));
+    // No input, and no end: it is stopped with what it started.
+    let (code, said) = quick("read line; (sleep 3; touch late) & sleep 600");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("too long"));
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!cycle.work().join("late").exists());
+    assert_eq!(main_head(&cycle), before);
+    assert!(on_record(&cycle, "step").is_none());
+    assert!(on_record(&cycle, "merged").is_none());
+    // The way stays open.
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn merging_step_asks_first_when_that_is_in_effect() {
+    let policy = json!({"commands": {"test": "true"}, "gates": {"merge": "human"}});
+    let cycle = Cycle::new("merging-asks", policy);
+    let (_, run) = at_ship(&cycle, feature);
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ran"));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(said["cases"][0]["kind"], "every-merge", "{said}");
+    let check = cycle.json(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert_eq!(check["person"], true, "{check}");
+    let words = cycle.ok(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert!(words.contains("a person is needed"), "{words}");
+    // A person's own choice counts at once.
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    let check = cycle.json(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert_eq!(check["person"], false, "{check}");
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    assert_eq!(stepped(&mut merge_step(&cycle, &run, "touch ran")).0, 3);
+    assert!(!cycle.work().join("ran").exists());
+}
+
+#[test]
+fn merging_step_keeps_to_custody_answers_and_questions() {
+    let cycle = Cycle::new("merging-refuses", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let refused = |why: &str| {
+        let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ran"));
+        assert_eq!(code, 1, "{why}: {said}");
+        assert!(
+            said["error"].as_str().unwrap().contains(why),
+            "{why}: {said}"
+        );
+        assert!(!cycle.work().join("ran").exists(), "{why}");
+    };
+    for (seat, run) in [
+        (Some("delivery-build@demo"), run.as_str()),
+        (Some(SHIP), "q-0001-r1"),
+        (None, "q-0001-r1"),
+    ] {
+        let args = ["--run", run, "merge", "T-1", "--", "touch", "ran"];
+        assert!(!cycle.run(seat, &args).status.success(), "{seat:?} {run}");
+    }
+    assert!(!cycle
+        .run(Some(SHIP), &["merge", "T-1", "--", "true"])
+        .status
+        .success());
+    // A question of another kind.
+    let question = [
+        "queue",
+        "create",
+        "--destination",
+        "human@demo",
+        "--summary",
+        "T-1: question",
+        "--ticket",
+        "t-1",
+    ];
+    let asked = cycle.json(None, &question);
+    refused("question");
+    let id = asked["id"].as_str().unwrap();
+    cycle.ok(None, &["queue", "complete", id, "--outcome", "over"]);
+    // An answer this run did not get, whatever status.json says.
+    cycle.ok(None, &["answer", "T-1", "Wait for the release"]);
+    refused("did not read");
+    for count in [1, 5] {
+        let mut read = shipping();
+        read["answers_consumed"] = json!(count);
+        push_status(&cycle, read);
+        refused(if count == 1 {
+            "did not read"
+        } else {
+            "more answers"
+        });
+    }
+}
+
+/// Start a merge step whose command waits for the file `go`, and wait until
+/// that command runs.
+fn waiting_step(cycle: &Cycle, run: &str, then: &str) -> std::process::Child {
+    let script = format!("touch ../started; while ! test -f ../go; do sleep 0.05; done; {then}");
+    let child = merge_step(cycle, run, &script)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = cycle.root.join("started");
+    eventually("the merge command starts", || started.exists());
+    child
+}
+
+#[test]
+fn merging_step_that_died_is_settled_from_the_base() {
+    let cycle = Cycle::new("merging-died", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    step.kill().unwrap();
+    step.wait().unwrap();
+    assert!(on_record(&cycle, "step").is_some());
+    // Nobody can say yet whether it merged: nothing moves.
+    let origin = git(&cycle.repo(), &["remote", "get-url", "origin"]);
+    git(&cycle.repo(), &["remote", "set-url", "origin", "/nowhere"]);
+    write(&cycle.root, "go", "");
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ran"));
+    assert_eq!(code, 1, "{said}");
+    assert!(on_record(&cycle, "step").is_some());
+    git(&cycle.repo(), &["remote", "set-url", "origin", &origin]);
+    // The command went on without its step, and the dispatcher finds out.
+    cycle.tick();
+    assert!(on_record(&cycle, "step").is_none());
+    let merged = main_head(&cycle);
+    assert_eq!(on_record(&cycle, "merged").unwrap()["merged"], merged);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ran"));
+    assert_eq!((code, &said["merged_sha"]), (0, &json!(merged)), "{said}");
+    assert!(!cycle.work().join("ran").exists());
+    closes(&cycle, &held, &merged);
+}
+
+#[test]
+fn merging_choice_waits_for_a_merge_under_way() {
+    let cycle = Cycle::new("merging-during", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    std::thread::scope(|scope| {
+        let choice = scope.spawn(|| choose(&cycle, "ask"));
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(!choice.is_finished());
+        assert_eq!(merging(&cycle)["now"], "proven");
+        write(&cycle.root, "go", "");
+        let (code, said) = choice.join().unwrap();
+        assert_eq!(code, 0, "{said}");
+        assert_eq!(said["waited_for"], json!(["T-1"]), "{said}");
+    });
+    assert!(step.wait().unwrap().success());
+    assert_eq!(merging(&cycle)["now"], "ask");
+    assert_eq!(
+        on_record(&cycle, "merged").unwrap()["merged"],
+        main_head(&cycle)
+    );
+}
+
+#[test]
+fn merging_choice_stops_a_command_nobody_waits_for() {
+    let cycle = Cycle::new("merging-orphan", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    step.kill().unwrap();
+    step.wait().unwrap();
+    let (code, said) = choose(&cycle, "ask");
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said["waited_for"], json!(["T-1"]));
+    write(&cycle.root, "go", "");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(main_head(&cycle), before);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(main_head(&cycle), before);
+}

@@ -452,7 +452,7 @@ fn reconcile_previous_job(
 
 /// Kill a process group and wait until it is gone.
 #[cfg(unix)]
-fn stop_group(pgid: u32) -> Result<()> {
+pub(crate) fn stop_group(pgid: u32) -> Result<()> {
     let signal = |name: &str| {
         std::process::Command::new("kill")
             .args([name, &format!("-{pgid}")])
@@ -472,7 +472,7 @@ fn stop_group(pgid: u32) -> Result<()> {
             return Ok(());
         }
     }
-    bail!("an earlier gate check (process group {pgid}) did not stop")
+    bail!("process group {pgid} did not stop")
 }
 
 fn run_in_worktree(

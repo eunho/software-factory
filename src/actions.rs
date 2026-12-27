@@ -457,8 +457,8 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
         "merging" => {
             let MergingMove { project, to } = parse(body)?;
             known(paths, &project)?;
-            crate::merging::choose(paths, &project, &to)?;
-            json!({"project": project, "to": to})
+            let waited_for = crate::merging::choose(paths, &project, &to)?;
+            json!({"project": project, "to": to, "waited_for": waited_for})
         }
         "agents" => {
             let TeamChange { project, roles } = parse(body)?;
