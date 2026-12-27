@@ -1,9 +1,9 @@
 {
   "ticket": "t-14",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review in progress",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review failed with two major routing findings and one new minor finding",
   "artifact": "docs/sdlc/t-14/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T04:27:00Z",
-    "heartbeat_at": "2026-12-27T04:27:00Z"
+    "heartbeat_at": "2026-12-27T04:31:59Z"
   },
   "findings": [
     {
@@ -33,6 +33,27 @@
       "severity": "minor",
       "title": "A same-second send-back reuses the old define route",
       "evidence": "docs/sdlc/t-14/evidence/q-0153-send-back.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "A reply after completion can bypass triage",
+      "evidence": "docs/sdlc/t-14/review.md",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "An upgrade leaves obsolete triage work claimable",
+      "evidence": "docs/sdlc/t-14/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "An unfinished proposal can advance to define",
+      "evidence": "docs/sdlc/t-14/review.md",
       "open": true
     }
   ],

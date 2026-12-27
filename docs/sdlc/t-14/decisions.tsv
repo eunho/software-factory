@@ -15,3 +15,5 @@ date	phase	decision	why	authority
 2026-12-27	verify	Require inherited asks to be set aside at proposal approval	The candidate dispatches a human item before the first triage run	spec S1 and AC10
 2026-12-27	build	A question on a proposal's branch is inherited when its first triage run started from it, or none has started	It tells an old question from one an earlier triage run asked, without a new field	spec S1; finding v1
 2026-12-27	verify	Record the same-second S5 timing limit as minor	The operator action must share the triage completion second; a later action queues triage	AGENTS.md; plan known limits; evidence/q-0153-send-back.log
+2026-12-27	review	Return to build for r1 and r2	Both replays admitted a seat contrary to the required route	spec AC3, AC5, AC7 and AC9, review.md
+2026-12-27	review	Record r3 as minor	Reproducing this S6 limit requires completion with a running status	AGENTS.md, review.md
