@@ -202,9 +202,15 @@ await check('AC18 the recommendation is sent as today, whatever the field holds'
 await shot('unlocked-needs');
 for (const focused of [true, false]) await check('AC17 a redraw keeps text, selection, scroll, and height' + (focused ? '' : ', field without focus'), async () => {
   reset(); await open('#/needs'); await press(`button('Edit the recommendation', card('T-4'))`);
-  await run(`(answer(4).style.height = '260px', answer(4).setSelectionRange(${focused ? "5, 50, 'backward'" : '0, 0'}), answer(4).scrollTop = 300, ${focused ? '' : 'answer(4).blur(),'} window.earlier = answer(4), 1)`);
+  await run(`(answer(4).style.height = '260px', answer(4).setSelectionRange(${focused ? "5, 50, 'backward'" : '7, 7'}), answer(4).scrollTop = 300, ${focused ? '' : 'answer(4).blur(),'} window.earlier = answer(4), 1)`);
   await redraw(); await redraw();
-  return same(await run(`(a => [a !== window.earlier, a.value.length, document.activeElement === a, a.scrollTop, a.offsetHeight].concat(${focused} ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : []))(answer(4))`), [true, LONG.length, focused, 300, 260].concat(focused ? [5, 50, 'backward'] : []));
+  return same(await run(`(a => [a !== window.earlier, a.value.length, document.activeElement === a, a.scrollTop, a.offsetHeight, a.selectionStart, a.selectionEnd].concat(${focused} ? a.selectionDirection : []))(answer(4))`), [true, LONG.length, focused, 300, 260].concat(focused ? [5, 50, 'backward'] : [7, 7]));
+});
+await check('AC17 a redraw keeps the selection of each answer', async () => {
+  reset(); await open('#/needs'); await press(`button('Edit the recommendation', card('T-4'))`);
+  await run(`(answer(4).setSelectionRange(5, 50, 'backward'), answer(3).focus(), 1)`); await write('Mine, too.'); await run(`(answer(3).setSelectionRange(2, 4, 'forward'), 1)`);
+  await redraw(); await redraw();
+  return same(await run(`[4, 3].map(n => [answer(n).selectionStart, answer(n).selectionEnd, answer(n).selectionDirection]).concat(document.activeElement === answer(3))`), [[5, 50, 'backward'], [2, 4, 'forward'], true]);
 });
 await check('AC17 news does not end a drag of the corner', async () => {
   reset(); await open('#/needs');
@@ -230,6 +236,13 @@ await check('AC5 another page gets the key: this one unlocks in place', async ()
   const done = await one.until(`!answer(3).disabled`), after = await run(`[answer(3).value, location.hash, window.stays, !!button('Unlock'), /nothing was changed/i.test(words())]`);
   const there = await other.run(`[location.hash, !!button('Create ticket')]`); await other.close();
   return same([before, done, after, there], [[true, 'half an ans'], true, ['half an ans', '#/needs', 1, false, false], ['#/new/shop', true]]);
+});
+await check('AC5 text selected on the page does not hold back the unlock, only other news', async () => {
+  reset(); await open('#/needs', false); await run(`(getSelection().selectAllChildren(main.querySelector('h1')), window.earlier = answer(3), 1)`);
+  draws++; await run(`(document.dispatchEvent(new Event('visibilitychange')), 1)`); await sleep(500);
+  const before = await run(`[answer(3) === window.earlier, String(getSelection()).length > 0, !!button('Unlock')]`);
+  const other = await tab(origin + '/#key=' + KEY + '&place=/new/shop'), done = await one.until(`!answer(3).disabled && !button('Unlock')`); await other.close();
+  return same([before, done], [[true, true, true], true]);
 });
 
 await Promise.all(hubs);

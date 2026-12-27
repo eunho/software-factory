@@ -555,7 +555,7 @@ const PAGES = {
 // ---- frame
 const route = () => location.hash.replace(/^#\/?/, '').split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
 function pageName(r) { return r[0] === 'work' && r[2] ? 'ticket' : r[0] === 'agents' && r[2] ? 'agent' : PAGES[r[0]] && !['ticket', 'agent'].includes(r[0]) ? r[0] : 'home'; }
-let shown = '';
+let shown = '', drawnLocked;
 // A dispatcher that stopped looks like quiet agents otherwise.
 function down() {
   const d = data.board.dispatcher;
@@ -579,8 +579,8 @@ function render() {
   const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
   // The field being typed in keeps its cursor.
   const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd, on.selectionDirection] : null;
-  // Long answers: where each field was scrolled to, and the height it was dragged to.
-  const areas = same ? [...main.querySelectorAll('textarea')].map(el => [el.id, el.style.height, el.scrollTop]) : [];
+  // Long answers: the selection in each field, where it was scrolled to, and the height it was dragged to.
+  const areas = same ? [...main.querySelectorAll('textarea')].map(el => ({id: el.id, height: el.style.height, top: el.scrollTop, range: [el.selectionStart, el.selectionEnd, el.selectionDirection]})) : [];
   drawn.clear(); noticed = false;
   const body = PAGES[page](r).flat(9).filter(Boolean);
   // An action was refused, or a page was opened, where no notice is drawn.
@@ -591,16 +591,16 @@ function render() {
   // What went wrong with something that is no longer on the page.
   const lost = [...notes].filter(([place, note]) => note[1] === 'red' && !drawn.has(place)).map(([, note]) => h('div.card.wrong', {role: 'status'}, note[0]));
   main.replaceChildren(...lost, ...body);
-  for (const [id, height] of areas) if ($(id)) $(id).style.height = height;
+  for (const {id, height, range} of areas) if ($(id)) { $(id).style.height = height; $(id).setSelectionRange(...range); }
   main.scrollTop = same ? top : 0;
   const back = held && $(held[0]);
   if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2], held[3]); } catch { /* a select */ } }
   // After the cursor, which can scroll its field.
-  for (const [id, , at] of areas) if ($(id)) $(id).scrollTop = at;
+  for (const {id, top} of areas) if ($(id)) $(id).scrollTop = top;
   const term = main.querySelector('.term');
   if (term) term.scrollTop = same && !stick ? at : term.scrollHeight;
   document.title = (count ? '(' + count + ') ' : '') + main.querySelector('h1, p').textContent + ' · Software Factory';
-  shown = here;
+  shown = here; drawnLocked = locked_;
 }
 async function details() {
   const r = route(), page = pageName(r), want = {}, ask = (key, path) => { want[key] = get(path).catch(error => { if (error.locked) throw error; return {error: error.message}; }); };
@@ -643,9 +643,10 @@ async function refresh() {
     // Drawn again only for news, or once a minute for the times: a selection
     // or a scroll is not lost to an identical page. Not while a button is held
     // down: the click would be lost with the button, as would the drag that
-    // sizes a text field or selects in it.
+    // sizes a text field or selects in it. Locked or unlocked cannot wait for
+    // selected text: the controls would stay wrong for as long as it is there.
     const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000), locked_]);
-    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active, textarea:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
+    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active, textarea:active') && !(reading() && location.hash === shown && locked_ === drawnLocked)) { seen = news; render(); }
     failing = false;
   } catch (error) {
     if (mine !== turn) return;
