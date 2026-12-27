@@ -578,7 +578,9 @@ function render() {
   const main = $('main'), here = location.hash, same = here === shown, top = main.scrollTop;
   const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
   // The field being typed in keeps its cursor.
-  const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd] : null;
+  const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd, on.selectionDirection] : null;
+  // Long answers: where each field was scrolled to, and the height it was dragged to.
+  const areas = same ? [...main.querySelectorAll('textarea')].map(el => [el.id, el.style.height, el.scrollTop]) : [];
   drawn.clear(); noticed = false;
   const body = PAGES[page](r).flat(9).filter(Boolean);
   // An action was refused, or a page was opened, where no notice is drawn.
@@ -589,9 +591,12 @@ function render() {
   // What went wrong with something that is no longer on the page.
   const lost = [...notes].filter(([place, note]) => note[1] === 'red' && !drawn.has(place)).map(([, note]) => h('div.card.wrong', {role: 'status'}, note[0]));
   main.replaceChildren(...lost, ...body);
+  for (const [id, height] of areas) if ($(id)) $(id).style.height = height;
   main.scrollTop = same ? top : 0;
   const back = held && $(held[0]);
-  if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2]); } catch { /* a select */ } }
+  if (back) { back.focus({preventScroll: true}); if (held[1] != null) try { back.setSelectionRange(held[1], held[2], held[3]); } catch { /* a select */ } }
+  // After the cursor, which can scroll its field.
+  for (const [id, , at] of areas) if ($(id)) $(id).scrollTop = at;
   const term = main.querySelector('.term');
   if (term) term.scrollTop = same && !stick ? at : term.scrollHeight;
   document.title = (count ? '(' + count + ') ' : '') + main.querySelector('h1, p').textContent + ' · Software Factory';
@@ -637,9 +642,10 @@ async function refresh() {
     extra = got;
     // Drawn again only for news, or once a minute for the times: a selection
     // or a scroll is not lost to an identical page. Not while a button is held
-    // down: the click would be lost with the button.
+    // down: the click would be lost with the button, as would the drag that
+    // sizes a text field or selects in it.
     const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000), locked_]);
-    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
+    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active, textarea:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
     failing = false;
   } catch (error) {
     if (mine !== turn) return;

@@ -184,6 +184,15 @@ for (const focused of [true, false]) await check('AC17 a redraw keeps text, sele
   await redraw(); await redraw();
   return same(await run(`(a => [a !== window.earlier, a.value.length, document.activeElement === a, a.scrollTop, a.offsetHeight].concat(${focused} ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : []))(answer(4))`), [true, LONG.length, focused, 300, 260].concat(focused ? [5, 50, 'backward'] : []));
 });
+await check('AC17 news does not end a drag of the corner', async () => {
+  reset(); await open('#/needs');
+  const [x, y] = await run(`(e => { e.scrollIntoView({block: 'center'}); window.earlier = e; const b = e.getBoundingClientRect(); return [b.right - 5, b.bottom - 5]; })(answer(3))`);
+  const mouse = (type, by) => one.send('Input.dispatchMouseEvent', {type, x, y: y + by, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+  await mouse('mousePressed', 0); await mouse('mouseMoved', 20); draws++; await run(`(document.dispatchEvent(new Event('visibilitychange')), 1)`); await sleep(400);
+  const held = await run(`answer(3) === window.earlier`); await mouse('mouseMoved', 100); await mouse('mouseReleased', 100);
+  const height = await run(`answer(3).offsetHeight`); await redraw();
+  return same([held, height > 150, await run(`answer(3).offsetHeight`)], [true, true, height]);
+});
 
 // ---- several pages of one browser
 await check('AC3 the message stays when the page that asked unlocks too', async () => {
