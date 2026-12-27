@@ -1,9 +1,9 @@
 {
   "ticket": "t-12",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Merge-ready; merge held for approval (gates.merge is human)",
+  "status": "running",
+  "next": "ship",
+  "summary": "Operator approved PR 17; running fresh ship clearance",
   "artifact": "docs/sdlc/t-12/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,10 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0137-r1",
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-6",
-    "started_at": "2026-12-26T19:14:19Z",
-    "heartbeat_at": "2026-12-26T19:14:46Z"
+    "id": "q-0141-r1",
+    "agent": "codex",
+    "started_at": "2026-12-27T02:52:24Z",
+    "heartbeat_at": "2026-12-27T02:52:24Z"
   },
   "findings": [
     {
@@ -37,13 +36,6 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "merge",
-      "question": "Approve merging pull request https://github.com/eunho/software-factory/pull/17?",
-      "recommendation": "Approve: gate, verify and review pass; the one open finding is minor (follow-up T-13).",
-      "why_human": "gates.merge is human on the base branch"
-    }
-  ],
-  "answers_consumed": 0
+  "questions": [],
+  "answers_consumed": 1
 }

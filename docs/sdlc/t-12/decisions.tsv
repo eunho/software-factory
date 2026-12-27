@@ -10,3 +10,4 @@ date	phase	decision	why	authority
 2026-12-26	verify	Return to Review	r1 confirmed fixed and all ten criteria passed	factory-verify
 2026-12-26	review	Pass to Ship with r2 minor	r1 fixed and r2 requires a transient failure between reads	AC7, AGENTS.md, factory-review
 2026-12-26	ship	hold the merge of pull request 17 for approval	gates.merge is human on the base branch	docs/sdlc/config.json
+2026-12-27	ship	merge PR 17 after fresh clearance	operator approved the merge	answer 001
