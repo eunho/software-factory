@@ -860,9 +860,13 @@ pub(crate) fn completion_refusal(
     let raw = pushed.raw?;
     let status: Status = serde_json::from_str(&raw).ok()?;
     // Nor one the router sets aside that was there before this run: it is not
-    // this run's result. One the run wrote is, even where the router, which
-    // cannot tell who wrote it, would set it aside too.
-    if void_status(paths, instance, &ticket, Some(&raw), Some(&status)).is_some() {
+    // this run's result. One the run wrote is, also where the router waits for
+    // the run to end before it follows it.
+    let at = (Some(raw.as_str()), pushed.head.as_deref());
+    if !matches!(
+        standing(paths, instance, &ticket, &config, at, Some(&status)),
+        Standing::Routes
+    ) {
         let file = format!(
             "{}/{}/status.json",
             config.artifact_dir.trim_matches('/'),
@@ -1111,37 +1115,120 @@ fn unapproved_route(ticket: &Ticket) -> Option<Route> {
     }
 }
 
-/// The digest of a status that does not route: a triage block that triage
-/// settled later (`ready-for-agent`) without pushing another, or whatever the
-/// branch of an agent's proposal already held before the factory worked on
-/// it. It stays void until another status is pushed.
-fn void_status(
+/// What the router does with the text of a pushed `status.json`.
+enum Standing {
+    /// It is followed, or refused as malformed, like any other.
+    Routes,
+    /// The open triage run wrote it, and may still correct it.
+    Unfinished,
+    /// Old or settled text, named by its digest. It stays set aside until
+    /// another status is pushed.
+    SetAside(String),
+}
+
+/// Whether the router follows the status `raw` of `ticket`, read at `head`.
+/// Set aside are a triage question settled since (`ready-for-agent` without
+/// another status), and what the branch of an agent's proposal held before
+/// the factory worked on it. A question the latest triage run pushed itself
+/// is neither, whatever state that run set and whatever mark the ticket has.
+fn standing(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &Ticket,
-    raw: Option<&str>,
+    config: &ProjectConfig,
+    (raw, head): (Option<&str>, Option<&str>),
     status: Option<&Status>,
-) -> Option<String> {
-    let digest = hash_str(raw?);
-    if ticket.void_status.as_ref() == Some(&digest) {
-        return Some(digest);
-    }
+) -> Standing {
+    let Some(raw) = raw else {
+        return Standing::Routes;
+    };
+    let digest = hash_str(raw);
+    let runs: Vec<_> = crate::runs::list(paths, instance)
+        .into_iter()
+        .filter(|run| run.ticket.as_deref() == Some(ticket.id.as_str()))
+        .collect();
     let asked = status.is_some_and(|status| {
-        status.phase.trim().eq_ignore_ascii_case("triage")
-            && (status.status.trim().eq_ignore_ascii_case("blocked")
-                || status.next.trim().eq_ignore_ascii_case("human"))
+        normalized(&status.phase) == "triage"
+            && (normalized(&status.status) == "blocked" || normalized(&status.next) == "human")
     });
-    let proposal = ticket
-        .history
-        .first()
-        .is_some_and(|event| event.state == tickets::PROPOSED);
-    let foreign = proposal
+    let foreign = ticket.is_proposal()
         && !asked
-        && !crate::runs::list(paths, instance).iter().any(|run| {
-            run.ticket.as_deref() == Some(ticket.id.as_str())
-                && run.phase.as_deref().is_some_and(valid_phase)
+        && !runs
+            .iter()
+            .any(|run| run.phase.as_deref().is_some_and(valid_phase));
+    let aside = ticket.void_status.as_ref() == Some(&digest)
+        || foreign
+        || (asked && ticket.state == "ready-for-agent");
+
+    // `running` is no result: it says only that a run started.
+    let running = status.is_some_and(|status| normalized(&status.status) == "running");
+    let file = format!(
+        "{}/{}/status.json",
+        config.artifact_dir.trim_matches('/'),
+        ticket.id
+    );
+    let author = runs
+        .iter()
+        .rfind(|run| run.outcome.as_deref() != Some("launch-failed"))
+        .filter(|run| asked && !running && run.phase.as_deref() == Some("triage"))
+        .filter(|run| {
+            let repo = Path::new(&ticket.repo);
+            !held_at_start(repo, &file, (raw, head), run.start_sha.as_deref())
         });
-    (foreign || (asked && ticket.state == "ready-for-agent")).then_some(digest)
+    let set_aside = match author {
+        None => aside,
+        Some(run) => match &run.ended_at {
+            None if aside => return Standing::Unfinished,
+            None => false,
+            Some(ended) => {
+                sent_back(ticket, ended)
+                    || (asked
+                        && aside
+                        && (made_ready_by_a_person(ticket)
+                            || ticket.answers_recorded > run.answers_seen))
+            }
+        },
+    };
+    if set_aside {
+        Standing::SetAside(digest)
+    } else {
+        Standing::Routes
+    }
+}
+
+/// A person sent an approved proposal back to triage after `ended`.
+fn sent_back(ticket: &Ticket, ended: &str) -> bool {
+    ticket.is_proposal()
+        && ticket.state == "needs-triage"
+        && ticket
+            .history
+            .last()
+            .is_some_and(|event| event.actor == "operator" && event.at.as_str() > ended)
+}
+
+/// The latest decision on the ticket's state is a person's `ready-for-agent`.
+/// The states the router sets as it dispatches decide nothing.
+fn made_ready_by_a_person(ticket: &Ticket) -> bool {
+    ticket
+        .history
+        .iter()
+        .rfind(|event| {
+            !matches!(
+                event.state.as_str(),
+                "in-progress" | "ready-for-human" | "blocked"
+            )
+        })
+        .is_some_and(|event| event.state == "ready-for-agent" && event.actor == "operator")
+}
+
+/// The route while a triage run may still correct what it pushed.
+fn unfinished_route() -> Route {
+    Route {
+        kind: RouteKind::Waiting {
+            reason: "triage is still running".to_string(),
+        },
+        reason: "running".to_string(),
+    }
 }
 
 /// What `Run::end_result` holds for a judge that finished without a result
@@ -1500,23 +1587,36 @@ fn advance_ticket_locked(
         let source = (raw.as_str(), ticket_status.head.as_deref());
         settle_acknowledged(paths, instance, &ticket, &config, source, status);
     }
-    let void = void_status(
+    let standing = standing(
         paths,
         instance,
         &ticket,
-        raw_status.as_deref(),
+        &config,
+        (raw_status.as_deref(), ticket_status.head.as_deref()),
         status.as_ref(),
     );
-    if let Some(void) = &void {
+    let mark = match &standing {
+        Standing::SetAside(digest) => Some(digest.clone()),
+        // The mark of a text that routes would set it aside again once a
+        // later run starts.
+        Standing::Routes => ticket
+            .void_status
+            .clone()
+            .filter(|mark| raw_status.as_deref().map(hash_str).as_ref() != Some(mark)),
+        Standing::Unfinished => ticket.void_status.clone(),
+    };
+    if ticket.void_status != mark {
+        ticket.void_status = mark;
+        tickets::save_ticket(paths, instance, &ticket)?;
+    }
+    if !matches!(standing, Standing::Routes) {
         status = None;
-        if ticket.void_status.as_ref() != Some(void) {
-            ticket.void_status = Some(void.clone());
-            tickets::save_ticket(paths, instance, &ticket)?;
-        }
     }
     let answer_pending = answer_is_pending(&ticket, status.as_ref());
 
-    let route = if malformed && void.is_none() {
+    let route = if matches!(standing, Standing::Unfinished) {
+        unfinished_route()
+    } else if malformed && matches!(standing, Standing::Routes) {
         Route {
             kind: RouteKind::Human {
                 reason: "status.json is missing or is not valid JSON".to_string(),
@@ -1616,8 +1716,8 @@ fn advance_ticket_locked(
         None => checked.route,
     };
     let mut notes = checked.notes;
-    if let (Some(_), Some(head), RouteKind::Phase { phase, .. }) =
-        (&void, &ticket_status.head, &route.kind)
+    if let (Standing::SetAside(_), Some(head), RouteKind::Phase { phase, .. }) =
+        (&standing, &ticket_status.head, &route.kind)
     {
         notes.push(crate::proof::due_line(
             phase,
@@ -2393,8 +2493,15 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
         let source = (raw.as_str(), ticket_status.head.as_deref());
         settle_acknowledged(paths, instance, &ticket, &config, source, status);
     }
-    let void = void_status(paths, instance, &ticket, raw.as_deref(), parsed.as_ref()).is_some();
-    if raw.is_some() && parsed.is_none() && !void {
+    let standing = standing(
+        paths,
+        instance,
+        &ticket,
+        &config,
+        (raw.as_deref(), ticket_status.head.as_deref()),
+        parsed.as_ref(),
+    );
+    if raw.is_some() && parsed.is_none() && matches!(standing, Standing::Routes) {
         return Ok(undecided(
             ticket.clone(),
             Route {
@@ -2405,11 +2512,15 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
             },
         ));
     }
-    if void {
+    if !matches!(standing, Standing::Routes) {
         parsed = None;
     }
     let answer_pending = answer_is_pending(&ticket, parsed.as_ref());
-    let route = route_status(parsed.as_ref(), &config, &ticket.state, answer_pending)?;
+    let route = if matches!(standing, Standing::Unfinished) {
+        unfinished_route()
+    } else {
+        route_status(parsed.as_ref(), &config, &ticket.state, answer_pending)?
+    };
     let route = crate::proof::check(
         &crate::proof::Facts {
             paths,

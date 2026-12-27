@@ -61,7 +61,7 @@ pub struct Ticket {
     /// crash may come between the two).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closing: Vec<String>,
-    /// The digest of a status that does not route (`sdlc::void_status`).
+    /// The digest of a status that does not route (`sdlc::standing`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void_status: Option<String>,
     /// The latest answer that settled what the ticket waited for, when a
@@ -97,6 +97,13 @@ pub struct Hold {
 impl Ticket {
     pub fn reference(&self) -> String {
         self.id.to_ascii_uppercase()
+    }
+
+    /// An agent filed it: it started only once a person approved it.
+    pub fn is_proposal(&self) -> bool {
+        self.history
+            .first()
+            .is_some_and(|event| event.state == PROPOSED)
     }
 
     /// The answers that let blocked work go on.
