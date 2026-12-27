@@ -1285,3 +1285,69 @@ fn daemon_without_a_known_address_shows_the_settings_and_says_so() {
         );
     }
 }
+
+/// The process numbers in `state/hubs`.
+#[cfg(unix)]
+fn recorded(sandbox: &Sandbox) -> Vec<String> {
+    fs::read_dir(sandbox.home().join("state/hubs"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .map(|name| name.trim_end_matches(".json").to_string())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_start_leaves_a_hub_run_by_hand_at_that_address_alone() {
+    for host in ["127.0.0.1", "localhost"] {
+        let sandbox = Sandbox::new("by-hand");
+        let free = free_port("127.0.0.1".parse().unwrap()).unwrap();
+        let log = sandbox.root.join("log");
+        let port = free.port().to_string();
+        let hub = Hub::serve(&sandbox, &["--host", host, "--port", &port], || {
+            let said = fs::read_to_string(&log).ok()?;
+            let (_, rest) = said.split_once("hub: http://")?;
+            rest.split_once("/\n")?.0.parse().ok()
+        });
+        let address = hub.address.to_string();
+        let daemon = Daemon::new(&sandbox, json!({"host": host, "port": free.port()}));
+        let before = daemon.status();
+        for (code, said) in [before, (Some(1), daemon.start()), daemon.status()] {
+            assert_eq!(code, Some(1), "{said}");
+            assert_eq!(said["address"], address, "{said}");
+            assert_eq!(said["url"], format!("http://{address}/"));
+            assert_eq!(said["reachable"], true, "{said}");
+            assert_eq!(said["running"], false, "{said}");
+            assert_eq!(said["pid"], Value::Null, "{said}");
+        }
+        let said = text(&daemon.run(&["daemon", "start"]));
+        assert!(
+            said.contains("already runs") && !said.contains("pid"),
+            "{said}"
+        );
+        assert!(!daemon.pid_file().exists());
+        assert_eq!(recorded(&sandbox), [hub.child.id().to_string()]);
+        assert!(daemon.run(&["daemon", "stop"]).status.success());
+        assert!(hub_answers(&address));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_is_not_hidden_by_a_hub_run_by_hand_on_another_port() {
+    let sandbox = Sandbox::new("beside");
+    let hub = Hub::start(&sandbox);
+    let own = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": own.port()}));
+    assert_eq!(daemon.status().1["address"], Value::Null);
+    let started = daemon.start();
+    assert_eq!(started["address"], own.to_string(), "{started}");
+    assert_eq!(daemon.status(), (Some(0), started));
+    // Not even when the settings now name the other one.
+    sandbox.configure(json!({"port": hub.address.port()}));
+    assert_eq!(daemon.status().1["address"], own.to_string());
+    sandbox.configure(json!({"port": own.port()}));
+    assert!(daemon.run(&["daemon", "stop"]).status.success());
+    assert_eq!(daemon.status().1["address"], Value::Null);
+    assert!(hub_answers(&hub.address.to_string()));
+}

@@ -1181,14 +1181,10 @@ pub fn run(cli: Cli) -> Result<i32> {
                 if json {
                     output_json(&status)?;
                 } else {
-                    println!(
-                        "hub started: {} (pid {})",
-                        status.url,
-                        status
-                            .pid
-                            .map(|pid| pid.to_string())
-                            .unwrap_or_else(|| "?".to_string())
-                    );
+                    match status.pid {
+                        Some(pid) => println!("hub started: {} (pid {pid})", status.url),
+                        None => println!("a hub run by hand already runs: {}", status.url),
+                    }
                     print_unknown_address(&status);
                     println!("log: {}", status.log);
                 }

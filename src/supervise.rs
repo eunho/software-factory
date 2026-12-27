@@ -640,7 +640,8 @@ pub fn isolation_wrapper(paths: &FactoryPaths) -> Result<Vec<String>> {
 
 fn ensure_dispatcher(paths: &FactoryPaths) -> String {
     match crate::service::daemon_status(paths) {
-        Ok(status) if status.running => "running".to_string(),
+        // The address alone: a hub run by hand, whose dispatcher does as well.
+        Ok(status) if status.running || status.address.is_some() => "running".to_string(),
         _ => match crate::service::daemon_start(paths) {
             Ok(_) => "started".to_string(),
             Err(error) => format!("failed: {error}"),
@@ -1713,5 +1714,20 @@ mod tests {
         let text = format_ps(&report, true);
         assert!(text.contains("delivery-build@demo"));
         let _ = state;
+    }
+
+    #[test]
+    fn a_hub_run_by_hand_is_the_dispatcher() {
+        let paths = FactoryPaths::with_home(temp_home("dispatcher"));
+        paths.ensure_dirs().unwrap();
+        // This test holds the record, as `factory serve` does.
+        let _hub = crate::service::announce(&paths, "127.0.0.1:47901".parse().unwrap()).unwrap();
+        crate::util::write_text(&paths.config_file(), r#"{"daemon": {"port": 47901}}"#).unwrap();
+        let status = crate::service::daemon_status(&paths).unwrap();
+        // Without this, the next line would start this test program as a hub.
+        assert!(status.address.is_some());
+        assert_eq!(ensure_dispatcher(&paths), "running");
+        assert!(!paths.daemon_pid_file().exists());
+        fs::remove_dir_all(&paths.home).unwrap();
     }
 }

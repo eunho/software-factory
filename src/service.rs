@@ -22,7 +22,8 @@ pub struct DaemonStatus {
     /// The settings, which can differ from where the hub listens.
     pub host: String,
     pub port: u16,
-    /// Where the hub's own socket listens, when that is known.
+    /// Where the hub's own socket listens, when that is known. Without a
+    /// daemon, that of a hub run by hand where the settings want one.
     pub address: Option<SocketAddr>,
     /// Of `address`, or of the settings without one.
     pub url: String,
@@ -187,6 +188,23 @@ fn hub_address(paths: &FactoryPaths, pid: u32) -> Option<SocketAddr> {
     (address.port() != 0).then_some(address)
 }
 
+/// Where a hub run by hand listens, if that is where the settings want one.
+fn hub_by_hand(paths: &FactoryPaths, host: &str, port: u16) -> Option<SocketAddr> {
+    let listening: Vec<_> = recorded_hubs(paths)
+        .into_iter()
+        .filter_map(|pid| hub_address(paths, pid))
+        .filter(|address| address.port() == port)
+        .collect();
+    if listening.is_empty() {
+        return None;
+    }
+    (host, port)
+        .to_socket_addrs()
+        .ok()?
+        .find_map(|wanted| listening.iter().find(|address| address.ip() == wanted.ip()))
+        .copied()
+}
+
 /// `host:port` of the settings, as a URL has it.
 fn settings_address(host: &str, port: u16) -> String {
     if host.contains(':') && !host.starts_with('[') {
@@ -209,7 +227,10 @@ fn answers(address: impl ToSocketAddrs) -> bool {
 pub fn daemon_status(paths: &FactoryPaths) -> Result<DaemonStatus> {
     let config = paths.load_config()?;
     let pid = read_pid(paths).filter(|pid| pid_is_hub(*pid));
-    let address = pid.and_then(|pid| hub_address(paths, pid));
+    let address = match pid {
+        Some(pid) => hub_address(paths, pid),
+        None => hub_by_hand(paths, &config.daemon.host, config.daemon.port),
+    };
     let shown = address.map_or_else(
         || settings_address(&config.daemon.host, config.daemon.port),
         |address| address.to_string(),
@@ -242,7 +263,7 @@ pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
         "the start of the hub",
     )?;
     let current = daemon_status(paths)?;
-    if current.running {
+    if current.running || current.address.is_some() {
         return Ok(current);
     }
     let exe = std::env::current_exe().context("locate factory binary")?;
@@ -275,6 +296,11 @@ pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
     let _ = child.kill();
     let _ = child.wait();
     let _ = fs::remove_file(paths.daemon_pid_file());
+    // One run by hand can have been faster.
+    let current = daemon_status(paths)?;
+    if current.address.is_some() {
+        return Ok(current);
+    }
     let tail = tail_file(&log_path, logged, 12);
     bail!(
         "{error:#}. Log {}{}",
@@ -429,6 +455,17 @@ mod tests {
         paths
     }
 
+    /// A program that another test starts right now has the lock too, until it
+    /// is loaded.
+    #[cfg(unix)]
+    fn released(paths: &FactoryPaths, pid: u32) {
+        let started = Instant::now();
+        while held_record(paths, pid).is_some() {
+            assert!(started.elapsed() < Duration::from_secs(20), "still held");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn the_record_of_a_hub_counts_until_it_ends() {
         let paths = home("record");
@@ -439,7 +476,7 @@ mod tests {
             assert_eq!(hub_address(&paths, own), Some(address));
             drop(held);
             #[cfg(unix)]
-            assert_eq!(hub_address(&paths, own), None);
+            released(&paths, own);
         }
         // A scope is not valid in a URL.
         let scoped = std::net::SocketAddrV6::new("fe80::1".parse().unwrap(), 80, 0, 4);
@@ -490,6 +527,7 @@ mod tests {
     fn readers_at_once_never_trust_the_record_of_an_ended_hub() {
         let paths = home("readers");
         drop(hold(&paths, 7, r#"{"address":"127.0.0.1:4790"}"#));
+        released(&paths, 7);
         thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
