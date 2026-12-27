@@ -6396,3 +6396,304 @@ fn card_of_a_handoff_names_the_seat_and_its_note() {
     assert_eq!(card["questions"], json!([]));
     assert_eq!(card["status_summary"], Value::Null);
 }
+
+const LEAD: Option<&str> = Some("control-lead@demo");
+
+/// `queue leave` that must be refused, and that it wrote no note.
+fn not_left(cycle: &Cycle, seat: Option<&str>, id: &str, more: &[&str]) -> String {
+    let mut args = vec!["queue", "leave", id];
+    args.extend_from_slice(more);
+    let output = cycle.run(seat, &args);
+    assert!(!output.status.success(), "{args:?} was accepted");
+    let dir = cycle.home().join("instances/demo/questions");
+    for entry in fs::read_dir(dir).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains("\"note\""), "{args:?}: {text}");
+    }
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// A ticket whose define step asks, and the id of the question.
+fn to_question(tag: &str) -> (Cycle, String) {
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Question");
+    cycle.seat_run("delivery-define@demo", |work| {
+        status(work, asking("scope?"))
+    });
+    let id = asked(&cycle)["id"].as_str().unwrap().to_string();
+    (cycle, id)
+}
+
+fn asking(question: &str) -> Value {
+    json!({"ticket": "t-1", "phase": "define", "status": "blocked", "next": "human", "summary": "s",
+           "questions": [{"id": "q1", "question": question, "recommendation": "small", "why_human": "product"}]})
+}
+
+#[test]
+fn card_shows_the_note_of_the_lead() {
+    let cycle = Cycle::new("card-note", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let id = card["id"].as_str().unwrap();
+    assert_eq!(card["note"], Value::Null);
+    // The brief and nothing else tells the lead how.
+    let item = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(
+        brief.contains(&format!("factory queue leave {id} ")),
+        "{brief}"
+    );
+
+    cycle.ok(LEAD, &["queue", "leave", id, "--note", "One is left."]);
+    let note = the_card(&cycle)["note"].clone();
+    assert_eq!(note["text"], "One is left.");
+    assert_eq!(note["recommendation"], Value::Null);
+    // Again, from files: both parts are replaced, with one kind of line end.
+    let file = cycle.root.join("note.md");
+    fs::write(&file, "Open:\r\n- `v1`\r- <b>\n").unwrap();
+    let file = file.display().to_string();
+    let said = cycle.ok(
+        LEAD,
+        &[
+            "queue",
+            "leave",
+            id,
+            "--note-file",
+            &file,
+            "--recommend",
+            "One more try.\nThen stop.",
+        ],
+    );
+    assert_eq!(said, format!("left {id} to a person\n"));
+    let after = the_card(&cycle);
+    assert_eq!(after["id"], id);
+    assert_eq!(after["reason"], card["reason"]);
+    assert_eq!(after["findings"], card["findings"]);
+    assert_eq!(after["note"]["text"], "Open:\n- `v1`\n- <b>\n");
+    assert_eq!(after["note"]["recommendation"], "One more try.\nThen stop.");
+    assert_eq!(after["note"]["seat"], "control-lead@demo");
+    assert_eq!(cycle.open_item("human@demo")["id"], id);
+    cycle.ok(LEAD, &["queue", "leave", id, "--note", "Enough."]);
+    assert_eq!(the_card(&cycle)["note"]["recommendation"], Value::Null);
+    // One event line each, with the references only.
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    let left: Vec<Value> = events
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["event"] == "question-left")
+        .collect();
+    assert_eq!(left.len(), 3);
+    assert_eq!(left[0]["queue_item"], id);
+    assert_eq!(
+        left[1]["message"],
+        format!("{id} left to a person by control-lead@demo")
+    );
+    // The person's answer still ends it.
+    cycle.ok(None, &["answer", "T-1", "--question", id, "go"]);
+    cycle.open_item("delivery-build@demo");
+    let output = cycle.run(LEAD, &["queue", "leave", id, "--note", "late"]);
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(error.contains("open for T-1: none"), "{error}");
+}
+
+#[test]
+fn card_note_is_refused_from_others_and_without_words() {
+    let (cycle, id) = to_question("card-refused");
+    let note = ["--note", "x"];
+    for seat in [
+        Some("delivery-build@demo"),
+        Some("intake-triage@demo"),
+        None,
+    ] {
+        let error = not_left(&cycle, seat, &id, &note);
+        assert!(error.contains("only the lead seat"), "{error}");
+    }
+    let long = "\u{e9}".repeat(8001);
+    for (more, says) in [
+        (vec![], "--note"),
+        (vec!["--note", " \n "], "note must not be empty"),
+        (
+            vec!["--note", "x", "--recommend", " "],
+            "recommended answer must not be empty",
+        ),
+        (vec!["--note", long.as_str()], "8001 characters"),
+        (
+            vec!["--note", "x", "--recommend", long.as_str()],
+            "8001 characters",
+        ),
+        (
+            vec!["--note", "x", "--note-file", "y"],
+            "cannot be used with",
+        ),
+    ] {
+        let error = not_left(&cycle, LEAD, &id, &more);
+        assert!(error.contains(says), "{error}");
+    }
+    let error = not_left(&cycle, LEAD, "q-0099", &note);
+    assert!(error.contains("not found"), "{error}");
+    // Work, and a question that is over: what is open is named.
+    let work = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            "delivery-build@demo",
+            "--summary",
+            "x",
+        ],
+    );
+    let error = not_left(&cycle, LEAD, work["id"].as_str().unwrap(), &note);
+    assert!(error.contains("not an open question"), "{error}");
+    // The branch asks something else, and nobody has looked yet.
+    push_status(&cycle, asking("budget?"));
+    let error = not_left(&cycle, LEAD, &id, &note);
+    let now = the_card(&cycle);
+    assert_ne!(now["id"], id.as_str());
+    let open = format!("open for T-1: {}", now["id"].as_str().unwrap());
+    assert!(error.contains(&open), "{error}");
+    assert_eq!(now["questions"][0]["question"], "budget?");
+    // The longest that is allowed.
+    let id = now["id"].as_str().unwrap();
+    cycle.ok(LEAD, &["queue", "leave", id, "--note", &long[2..]]);
+}
+
+#[test]
+fn card_note_does_not_pass_to_the_same_question_asked_again() {
+    let (cycle, first) = to_question("card-again");
+    cycle.ok(
+        LEAD,
+        &[
+            "queue",
+            "leave",
+            &first,
+            "--note",
+            "old",
+            "--recommend",
+            "old",
+        ],
+    );
+    let basis = cycle.open_item("human@demo")["basis"].clone();
+    cycle.ok(None, &["answer", "T-1", "--question", &first, "go on"]);
+    // The step runs again and asks the very same.
+    cycle.seat_run("delivery-define@demo", |work| {
+        let mut same = asking("scope?");
+        same["answers_consumed"] = json!(1);
+        status(work, same);
+    });
+    let second = asked(&cycle);
+    assert_eq!(cycle.open_item("human@demo")["basis"], basis);
+    assert_ne!(second["id"], first.as_str());
+    assert_eq!(second["note"], Value::Null, "{second}");
+    assert_eq!(second["questions"][0]["question"], "scope?");
+}
+
+#[test]
+fn card_of_no_ticket_takes_a_note_too() {
+    let cycle = Cycle::new("card-loose", json!({"commands": {"test": "true"}}));
+    let item = cycle.json(
+        Some("delivery-build@demo"),
+        &[
+            "queue",
+            "create",
+            "--destination",
+            "human",
+            "--summary",
+            "May I?",
+        ],
+    );
+    let id = item["id"].as_str().unwrap();
+    cycle.ok(
+        LEAD,
+        &[
+            "queue",
+            "leave",
+            id,
+            "--note",
+            "It may.",
+            "--recommend",
+            "Yes.",
+        ],
+    );
+    let card = cards(&cycle).remove(0);
+    assert_eq!(card["note"]["recommendation"], "Yes.");
+    assert_eq!(card["body"]["text"], "May I?");
+}
+
+#[test]
+fn card_says_while_the_lead_is_looking() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    // Only for its private tmux server; the seat has nothing to do.
+    let cycle = Cycle::new("card-looking", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat("delivery-ship@demo");
+    let ask = || {
+        cycle.json(
+            Some("delivery-build@demo"),
+            &[
+                "queue",
+                "create",
+                "--destination",
+                "human",
+                "--summary",
+                "May I?",
+            ],
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let session = "factory-demo-control-lead";
+    let start = || assert!(cycle.tmux(&["new-session", "-d", "-s", session, "cat"]));
+    let looking = |id: &str| {
+        cards(&cycle)
+            .into_iter()
+            .find(|card| card["id"] == id)
+            .unwrap()["looking"]
+            .clone()
+    };
+    let at = |id: &str, field: &str, value: Value| {
+        let file = cycle
+            .home()
+            .join(format!("instances/demo/questions/{id}.json"));
+        let mut record: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        record[field] = value;
+        fs::write(&file, record.to_string()).unwrap();
+    };
+    // No session: nobody looks. One that starts while it is open does.
+    let id = ask();
+    assert_eq!(looking(&id), false);
+    start();
+    assert_eq!(looking(&id), true);
+    // A session from before the question counts only once it was told.
+    let later = (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339();
+    at(&id, "asked_at", json!(later));
+    assert_eq!(looking(&id), false);
+    let told = ask();
+    at(&told, "asked_at", json!(later));
+    assert_eq!(looking(&told), true);
+    // It was told of the question and how to leave it, not what it says.
+    let typed = Command::new("tmux")
+        .args(["capture-pane", "-p", "-J", "-t", session])
+        .env("TMUX_TMPDIR", cycle.tmux.as_ref().unwrap())
+        .env_remove("TMUX")
+        .output()
+        .unwrap();
+    let typed = String::from_utf8_lossy(&typed.stdout).into_owned();
+    assert!(
+        typed.contains(&format!("factory queue leave {told}")),
+        "{typed}"
+    );
+    assert!(!typed.contains("May I"), "{typed}");
+    at(&told, "told_at", json!(minutes_ago(11)));
+    assert_eq!(looking(&told), false);
+    at(&told, "told_at", json!(minutes_ago(9)));
+    assert_eq!(looking(&told), true);
+    cycle.ok(LEAD, &["queue", "leave", &told, "--note", "x"]);
+    assert_eq!(looking(&told), false);
+    let gone = ask();
+    assert_eq!(looking(&gone), true);
+    assert!(cycle.tmux(&["kill-session", "-t", session]));
+    assert_eq!(looking(&gone), false);
+}

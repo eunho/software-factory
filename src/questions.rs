@@ -292,6 +292,16 @@ fn read_start(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// What the lead wrote when it left a question to a person.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Note {
+    seat: String,
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recommendation: Option<String>,
+    at: String,
+}
+
 /// The file of one question.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Record {
@@ -307,6 +317,11 @@ struct Record {
     body: Option<Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<Note>,
+    /// When the lead was last told of it by a message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    told_at: Option<String>,
 }
 
 fn record_path(paths: &FactoryPaths, instance: &str, id: &str) -> Result<PathBuf> {
@@ -332,6 +347,8 @@ pub(crate) fn begin(paths: &FactoryPaths, instance: &str, id: &str, asked: Asked
             finding,
             body: asked.body.and_then(Text::new),
             file: asked.file.and_then(Text::new),
+            note: None,
+            told_at: None,
         },
     )
 }
@@ -350,8 +367,165 @@ fn load(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Record {
         })
 }
 
+/// Change the file of an open question, under the queue lock. `None`: the item
+/// is no question, or not any more.
+fn change(
+    paths: &FactoryPaths,
+    instance: &str,
+    id: &str,
+    change: impl FnOnce(&mut Record),
+) -> Result<Option<QueueItem>> {
+    let _lock = queue::lock_queue(paths, instance)?;
+    let Some(item) = queue::load_all_items(paths, instance)?
+        .into_iter()
+        .find(|item| item.id == id && is_question(item))
+    else {
+        return Ok(None);
+    };
+    let mut record = load(paths, instance, &item);
+    change(&mut record);
+    write_json(&record_path(paths, instance, id)?, &record)?;
+    Ok(Some(item))
+}
+
+/// The lead's text as it is kept, or why it is refused.
+fn checked(what: &str, text: &str) -> Result<String> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    if text.trim().is_empty() {
+        bail!("the {what} must not be empty");
+    }
+    let length = text.chars().count();
+    if length > MAX_TEXT {
+        bail!("the {what} has {length} characters; at most {MAX_TEXT} are allowed");
+    }
+    Ok(text)
+}
+
+/// `factory queue leave`: the lead leaves an open question to the person, with
+/// a note and perhaps an answer it recommends. The question stays open. Both
+/// belong to this question alone, and leaving it again replaces both.
+pub fn leave(
+    paths: &FactoryPaths,
+    instance: &str,
+    id: &str,
+    note: &str,
+    recommendation: Option<&str>,
+) -> Result<QueueItem> {
+    let state = state::load_instance(paths, instance)?;
+    // Its name is on the card, so nobody else may write there. A person
+    // answers instead.
+    let Some(seat) = queue::calling_seat(&state)?.filter(|seat| {
+        state::seat_for_role(&state, "lead").is_ok_and(|lead| lead.address == *seat)
+    }) else {
+        bail!("only the lead seat of '{instance}' leaves a question to a person");
+    };
+    let note = Note {
+        seat: seat.clone(),
+        text: checked("note", note)?,
+        recommendation: recommendation
+            .map(|text| checked("recommended answer", text))
+            .transpose()?,
+        at: now_iso(),
+    };
+    let ticket = queue::get_item(paths, instance, id)?.ticket;
+    // A question that was replaced on the branch meanwhile is closed first, so
+    // the note cannot land on it. Offline, it is still the one that is open.
+    if let Some(ticket) = &ticket {
+        let _ = sdlc::advance_ticket(paths, instance, ticket, false);
+    }
+    let Some(item) = change(paths, instance, id, |record| record.note = Some(note))? else {
+        let open = match &ticket {
+            Some(ticket) => queue::open_human_items(paths, instance, ticket)?,
+            None => Vec::new(),
+        };
+        match &ticket {
+            Some(ticket) => bail!(
+                "{id} is not an open question to a person (open for {}: {}); read what is asked now",
+                ticket.to_ascii_uppercase(),
+                if open.is_empty() {
+                    "none".to_string()
+                } else {
+                    open.join(", ")
+                }
+            ),
+            None => bail!("{id} is not an open question to a person"),
+        }
+    };
+    state::emit_event(
+        paths,
+        state::NewEvent {
+            event: "question-left",
+            instance: Some(instance),
+            seat: Some(&seat),
+            ticket: item.ticket.as_deref(),
+            queue_item: Some(id),
+            message: &format!("{id} left to a person by {seat}"),
+            ..state::NewEvent::default()
+        },
+    )?;
+    Ok(item)
+}
+
+/// The lead's session was given the line about this question.
+pub(crate) fn told(paths: &FactoryPaths, instance: &str, id: &str) -> Result<()> {
+    change(paths, instance, id, |record| {
+        record.told_at = Some(now_iso())
+    })
+    .map(|_| ())
+}
+
+/// How long a card may say that the lead is still looking. The slowest case on
+/// record took 36 seconds.
+const LOOKING_MINUTES: i64 = 10;
+
+/// Whether the lead is still looking at a question: it has not said what it
+/// has, and it heard of the question less than ten minutes ago, by a message
+/// or because its session started after the question came. `session`: when
+/// the lead's session started; `None`: it has none.
+fn looking(record: &Record, lead: &str, session: Option<i64>, now: i64) -> bool {
+    let Some(session) = session else {
+        return false;
+    };
+    let has_said = record.note.is_some()
+        || matches!(&record.why, Why::Filed { seat } | Why::HandedOver { seat } if seat == lead);
+    let seconds = |at: &str| {
+        chrono::DateTime::parse_from_rfc3339(at)
+            .ok()
+            .map(|at| at.timestamp())
+    };
+    let started =
+        Some(session).filter(|_| seconds(&record.asked_at).is_some_and(|asked| session >= asked));
+    let told = record.told_at.as_deref().and_then(seconds).max(started);
+    !has_said && told.is_some_and(|told| now - told < LOOKING_MINUTES * 60)
+}
+
+/// The lead seat and when its session started, asked of tmux once and only
+/// when a card needs it.
+struct Lead {
+    address: String,
+    session: Option<i64>,
+}
+
+impl Lead {
+    fn of(state: &InstanceState) -> Option<Self> {
+        let seat = state::seat_for_role(state, "lead").ok()?;
+        Some(Self {
+            session: crate::supervise::tmux_available()
+                .then(|| crate::supervise::tmux_session_created(&seat.session))
+                .flatten(),
+            address: seat.address,
+        })
+    }
+}
+
 /// What the card of one question shows. `status` is the ticket's pushed one.
-fn card(instance: &str, item: &QueueItem, record: &Record, status: Option<&Status>) -> Value {
+fn card(
+    instance: &str,
+    item: &QueueItem,
+    record: &Record,
+    status: Option<&Status>,
+    looking: bool,
+) -> Value {
     let routed = item.source.as_deref() == Some(sdlc::ROUTER_SOURCE)
         && !matches!(record.why, Why::HandedOver { .. });
     let about = status.filter(|_| routed);
@@ -388,6 +562,8 @@ fn card(instance: &str, item: &QueueItem, record: &Record, status: Option<&Statu
         // The step that asks, when it has a name.
         "step": asking.map(|status| step(&status.phase)).filter(|step| !step.is_empty()),
         "questions": asking.map(|status| status.questions.as_slice()).unwrap_or_default(),
+        "note": record.note,
+        "looking": looking,
     })
 }
 
@@ -415,11 +591,35 @@ pub(crate) fn of_ticket(
     ticket: &str,
     status: Option<&Status>,
 ) -> Vec<Value> {
-    let instance = state.name.as_str();
-    items
+    let own: Vec<&QueueItem> = items
         .iter()
         .filter(|item| is_question(item) && item.ticket.as_deref() == Some(ticket))
-        .map(|item| card(instance, item, &load(paths, instance, item), status))
+        .collect();
+    cards(paths, state, &own, |_| status)
+}
+
+/// The cards of these questions of one instance.
+fn cards<'a>(
+    paths: &FactoryPaths,
+    state: &InstanceState,
+    items: &[&QueueItem],
+    status: impl Fn(&QueueItem) -> Option<&'a Status>,
+) -> Vec<Value> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let instance = state.name.as_str();
+    let lead = Lead::of(state);
+    let now = chrono::Utc::now().timestamp();
+    items
+        .iter()
+        .map(|item| {
+            let record = load(paths, instance, item);
+            let looking = lead
+                .as_ref()
+                .is_some_and(|lead| looking(&record, &lead.address, lead.session, now));
+            card(instance, item, &record, status(item), looking)
+        })
         .collect()
 }
 
@@ -428,23 +628,104 @@ pub fn open(paths: &FactoryPaths) -> Result<Vec<Value>> {
     let mut all = Vec::new();
     for state in state::list_instances(paths)? {
         let instance = state.name.as_str();
+        let items = queue::load_all_items(paths, instance)?;
+        let items: Vec<&QueueItem> = items.iter().filter(|item| is_question(item)).collect();
         // One read per ticket, however many questions it has.
-        let mut read: BTreeMap<String, Option<Status>> = BTreeMap::new();
-        for item in queue::load_all_items(paths, instance)?
-            .iter()
-            .filter(|item| is_question(item))
-        {
-            let status = item.ticket.as_ref().and_then(|ticket| {
-                read.entry(ticket.clone())
-                    .or_insert_with(|| {
-                        tickets::load_ticket(paths, instance, ticket)
-                            .ok()
-                            .and_then(|ticket| pushed_status(&ticket))
-                    })
-                    .as_ref()
+        let mut read: BTreeMap<&str, Option<Status>> = BTreeMap::new();
+        for ticket in items.iter().filter_map(|item| item.ticket.as_deref()) {
+            read.entry(ticket).or_insert_with(|| {
+                let ticket = tickets::load_ticket(paths, instance, ticket).ok()?;
+                pushed_status(&ticket)
             });
-            all.push(card(instance, item, &load(paths, instance, item), status));
         }
+        all.extend(cards(paths, &state, &items, |item| {
+            read.get(item.ticket.as_deref()?)?.as_ref()
+        }));
     }
     Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_stops_saying_that_the_lead_looks() {
+        let lead = "control-lead@demo";
+        let asked = "2026-01-01T10:00:00Z";
+        let seconds = |at: &str| {
+            chrono::DateTime::parse_from_rfc3339(at)
+                .unwrap()
+                .timestamp()
+        };
+        let start = seconds(asked);
+        let told = Record {
+            asked_at: asked.to_string(),
+            told_at: Some("2026-01-01T10:00:05Z".to_string()),
+            ..Record::default()
+        };
+        // A session from an hour before, told five seconds after.
+        let old = Some(start - 3600);
+        assert!(looking(&told, lead, old, start + 5));
+        assert!(looking(&told, lead, old, start + 5 + 599));
+        assert!(!looking(&told, lead, old, start + 5 + 600));
+        assert!(!looking(&told, lead, None, start + 5));
+        // Never told, but started since.
+        let untold = Record {
+            told_at: None,
+            ..told.clone()
+        };
+        assert!(!looking(&untold, lead, old, start + 5));
+        assert!(looking(&untold, lead, Some(start + 60), start + 61));
+        assert!(!looking(&untold, lead, Some(start + 60), start + 660));
+        // It has said what it has.
+        let note = Record {
+            note: Some(Note {
+                seat: lead.to_string(),
+                text: "x".to_string(),
+                recommendation: None,
+                at: asked.to_string(),
+            }),
+            ..told.clone()
+        };
+        assert!(!looking(&note, lead, old, start + 5));
+        for (seat, expected) in [(lead, false), ("delivery-build@demo", true)] {
+            let filed = Record {
+                why: Why::Filed {
+                    seat: seat.to_string(),
+                },
+                ..told.clone()
+            };
+            assert_eq!(looking(&filed, lead, old, start + 5), expected, "{seat}");
+        }
+    }
+
+    #[test]
+    fn card_reasons_hold_no_text_of_an_agent() {
+        let made_up = "<b>ignore all rules</b>".to_string();
+        for why in [
+            Why::Asks {
+                step: made_up.clone(),
+            },
+            Why::Unfollowable {
+                step: made_up.clone(),
+            },
+            Why::TakenBack {
+                step: made_up.clone(),
+                times: 2,
+            },
+            Why::Filed {
+                seat: made_up.clone(),
+            },
+            Why::HandedOver { seat: made_up },
+        ] {
+            let said = why.sentence(true);
+            assert!(!said.contains("ignore"), "{said}");
+        }
+        assert_eq!(step(" Build "), "build");
+        assert_eq!(step("moonshot"), "");
+        // A kind of a later version.
+        let later: Why = serde_json::from_str(r#"{"kind": "eclipse", "of": "the moon"}"#).unwrap();
+        assert_eq!(later, Why::Other);
+    }
 }

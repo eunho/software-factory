@@ -2132,10 +2132,20 @@ fn advance_ticket_locked(
                     seat.address
                 ));
             }
-            brief.push_str(&format!(
-                "A person answers with: `factory answer {reference_display} \"<answer>\"`\n"
-            ));
-            write_text(&packet_path, &brief)?;
+            let brief = |question: Option<&str>| {
+                let mut brief = brief.clone();
+                if let (Some(_), Some(id)) = (&seat, question) {
+                    brief.push_str(&format!(
+                        "Otherwise it leaves this question to the person, with what is open and the answer it recommends: `factory queue leave {id} --note-file <file> --recommend-file <file>`. A note in this file is not shown.\n\n"
+                    ));
+                }
+                brief.push_str(&format!(
+                    "A person answers with: `factory answer {reference_display} \"<answer>\"`\n"
+                ));
+                brief
+            };
+            // The item needs its file, and the file names the item.
+            write_text(&packet_path, &brief(None))?;
             let (item, created) = queue::create_item_once(
                 paths,
                 instance,
@@ -2177,6 +2187,7 @@ fn advance_ticket_locked(
                     ticket_state: ticket.state,
                 });
             }
+            write_text(&packet_path, &brief(Some(&item.id)))?;
             ticket.state = "ready-for-human".to_string();
             ticket.queued_phase = Some("answer".to_string());
             ticket.queue_item = Some(item.id.clone());
