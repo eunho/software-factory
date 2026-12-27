@@ -419,9 +419,9 @@ const PAGES = {
     let body;
     if (tab === 'files') {
       const text = file && extra[instance + '/' + ref + '/' + file];
-      body = files.length ? h('div.files', null, h('div.list', null, files.map(f => h('a', {href: base + '/files/' + f, 'aria-current': f === file ? 'page' : null}, f))),
+      body = [unlock(), files.length ? h('div.files', null, h('div.list', null, files.map(f => h('a', {href: base + '/files/' + f, 'aria-current': f === file ? 'page' : null}, f))),
         h('div.card', null, !file ? h('p.empty', null, 'Choose a file.') : text == null ? h('p.empty', null, 'Loading…') : file.endsWith('.md') ? markdown(text) : h('pre', {tabindex: 0}, text)))
-        : h('p.empty', null, 'The branch has no files yet.');
+        : h('p.empty', null, 'The branch has no files yet.')];
     } else if (tab === 'runs') {
       body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text', null, (r.phase || 'work') + ' · ' + seatName(r.seat)), pill(r.outcome || 'working'), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
     } else {

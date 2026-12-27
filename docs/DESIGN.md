@@ -1433,7 +1433,8 @@ A browser without a valid page key is locked: it can read, not change.
   the page says so and names `factory open`.
 - The notice is on Needs you when something waits, on New ticket, Add a
   repository, Machines, and the agent settings, on a ticket page with a
-  question or a proposal, and wherever an action was just refused as locked.
+  question or a proposal, on every ticket's Files, and wherever an action was
+  just refused as locked.
 - When a browser gets the key, its other open pages at the same address unlock
   by themselves, in place and with what was typed; when it loses the key, they
   lock. Browsers keep the key per address, so a page opened as `localhost`

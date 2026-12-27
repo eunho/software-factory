@@ -9,7 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 
 const web = path.resolve(process.argv[2] || 'src/web'), binary = process.argv[3] && path.resolve(process.argv[3]), shots = process.argv[4];
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -27,7 +27,7 @@ function reset() {
 }
 reset();
 const work = (n, more) => ({instance: 'shop', ticket: 'T-' + n, title: 'Ticket ' + n, state: 'blocked', repo: '/srv/shop', column: 'human', activity: 'waiting', since: '2026-01-01T00:00:00Z', attempts: 1, created_at: '2026-01-01T00:00:00Z', ...more});
-const WORK = [1, 2, 3, 4].map(n => work(n)).concat(work(9, {column: 'proposed', state: 'proposed'}));
+const WORK = [1, 2, 3, 4].map(n => work(n)).concat(work(9, {column: 'proposed', state: 'proposed'}), work(5, {column: 'build', state: 'active'}));
 const types = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html'};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x'), at = url.pathname;
@@ -51,6 +51,7 @@ const server = http.createServer((req, res) => {
     const ref = url.searchParams.get('ticket'), n = ref.slice(2);
     return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: ['spec.md'], status: {phase: 'define', status: 'blocked', questions: asks[n] || []}, questions: asks[n] ? [{id: 'q-' + n, created_at: '2026-01-01T00:00:00Z'}] : []});
   }
+  if (at === '/api/artifact') { res.writeHead(200, {'Content-Type': 'text/plain'}); return res.end('# The file'); }
   const file = path.join(web, at === '/' ? 'dashboard.html' : path.basename(at));
   if (!fs.existsSync(file)) return json({error: 'not found'}, 404);
   const headers = {'Content-Type': types[path.extname(file)]};
@@ -108,6 +109,21 @@ async function check(name, body) {
 const same = (got, want) => JSON.stringify(got) === JSON.stringify(want) || {got, want};
 const {run, press, write, redraw, shot} = one;
 
+// ---- a project with a question, a proposal, and a file on a ticket branch
+function seed(home, repo, env) {
+  const put = (file, text) => { fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text)); };
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=Page', '-c', 'user.email=page@example.invalid', ...args], {env, stdio: 'ignore'});
+  const commit = words => { git('add', 'docs'); git('commit', '-m', words); }, at = new Date().toISOString(), folder = path.join(home, 'instances/shop');
+  fs.mkdirSync(repo, {recursive: true}); git('init', '-b', 'main');
+  put(path.join(repo, 'docs/sdlc/config.json'), {base_branch: 'main', artifact_dir: 'docs/sdlc', tracker: 'local'}); commit('base');
+  git('checkout', '-b', 't-1'); put(path.join(repo, 'docs/sdlc/t-1/spec.md'), '# The file\n');
+  put(path.join(repo, 'docs/sdlc/t-1/status.json'), {ticket: 't-1', phase: 'define', status: 'blocked', next: 'human', questions: [{id: 'a', question: 'Which colour?', recommendation: 'Blue.'}]}); commit('ticket');
+  git('checkout', 'main');
+  put(path.join(folder, 'instance.json'), {name: 'shop', spec_name: 'sdlc-factory', spec_ref: 'builtin:sdlc-factory', cwd: repo, host: 'example', created_at: at, updated_at: at, status: 'running', paused: true, seats: []});
+  for (const [id, state] of [['t-1', 'blocked'], ['t-2', 'proposed']]) put(path.join(folder, 'tickets', id + '.json'), {id, title: 'Ticket ' + id, state, repo, created_at: at, updated_at: at});
+  put(path.join(folder, 'queue.json'), {next_id: 2, items: [{id: 'q-0001', ticket: 't-1', summary: 'A question', status: 'queued', destination: 'human@shop', created_at: at, updated_at: at}]});
+}
+
 // ---- a real hub, for each place its own: one opens one page in 30 seconds
 async function realHub(place, n) {
   const root = path.join(temp, 'hub-' + n), home = path.join(root, 'home'), bin = path.join(root, 'bin'), calls = path.join(root, 'calls'), log = path.join(root, 'log');
@@ -116,16 +132,16 @@ async function realHub(place, n) {
   for (const name of ['open', 'xdg-open']) program(name, `echo "$@" >>'${calls}'\ncat "$1"\n`);
   program('quiet', `[ "$2" = 'exec sh -s' ] || exec /bin/sh "$@"\ncat >/dev/null\necho '@factory@ end'\n`);
   const at = await new Promise(done => { const s = http.createServer().listen(0, '127.0.0.1', () => { const {port} = s.address(); s.close(() => done(port)); }); });
-  const out = fs.openSync(log, 'a'), env = {PATH: bin + ':' + process.env.PATH, HOME: path.join(root, 'user'), FACTORY_HOME: home, FACTORY_CLAUDE_SKILLS_DIR: path.join(root, 's1'), FACTORY_AGENTS_SKILLS_DIR: path.join(root, 's2'), SHELL: path.join(bin, 'quiet')};
+  const out = fs.openSync(log, 'a'), env = {PATH: bin + ':' + process.env.PATH, HOME: path.join(root, 'user'), FACTORY_HOME: home, FACTORY_CLAUDE_SKILLS_DIR: path.join(root, 's1'), FACTORY_AGENTS_SKILLS_DIR: path.join(root, 's2'), SHELL: path.join(bin, 'quiet'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
+  seed(home, path.join(root, 'repo'), env);
   const hub = spawn(binary, ['serve', '--port', String(at)], {env, stdio: ['ignore', out, out]}), base = 'http://127.0.0.1:' + at + '/';
   try {
     for (let i = 0; i < 300; i++) { try { await fetch(base + 'healthz'); break; } catch { await sleep(100); } }
     const asker = await tab(); await asker.go(base + place);
-    // An empty factory has no card to unlock on some pages: go there from one that has the button.
-    if (await asker.run(`!button('Unlock')`)) {
-      await asker.run(`(location.hash = '#/new/shop', 1)`); await asker.until(`!!button('Unlock')`);
-      await asker.run(`(history.replaceState(null, '', '${place}'), button('Unlock').click(), 1)`);
-    } else await asker.press(`button('Unlock')`);
+    // On the page itself, once it shows what it is about.
+    const [ready, offered] = [await asker.until(place.includes('/files/') ? `words().includes('The file')` : `!!main.querySelector('h1')`), await asker.until(`!!button('Unlock')`)];
+    if (ready !== true || offered !== true) return {ready, offered};
+    await asker.press(`button('Unlock')`);
     for (let i = 0; i < 100 && !fs.existsSync(calls); i++) await sleep(50);
     await sleep(100);
     const [file, more] = fs.readFileSync(calls, 'utf8').trim().split('\n'), key = fs.readFileSync(path.join(home, 'state/page.key'), 'utf8');
@@ -154,9 +170,15 @@ await open('#/needs', false);
 await check('Edge: a question without a ticket keeps its command', () => run(`words().includes('queue show q-7')`));
 
 // ---- the notice
-for (const hash of ['#/needs', '#/new/shop', '#/add', '#/machines', '#/settings/shop', '#/work/shop/T-1', '#/work/shop/T-9']) {
+for (const hash of ['#/needs', '#/new/shop', '#/add', '#/machines', '#/settings/shop', '#/work/shop/T-1', '#/work/shop/T-9', '#/work/shop/T-1/files', '#/work/shop/T-1/files/spec.md', '#/work/shop/T-5/files/spec.md']) {
   await open(hash, false);
   await check('AC2 notice, ' + hash, () => run(`!!button('Unlock') && !button('Unlock').disabled && /nothing can be changed/i.test(words()) && !/hidden/i.test(words()) && [...main.querySelectorAll('.cmd code')].some(c => c.textContent === 'factory open --print') || words().slice(0, 300)`));
+}
+for (const n of [1, 5]) {
+  reset(); await open('#/work/shop/T-' + n + '/files/spec.md', false); await shot('locked-file-' + n);
+  await check('AC1 Unlock beside a file, ticket ' + (n === 1 ? 'with' : 'without') + ' a question', async () => { const file = await run(`words().includes('The file')`); await press(`button('Unlock')`); return same([file, posts], [true, [['unlock', {place: '#/work/shop/T-' + n + '/files/spec.md'}]]]); });
+  await open('#/work/shop/T-' + n + '/files/spec.md');
+  await check('unlocked, a file page has no notice, ticket ' + n, () => run(`words().includes('The file') && !button('Unlock')`));
 }
 await open('#/projects');
 await check('AC2 after an action was refused as locked', async () => { refuse = 'locked'; await press(`button('Pause')`); refuse = null; return run(`!!button('Unlock') && !/factory open(?! --print)/.test(words()) || words().slice(0, 300)`); });

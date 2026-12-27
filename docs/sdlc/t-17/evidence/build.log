@@ -15,6 +15,13 @@ ok    AC2 notice, #/machines
 ok    AC2 notice, #/settings/shop
 ok    AC2 notice, #/work/shop/T-1
 ok    AC2 notice, #/work/shop/T-9
+ok    AC2 notice, #/work/shop/T-1/files
+ok    AC2 notice, #/work/shop/T-1/files/spec.md
+ok    AC2 notice, #/work/shop/T-5/files/spec.md
+ok    AC1 Unlock beside a file, ticket with a question
+ok    unlocked, a file page has no notice, ticket 1
+ok    AC1 Unlock beside a file, ticket without a question
+ok    unlocked, a file page has no notice, ticket 5
 ok    AC2 after an action was refused as locked
 ok    AC3 what a click that worked says
 ok    AC4 no browser: the page says so, and Unlock can be clicked again
@@ -30,11 +37,11 @@ ok    AC18 sent unchanged, ends included
 ok    AC18 the recommendation is sent as today, whatever the field holds
 ok    AC17 a redraw keeps text, selection, scroll, and height
 ok    AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    AC1 one click on a real hub, #/needs
 ok    AC17 news does not end a drag of the corner
 ok    AC3 the message stays when the page that asked unlocks too
 ok    AC5 another page gets the key: this one unlocks in place
-ok    AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
 ok    AC1 one click on a real hub, #/new/shop
 ok    AC1 one click on a real hub, #/settings/shop
-ok    AC1 one click on a real hub, #/needs
+ok    AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
 all passed
