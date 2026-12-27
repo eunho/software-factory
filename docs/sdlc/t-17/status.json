@@ -1,22 +1,23 @@
 {
   "ticket": "t-17",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "AC1 failed, 1 major finding v1",
+  "summary": "Fixing finding v1",
   "artifact": "docs/sdlc/t-17/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1
   },
   "run": {
-    "id": "q-0172-r1",
-    "agent": "codex",
-    "started_at": "2026-12-27T08:53:57Z",
-    "heartbeat_at": "2026-12-27T09:00:13Z"
+    "id": "q-0173-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-27T09:17:33Z",
+    "heartbeat_at": "2026-12-27T09:17:33Z"
   },
   "findings": [
     {
