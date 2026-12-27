@@ -479,7 +479,7 @@ impl Ssh {
         let mut command = self.command(Some(&socket));
         command.args(["-O", "exit", "--", destination]);
         // Nothing to close is the usual failure.
-        let _ = within(command, "", CLOSE_LIMIT, KEPT);
+        let _ = within(command, "", CLOSE_LIMIT, KEPT, false);
         let _ = fs::remove_file(&socket);
     }
 }
@@ -487,7 +487,14 @@ impl Ssh {
 /// Run `command` with `input` on its standard input, never the person's, and
 /// kill it at the limit. Files, not pipes: a shared connection that stays open
 /// keeps a pipe open with it. `keep` bounds what is read of standard output.
-fn within(mut command: Command, input: &str, limit: Duration, keep: u64) -> Result<Said> {
+/// `group`: the command leads a process group, and the limit kills all of it.
+fn within(
+    mut command: Command,
+    input: &str,
+    limit: Duration,
+    keep: u64,
+    group: bool,
+) -> Result<Said> {
     // Machines are checked at once, so the clock alone may not tell them apart.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -515,6 +522,15 @@ fn within(mut command: Command, input: &str, limit: Duration, keep: u64) -> Resu
                 break Some(status);
             }
             if started.elapsed() > limit {
+                // Before the wait: until then the id cannot name another group.
+                #[cfg(unix)]
+                if group {
+                    let _ = Command::new("kill")
+                        .args(["-s", "KILL", "--", &format!("-{}", child.id())])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -938,7 +954,7 @@ fn check_one(
             .args(words)
             .args(["--", destination.as_str(), "sh -s"]);
         let left = ssh.limit.saturating_sub(started.elapsed());
-        within(command, input, left, keep)
+        within(command, input, left, keep, false)
     };
     let silent = format!("unreachable: no answer within {} s", ssh.limit.as_secs());
     // A jump is made by a second `ssh` that these options do not reach, so it
@@ -1098,7 +1114,10 @@ fn check_here() -> MachineReport {
     };
     let mut shell = Command::new("sh");
     shell.arg("-s");
-    let said = within(shell, &probe_script(TOOL_FOLDERS), CHECK_LIMIT, KEPT);
+    // It starts the login shell and the tools, so a timeout stops them all.
+    #[cfg(unix)]
+    crate::branch::own_session(&mut shell);
+    let said = within(shell, &probe_script(TOOL_FOLDERS), CHECK_LIMIT, KEPT, true);
     match said {
         Ok(said) if said.status.is_none() => {
             report.problem = Some(format!(

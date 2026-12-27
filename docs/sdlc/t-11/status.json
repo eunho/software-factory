@@ -1,0 +1,42 @@
+{
+  "ticket": "t-11",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Merge approved; shipping pull request 16",
+  "artifact": "docs/sdlc/t-11/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0139-r1",
+    "agent": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "started_at": "2026-12-26T23:36:05Z",
+    "heartbeat_at": "2026-12-26T23:36:05Z"
+  },
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Missing external kill leaves descendants running",
+      "evidence": "docs/sdlc/t-11/review.md at r1",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Test cleanup signals stale PIDs",
+      "evidence": "docs/sdlc/t-11/review.md at r2",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1
+}

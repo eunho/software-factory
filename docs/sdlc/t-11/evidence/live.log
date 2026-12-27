@@ -1,0 +1,20 @@
+skills: installed 39 bundled skills for Claude Code and Codex
+hub, sibling, login, child, grandchild 46058 46076 58046 58877 58951
+  PID  PPID  PGID STAT COMM
+46058 45605 45412 S    target/debug/factory
+46076 45605 45412 S    sleep
+58001 46058 58001 Ss   sh
+58019 58001 58001 S    sh
+58046 58019 58001 S    /bin/sh
+58877 58046 58001 S    sh
+58951 58877 58001 S    sleep
+
+stored the check did not finish within 25 s elapsed 26.679501208942384
+all gone after 0.024314041016623378   PID  PPID  PGID STAT COMM
+
+  PID  PPID  PGID STAT COMM
+46058 45605 45412 S    target/debug/factory
+46076 45605 45412 S    sleep
+
+automatic next probe after 60.1145898749819
+online False ['factory', 'tmux', 'git', 'claude', 'codex', 'gh']
