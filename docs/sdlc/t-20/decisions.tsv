@@ -15,3 +15,6 @@ date	phase	decision	why	authority
 2026-12-27	plan	A result no run of the step reported has the reason for a result that cannot be followed	The table has no row of its own for it, and the finding says the rest	factory default
 2026-12-27	plan	The card does not say that the lead is looking at a question the lead filed	It has already said what it has; AC14 only limits when the card may say so	factory default
 2026-12-27	plan	The text of a withdrawn item no longer holds the router's reason	It puts a status's `next` into events and the queue today, against AC20	code
+2026-12-27	build	Slices 3 and 4 are one commit	Both change the same record and the same lines of the nudge	factory default
+2026-12-27	build	The lead's recommended answer enables both buttons even when some questions of the step have none	It is one answer for all of them	spec.md AC9
+2026-12-27	build	A filed body stays on its queue item as before	AC20 does not list it, and factory queue show is how the lead reads it	spec.md AC20, code

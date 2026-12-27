@@ -785,10 +785,12 @@ record, so an old note never shows on a later question.
   session started after the question came. A question the lead filed or handed
   over itself is not looked at.
 
-Agents' texts are in these records, the page's answers that say so (see HTTP
-server), and nowhere else: not in queue items, events, the board, the hub's log,
-the nudge, or an issue comment. Outcomes and events name where a route goes ("a
-person", a step), not why, since the reason may quote a status.
+The lead's note and recommended answer, a step's questions, the titles of
+findings, and the words of a status are for the card and the lead's brief. They
+are never on a queue item, in an event, on the board, in the hub's log, in the
+nudge, or in an issue comment. Outcomes and events name where a route goes ("a
+person", a step), not why, since the reason may quote a status. What a seat
+files or hands over is on its queue item too, as before.
 
 ### Runs
 

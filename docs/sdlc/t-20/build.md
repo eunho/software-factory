@@ -1,0 +1,67 @@
+# Build: T-20
+
+All seven slices of `plan.md` are built, in its order. No new dependency. No
+finding was open.
+
+## Slices
+
+| Slice | Commit | What changed | Check |
+| --- | --- | --- | --- |
+| 1 | `feat: every question of the router says why it is asked` | `questions.rs` (new): the reason as facts, its sentence, the question's file, the card. `sdlc.rs`, `proof.rs`: each route to a person names its facts. `hub.rs`: `GET /api/questions`; `dashboard.rs`: the same cards in `/api/ticket`. | `card_` tests in `tests/cycle.rs`; the `basis` of a question is the value the code before gave |
+| 2 | `feat: questions from stalled, blocked, filed, and handed-over work say why` | `queue.rs`, `watchdog.rs`, `runner.rs`, `tickets.rs`, `cli.rs` | `card_` tests for each row of the table |
+| 3, 4 | `feat: the lead leaves a note on one question, and its card says while it looks` | `factory queue leave`; the nudge and the brief name it; "still looking" from the lead's session and the time it was told | `card_shows_the_note_of_the_lead`, `card_note_...`, `card_of_no_ticket_takes_a_note_too`, `card_says_while_the_lead_is_looking`, and a unit test for its ends |
+| 5 | `fix: a queue item and an event name the route, not what a status says` | `Route::place()` in the four texts "the route moved to ..." | `card_text_of_agents_is_on_the_card_alone`; it failed before (`evidence/leak-before.log`) |
+| 6 | `feat: the card shows why it is asked, the lead's note, and what is recommended` | `app.js`, `app.css`: one card per question from one API object, text nodes only | `evidence/page.mjs` |
+| 7 | `docs: the lead leaves the open question with a note; the card in the design` | the lead role, five skills, `docs/DESIGN.md` | `grep -rln "queue leave" specs/agents/lead skills docs/DESIGN.md`: the role, the five skills, the document |
+
+Slices 3 and 4 are one commit: both change the same record and the same part
+of `supervise.rs`.
+
+## Criteria and their checks
+
+| Criterion | Check |
+| --- | --- |
+| AC1 | `page.mjs` on a real hub with a bare remote, until the build step is queued again; `card_of_used_up_tries_has_the_reason_and_the_findings` |
+| AC2, AC3, AC5, AC6 | the `card_says_...`, `card_counts_...`, `card_names_...`, and `card_without_a_record_...` tests |
+| AC4 | `card_of_a_filed_question_shows_what_was_filed`, `card_of_a_handoff_names_the_seat_and_its_note` |
+| AC7, AC8 | `card_shows_the_note_of_the_lead`, `card_note_is_refused_from_others_and_without_words` |
+| AC9, AC10, AC13, AC15, AC16, AC17, AC19 | `page.mjs`, lines named by criterion |
+| AC11, AC12 | `card_note_does_not_pass_to_the_same_question_asked_again`, `card_has_a_steps_questions_only_when_that_status_asked` |
+| AC14 | `card_says_while_the_lead_is_looking`, `card_stops_saying_that_the_lead_looks`, and `page.mjs` |
+| AC18 | `api_reads_answer_as_the_hub_does`, and the 401 list in `hub.rs` |
+| AC20 | `card_text_of_agents_is_on_the_card_alone` |
+| AC21 to AC23 | the grep of slice 7, and reading |
+| AC24 | the gate commands below |
+
+## Gate commands, on the final code
+
+- `factory gate T-20`: pass (`cargo fmt --check && cargo clippy --all-targets
+  --locked -- -D warnings`, and `cargo test --locked`).
+- The same tests as four parts side by side: 134 + 138 + 12 + 18 passed, 0
+  failed.
+- `cargo run -- specs preview sdlc-factory`: exit 0.
+
+- `node docs/sdlc/t-20/evidence/page.mjs src/web target/debug/factory`: 58 of 58
+  `ok`, exit 0. 48 are the checks of T-17, kept as they were; 10 are new.
+  `PART=kept` and `PART=new` run the halves side by side in about 35 seconds
+  (`evidence/page-kept.log`, `evidence/page-new.log`). It is not part of the gate.
+
+## Choices within the plan
+
+- When the lead recommends an answer, the card's buttons use it even when the
+  step has several questions and some have no recommendation.
+- A recommendation of only blank space counts as none on the page.
+- A question a person files at a terminal names no one and has the general
+  reason, since only a seat can be named.
+- A work item blocked on something that is no ticket does not show its block
+  reason on the card. The table of the spec asks only which of the two it is.
+- The lead's text is refused when it is too long, and filed text is cut.
+
+## For verify
+
+- The page reads what the dispatcher last fetched. After a push, the card
+  follows at the next tick.
+- "Still looking" needs tmux. Without it the card never says so.
+- `factory queue leave` runs the router first. On a real instance it can close a
+  question that the branch has already replaced. Use a temporary `FACTORY_HOME`.
+- Not run: Firefox, Linux, and a real lead session.
