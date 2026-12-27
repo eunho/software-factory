@@ -26,3 +26,4 @@ date	phase	decision	why	authority
 2026-12-27	build	factory open keeps the configured name; noted as a follow-up	The spec keeps factory open as it is	spec.md, Must stay the same
 2026-12-27	build	A change between locked and unlocked is drawn even while page text is selected	The controls would stay wrong for as long as the selection does; it is lost once	review.md r3, spec.md AC5
 2026-12-27	verify	Exercise both storage transitions while page text is selected	Both must redraw while the draft, route, and document survive	spec.md AC5 and review.md r3
+2026-12-27	ship	Hold PR #23 for operator merge	Base requires a person to merge	docs/sdlc/config.json

@@ -1,10 +1,10 @@
 {
   "ticket": "t-17",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Five prior findings closed. One minor remains open (r5). No majors or blockers.",
-  "artifact": "docs/sdlc/t-17/review.md",
+  "status": "blocked",
+  "next": "human",
+  "summary": "PR #23 awaits the configured human merge.",
+  "artifact": "docs/sdlc/t-17/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T10:22:37Z",
-    "heartbeat_at": "2026-12-27T10:22:37Z"
+    "heartbeat_at": "2026-12-27T10:23:14Z"
   },
   "findings": [
     {
@@ -65,6 +65,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Will the operator merge PR #23 under the repository merge policy?",
+      "recommendation": "Authorize Ship to resume for fresh clearance, then merge the cleared PR head and retain the ticket branch for closeout.",
+      "why_human": "The base config sets gates.merge to human."
+    }
+  ],
   "answers_consumed": 0
 }
