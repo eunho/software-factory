@@ -1,9 +1,9 @@
 {
   "ticket": "t-15",
   "phase": "ship",
-  "status": "blocked",
+  "status": "running",
   "next": "human",
-  "summary": "Pull request awaits the configured human merge gate",
+  "summary": "Operator approved PR 20 for merge",
   "artifact": "docs/sdlc/t-15/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,10 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0154-r1",
+    "id": "q-0162-r1",
     "agent": "codex",
-    "model": "GPT-6",
-    "started_at": "2026-12-27T04:21:30Z",
-    "heartbeat_at": "2026-12-27T04:21:57Z"
+    "started_at": "2026-12-27T08:11:42Z",
+    "heartbeat_at": "2026-12-27T08:11:42Z"
   },
   "findings": [
     {
@@ -45,5 +44,5 @@
       "why_human": "The base configuration sets gates.merge to human."
     }
   ],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }
