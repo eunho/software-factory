@@ -1,24 +1,24 @@
 {
   "ticket": "t-17",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 21 acceptance criteria pass. Verified the fixes for v1 and r1 through r4.",
-  "artifact": "docs/sdlc/t-17/verify.md",
+  "summary": "Reviewing the verified candidate and prior findings.",
+  "artifact": "docs/sdlc/t-17/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0181-r1",
+    "id": "q-0182-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-27T10:10:44Z",
-    "heartbeat_at": "2026-12-27T10:15:56Z"
+    "started_at": "2026-12-27T10:16:57Z",
+    "heartbeat_at": "2026-12-27T10:16:57Z"
   },
   "findings": [
     {
