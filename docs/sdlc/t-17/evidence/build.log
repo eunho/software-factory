@@ -37,10 +37,12 @@ ok    AC18 sent unchanged, ends included
 ok    AC18 the recommendation is sent as today, whatever the field holds
 ok    AC17 a redraw keeps text, selection, scroll, and height
 ok    AC17 a redraw keeps text, selection, scroll, and height, field without focus
-ok    AC1 one click on a real hub, #/needs
+ok    AC17 a redraw keeps the selection of each answer
 ok    AC17 news does not end a drag of the corner
 ok    AC3 the message stays when the page that asked unlocks too
 ok    AC5 another page gets the key: this one unlocks in place
+ok    AC5 text selected on the page does not hold back the unlock, only other news
+ok    AC1 one click on a real hub, #/needs
 ok    AC1 one click on a real hub, #/new/shop
 ok    AC1 one click on a real hub, #/settings/shop
 ok    AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
