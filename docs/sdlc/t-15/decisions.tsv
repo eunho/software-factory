@@ -8,3 +8,7 @@ date	phase	decision	why	authority
 2026-12-27	define	Model names are readable in full at 1280 px	Seen on the base: claude-opus-5-6 is cut before its version	factory default
 2026-12-27	define	Disabled values keep a contrast of 4.5:1	A locked page is still how a person reads the settings	factory default
 2026-12-27	define	No script test framework; verify drives a browser	The repository has none and keeps dependencies few	AGENTS.md
+2026-12-27	plan	Keep the model as one value and "Other…" as a separate key	The saved body stays as it is, and clearing a role clears both	factory default
+2026-12-27	plan	Update marks in place when a text field changes, and hold the refresh while a button is pressed	Both redraws lose the click; tried in Chrome	factory default
+2026-12-27	plan	Fit the table into 1280 px instead of only widening the model columns	Widening alone moved Reset out of view	factory default
+2026-12-27	plan	Keep a browser check script in the evidence folder, outside the gate	The gate cannot run the page's script and must not need Chrome	factory default
