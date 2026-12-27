@@ -37,6 +37,9 @@ pub struct Run {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Why this run used the seat's fallback instead of its main harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,36 +170,140 @@ pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -
     earlier + own > 1
 }
 
-/// Harness, model, and effort of the run that `item` starts on `seat`. A
-/// claim by hand on a per-run seat started no session of the factory's, so
-/// only the harness is known.
-fn started_with(
+/// The earlier runs of the work that `item` continues, newest first: those of
+/// the ticket's phase, or of the item itself when it is no ticket's phase. The
+/// work goes on only after a start that failed or a run that was taken back;
+/// another phase, an answer, or any other end begins new work.
+fn same_work(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Vec<Run> {
+    let earlier = list(paths, instance)
+        .into_iter()
+        .rev()
+        .filter(|run| item.run.as_ref() != Some(&run.id));
+    let goes_on = |run: &Run| matches!(run.outcome.as_deref(), Some("launch-failed" | "stalled"));
+    let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
+        return earlier
+            .filter(|run| run.item == item.id)
+            .take_while(goes_on)
+            .collect();
+    };
+    // Cancelling a ticket takes its run back too: its harness did not fail.
+    let cancelled = tickets::load_ticket(paths, instance, ticket)
+        .ok()
+        .and_then(|ticket| {
+            ticket
+                .history
+                .into_iter()
+                .rfind(|event| event.state == "wontfix")
+        })
+        .map(|event| event.at);
+    earlier
+        .filter(|run| run.ticket.as_deref() == Some(ticket) && run.phase.is_some())
+        .take_while(|run| {
+            run.phase.as_deref() == Some(phase)
+                && run.answers_seen == item.answers_delivered.unwrap_or(0)
+                && cancelled.as_ref().is_none_or(|at| run.started_at > *at)
+                && goes_on(run)
+        })
+        .collect()
+}
+
+/// Why the next run uses `fallback` rather than `main`. `None`: it uses the
+/// main. `earlier` are the runs of the same work, newest first. A harness that
+/// cannot run the work hands it to the other one, and back: a take-back shows
+/// that at once, a failed start only the second time in a row.
+fn fallback_reason(main: &str, fallback: &str, earlier: &[Run]) -> Option<String> {
+    let last = earlier.first()?;
+    let used = last
+        .runtime
+        .as_deref()
+        .filter(|used| [main, fallback].contains(used))?;
+    let cannot = if last.outcome.as_deref() == Some("stalled") {
+        Some(format!("run {} on {used} was taken back", last.id))
+    } else {
+        earlier
+            .get(1)
+            .is_some_and(|before| {
+                before.outcome == last.outcome && before.runtime.as_deref() == Some(used)
+            })
+            .then(|| format!("{used} failed to start twice in a row"))
+    };
+    match cannot {
+        Some(why) => (used == main).then_some(why),
+        None => (used == fallback).then(|| {
+            last.fallback
+                .clone()
+                .unwrap_or_else(|| format!("run {} used {used} already", last.id))
+        }),
+    }
+}
+
+/// What the session of a run is started with.
+#[derive(Default)]
+struct Setup {
+    runtime: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    fallback: Option<String>,
+}
+
+/// The setup of the run that `item` starts on `seat`. A claim by hand on a
+/// per-run seat started no session of the factory's, so only the harness is
+/// known.
+fn setup(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     seat: &SeatState,
     per_run: bool,
-) -> [Option<String>; 3] {
-    let (runtime, model, effort) = match (&seat.run_template, per_run) {
-        (Some(template), true) => {
-            let retry = is_retry(paths, instance, item);
-            let or_main = |retried: &Option<String>, main: &Option<String>| {
-                retried.clone().filter(|_| retry).or_else(|| main.clone())
-            };
-            (
-                &template.runtime,
-                or_main(&template.retry_model, &template.model),
-                or_main(&template.retry_effort, &template.effort),
-            )
-        }
-        (Some(_), false) => (&seat.runtime, None, None),
-        (None, _) => (&seat.runtime, seat.model.clone(), seat.effort.clone()),
+) -> Setup {
+    let main = |runtime: &String, model, effort| Setup {
+        runtime: Some(runtime.clone()),
+        model,
+        effort,
+        fallback: None,
     };
-    [Some(runtime.clone()), model, effort].map(|value| {
+    let chosen = match (&seat.run_template, per_run) {
+        (Some(template), true) => {
+            let reason = template.fallback.as_ref().and_then(|fallback| {
+                let earlier = same_work(paths, instance, item);
+                fallback_reason(&template.runtime, &fallback.runtime, &earlier)
+                    .map(|why| (fallback, why))
+            });
+            if let Some((fallback, why)) = reason {
+                Setup {
+                    fallback: Some(why),
+                    ..main(
+                        &fallback.runtime,
+                        fallback.model.clone(),
+                        fallback.effort.clone(),
+                    )
+                }
+            } else {
+                let retry = is_retry(paths, instance, item);
+                let or_main = |retried: &Option<String>, main: &Option<String>| {
+                    retried.clone().filter(|_| retry).or_else(|| main.clone())
+                };
+                main(
+                    &template.runtime,
+                    or_main(&template.retry_model, &template.model),
+                    or_main(&template.retry_effort, &template.effort),
+                )
+            }
+        }
+        (Some(_), false) => main(&seat.runtime, None, None),
+        (None, _) => main(&seat.runtime, seat.model.clone(), seat.effort.clone()),
+    };
+    // As `agent::harness` reads them: blank is left to the harness.
+    let given = |value: Option<String>| {
         value
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-    })
+    };
+    Setup {
+        model: given(chosen.model),
+        effort: given(chosen.effort),
+        ..chosen
+    }
 }
 
 /// Record the start of the run a claim just created (`item.run`). Called under
@@ -236,8 +343,8 @@ pub fn begin(
     let known = crate::state::load_instance(paths, instance)
         .ok()
         .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
-    let [runtime, model, effort] = known
-        .map(|known| started_with(paths, instance, item, &known, per_run))
+    let setup = known
+        .map(|known| setup(paths, instance, item, &known, per_run))
         .unwrap_or_default();
     let run = Run {
         id,
@@ -245,9 +352,10 @@ pub fn begin(
         ticket: item.ticket.clone(),
         phase: item.phase.clone(),
         seat,
-        runtime,
-        model,
-        effort,
+        runtime: setup.runtime,
+        model: setup.model,
+        effort: setup.effort,
+        fallback: setup.fallback,
         session,
         per_run,
         started_at: now.clone(),
@@ -531,7 +639,7 @@ mod tests {
     }
 
     /// Harness, model, and effort of a run.
-    fn setup(run: &Run) -> [Option<&str>; 3] {
+    fn used(run: &Run) -> [Option<&str>; 3] {
         [&run.runtime, &run.model, &run.effort].map(Option::as_deref)
     }
 
@@ -544,18 +652,18 @@ mod tests {
         template(&paths, |template| template.model = Some("new".to_string()));
         let first = reserve(&paths, &build.id);
         assert_eq!(
-            setup(&first),
+            used(&first),
             [Some("claude-code"), Some("new"), Some("medium")]
         );
         assert_eq!(
-            setup(&load(&paths, "demo", &first.id).unwrap()),
-            setup(&first)
+            used(&load(&paths, "demo", &first.id).unwrap()),
+            used(&first)
         );
         // Another try uses the retry values.
         queue::take_back(&paths, "demo", &build.id, &first.id, "gone", 9, None).unwrap();
         let second = reserve(&paths, &build.id);
         assert_eq!(
-            setup(&second),
+            used(&second),
             [Some("claude-code"), Some("large"), Some("high")]
         );
         queue::take_back(&paths, "demo", &build.id, &second.id, "gone", 9, None).unwrap();
@@ -565,7 +673,7 @@ mod tests {
             template.model = Some(" ".to_string());
         });
         assert_eq!(
-            setup(&reserve(&paths, &build.id)),
+            used(&reserve(&paths, &build.id)),
             [Some("claude-code"), None, Some("high")]
         );
     }
@@ -593,11 +701,11 @@ mod tests {
             load(&paths, "demo", &claimed.run.unwrap()).unwrap()
         };
         assert_eq!(
-            setup(&claim("assurance-review", "review")),
+            used(&claim("assurance-review", "review")),
             [Some("codex"), Some("seat-model"), Some("low")]
         );
         assert_eq!(
-            setup(&claim("delivery-build", "build")),
+            used(&claim("delivery-build", "build")),
             [Some("claude-code"), None, None]
         );
     }
@@ -609,7 +717,7 @@ mod tests {
             "runtime": "codex", "started_at": now_iso(), "heartbeat_at": now_iso(),
         }))
         .unwrap();
-        assert_eq!(setup(&run), [Some("codex"), None, None]);
+        assert_eq!(used(&run), [Some("codex"), None, None]);
         let seat: SeatState = serde_json::from_value(json!({
             "address": "a-b@demo", "pod": "a", "member": "b", "role": "b", "cwd": ".",
             "runtime": "codex", "session": "s", "startup_path": "s.md", "status": "running",
@@ -617,5 +725,253 @@ mod tests {
         }))
         .unwrap();
         assert!(seat.effort.is_none());
+    }
+
+    /// A run of the same work: its harness, and how it ended.
+    fn ended(number: usize, runtime: &str, outcome: &str) -> Run {
+        Run {
+            id: format!("r{number}"),
+            runtime: Some(runtime.to_string()),
+            outcome: Some(outcome.to_string()),
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn the_harness_changes_when_it_cannot_run_the_work() {
+        const FAILED: &str = "launch-failed";
+        const DEAD: &str = "stalled";
+        let next = |runs: &[(&str, &str)]| {
+            let mut earlier: Vec<Run> = runs
+                .iter()
+                .enumerate()
+                .map(|(at, (runtime, outcome))| ended(at + 1, runtime, outcome))
+                .collect();
+            earlier.reverse();
+            fallback_reason("claude-code", "codex", &earlier)
+        };
+        let (main, other) = ("claude-code", "codex");
+        assert_eq!(next(&[]), None);
+        // A failed start counts the second time, a take-back at once.
+        assert_eq!(next(&[(main, FAILED)]), None);
+        assert_eq!(
+            next(&[(main, FAILED), (main, FAILED)]).as_deref(),
+            Some("claude-code failed to start twice in a row")
+        );
+        assert_eq!(
+            next(&[(main, DEAD)]).as_deref(),
+            Some("run r1 on claude-code was taken back")
+        );
+        assert!(next(&[(main, FAILED), (main, DEAD)]).is_some());
+        // The fallback gets the same two chances, then the main is next.
+        let twice = [(main, FAILED), (main, FAILED), (other, FAILED)];
+        assert!(next(&twice).is_some());
+        assert_eq!(next(&[&twice[..], &[(other, FAILED)]].concat()), None);
+        assert_eq!(next(&[(main, DEAD), (other, DEAD)]), None);
+        assert!(next(&[(main, DEAD), (other, FAILED)]).is_some());
+        // An earlier failure on the other harness is no second one in a row.
+        assert_eq!(
+            next(&[(other, FAILED), (other, FAILED), (main, FAILED)]),
+            None
+        );
+        // Settings that changed in between: neither of the two is the main.
+        assert_eq!(next(&[("gone", DEAD)]), None);
+        assert_eq!(next(&[("gone", FAILED), ("gone", FAILED)]), None);
+
+        // Failing by turns: two starts each, up to the sixth.
+        let mut runs: Vec<Run> = Vec::new();
+        let mut order = Vec::new();
+        for number in 1..=6 {
+            let why = fallback_reason(main, other, &runs);
+            let runtime = if why.is_some() { other } else { main };
+            order.push(runtime);
+            let run = Run {
+                fallback: why,
+                ..ended(number, runtime, FAILED)
+            };
+            runs.insert(0, run);
+        }
+        assert_eq!(order, [main, main, other, other, main, main]);
+        // The second try on the fallback says why it is there.
+        assert_eq!(runs[2].fallback, runs[3].fallback);
+        assert!(runs[2].fallback.is_some());
+    }
+
+    fn with_fallback(tag: &str) -> FactoryPaths {
+        let paths = fixture(tag);
+        template(&paths, |template| {
+            template.fallback = Some(crate::specs::Fallback {
+                runtime: "codex".to_string(),
+                model: Some("other".to_string()),
+                effort: None,
+            })
+        });
+        paths
+    }
+
+    fn take_back(paths: &FactoryPaths, run: &Run) {
+        queue::take_back(paths, "demo", &run.item, &run.id, "gone", 9, None).unwrap();
+    }
+
+    #[test]
+    fn a_fallback_run_uses_only_the_fallbacks_values() {
+        let paths = with_fallback("values");
+        let build = item(&paths, "delivery-build", "build");
+        let first = reserve(&paths, &build.id);
+        assert_eq!(first.fallback, None);
+        take_back(&paths, &first);
+        // A retry too, but the retry values are the main's.
+        let second = reserve(&paths, &build.id);
+        assert_eq!(used(&second), [Some("codex"), Some("other"), None]);
+        assert_eq!(
+            second.fallback.as_deref(),
+            Some("run q-0001-r1 on claude-code was taken back")
+        );
+        take_back(&paths, &second);
+        let third = reserve(&paths, &build.id);
+        assert_eq!(
+            used(&third),
+            [Some("claude-code"), Some("large"), Some("high")]
+        );
+        assert_eq!(third.fallback, None);
+        // The settings read under the lock decide, also when they just changed.
+        take_back(&paths, &third);
+        template(&paths, |template| template.fallback = None);
+        let fourth = reserve(&paths, &build.id);
+        assert_eq!(fourth.runtime.as_deref(), Some("claude-code"));
+    }
+
+    #[test]
+    fn other_work_starts_on_the_main() {
+        // What came between the taken-back run and the next one.
+        let next = |case: &str, between: &dyn Fn(&FactoryPaths, &Run) -> QueueItem| {
+            let paths = with_fallback(case);
+            let build = item(&paths, "delivery-build", "build");
+            let run = reserve(&paths, &build.id);
+            take_back(&paths, &run);
+            let on_fallback = reserve(&paths, &build.id);
+            assert_eq!(on_fallback.runtime.as_deref(), Some("codex"), "{case}");
+            let item = between(&paths, &on_fallback);
+            reserve(&paths, &item.id).runtime.unwrap()
+        };
+        let close = |paths: &FactoryPaths, run: &Run, fail: bool| {
+            let by = Some("delivery-build");
+            if fail {
+                queue::fail_item(paths, "demo", &run.item, None, by).unwrap();
+            } else {
+                queue::complete_item(paths, "demo", &run.item, None, by).unwrap();
+            }
+        };
+        assert_eq!(
+            next("control", &|paths, run| {
+                queue::release_launch(paths, "demo", &run.item, &run.id).unwrap();
+                queue::get_item(paths, "demo", &run.item).unwrap()
+            }),
+            "codex"
+        );
+        for (case, fail) in [("done", false), ("failed", true)] {
+            assert_eq!(
+                next(case, &|paths, run| {
+                    close(paths, run, fail);
+                    item(paths, "delivery-build", "build")
+                }),
+                "claude-code",
+                "{case}"
+            );
+        }
+        assert_eq!(
+            next("blocked", &|paths, run| {
+                let by = Some("delivery-build");
+                queue::block_item(paths, "demo", &run.item, None, None, by).unwrap();
+                queue::unblock(paths, "demo", &run.item, "woken", false)
+                    .unwrap()
+                    .unwrap()
+            }),
+            "claude-code"
+        );
+        assert_eq!(
+            next("handoff", &|paths, run| {
+                let seat = "delivery-build";
+                queue::handoff_item(paths, "demo", &run.item, seat, None, Some(seat)).unwrap()
+            }),
+            "claude-code"
+        );
+        // Another phase of the ticket ran in between.
+        assert_eq!(
+            next("phase", &|paths, run| {
+                take_back(paths, run);
+                let plan = item(paths, "delivery-build", "plan");
+                let failed = reserve(paths, &plan.id);
+                assert_eq!(failed.runtime.as_deref(), Some("claude-code"));
+                queue::release_launch(paths, "demo", &plan.id, &failed.id).unwrap();
+                item(paths, "delivery-build", "build")
+            }),
+            "claude-code"
+        );
+        // An answer came: the next item delivers it.
+        assert_eq!(
+            next("answer", &|paths, run| {
+                queue::release_launch(paths, "demo", &run.item, &run.id).unwrap();
+                queue::create_item(
+                    paths,
+                    "demo",
+                    NewQueueItem {
+                        destination: "delivery-build".to_string(),
+                        summary: "work".to_string(),
+                        ticket: Some("t-1".to_string()),
+                        phase: Some("build".to_string()),
+                        answers_delivered: Some(1),
+                        ..NewQueueItem::default()
+                    },
+                )
+                .unwrap()
+            }),
+            "claude-code"
+        );
+    }
+
+    #[test]
+    fn work_goes_on_over_items_and_work_without_a_phase_within_one() {
+        let paths = with_fallback("items");
+        let first = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &first.id);
+        take_back(&paths, &run);
+        // The router replaced the item of the dead run.
+        let second = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &second.id);
+        assert_eq!(run.runtime.as_deref(), Some("codex"));
+        queue::complete_item(&paths, "demo", &second.id, None, Some("delivery-build")).unwrap();
+
+        let plain = || {
+            let new = NewQueueItem {
+                destination: "delivery-build".to_string(),
+                summary: "other work".to_string(),
+                ..NewQueueItem::default()
+            };
+            queue::create_item(&paths, "demo", new).unwrap()
+        };
+        let (one, two) = (plain(), plain());
+        take_back(&paths, &reserve(&paths, &one.id));
+        let other = reserve(&paths, &two.id);
+        assert_eq!(other.runtime.as_deref(), Some("claude-code"));
+        queue::complete_item(&paths, "demo", &two.id, None, Some("delivery-build")).unwrap();
+        assert_eq!(reserve(&paths, &one.id).runtime.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn cancelling_a_ticket_says_nothing_about_its_harness() {
+        let paths = with_fallback("cancelled");
+        let build = item(&paths, "delivery-build", "build");
+        take_back(&paths, &reserve(&paths, &build.id));
+        let again = queue::get_item(&paths, "demo", &build.id).unwrap();
+        assert_eq!(same_work(&paths, "demo", &again).len(), 1);
+        let ticket: tickets::Ticket = serde_json::from_value(json!({
+            "id": "t-1", "title": "x", "state": "ready-for-agent", "repo": paths.home,
+            "created_at": now_iso(), "updated_at": now_iso(),
+            "history": [{"at": now_iso(), "actor": "operator", "state": "wontfix"}],
+        }))
+        .unwrap();
+        tickets::save_ticket(&paths, "demo", &ticket).unwrap();
+        assert!(same_work(&paths, "demo", &again).is_empty());
     }
 }

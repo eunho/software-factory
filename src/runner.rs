@@ -403,10 +403,14 @@ fn launch(
                 "first"
             }),
             message: &format!(
-                "{} run {} started in {session} on {}",
+                "{} run {} started in {session} on {}{}",
                 claimed.id,
                 run.id,
-                run.runtime.as_deref().unwrap_or("an unknown harness")
+                run.runtime.as_deref().unwrap_or("an unknown harness"),
+                run.fallback
+                    .as_ref()
+                    .map(|why| format!(" (fallback: {why})"))
+                    .unwrap_or_default()
             ),
         },
     );

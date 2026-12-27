@@ -209,7 +209,7 @@ impl Cycle {
                 .env("TMUX_TMPDIR", tmux)
                 .env_remove("TMUX")
                 .env("FACTORY_CLAUDE_BIN", tmux.join("fake-harness"))
-                .env("FACTORY_CODEX_BIN", tmux.join("fake-harness"));
+                .env("FACTORY_CODEX_BIN", tmux.join("fake-codex"));
         }
         match seat {
             Some(seat) => command.env("FACTORY_SEAT", seat),
@@ -219,7 +219,9 @@ impl Cycle {
     }
 
     /// Run `seat` as a per-run seat with real tmux on a private server and
-    /// a fake harness that records the run it was given and then waits.
+    /// two fake harnesses (`fake-harness` for Claude Code, `fake-codex`), each
+    /// of which records the run it was given, what it was started with, and
+    /// then waits.
     fn with_per_run_seat(mut self, seat: &str) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -228,16 +230,18 @@ impl Cycle {
         // A short path: tmux socket paths have a small length limit.
         let tmux = PathBuf::from(format!("/tmp/sf-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&tmux).unwrap();
-        let fake = tmux.join("fake-harness");
-        fs::write(
-            &fake,
-            "#!/bin/sh\necho \"$FACTORY_RUN\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["fake-harness", "fake-codex"] {
+            let fake = tmux.join(name);
+            fs::write(
+                &fake,
+                "#!/bin/sh\necho \"$(basename \"$0\") $*\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         let file = self.home().join("instances/demo/instance.json");
         let mut instance: Value =
@@ -251,6 +255,95 @@ impl Cycle {
         fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
         self.tmux = Some(tmux);
         self
+    }
+
+    /// Change the seat's entry in the instance record.
+    fn edit_seat(&self, seat: &str, change: impl FnOnce(&mut Value)) {
+        let file = self.home().join("instances/demo/instance.json");
+        let mut instance: Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let entry = instance["seats"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|entry| entry["address"] == seat)
+            .unwrap();
+        change(entry);
+        fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
+    }
+
+    /// Give a per-run seat a fallback on the other harness.
+    fn with_fallback(self, seat: &str, runtime: &str) -> Self {
+        self.edit_seat(seat, |entry| {
+            entry["run_template"]["model"] = json!("main-model");
+            entry["run_template"]["retry_effort"] = json!("high");
+            entry["run_template"]["fallback"] =
+                json!({"runtime": runtime, "model": "fallback-model", "effort": "low"});
+        });
+        self
+    }
+
+    fn run_file(&self, run: &str) -> PathBuf {
+        self.home().join(format!("instances/demo/runs/{run}.json"))
+    }
+
+    fn run_record(&self, run: &str) -> Value {
+        serde_json::from_str(&fs::read_to_string(self.run_file(run)).unwrap()).unwrap()
+    }
+
+    /// The next start need not wait for this failed one.
+    fn skip_backoff(&self, run: &str) {
+        let mut record = self.run_record(run);
+        record["ended_at"] = json!("2026-01-01T00:00:00Z");
+        fs::write(self.run_file(run), record.to_string()).unwrap();
+    }
+
+    /// The program and arguments a run's session was started with.
+    fn started_with(&self, run: &str) -> String {
+        let file = self.tmux.as_ref().unwrap().join(format!("started-{run}"));
+        eventually("the harness starts", || {
+            fs::read_to_string(&file).is_ok_and(|text| text.ends_with('\n'))
+        });
+        fs::read_to_string(&file).unwrap()
+    }
+
+    /// Two ticks around a session that exits at startup: it is started, and
+    /// its item given back. The next start need not wait.
+    fn fails_to_start(&self, run: &str) -> Value {
+        self.tick();
+        self.tick();
+        let record = self.run_record(run);
+        assert_eq!(record["outcome"], "launch-failed", "{record}");
+        self.skip_backoff(run);
+        record
+    }
+
+    /// Kill the run's session, long after it started, and tick.
+    fn dies(&self, run: &str) -> Value {
+        assert!(self.tmux(&["kill-session", "-t", &format!("=factory-demo-run-{run}")]));
+        // Every start, so that the runs stay in order.
+        for entry in fs::read_dir(self.home().join("instances/demo/runs")).unwrap() {
+            let file = entry.unwrap().path();
+            let mut record: Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            let started = record["started_at"].as_str().unwrap();
+            let earlier = chrono::DateTime::parse_from_rfc3339(started).unwrap()
+                - chrono::Duration::minutes(2);
+            record["started_at"] =
+                json!(earlier.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            fs::write(&file, record.to_string()).unwrap();
+        }
+        let report = self.tick();
+        assert_eq!(
+            report["taken_back"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
+        report
+    }
+
+    fn events(&self) -> String {
+        fs::read_to_string(self.home().join("events.jsonl")).unwrap()
     }
 
     fn tmux(&self, args: &[&str]) -> bool {
@@ -2115,6 +2208,107 @@ fn an_agent_that_exits_at_startup_uses_no_attempt() {
     }
     let person = cycle.open_item("human@demo");
     assert_eq!(person["ticket"], "t-1", "{person}");
+}
+
+#[test]
+fn fallback_after_two_failed_starts() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new("fb-starts", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    fs::remove_file(cycle.tmux.clone().unwrap().join("fake-harness")).unwrap();
+    to_build(&cycle, "Fails to start");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    // `to_build` ended with a tick that started the first one.
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 1..=2 {
+        let run = format!("{id}-r{attempt}");
+        if attempt == 2 {
+            cycle.fails_to_start(&run);
+        }
+        let record = cycle.run_record(&run);
+        assert_eq!(record["outcome"], "launch-failed", "{record}");
+        assert_eq!(record["runtime"], "claude-code", "{record}");
+        assert!(record.get("fallback").is_none(), "{record}");
+    }
+    let r3 = format!("{id}-r3");
+    cycle.tick();
+    let record = cycle.run_record(&r3);
+    assert_eq!(record["runtime"], "codex", "{record}");
+    assert_eq!(record["model"], "fallback-model", "{record}");
+    assert_eq!(record["effort"], "low", "{record}");
+    let why = "claude-code failed to start twice in a row";
+    assert_eq!(record["fallback"], why, "{record}");
+    // The session is what the record says, and its prompt names neither.
+    let started = cycle.started_with(&r3);
+    assert!(
+        started.starts_with("fake-codex -m fallback-model -c model_reasoning_effort=low"),
+        "{started}"
+    );
+    let prompt = started.split("You are").nth(1).unwrap();
+    assert!(
+        !prompt.contains("codex") && !prompt.contains("claude"),
+        "{prompt}"
+    );
+    let events = cycle.events();
+    assert!(
+        events.contains(&format!("on codex (fallback: {why})")),
+        "{events}"
+    );
+}
+
+#[test]
+fn fallback_after_a_run_was_taken_back() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    // Before and after the dead run had pushed its claim. The cases share
+    // nothing, and most of their time is waiting.
+    std::thread::scope(|scope| {
+        for pushed in [false, true] {
+            scope.spawn(move || {
+                let tag = if pushed { "fb-pushed" } else { "fb-silent" };
+                let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}))
+                    .with_per_run_seat(seat)
+                    .with_fallback(seat, "codex");
+                to_build(&cycle, "Taken back");
+                let first = cycle.open_item(seat);
+                let r1 = first["run"].as_str().unwrap().to_string();
+                let started = cycle.started_with(&r1);
+                assert!(
+                    started.starts_with("fake-harness --model main-model "),
+                    "{started}"
+                );
+                if pushed {
+                    push_status(
+                        &cycle,
+                        json!({"ticket": "t-1", "phase": "build", "status": "running"}),
+                    );
+                }
+                cycle.dies(&r1);
+                if pushed {
+                    cycle.tick();
+                }
+                let next = cycle.open_item(seat);
+                assert_eq!(next["id"] != first["id"], pushed, "{next}");
+                let record = cycle.run_record(next["run"].as_str().unwrap());
+                assert_eq!(record["runtime"], "codex", "{record}");
+                assert_eq!(
+                    record["fallback"],
+                    format!("run {r1} on claude-code was taken back").as_str(),
+                    "{record}"
+                );
+                assert_eq!(record["model"], "fallback-model", "{record}");
+            });
+        }
+    });
 }
 
 #[test]
