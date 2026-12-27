@@ -150,6 +150,9 @@ pub struct NewQueueItem {
     pub answers_delivered: Option<u32>,
     pub basis: Option<String>,
     pub head: Option<String>,
+    /// For an item that waits for a person: why. Kept in the question's own
+    /// file, never on the item, which every queue output prints.
+    pub asked: Option<crate::questions::Asked>,
 }
 
 fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
@@ -308,6 +311,9 @@ pub fn create_item_once(
         retries: 0,
     };
     queue.items.push(item.clone());
+    if destination.starts_with("human@") {
+        crate::questions::begin(paths, instance, &id, new_item.asked.unwrap_or_default())?;
+    }
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
     let seat = destination

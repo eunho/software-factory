@@ -177,12 +177,7 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
     let artifact_dir = sdlc::ticket_config(ticket)
         .map(|config| config.artifact_dir)
         .unwrap_or_else(|_| "docs/sdlc".to_string());
-    // What the dispatcher last fetched: the page never waits for a remote.
-    let pushed = crate::branch::read_ticket_status(repo, &artifact_dir, &ticket.id, false);
-    let status = pushed
-        .raw
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<sdlc::Status>(raw).ok());
+    let status = crate::questions::pushed_status(ticket);
     let head = crate::branch::ticket_head(repo, &ticket.id);
     let own = format!("{}/{}/", artifact_dir.trim_matches('/'), ticket.id);
     let files: Vec<String> = head
@@ -203,15 +198,7 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
         })
         .unwrap_or_default();
     let read_only = |path: std::path::PathBuf| fs::read_to_string(path).unwrap_or_default();
-    let questions: Vec<Value> = items
-        .iter()
-        .filter(|item| {
-            item.ticket.as_deref() == Some(ticket.id.as_str())
-                && item.status.is_open()
-                && item.destination.starts_with("human@")
-        })
-        .map(|item| json!({"id": item.id, "created_at": item.created_at}))
-        .collect();
+    let questions = crate::questions::of_ticket(paths, state, &items, &ticket.id, status.as_ref());
     let dir = paths.instance_dir(instance);
     let of = |kind: &str| {
         records(&dir.join(kind).join(&ticket.id))

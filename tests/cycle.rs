@@ -3880,6 +3880,7 @@ fn api_reads_answer_as_the_hub_does() {
         (200, "/api/queue?instance=demo&status=queued".to_string()),
         (200, "/api/events?limit=5".to_string()),
         (200, "/api/work".to_string()),
+        (200, "/api/questions".to_string()),
         (200, "/api/projects".to_string()),
         (200, "/api/agents".to_string()),
         (200, format!("/api/ticket?{ticket}")),
@@ -5753,4 +5754,382 @@ fn fresh_result_that_only_started_never_starts_define() {
     // The run that did not finish has not dealt with the reply.
     assert!(triage_packet(&cycle).contains("001.md"));
     finish("after a reply", 1);
+}
+
+/// Every open question as the page gets it.
+fn cards(cycle: &Cycle) -> Vec<Value> {
+    let answer: Value =
+        serde_json::from_str(&cycle.ok(None, &["api", "/api/questions"])).expect("JSON");
+    answer["questions"].as_array().unwrap().clone()
+}
+
+/// The one open question, which `/api/ticket` shows the same way.
+fn the_card(cycle: &Cycle) -> Value {
+    let all = cards(cycle);
+    assert_eq!(all.len(), 1, "{all:?}");
+    let ticket: Value =
+        serde_json::from_str(&cycle.ok(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]))
+            .unwrap();
+    assert_eq!(ticket["questions"], json!(all));
+    all[0].clone()
+}
+
+fn asked(cycle: &Cycle) -> Value {
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    the_card(cycle)
+}
+
+fn says(card: &Value, reason: &str, finding: Option<&str>) {
+    assert_eq!(card["reason"], reason, "{card}");
+    match finding {
+        Some(part) => assert!(
+            card["finding"]
+                .as_str()
+                .is_some_and(|text| text.contains(part)),
+            "{card}"
+        ),
+        None => assert_eq!(card["finding"], Value::Null, "{card}"),
+    }
+}
+
+#[test]
+fn card_says_which_step_left_its_lane() {
+    let cycle = Cycle::new("card-lane", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Lane");
+    cycle.seat_run("delivery-define@demo", |work| {
+        write(work, "src/sneaky.rs", "fn main() {}\n");
+        status(work, result("define", "pass", "plan"));
+    });
+    says(
+        &asked(&cycle),
+        "The define step changed files that it may not change.",
+        Some("src/sneaky.rs"),
+    );
+
+    let cycle = Cycle::new("card-early", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Early", "--repo", &repo]);
+    cycle.seat_run("intake-triage@demo", |work| write(work, "src/a.rs", "\n"));
+    cycle.ok(None, &["ticket", "state", "T-1", "ready-for-agent"]);
+    says(
+        &asked(&cycle),
+        "The branch changes files that the triage step may not change; your answer accepts the branch as it is.",
+        Some("src/a.rs"),
+    );
+}
+
+#[test]
+fn card_says_when_history_was_replaced() {
+    let cycle = Cycle::new("card-history", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Replaced");
+    let work = cycle.work();
+    // Its own commits are gone, the base is still shared.
+    let (_, id, run) = cycle.claim("delivery-build@demo");
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/main"]);
+    write(&work, "src/a.rs", "\n");
+    status(&work, result("build", "pass", "verify"));
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "anew"]);
+    git(&work, &["push", "--quiet", "--force", "origin", "t-1"]);
+    cycle.ok(
+        Some("delivery-build@demo"),
+        &["queue", "complete", &id, "--run", &run],
+    );
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    git(
+        &cycle.repo(),
+        &["reflog", "expire", "--expire=now", "--all"],
+    );
+    git(&cycle.repo(), &["gc", "--quiet", "--prune=now"]);
+    says(
+        &asked(&cycle),
+        "The history of the ticket's branch was replaced.",
+        Some("is gone"),
+    );
+
+    git(&work, &["checkout", "--quiet", "--orphan", "fresh"]);
+    git(&work, &["commit", "--quiet", "-m", "fresh start"]);
+    git(
+        &work,
+        &["push", "--quiet", "--force", "origin", "fresh:t-1"],
+    );
+    says(
+        &asked(&cycle),
+        "The history of the ticket's branch was replaced.",
+        Some("shares no history"),
+    );
+}
+
+#[test]
+fn card_says_when_a_judge_does_not_count() {
+    let cycle = Cycle::new("card-judge", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Judge");
+    build(&cycle, |work| write(work, "src/a.rs", "\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    let file = cycle.home().join("instances/demo/instance.json");
+    let record = fs::read_to_string(&file).unwrap();
+    fs::write(&file, record.replace("\"codex\"", "\"claude-code\"")).unwrap();
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    says(
+        &asked(&cycle),
+        "The verify step passed, but its result does not count.",
+        Some("same model family"),
+    );
+}
+
+#[test]
+fn card_says_when_the_checks_cannot_run() {
+    let cycle = Cycle::new("card-gate", json!({}));
+    to_build(&cycle, "Gate");
+    build(&cycle, |work| write(work, "src/a.rs", "\n"));
+    says(
+        &asked(&cycle),
+        "The factory's own checks cannot run.",
+        Some("no usable policy"),
+    );
+}
+
+#[test]
+fn card_says_when_the_end_is_not_proven() {
+    let cycle = Cycle::new("card-closure", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Split");
+    pass(&cycle, "delivery-define@demo", "define", "done");
+    says(
+        &asked(&cycle),
+        "The factory cannot prove that the ticket is finished.",
+        Some("closure unproven"),
+    );
+}
+
+#[test]
+fn card_counts_the_findings_that_stop_ship() {
+    let cycle = Cycle::new("card-open", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Open");
+    build(&cycle, |work| write(work, "src/a.rs", "\n"));
+    cycle.tick();
+    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    cycle.tick();
+    cycle.seat_run("assurance-review@demo", |work| {
+        let mut value = result("review", "pass", "ship");
+        value["findings"] = json!([
+            {"id": "r1", "severity": "minor", "title": "small", "open": true},
+            {"id": "r2", "severity": "major", "title": "large", "open": true},
+            {"id": "r3", "severity": "blocker", "title": "gone", "open": false},
+            {"id": "r4", "severity": "Blocker", "title": "worst", "open": true},
+        ]);
+        status(work, value);
+    });
+    let card = asked(&cycle);
+    says(
+        &card,
+        "The ship step is due, but 2 blocker or major findings are still open.",
+        None,
+    );
+    let listed: Vec<&str> = card["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, ["worst", "large", "small"]);
+}
+
+#[test]
+fn card_says_when_a_result_cannot_be_followed() {
+    let cycle = Cycle::new("card-unfollowed", json!({"commands": {"test": "true"}}));
+    to_build(&cycle, "Unfollowed");
+    let build_says = "The build step pushed a result that the factory cannot follow.";
+    // One of a step that never ran.
+    cycle.seat_run("delivery-build@demo", |work| {
+        write(work, "src/a.rs", "\n");
+        status(work, result("review", "pass", "ship"));
+    });
+    says(
+        &asked(&cycle),
+        "The review step pushed a result that the factory cannot follow.",
+        Some("no run of it on record"),
+    );
+    let mut other = result("build", "pass", "verify");
+    other["ticket"] = json!("t-7");
+    let mut answers = result("build", "pass", "verify");
+    answers["answers_consumed"] = json!(9);
+    for (value, finding) in [
+        (result("build", "pass", "the moon"), "'the moon'"),
+        (result("build", "finished", "verify"), "'finished'"),
+        (other, "'t-7'"),
+        (answers, "acknowledges 9 answers"),
+    ] {
+        push_status(&cycle, value);
+        says(&asked(&cycle), build_says, Some(finding));
+    }
+    // A name an agent made up is no step, and is nowhere in the reason.
+    push_status(&cycle, result("moonshot", "running", ""));
+    says(
+        &asked(&cycle),
+        "A step pushed a result that the factory cannot follow.",
+        Some("moonshot"),
+    );
+    cycle.push_ticket("broken", |work| {
+        write(work, "docs/sdlc/t-1/status.json", "{ not json")
+    });
+    let card = asked(&cycle);
+    says(
+        &card,
+        "A step pushed a result that the factory cannot follow.",
+        Some("not valid JSON"),
+    );
+    assert_eq!(card["status_summary"], Value::Null, "{card}");
+}
+
+/// Verify sent the ticket back, and build has had its tries.
+fn tries_used_up() -> Value {
+    json!({"ticket": "t-1", "phase": "verify", "status": "fail", "next": "build",
+           "summary": "Two things are left.", "attempts": {"build": 3},
+           "findings": [
+               {"id": "v2", "severity": "minor", "title": "A typo", "open": true},
+               {"id": "v1", "severity": "major", "title": "Rows are lost", "open": true},
+               {"id": "v0", "severity": "major", "title": "Fixed before", "open": false}]})
+}
+
+/// To the T-18 case: a question of the factory, with no word from a step.
+fn to_used_up_tries(cycle: &Cycle) -> Value {
+    to_build(cycle, "Tries");
+    build(cycle, |work| write(work, "src/a.rs", "\n"));
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, tries_used_up())
+    });
+    asked(cycle)
+}
+
+#[test]
+fn card_of_used_up_tries_has_the_reason_and_the_findings() {
+    let cycle = Cycle::new("card-tries", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let reason = "The build step has used up its tries: it had 3.";
+    says(&card, reason, None);
+    assert_eq!(card["status_summary"], "Two things are left.");
+    assert_eq!(
+        card["findings"],
+        json!([{"id": "v1", "severity": "major", "title": "Rows are lost"},
+               {"id": "v2", "severity": "minor", "title": "A typo"}])
+    );
+    assert_eq!(card["questions"], json!([]));
+    assert_eq!(card["ticket"], "T-1");
+    assert_eq!(card["instance"], "demo");
+    // The factory's own count of runs says it the same way.
+    let cycle = Cycle::new(
+        "card-count",
+        json!({"commands": {"test": "true"}, "limits": {"max_attempts": 1}}),
+    );
+    to_build(&cycle, "Count");
+    build(&cycle, |work| write(work, "src/a.rs", "\n"));
+    cycle.tick();
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, result("verify", "fail", "build"))
+    });
+    says(
+        &asked(&cycle),
+        "The build step has used up its tries: it had 1.",
+        None,
+    );
+}
+
+#[test]
+fn card_has_a_steps_questions_only_when_that_status_asked() {
+    let cycle = Cycle::new("card-step", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Step");
+    let asks = |question: &str| {
+        json!({"ticket": "t-1", "phase": "define", "status": "blocked", "next": "human",
+               "summary": "s",
+               "questions": [{"id": "q1", "question": question, "recommendation": "small", "why_human": "product"}]})
+    };
+    cycle.seat_run("delivery-define@demo", |work| status(work, asks("scope?")));
+    let first = asked(&cycle);
+    says(
+        &first,
+        "The define step is blocked and waits for your answer.",
+        None,
+    );
+    assert_eq!(first["step"], "define");
+    assert_eq!(first["questions"][0]["question"], "scope?");
+    assert_eq!(first["questions"][0]["recommendation"], "small");
+    // Another status is on the branch, and the router has not seen it.
+    push_status(&cycle, asks("budget?"));
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let old = the_card(&cycle);
+    assert_eq!(old["id"], first["id"]);
+    assert_eq!(old["questions"], json!([]), "{old}");
+    assert_eq!(asked(&cycle)["questions"][0]["question"], "budget?");
+    // Blocked without a question, then what comes next left to a person.
+    let mut silent = asks("");
+    silent["questions"] = json!([]);
+    push_status(&cycle, silent);
+    says(
+        &asked(&cycle),
+        "The define step is blocked, but it wrote no question.",
+        None,
+    );
+    push_status(&cycle, result("define", "pass", "human"));
+    says(
+        &asked(&cycle),
+        "The define step leaves it to you what comes next.",
+        None,
+    );
+    // Old questions in a status are not what the factory asks.
+    let mut left = asks("scope?");
+    left["status"] = json!("fail");
+    left["phase"] = json!("plan");
+    left["next"] = json!("define");
+    left["attempts"] = json!({"define": 3});
+    push_status(&cycle, left);
+    let card = asked(&cycle);
+    says(
+        &card,
+        "The define step has used up its tries: it had 3.",
+        None,
+    );
+    assert_eq!(card["questions"], json!([]), "{card}");
+}
+
+#[test]
+fn card_without_a_record_has_the_general_reason() {
+    let cycle = Cycle::new("card-general", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let id = card["id"].as_str().unwrap();
+    let file = cycle
+        .home()
+        .join(format!("instances/demo/questions/{id}.json"));
+    let general = "The factory needs your decision on this ticket.";
+    let record = fs::read_to_string(&file).unwrap();
+    fs::write(&file, record.replace("tries-used-up", "a-later-kind")).unwrap();
+    says(&the_card(&cycle), general, None);
+    fs::write(&file, "torn").unwrap();
+    says(&the_card(&cycle), general, None);
+    fs::remove_file(&file).unwrap();
+    let card = the_card(&cycle);
+    says(&card, general, None);
+    assert_eq!(card["findings"][0]["title"], "Rows are lost");
+    // It is answered as ever.
+    cycle.ok(None, &["answer", "T-1", "--question", id, "once more"]);
+    assert_eq!(cards(&cycle), Vec::<Value>::new());
+    cycle.open_item("delivery-build@demo");
+}
+
+#[test]
+fn card_of_a_ticket_set_to_wait_says_so() {
+    let cycle = Cycle::new("card-waits", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Waits", "--repo", &repo]);
+    let (_, id, run) = cycle.claim("intake-triage@demo");
+    cycle.ok(None, &["ticket", "state", "T-1", "ready-for-human"]);
+    cycle.ok(
+        Some("intake-triage@demo"),
+        &["queue", "complete", &id, "--run", &run],
+    );
+    says(
+        &asked(&cycle),
+        "The ticket is set to wait for a person.",
+        None,
+    );
 }

@@ -579,6 +579,7 @@ fn file_ticket(
             answers_delivered: Some(0),
             basis: None,
             head: None,
+            asked: None,
         },
     )?;
     ticket.queue_item = Some(item.id.clone());

@@ -1397,6 +1397,7 @@ fn run_queue(
                     answers_delivered: None,
                     basis: None,
                     head: None,
+                    asked: None,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);

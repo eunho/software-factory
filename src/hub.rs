@@ -1094,6 +1094,10 @@ pub fn respond(
             Err(error) => HttpResponse::json(500, &json!({"error": format!("{error:#}")})),
         },
         "/api/machines" => HttpResponse::json(200, &json!(crate::machines::view(&context.paths))),
+        "/api/questions" => match crate::questions::open(&context.paths) {
+            Ok(questions) => HttpResponse::json(200, &json!({"questions": questions})),
+            Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),
@@ -1433,7 +1437,12 @@ mod tests {
         }
 
         let locked = context("work-locked", true, Some("secret-token"));
-        for path in ["/api/work", "/api/ticket", "/api/terminal"] {
+        for path in [
+            "/api/work",
+            "/api/ticket",
+            "/api/terminal",
+            "/api/questions",
+        ] {
             assert_eq!(respond("GET", path, None, &locked).status, 401, "{path}");
         }
     }
