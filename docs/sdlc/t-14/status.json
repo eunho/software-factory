@@ -1,23 +1,23 @@
 {
   "ticket": "t-14",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1-AC10 pass; r1-r3 verified closed; v2 remains a minor timing limit.",
-  "artifact": "docs/sdlc/t-14/verify.md",
+  "summary": "Independent review of bf30a0c in progress.",
+  "artifact": "docs/sdlc/t-14/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0158-r1",
+    "id": "q-0159-r1",
     "agent": "codex",
-    "started_at": "2026-12-27T04:56:38Z",
-    "heartbeat_at": "2026-12-27T05:02:24Z"
+    "started_at": "2026-12-27T05:03:17Z",
+    "heartbeat_at": "2026-12-27T05:03:17Z"
   },
   "findings": [
     {
