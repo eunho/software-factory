@@ -1267,7 +1267,10 @@ pub fn take_back(
     };
     let to_human = attempts >= max_retries.max(1);
     let note = if to_human {
-        format!("stalled: taken back {} times ({why})", item.retries)
+        crate::runs::with_tried(
+            format!("stalled: taken back {} times ({why})", item.retries),
+            crate::runs::tried_for(paths, instance, item, Some(run)),
+        )
     } else {
         format!("taken back from {run}: {why}; the next claim is a takeover")
     };

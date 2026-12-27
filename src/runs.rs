@@ -40,6 +40,9 @@ pub struct Run {
     /// Why this run used the seat's fallback instead of its main harness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
+    /// The seat had a fallback when the run started, used or not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fallback_set: bool,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +247,7 @@ struct Setup {
     model: Option<String>,
     effort: Option<String>,
     fallback: Option<String>,
+    fallback_set: bool,
 }
 
 /// The setup of the run that `item` starts on `seat`. A claim by hand on a
@@ -261,6 +265,10 @@ fn setup(
         model,
         effort,
         fallback: None,
+        fallback_set: seat
+            .run_template
+            .as_ref()
+            .is_some_and(|template| template.fallback.is_some()),
     };
     let chosen = match (&seat.run_template, per_run) {
         (Some(template), true) => {
@@ -356,6 +364,7 @@ pub fn begin(
         model: setup.model,
         effort: setup.effort,
         fallback: setup.fallback,
+        fallback_set: setup.fallback_set,
         session,
         per_run,
         started_at: now.clone(),
@@ -452,10 +461,106 @@ pub fn attempts(
 }
 
 fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
+    is_of(run, ticket, phase, answers_recorded) && run.outcome.as_deref() != Some("launch-failed")
+}
+
+/// A run of the ticket's phase that saw so many answers.
+fn is_of(run: &Run, ticket: &str, phase: &str, answers: u32) -> bool {
     run.ticket.as_deref() == Some(ticket)
         && run.phase.as_deref() == Some(phase)
-        && run.answers_seen >= answers_recorded
-        && run.outcome.as_deref() != Some("launch-failed")
+        && run.answers_seen >= answers
+}
+
+/// What came of the runs of a ticket's phase since the latest answer, per
+/// harness, for the person who is asked: `Tried: claude-code: 2 taken back;
+/// codex: 1 failed start`. `None` when the role had no fallback. It is worded
+/// from the run records alone, so it stays the same while nothing runs.
+pub(crate) fn tried(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers: u32,
+) -> Option<String> {
+    let mut runs = list(paths, instance);
+    runs.retain(|run| is_of(run, ticket, phase, answers));
+    in_words(&runs)
+}
+
+/// `tried` for the work of `item`: the ticket's phase or, when it is none, the
+/// item itself. `ending` is a run that is just being taken back.
+pub(crate) fn tried_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    ending: Option<&str>,
+) -> Option<String> {
+    let mut runs = list(paths, instance);
+    match (item.ticket.as_deref(), item.phase.as_deref()) {
+        (Some(ticket), Some(phase)) => {
+            let answers = tickets::load_ticket(paths, instance, ticket)
+                .map_or(0, |ticket| ticket.answers_released());
+            runs.retain(|run| is_of(run, ticket, phase, answers));
+        }
+        _ => runs.retain(|run| run.item == item.id),
+    }
+    for run in runs
+        .iter_mut()
+        .filter(|run| Some(run.id.as_str()) == ending)
+    {
+        run.outcome = Some("stalled".to_string());
+    }
+    in_words(&runs)
+}
+
+fn in_words(runs: &[Run]) -> Option<String> {
+    if !runs.iter().any(|run| run.fallback_set) {
+        return None;
+    }
+    // Harnesses and outcomes in the order they first came up.
+    let mut harnesses: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
+    for run in runs {
+        let harness = run.runtime.as_deref().unwrap_or("unknown harness");
+        let outcome = run.outcome.as_deref().unwrap_or("at work");
+        let at = harnesses
+            .iter()
+            .position(|(known, _)| *known == harness)
+            .unwrap_or_else(|| {
+                harnesses.push((harness, Vec::new()));
+                harnesses.len() - 1
+            });
+        let outcomes = &mut harnesses[at].1;
+        match outcomes.iter_mut().find(|(known, _)| *known == outcome) {
+            Some((_, count)) => *count += 1,
+            None => outcomes.push((outcome, 1)),
+        }
+    }
+    let harnesses: Vec<String> = harnesses
+        .iter()
+        .map(|(harness, outcomes)| {
+            let outcomes: Vec<String> = outcomes
+                .iter()
+                .map(|(outcome, count)| match *outcome {
+                    "launch-failed" if *count == 1 => "1 failed start".to_string(),
+                    "launch-failed" => format!("{count} failed starts"),
+                    "stalled" => format!("{count} taken back"),
+                    "done" => format!("{count} finished"),
+                    "handoff" => format!("{count} handed off"),
+                    other => format!("{count} {other}"),
+                })
+                .collect();
+            format!("{harness}: {}", outcomes.join(", "))
+        })
+        .collect();
+    Some(format!("Tried: {}", harnesses.join("; ")))
+}
+
+/// `reason`, with what was tried when there is anything to say.
+pub(crate) fn with_tried(reason: String, tried: Option<String>) -> String {
+    match tried {
+        Some(tried) => format!("{reason}. {tried}"),
+        None => reason,
+    }
 }
 
 /// The session of an ended run of the ticket that is still there. Its agent
@@ -973,5 +1078,52 @@ mod tests {
         .unwrap();
         tickets::save_ticket(&paths, "demo", &ticket).unwrap();
         assert!(same_work(&paths, "demo", &again).is_empty());
+    }
+
+    #[test]
+    fn a_person_learns_what_was_tried_on_each_harness() {
+        let paths = with_fallback("tried");
+        let build = item(&paths, "delivery-build", "build");
+        let words = |ending: Option<&str>| {
+            let now = queue::get_item(&paths, "demo", &build.id).unwrap();
+            tried_for(&paths, "demo", &now, ending)
+        };
+        assert_eq!(words(None), None);
+        for _ in 0..3 {
+            let run = reserve(&paths, &build.id);
+            queue::release_launch(&paths, "demo", &build.id, &run.id).unwrap();
+        }
+        assert_eq!(
+            words(None).unwrap(),
+            "Tried: claude-code: 2 failed starts; codex: 1 failed start"
+        );
+        take_back(&paths, &reserve(&paths, &build.id));
+        // The limit counts both harnesses; the note says so at once.
+        let last = reserve(&paths, &build.id);
+        let taken = queue::take_back(&paths, "demo", &build.id, &last.id, "gone", 2, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(taken.destination, "human@demo");
+        let said = "Tried: claude-code: 2 failed starts, 1 taken back; codex: 1 failed start, 1 taken back";
+        assert_eq!(
+            taken.blocked_reason.unwrap(),
+            format!("stalled: taken back 2 times (gone). {said}")
+        );
+        assert_eq!(words(None).unwrap(), said);
+        assert_eq!(tried(&paths, "demo", "t-1", "build", 0).unwrap(), said);
+        // Runs that saw no later answer are not counted after it.
+        assert_eq!(tried(&paths, "demo", "t-1", "build", 1), None);
+
+        // A role without a fallback reads as before.
+        let paths = fixture("tried-none");
+        let build = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &build.id);
+        let taken = queue::take_back(&paths, "demo", &build.id, &run.id, "gone", 1, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            taken.blocked_reason.as_deref(),
+            Some("stalled: taken back 1 times (gone)")
+        );
     }
 }

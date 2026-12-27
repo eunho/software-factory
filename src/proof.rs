@@ -361,12 +361,33 @@ fn human(reason: String, label: &str) -> Route {
 pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
     let mut notes = Vec::new();
     let mut verdict = None;
-    let route = check_inner(facts, route, &mut notes, &mut verdict);
+    let route = tell_what_was_tried(facts, check_inner(facts, route, &mut notes, &mut verdict));
     Checked {
         route,
         notes,
         verdict,
     }
+}
+
+/// An attempt cap, whoever counted it, also says what each harness did.
+fn tell_what_was_tried(facts: &Facts<'_>, route: Route) -> Route {
+    let RouteKind::Human { reason } = &route.kind else {
+        return route;
+    };
+    let capped = crate::sdlc::PHASES
+        .iter()
+        .find(|phase| reason.starts_with(&format!("{phase} reached the attempt cap")));
+    let Some(phase) = capped.filter(|_| route.reason == "attempt-cap") else {
+        return route;
+    };
+    let tried = runs::tried(
+        facts.paths,
+        facts.instance,
+        &facts.ticket.id,
+        phase,
+        facts.ticket.answers_released(),
+    );
+    human(runs::with_tried(reason.clone(), tried), &route.reason)
 }
 
 fn check_inner(

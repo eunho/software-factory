@@ -297,7 +297,10 @@ pub(crate) fn hold_if_unstartable(
         paths,
         instance,
         ticket,
-        &format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
+        &runs::with_tried(
+            format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
+            runs::tried_for(paths, instance, item, None),
+        ),
     )
     .err()
     .map(|error| format!("{ticket}: {error}"))

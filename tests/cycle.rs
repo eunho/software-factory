@@ -334,11 +334,9 @@ impl Cycle {
             fs::write(&file, record.to_string()).unwrap();
         }
         let report = self.tick();
-        assert_eq!(
-            report["taken_back"].as_array().unwrap().len(),
-            1,
-            "{report}"
-        );
+        let ended = [&report["taken_back"], &report["escalated"]];
+        let ended = ended.map(|list| list.as_array().unwrap().len());
+        assert_eq!(ended.iter().sum::<usize>(), 1, "{report}");
         report
     }
 
@@ -2260,6 +2258,80 @@ fn fallback_after_two_failed_starts() {
         events.contains(&format!("on codex (fallback: {why})")),
         "{events}"
     );
+}
+
+/// What the person is asked about the ticket, and by which item. Later ticks
+/// ask nothing else.
+fn asked(cycle: &Cycle) -> String {
+    let item = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    let before = human_items(cycle);
+    for _ in 0..2 {
+        cycle.tick();
+        assert_eq!(cycle.open_item("human@demo")["id"], item["id"]);
+    }
+    assert_eq!(human_items(cycle), before);
+    brief
+}
+
+#[test]
+fn fallback_and_main_both_failing_reach_a_person() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let broken = || {
+        let cycle = Cycle::new("fb-both", json!({"commands": {"test": "true"}}))
+            .with_per_run_seat(seat)
+            .with_fallback(seat, "codex");
+        for program in ["fake-harness", "fake-codex"] {
+            fs::remove_file(cycle.tmux.clone().unwrap().join(program)).unwrap();
+        }
+        to_build(&cycle, "Both broken");
+        let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+        cycle.tick();
+        cycle.skip_backoff(&format!("{id}-r1"));
+        let mut used = vec!["claude-code".to_string()];
+        for attempt in 2..=6 {
+            let record = cycle.fails_to_start(&format!("{id}-r{attempt}"));
+            used.push(record["runtime"].as_str().unwrap().to_string());
+        }
+        let turns = ["claude-code", "claude-code", "codex", "codex"];
+        assert_eq!(used, [&turns[..], &turns[..2]].concat());
+        let brief = asked(&cycle);
+        assert!(
+            brief.contains("failed to start 6 times in a row"),
+            "{brief}"
+        );
+        let tried = "Tried: claude-code: 4 failed starts; codex: 2 failed starts";
+        assert!(brief.contains(tried), "{brief}");
+        assert!(!cycle.run_file(&format!("{id}-r7")).exists());
+    };
+    let dying = || {
+        let cycle = Cycle::new("fb-dying", json!({"commands": {"test": "true"}}))
+            .with_per_run_seat(seat)
+            .with_fallback(seat, "codex");
+        to_build(&cycle, "Both die");
+        let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+        for attempt in 1..=2 {
+            cycle.dies(&format!("{id}-r{attempt}"));
+        }
+        let record = cycle.run_record(&format!("{id}-r3"));
+        assert_eq!(record["runtime"], "claude-code", "{record}");
+        // The third run is the last one, whichever harness it was on.
+        let report = cycle.dies(&format!("{id}-r3"));
+        assert_eq!(report["escalated"].as_array().unwrap().len(), 1, "{report}");
+        cycle.tick();
+        let brief = asked(&cycle);
+        assert!(brief.contains("build reached the attempt cap"), "{brief}");
+        let tried = "Tried: claude-code: 2 taken back; codex: 1 taken back";
+        assert!(brief.contains(tried), "{brief}");
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(broken);
+        scope.spawn(dying);
+    });
 }
 
 #[test]
