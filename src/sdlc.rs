@@ -752,6 +752,18 @@ impl Route {
         }
     }
 
+    /// Where the ticket goes, without the reason: `label` may quote a status,
+    /// and this gets into queue items and events.
+    fn place(&self) -> &str {
+        match &self.kind {
+            RouteKind::Human { .. } => "a person",
+            RouteKind::Waiting { .. } => "waiting",
+            RouteKind::Gate { .. } => "the gate",
+            RouteKind::Done => "done",
+            RouteKind::Triage | RouteKind::Phase { .. } => self.seat_role(),
+        }
+    }
+
     pub fn key(&self) -> String {
         match &self.kind {
             RouteKind::Triage => "triage".to_string(),
@@ -1892,7 +1904,7 @@ fn advance_ticket_locked(
                 &ticket.id,
                 None,
                 None,
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
         }
         RouteKind::Gate { .. } => {
@@ -1904,7 +1916,7 @@ fn advance_ticket_locked(
                 &ticket.id,
                 None,
                 None,
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
             if !withdrawn.is_empty() {
                 ticket.last_route_key = None;
@@ -1943,7 +1955,7 @@ fn advance_ticket_locked(
                     paths,
                     instance,
                     &blocked.id,
-                    Some(&format!("superseded: the route moved to {}", route.label())),
+                    Some(&format!("superseded: the route moved to {}", route.place())),
                     Some("factory"),
                 )?;
             }
@@ -1969,7 +1981,7 @@ fn advance_ticket_locked(
                 } else {
                     (route_changed && !force).then_some(exact.as_str())
                 },
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
         }
         _ => {}

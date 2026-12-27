@@ -6697,3 +6697,140 @@ fn card_says_while_the_lead_is_looking() {
     assert!(cycle.tmux(&["kill-session", "-t", session]));
     assert_eq!(looking(&gone), false);
 }
+
+#[test]
+fn card_text_of_agents_is_on_the_card_alone() {
+    // Lower case: the router compares a status that way.
+    const MARK: &str = "zebrafish";
+    let cycle = Cycle::new("card-leak", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Leak");
+    // The ticket came from an issue, on a stand-in for GitHub.
+    let instance = cycle.home().join("instances/demo");
+    let gh = cycle.root.join("gh");
+    let remote = git(&cycle.repo(), &["remote", "get-url", "origin"]);
+    let answer = json!({"data": {"viewer": {"login": "octo"}, "repository": {
+        "issues": {"totalCount": 0, "nodes": []}, "p0": {"nodes": []}}}});
+    write(&gh, "graph.json", &answer.to_string());
+    write(
+        &gh,
+        "gh",
+        &format!(
+            "#!/bin/sh\ndir='{}'\nprintf '%s ' \"$@\" >> \"$dir/log\"\ncase \"$*\" in\n  *graphql*) cat \"$dir/graph.json\" ;;\n  *per_page*) echo '[]' ;;\n  *) echo '{{\"id\":77}}' ;;\nesac\n",
+            gh.display()
+        ),
+    );
+    write(
+        &gh,
+        "ssh",
+        &format!("#!/bin/sh\nexec git upload-pack '{remote}'\n"),
+    );
+    #[cfg(unix)]
+    for file in ["gh", "ssh"] {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(gh.join(file), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let url = [
+        "config",
+        "remote.origin.url",
+        "git@github.com:octo/site.git",
+    ];
+    git(&cycle.repo(), &url);
+    let on = json!({"on": true, "repository": "octo/site"});
+    write(&instance, "issues.json", &on.to_string());
+    let file = instance.join("tickets/t-1.json");
+    let mut ticket: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    ticket["issue"] = json!({"number": 7, "url": "https://github.com/octo/site/issues/7",
+                             "labelled_at": "2026-01-01T00:00:00Z"});
+    fs::write(&file, ticket.to_string()).unwrap();
+
+    // A step's question, a finding, and the lead's note and advice.
+    cycle.seat_run("delivery-define@demo", |work| {
+        let mut value = asking(&format!("{MARK}?"));
+        value["summary"] = json!(MARK);
+        value["findings"] = json!([{"id": "d1", "severity": "major", "title": MARK, "open": true}]);
+        status(work, value);
+    });
+    let first = asked(&cycle);
+    assert_eq!(first["findings"][0]["title"], MARK);
+    let id = first["id"].as_str().unwrap();
+    cycle.ok(
+        LEAD,
+        &["queue", "leave", id, "--note", MARK, "--recommend", MARK],
+    );
+    assert_eq!(the_card(&cycle)["note"]["text"], MARK);
+    // Then a `next` that cannot be followed, with work queued for the step.
+    cycle.ok(None, &["answer", "T-1", "--question", id, "go on"]);
+    let queued = cycle.open_item("delivery-define@demo");
+    push_status(&cycle, result("define", "pass", MARK));
+    let second = asked(&cycle);
+    assert!(
+        second["finding"].as_str().unwrap().contains(MARK),
+        "{second}"
+    );
+    let withdrawn = cycle.json(None, &["queue", "show", queued["id"].as_str().unwrap()]);
+    assert_eq!(
+        withdrawn["outcome"],
+        "withdrawn: the route moved to a person"
+    );
+
+    // The hub itself, for its log.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let config = json!({"daemon": {"port": port, "poll_seconds": 1}});
+    write(&cycle.home(), "config.json", &config.to_string());
+    let tick = cycle.home().join("state/tick.json");
+    let _ = fs::remove_file(&tick);
+    let log = fs::File::create(cycle.root.join("hub.log")).unwrap();
+    let mut hub = cycle
+        .command(None, &["serve"])
+        .stdout(log.try_clone().unwrap())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while !tick.exists() && started.elapsed() < std::time::Duration::from_secs(60) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = hub.kill();
+    let _ = hub.wait();
+    assert!(tick.exists(), "the hub did not look");
+
+    let mut seen = vec![
+        (
+            "events",
+            fs::read_to_string(cycle.home().join("events.jsonl")).unwrap(),
+        ),
+        (
+            "the hub's log",
+            fs::read_to_string(cycle.root.join("hub.log")).unwrap(),
+        ),
+        ("the last tick", fs::read_to_string(&tick).unwrap()),
+        ("GitHub", fs::read_to_string(gh.join("log")).unwrap()),
+        ("the board", cycle.ok(None, &["api", "/api/board"])),
+        ("/api/queue", cycle.ok(None, &["api", "/api/queue"])),
+        ("/api/work", cycle.ok(None, &["api", "/api/work"])),
+        ("queue list", cycle.ok(None, &["queue", "list"])),
+    ];
+    let items = cycle.json(None, &["queue", "list"]);
+    seen.push(("queue list --json", items.to_string()));
+    for item in items.as_array().unwrap() {
+        let show = ["queue", "show", item["id"].as_str().unwrap()];
+        seen.push(("queue show", cycle.ok(None, &show)));
+        seen.push(("queue show --json", cycle.json(None, &show).to_string()));
+    }
+    assert!(seen[1].1.contains("hub:"), "{}", seen[1].1);
+    assert!(
+        seen[3].1.contains("waiting for a maintainer"),
+        "{}",
+        seen[3].1
+    );
+    let leaks: Vec<&str> = seen
+        .iter()
+        .filter(|(_, text)| text.contains(MARK))
+        .map(|(place, _)| *place)
+        .collect();
+    assert!(leaks.is_empty(), "an agent's text is in {leaks:?}");
+}
