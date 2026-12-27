@@ -1,19 +1,20 @@
 {
   "ticket": "t-17",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: enhancement to unlock the page with a button, show locked cards with disabled controls, and edit the recommended answer",
+  "summary": "Define in progress",
   "artifact": "docs/sdlc/t-17/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0164-r1",
+    "id": "q-0165-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T08:19:03Z",
-    "heartbeat_at": "2026-12-27T08:19:28Z"
+    "started_at": "2026-12-27T08:19:55Z",
+    "heartbeat_at": "2026-12-27T08:19:55Z"
   },
   "findings": [],
   "questions": [],
