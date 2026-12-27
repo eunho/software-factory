@@ -1,24 +1,25 @@
 {
   "ticket": "t-15",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes reviewed. Two minor findings, no majors or blockers.",
-  "artifact": "docs/sdlc/t-15/review.md",
+  "summary": "Preparing pull request",
+  "artifact": "docs/sdlc/t-15/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0152-r1",
+    "id": "q-0154-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-27T04:13:50Z",
-    "heartbeat_at": "2026-12-27T04:20:48Z"
+    "started_at": "2026-12-27T04:21:30Z",
+    "heartbeat_at": "2026-12-27T04:21:30Z"
   },
   "findings": [
     {
