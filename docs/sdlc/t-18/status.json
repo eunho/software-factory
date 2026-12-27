@@ -1,19 +1,20 @@
 {
   "ticket": "t-18",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: enhancement that gives a role a fallback on the other harness",
+  "summary": "Define is running",
   "artifact": "docs/sdlc/t-18/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0167-r1",
+    "id": "q-0168-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T08:25:42Z",
-    "heartbeat_at": "2026-12-27T08:26:13Z"
+    "started_at": "2026-12-27T08:26:47Z",
+    "heartbeat_at": "2026-12-27T08:26:47Z"
   },
   "findings": [],
   "questions": [],
