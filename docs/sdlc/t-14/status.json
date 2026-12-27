@@ -1,23 +1,22 @@
 {
   "ticket": "t-14",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v1 fixed: a question held before triage is set aside",
-  "artifact": "docs/sdlc/t-14/build.md",
+  "summary": "Verification in progress",
+  "artifact": "docs/sdlc/t-14/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0150-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T04:04:45Z",
-    "heartbeat_at": "2026-12-27T04:13:26Z"
+    "id": "q-0153-r1",
+    "agent": "codex",
+    "started_at": "2026-12-27T04:21:05Z",
+    "heartbeat_at": "2026-12-27T04:21:05Z"
   },
   "findings": [
     {
