@@ -23,6 +23,11 @@ The base (`origin/main`, with T-12) was merged first, without conflicts.
   `blocked` status of `build` would, once answered, start build on code from
   before triage that nobody had looked at.
 
+- The plan adds no field to a record. The fix of r1 needed one: a state event
+  in the ticket's history now keeps the number of answers there were when a
+  seat or a person set that state. It is optional, so old records still load.
+- Triage items the router queued now pass admission, as phase items do (r2).
+
 ## Tests
 
 | Criterion | Tests in `tests/cycle.rs` |
@@ -41,6 +46,10 @@ The base (`origin/main`, with T-12) was merged first, without conflicts.
 | S6 | `fresh_result_is_not_a_run_that_only_started` |
 | S7, S9 | existing tests, unchanged |
 | S8 | existing tests; the plain case of `fresh_result_starts_define_once` |
+
+| r1 | `fresh_ask_answered_after_the_ticket_was_made_ready_is_triaged_again` |
+| r2 | `fresh_result_retires_the_triage_item_the_earlier_version_queued` |
+| r3 | `fresh_result_that_only_started_never_starts_define` |
 
 ## Red before green
 
@@ -96,6 +105,15 @@ cargo test --locked --lib --bins --test cli_flow --test machines
 cargo test --locked --doc                                   0 tests, exit=0
 ```
 
+Third run, `factory gate t-14` on `99a36e0`, the last commit that changes code
+or tests (108 cycle tests, 153 others):
+
+```
+gate lint       pass  exit=0 cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+gate test       pass  exit=0 cargo test --locked
+gate: pass
+```
+
 `git diff origin/main -- tests` has no removed line, and the test modules inside
 `src/` are unchanged.
 
@@ -117,6 +135,57 @@ cargo test --locked --doc                                   0 tests, exit=0
     its S1 case and both AC7/AC9 cases. Its log in `evidence/` is still the one
     of the failed verify.
 
+- **r1** (major, `99a36e0`): a reply after the run had completed skipped triage.
+  - Cause: any reply beyond the run's packet counted as one the run had dealt
+    with, and the ticket stayed `ready-for-agent` when the open question was
+    reused.
+  - Fix: a reply settles the question only if it was there when the run made
+    the ticket ready (S4). The ticket is `ready-for-human` while the question
+    is open, and `needs-triage` when a reply sends it back from
+    `ready-for-agent`.
+  - A reply that comes after the run set the state, but before it completed,
+    now goes to triage too: that run did not decide with it.
+- **r2** (major, `99a36e0`): a triage item the earlier version had queued could
+  still start beside define.
+  - Cause: a phase route left all triage work alone, and claims of triage items
+    were not checked against the route.
+  - Fix: a phase route withdraws queued triage items the router created. Such an
+    item cannot be claimed or launched either, also before the first tick, when
+    the route is a phase, a person, or done. A run that already started goes on.
+    Triage still starts when the remote cannot be read. The item intake files
+    for a plain ticket is left alone, as before (S8).
+- **r3** (minor, `99a36e0`): a proposal's triage run that pushed only `running`
+  could lead to define.
+  - Cause: the status was set aside, and the ticket state alone then decided.
+  - Fix: where define would be due, triage is due again and the ticket is
+    `needs-triage`. A person's `ready-for-agent` still leads to define. The new
+    packet lists the replies the unfinished run was given.
+- **v2** (minor) stays open as a known limit, the first one below.
+
+Red first, before the fix, all three new tests failed:
+
+```
+fresh_ask_answered_...: plain: pass -> 'human', push, tick, ready, tick, done, tick, answer
+  left: ["delivery-define@demo"]   right: ["intake-triage@demo"]
+fresh_result_retires_...: pass define: the retry started
+fresh_result_that_only_started_...: ready, push, tick
+  left: ["delivery-define@demo"]   right: ["intake-triage@demo"]
+```
+
+The review's own steps were replayed with the fixture of
+`evidence/router-probe.py`, for r2 with a binary built from `1ddbd95` and then
+the fixed one on the same records:
+
+| Finding | Result |
+| --- | --- |
+| r1, both ticket kinds, `pass` and `blocked` | `triage (answer pending for blocked triage)`, one triage item, claimed |
+| r2, base | `triage (new ticket)`, q-0002 triage |
+| r2, fixed, claim of q-0002 before the first tick | refused |
+| r2, fixed, both ticks | `define (triage pass -> define)`, only q-0003 define, claimed |
+| r3, made ready; after a reply | `triage (triage ended without a result)`, one triage item |
+
+The three cases of `evidence/router-probe.py` pass as well.
+
 ## Known limits
 
 - A person who sends a proposal back in the same second its triage run ended
@@ -128,5 +197,11 @@ cargo test --locked --doc                                   0 tests, exit=0
   not accept that change; it has to come off the branch.
 - A `ready-for-agent` a person set before the triage run started also settles
   that run's ask, as it did before, unless the run sets the state itself.
-- The new tests make the cycle suite slower: 222 s against 133 s without them,
-  measured on the build machine after slice 2.
+- State events the earlier version wrote do not say how many answers there
+  were. A question whose run dealt with a reply just before the update may go
+  to triage once more, if no run started since.
+- A triage retry that had already started at the update, and ends without
+  pushing a status, waits for the watchdog to ask a person, as before (read
+  from the code, not run).
+- The new tests make the cycle suite slower: 216 s against 133 s without them,
+  measured on the build machine.

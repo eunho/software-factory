@@ -17,3 +17,5 @@ date	phase	decision	why	authority
 2026-12-27	verify	Record the same-second S5 timing limit as minor	The operator action must share the triage completion second; a later action queues triage	AGENTS.md; plan known limits; evidence/q-0153-send-back.log
 2026-12-27	review	Return to build for r1 and r2	Both replays admitted a seat contrary to the required route	spec AC3, AC5, AC7 and AC9, review.md
 2026-12-27	review	Record r3 as minor	Reproducing this S6 limit requires completion with a running status	AGENTS.md, review.md
+2026-12-27	build	A reply that arrives after triage set ready-for-agent goes to triage, also while the run is open	S4 speaks of a reply that was there when the run set the state; the run did not decide with a later one	spec S4; review r1
+2026-12-27	build	The history event of a state change keeps the number of answers, an optional field	Times have whole seconds and cannot order a reply and a state change; old records still load (S9)	spec S9
