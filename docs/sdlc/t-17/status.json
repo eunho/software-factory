@@ -1,7 +1,7 @@
 {
   "ticket": "t-17",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
   "summary": "Five prior findings closed. One minor remains open (r5). No majors or blockers.",
   "artifact": "docs/sdlc/t-17/review.md",
@@ -11,14 +11,15 @@
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 2
+    "review": 2,
+    "ship": 1
   },
   "run": {
-    "id": "q-0182-r1",
+    "id": "q-0183-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-27T10:16:57Z",
-    "heartbeat_at": "2026-12-27T10:21:55Z"
+    "started_at": "2026-12-27T10:22:37Z",
+    "heartbeat_at": "2026-12-27T10:22:37Z"
   },
   "findings": [
     {
