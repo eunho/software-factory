@@ -2,3 +2,8 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category bug	Reproduced on the base with a cycle test; the outcome is checkable	factory default
 2026-12-27	triage	Not blocked; build on a base that has T-12	T-12 merged during triage, changes the same rule, and adds a check the fix can share	factory default
 2026-12-27	triage	Include the repeated triage of an approved proposal	Same cause as the reported cases	factory default
+2026-12-27	define	a fresh ask wins over ready-for-agent set by the same run, in either order	The pushed branch is the truth	AGENTS.md, triage brief
+2026-12-27	define	a person's later ready-for-agent still settles an ask	It is the person's decision and works so today	factory default
+2026-12-27	define	the lane check of the whole branch must hold for approved proposals with a fresh result	A trial fix let code from before triage through unseen	docs/DESIGN.md, Triage's lane
+2026-12-27	define	nothing is queued on an ask while its run is open and has set ready-for-agent	The run may still correct it, and an existing test relies on it	T-12 spec AC6
+2026-12-27	define	pass without questions	Every open point is reversible or settled by today's behaviour	factory-decide
