@@ -140,6 +140,7 @@ await check('AC13 without a fallback its model and effort are off', () => ask(`a
 await check('AC13 a saved fallback shows', async () => same(await ask(`row('verify')`), ['Codex', 'gpt-6-astra', 'low', 'Claude Code', 'my-own', 'medium', '1']));
 await check('AC13 the lead gets no fallback', () => ask(`line('lead').querySelectorAll('select, input').length === 3 && !/fallback/i.test(line('lead').innerHTML)`));
 await check('AC13 every cell is under its head', () => ask(`(tops => tops.every(([a, b]) => Math.abs(a - b) < 2))([...main.querySelectorAll('.role:not(.head)')].flatMap(l => [...l.children].slice(0, 9).map((c, n) => [c.getBoundingClientRect().left, main.querySelectorAll('.role.head > *')[n].getBoundingClientRect().left])))`));
+await check('AC13 the whole table fits a window of 1280', () => ask(`(e => e.scrollWidth <= e.clientWidth || [e.scrollWidth, e.clientWidth])(main.querySelector('.roles'))`));
 await shot('settings');
 await check('AC13 a fallback with model and effort is posted', async () => { await pick('build', 'fallback', 'Codex'); await pick('build', 'fallback model', 'gpt-6-mini'); await pick('build', 'fallback effort', 'max'); await redraw(); return same([await ask(`row('build')`), await saved()], [['Claude Code', 'opus', 'high', 'Codex', 'gpt-6-mini', 'max', '3'], {build: {harness: 'claude-code', model: 'opus', effort: 'high', fallback: {harness: 'codex', model: 'gpt-6-mini', effort: 'max'}, capacity: 3}}]); });
 await open(S);

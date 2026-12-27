@@ -16,3 +16,8 @@ date	phase	decision	why	authority
 2026-12-27	plan	Runs from before a ticket was cancelled do not count as the same work	Cancelling ends a run stalled, but its harness did not fail	factory default
 2026-12-27	plan	The same-harness part of only_the_assigned_judge_can_pass_a_ticket is rewritten, keeping its assertion	AC8 now refuses the claim it starts with	spec AC8 and S3
 2026-12-27	plan	Plan passes without questions	The spec is buildable as written	factory-decide
+2026-12-27	build	A run records that its seat had a fallback (fallback_set)	What a person is told must not change with the settings, or they would be asked again	spec AC4 and S1
+2026-12-27	build	Taking the harness lines out of an older startup file is best effort	A missing file must not stop a change of the settings	factory default
+2026-12-27	build	Old second-try values go only when a role without a fallback gets one on the page	Changing a fallback that stands beside them is another change, which keeps them	spec AC15
+2026-12-27	build	An item filed by hand for a judge without a harness holds the ticket too	The router never saw it, and it would fail on every tick	spec AC8
+2026-12-27	build	Runs without a ticket are not added to the agent list	The list shows tickets today; the agent's own page shows the run	factory default

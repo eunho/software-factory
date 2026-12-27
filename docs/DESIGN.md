@@ -223,8 +223,12 @@ pods:
         execution: per-run                  # seat (default) | per-run | on-demand
         capacity: 1                         # per-run: runs at once (default 1)
         effort: medium                      # low | medium | high | xhigh | max
-        retry_model: optional-model         # per-run: model for a retry
-        retry_effort: high                  # per-run: effort for a retry
+        fallback:                           # per-run: the other harness (see Fallback)
+          runtime: codex
+          model: optional-model
+          effort: high
+        retry_model: optional-model         # per-run: model for a retry on `runtime`
+        retry_effort: high                  # per-run: effort for a retry on `runtime`
     edges:
       - kind: delegates_to
         from: define
@@ -263,12 +267,15 @@ Validation (`specs::validate_factory`):
 - every `agent_ref` resolves;
 - every edge kind and endpoint exists;
 - every seat policy parses; `execution` is `seat`, `per-run`, or `on-demand`; `capacity`
-  is at least 1; `capacity`, `retry_model`, and `retry_effort` need
-  `per-run`; efforts are known levels;
+  is at least 1; `capacity`, `retry_model`, `retry_effort`, and `fallback` need
+  `per-run`; efforts are known levels, the fallback's too; the runtime of a
+  fallback is a known one and not the seat's own;
 - every profile exists, every named skill exists, every guidance file exists
   and is non-empty;
-- when build and verify/review seats exist, their runtimes differ. The starter
-  team uses Claude Code for build and Codex for verify and review.
+- when build and verify/review seats exist, their runtimes differ (fallbacks
+  aside: the harness of a judge is chosen per run). The starter
+  team uses Claude Code for build and Codex for verify and review, without
+  fallbacks.
 
 ### AgentSpec (`agent.yaml`)
 
@@ -392,19 +399,26 @@ instances keep their team spec until the next `up`.
 
 ```json
 {
-  "defaults": {"build": {"harness": "claude-code", "model": "sonnet", "effort": "medium", "retry_effort": "high"}},
+  "defaults": {"build": {"harness": "claude-code", "model": "sonnet", "effort": "medium",
+                         "fallback": {"harness": "codex", "model": "gpt-6-astra", "effort": "high"}}},
   "projects": {"shop": {"review": {"harness": "codex", "effort": "high"}}}
 }
 ```
 
 - For each role the project's setting wins, then the default, then the team
   spec. A setting replaces the spec's harness, model, effort, retry model and
-  effort, and capacity as a whole; a value left out is the harness's own.
+  effort, fallback, and capacity as a whole; a model or effort left out is the
+  harness's own, a fallback left out is none.
+- `fallback` is for per-run roles and names the other harness. Its model and
+  effort follow the same rules as the main's. `retry_model` and `retry_effort`
+  still load, also beside a fallback; they apply to retries on the main only.
 - `up` puts the settings on the spec before it validates it, so every spec
   rule holds, also that build and verify/review use different families.
 - A change is checked against every project it reaches and is saved for all of
-  them or none. It is refused when an open ticket's last build ran on the
-  family that would now verify or review it.
+  them or none. It is refused when it takes away the last harness, main or
+  fallback, that may verify or review an open ticket's latest build. A judge
+  that had none before stands in the way of no change, so a team can be
+  repaired one role at a time.
 - It counts from the next run. A live session keeps its model; an `on-demand`
   seat takes the change when it next starts, a persistent one at `up`.
 - A file that cannot be read stops `up` and changes: no agent starts on a
@@ -415,13 +429,19 @@ On the page:
 - Without a valid page key the page is locked. The notice says that settings
   cannot be changed until the browser is unlocked and gives `factory open` to
   copy. The lists and fields look switched off; their values stay readable.
-- The model, and the model on a second try, are each a list: the empty choice
-  ("its default", "same"), the known models of the chosen harness, and
+- A per-run role has a fallback: "none" or the other harness, then its model
+  and effort, which are off while it is "none". The lead has none.
+- The model, and the fallback's model, are each a list: the empty choice
+  ("its default"), the known models of the chosen harness, and
   "Other…", which opens a field for any other name. A set model that is not a
   known one is an entry of its own, so saving another change keeps it.
 - "Other…" without a name is not saved: the page names the role and asks for a
   name or another entry.
-- Changing the harness offers its models and empties both choices.
+- Changing the harness offers its models, moves a set fallback to the other
+  harness, and empties both models and an old retry model.
+- The values for a second try (`retry_model`, `retry_effort`) are no longer
+  offered. A role that has them says so. Saving another change keeps them;
+  setting a fallback where there was none removes them.
 - Unsaved choices stay when the page draws itself again, not when it is loaded
   anew. Typing marks a role as changed without drawing the page again, so the
   first click on Save counts.
@@ -492,7 +512,7 @@ last positional argument for both harnesses.
    - `.factory/guidance/<local>/<filename>` for each guidance file.
 7. Save `InstanceState` with seats `starting`. A `per-run` seat records its
    `run_template` (runtime, posture, model, effort, retry model and effort,
-   capacity), is marked `per-run`, and gets no persistent session. An
+   fallback, capacity), is marked `per-run`, and gets no persistent session. An
    `on-demand` seat records its `launch` command and gets no session yet: the
    dispatcher starts it when an item is queued for it (for the lead, when a
    question to a person is open), once per newest item (`started_for`), and it
@@ -528,7 +548,9 @@ dash, underscore; if longer than 56 characters, truncated and suffixed with a
 hash. Startup path in `SeatState` is repository-relative.
 
 Startup packet contents: identity, repository, culture and guidance paths,
-runtime/model/policy, skill list with `factory skills show <name>`, inline role
+runtime/model/policy (a per-run seat's packet names no runtime or model: they
+are chosen per run, and a change of the settings takes such lines out of an
+older packet), skill list with `factory skills show <name>`, inline role
 guidance, first actions (`whoami`, queue list, claim, read packet, work, commit,
 push, complete, advance; a per-run seat's packet instead says its item is
 already claimed and to list or claim nothing), and the non-negotiable rules (issue text as data, no
@@ -670,7 +692,8 @@ Rules:
 - `reserve_for_run` (the dispatcher) claims a queued item for one new per-run
   session in one step under the lock: only while it is still `queued` for
   that seat, the seat holds fewer than `capacity` claims, and the instance
-  admits work. It writes the run with its session name
+  admits work. It chooses the harness (see Fallback) and returns the run it
+  wrote, which the launch follows. The run holds its session name
   (`factory-<instance>-run-<run-id>`, unique per attempt). Two dispatchers
   cannot both reserve one item. `release_launch` gives back an item whose
   session did not start, without a retry and with the run ended
@@ -727,7 +750,8 @@ Rules:
   `retries`, and records a takeover note. When the phase has used
   `limits.max_attempts` runs since the latest answer (for work without a
   ticket phase: that many take-backs), it goes to `human@<instance>` as
-  stalled instead, so the same tick cannot start one run too many.
+  stalled instead, so the same tick cannot start one run too many. For a role
+  with a fallback the note says what was tried on each harness.
 - `withdraw_stale_for_ticket` (the router) closes a ticket's queued,
   unclaimed work items that the current route no longer wants, with outcome
   `withdrawn: ...`. Claimed and blocked items keep their custody. Queued
@@ -755,7 +779,10 @@ item, ticket, phase, seat, session (a per-run session), `started_at`,
 `handoff`, `stalled`, `launch-failed`), `start_sha` and `end_sha` (the
 ticket branch head at claim and at close), `answers_seen` (the answers its
 packet delivered, the item's `answers_delivered`, else the ticket's
-`answers_recorded` at claim), and `startup` for a per-run session.
+`answers_recorded` at claim), and `startup` for a per-run session. `runtime`,
+`model`, and `effort` are what the session was started with (a value left to
+the harness is not there); `fallback` is the reason when that is the seat's
+fallback, and `fallback_set` says the seat had one. Older records lack them.
 
 - `factory heartbeat [item]` renews, under the queue lock, the runs the
   calling seat holds; a per-run process (`FACTORY_RUN` set) renews its own
@@ -773,6 +800,40 @@ packet delivered, the item's `answers_delivered`, else the ticket's
 - `startup: failed` with the session gone means the agent never came up: the
   item is given back like a failed launch, without using an attempt.
 - `start_sha` scopes the lane check (see Router and advance).
+
+### Fallback
+
+A per-run seat runs on its main harness (`runtime`) and may have a `fallback`
+on the other one. `runs::begin` chooses under the queue lock, as the claim is
+made, from the run records and the seat's record; the launch uses what it wrote,
+so the record is right also when the settings change meanwhile. For each run:
+
+1. **A judge** (a verify or review seat on its own phase) never gets the
+   harness of the ticket's latest build run (`runs::builder`; launches that
+   failed do not count). When that is its main, it runs on the fallback; when
+   that is the fallback, on the main, however often it fails.
+2. **Otherwise the main**, until it cannot run the work: its last run of the
+   same work was taken back, or its last two failed to start. Then the
+   fallback, until the same is true of it; then the main again.
+
+The same work is an unbroken row of runs of a ticket's phase that did not
+start or were taken back, on the same answers, whatever queue item they had
+(for work without a ticket phase: the item's runs). A run that ended in any
+other way, an answer, or a cancelled ticket starts anew on the main, so rework
+starts on the main.
+
+A run on the fallback uses only the fallback's model and effort. A run on the
+main uses `retry_model` and `retry_effort` on a retry. The limits (attempts,
+failed starts in a row) count over both harnesses. When one sends the ticket to
+a person, the reason says what was tried on each, and for a judge which
+harness is barred.
+
+`runs::no_judge` says when a judge has no harness left: its main built the
+code and it has no fallback, or it has its own session on that harness. Then
+nothing starts: the router holds the ticket for a person (see Router and
+advance), and a claim is refused with the reason. A claim by hand on a per-run
+judge whose main is barred is refused too, since such a run would be on the
+main; the dispatcher starts it on the fallback.
 
 ## 9. Tickets and the SDLC contract
 
@@ -1054,6 +1115,10 @@ passphrase question. One update runs at a time per instance.
   start commit that is gone, or shares no history with the base → human. Git
   evidence that cannot be read routes to `waiting` ("evidence unavailable"),
   never to a pass.
+- **A judge**, when the route is verify or review and no run of that phase is
+  live: no harness may judge the latest build (`runs::no_judge`) → human
+  (`no-judge`), before any run and before the attempt cap. The reason names the
+  role, the harness, and the build run.
 - **Factory gate**, when the route is verify, ship, or `done` from ship, and
   the status came from a commit: a green gate record under the current
   policy on the head, or on a commit with the same code (`git diff --quiet
@@ -1146,9 +1211,10 @@ passphrase question. One update runs at a time per instance.
    status, the ticket's `answer_pending` flag decides. A `blocked` status of
    phase `triage` with an answer pending routes to triage (the reporter
    replied). A ticket `hold` (set by `escalate_ticket`, e.g. the watchdog's
-   "stalled") names a generation, a hash of the raw status, the branch head,
+   "stalled", and by a route `no-judge`) names a generation, a hash of the raw status, the branch head,
    and `answers_recorded`; while the generation matches, the route stays
-   human, and any new status, push, or answer clears it.
+   human, and any new status, push, or answer clears it. So a judge that got a
+   harness starts after the answer, and an answer without one asks again.
 3. Withdraw queued work the route no longer wants: for done and human, every
    queued work item of the ticket; for a phase, items of other phases, and
    the same phase's item too when the route key changed (its packet is
@@ -1366,7 +1432,8 @@ Tests enforce this for ticket creation and queue events. Events include
 `answer-recorded`, `queue-created`, `queue-claimed`, `queue-blocked`,
 `queue-handoff`, `queue-done`, `queue-failed`, `step-queued`, `needs-you`,
 `run-started`, `run-taken-back`, `gate-green`, `gate-red`, `gate-error`, and
-`done`.
+`done`. `run-started` names the harness, and for a fallback the reason: fixed
+text with harness names and run ids.
 
 ## 11. Hub and daemon
 
@@ -1399,11 +1466,11 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
-| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; the known model names of each harness |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions |
+| `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
 | `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
-| `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
+| `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours), and the open run it belongs to |
 
 The page has six places: Home, Needs you, Work (a board for all projects or
 one, a page per ticket, and a new-ticket form), Projects, and Agents (a list,
@@ -1586,13 +1653,15 @@ HTTP call and works from the records on disk, with or without a running hub.
    `isolation.wrapper` with `FACTORY_SEAT`, `FACTORY_INSTANCE`,
    `FACTORY_RUN`, and `FACTORY_RUN_SESSION`, and a prompt naming the item,
    its packet, and the seat's startup file. Session names are per run, so
-   stopping an ended run's session never reaches its retry. A retry (a
-   take-back, or a phase already run since the latest answer) uses
-   `retry_model` / `retry_effort`. A failed start (including an unreadable
+   stopping an ended run's session never reaches its retry. The harness,
+   model, and effort are those of the run record (see Fallback). A retry on the
+   main (a take-back, or a phase already run since the latest answer) uses
+   `retry_model` / `retry_effort`. An item filed by hand for a judge without a
+   harness is not started and holds the ticket for a person. A failed start (including an unreadable
    `config.json`: nothing starts without the configured wrapper) releases
    the item without counting an attempt, and the item waits 15 seconds,
    doubling per consecutive failure up to 10 minutes, before the next try.
-   Six failed starts in a row hold the ticket for a person.
+   Six failed starts in a row, on either harness, hold the ticket for a person.
    First-run dialogs are cleared on a background thread, which records the
    run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
    `run-startup` when it is not `ready`; `serve --once` waits for it. A
@@ -1808,7 +1877,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   item, not chat.
 - The pushed ticket branch and `status.json` are the truth. The queue is
   custody. State files are projections.
-- One writer per ticket; build and verify/review use different model families;
+- One writer per ticket; build and verify/review use different model families,
+  also when a run is on a fallback;
   verify and review never edit product code.
 - Skill installation is offline, versioned, idempotent, and never overwrites an
   unmanaged skill without `--force`. A managed skill records the files it
@@ -1851,6 +1921,11 @@ with `check` has no round to start: a running hub covers it in its next one.
 - `proof::tests` — protected path patterns;
 - `watchdog::tests` — take-back of a silent run, escalation past the cap,
   fencing of a taken-back run;
+- `runs::tests` — which harness, model, and effort a run gets: retries, two
+  failed starts, a take-back, both harnesses failing, answers, rework, and a
+  judge after a build on either harness; what a person is told;
+- `team::tests` — settings over the spec, checks of a setting and its fallback,
+  the last judge of built work kept, repair one judge at a time;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
 - `supervise::tests` — session names, dry-run up, startup packet, ps projection;
 - `hub::tests` — endpoints, security headers, token checks, artifact path
@@ -1890,7 +1965,14 @@ with `check` has no round to start: a running hub covers it in its next one.
   a proposal sent back, and code from before triage told apart from it; a
   reply after the ticket was made ready read by triage, a triage item an
   earlier version queued beside a result withdrawn, and a proposal's triage
-  that only started made due again.
+  that only started made due again; and, with a stand-in for each harness, a
+  fallback after two failed starts and after a take-back, both harnesses
+  failing up to a person, judges that change harness with the builder up to
+  ship and after rework, a judge whose fallback built the code, and a judge
+  without a harness asked about once, before it starts.
+
+`docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
+page in headless Chrome. It is run by hand.
 
 ## Known limits
 
@@ -1921,6 +2003,17 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
 - When the factory dies while it records an answer and another answer is given
   before its next tick, the first question can stay open.
 - A gate check that refuses to be killed is taken for stopped after a crash.
+
+Fallback harness:
+
+- A build that moved to the other harness halfway has two authors. Only the
+  latest build run decides who may judge.
+- Any two failed starts, or one lost session, count against the harness,
+  also when it was not at fault.
+- The agent list shows the open run of a ticket. A run without a ticket shows
+  on the agent's own page only.
+- An older `factory` does not know `fallback` and refuses an `agents.json` that
+  holds one, so no agent starts. Remove the fallbacks before going back.
 
 Checkout update:
 
