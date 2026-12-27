@@ -3,7 +3,12 @@
 
 #[path = "support/clean_env.rs"]
 mod clean_env;
+#[cfg(unix)]
+#[path = "support/free_port.rs"]
+mod free_port;
 
+#[cfg(unix)]
+use free_port::free_port;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -592,11 +597,6 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
         assert!(started.elapsed().as_secs() < 60, "timed out: {what}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-}
-
-/// An address of `ip` that nothing listens at.
-fn free_port(ip: std::net::IpAddr) -> std::io::Result<std::net::SocketAddr> {
-    std::net::TcpListener::bind((ip, 0))?.local_addr()
 }
 
 #[cfg(unix)]
