@@ -1,0 +1,48 @@
+{
+  "ticket": "t-15",
+  "phase": "ship",
+  "status": "running",
+  "next": "human",
+  "summary": "Operator approved PR 20 for merge",
+  "artifact": "docs/sdlc/t-15/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0162-r1",
+    "agent": "codex",
+    "started_at": "2026-12-27T08:11:42Z",
+    "heartbeat_at": "2026-12-27T08:11:42Z"
+  },
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "Two retry choices can both read “same”",
+      "evidence": "src/web/app.js:478-486,498 and docs/sdlc/t-15/review.md (r1)",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "A narrow table scrolls away from the focused retry field",
+      "evidence": "src/web/app.js:549-560, src/web/app.css:131 and docs/sdlc/t-15/review.md (r2)",
+      "open": true
+    }
+  ],
+  "questions": [
+    {
+      "id": "ship-merge",
+      "question": "Will you approve and merge https://github.com/eunho/software-factory/pull/20?",
+      "recommendation": "Review the PR, refresh ship clearance for the pushed head, and merge the cleared commit.",
+      "why_human": "The base configuration sets gates.merge to human."
+    }
+  ],
+  "answers_consumed": 1
+}

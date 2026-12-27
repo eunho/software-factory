@@ -119,7 +119,7 @@ function button(words, place, run, tone, ask) {
 }
 const drawn = new Set();
 const actions = (place, ...kids) => drawn.add(place) && h('div.actions', null, kids, busy.has(place) && h('span.dim', null, 'Working…'), notes.has(place) && h('span.' + notes.get(place)[1], {role: 'status'}, notes.get(place)[0]));
-const unlock = () => locked_ ? h('div.card', null, h('p', null, 'The buttons are locked in this browser. To unlock them, run this in a terminal:'), command('factory open')) : null;
+const unlock = () => locked_ ? h('div.card', null, h('p', null, 'This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:'), command('factory open')) : null;
 
 function command(text) {
   const button = h('button', {type: 'button', onclick: async () => {
@@ -461,25 +461,55 @@ const PAGES = {
     // For every project, a role without a setting is up to each team.
     const shown = mine.roles.map(r => project ? r : {...r, setting: s.defaults[r.role] || r.setting, from: s.defaults[r.role] ? 'default' : typed.has(scope + r.role + '-harness') ? 'new' : 'team'});
     const now = (r, f) => { const kept = typed.get(scope + r.role + '-' + f); return String(kept != null ? kept : r.setting[f] || (f === 'capacity' ? 1 : '')).trim(); };
-    const changed = shown.filter(r => r.from === 'new' || FIELDS.some(f => now(r, f) !== String(r.setting[f] || (f === 'capacity' ? 1 : ''))));
+    // "Other…" is a mark beside the model, which stays the name to save: empty until one is written.
+    const MODELS = {model: 'model', retry_model: 'model on a second try'}, OTHER = '-other';
+    const other = (r, f) => typed.has(scope + r.role + '-' + f + OTHER);
+    const differs = r => r.from === 'new' || Object.keys(MODELS).some(f => other(r, f)) || FIELDS.some(f => now(r, f) !== String(r.setting[f] || (f === 'capacity' ? 1 : '')));
+    const changed = () => shown.filter(differs), saveWords = () => changed().length ? 'Save ' + many(changed().length, 'change') : 'Save';
+    // Typing marks the page in place: drawing it again would replace Save under the pointer, and the click would be lost.
+    const lines = new Map(), mark = () => { for (const [r, line] of lines) line.classList.toggle('changed', differs(r)); if (saving) saving.textContent = saveWords(); };
     const entry = r => ({harness: now(r, 'harness'), model: now(r, 'model') || null, effort: now(r, 'effort') || null, ...(r.per_run ? {retry_model: now(r, 'retry_model') || null, retry_effort: now(r, 'retry_effort') || null, capacity: Number(now(r, 'capacity')) || 1} : {})});
     const save = (roles, prefix) => async () => { const got = await post('agents', {project: project || null, roles}); forget(prefix); return got.waiting.length ? 'Saved. ' + 'It counts when ' + got.waiting.map(seatName).join(', ') + ' next ' + (got.waiting.length > 1 ? 'start.' : 'starts.') : 'Saved. It counts from the next run.'; };
-    const put = (r, f, words, tag, props, ...kids) => { const name = scope + r.role + '-' + f; const el = field(tag, name, {'aria-label': r.role + ' ' + words, value: r.setting[f] || (f === 'capacity' ? 1 : ''), disabled: locked_, ...props}, ...kids); el.addEventListener('change', () => { if (f === 'harness') for (const m of ['model', 'retry_model']) typed.set(scope + r.role + '-' + m, ''); render(); }); return el; };
+    const put = (r, f, words, tag, props, ...kids) => { const name = scope + r.role + '-' + f; const el = field(tag, name, {'aria-label': r.role + ' ' + words, value: r.setting[f] || (f === 'capacity' ? 1 : ''), disabled: locked_, ...props}, ...kids); if (tag === 'select') el.addEventListener('change', () => { if (f === 'harness') for (const m of Object.keys(MODELS)) { typed.set(scope + r.role + '-' + m, ''); typed.delete(scope + r.role + '-' + m + OTHER); } render(); }); else el.addEventListener('input', mark); return el; };
+    // The harness's known models, a set or chosen one that is not among them, and "Other…" with a field for the name.
+    const models = (r, f, first) => {
+      const name = scope + r.role + '-' + f, label = r.role + ' ' + MODELS[f], open = other(r, f), harness = now(r, 'harness');
+      const chosen = open ? '' : now(r, f), set = harness === r.setting.harness && r.setting[f] || '';
+      const names = [...new Set(['', ...(s.models[harness] || []), set, chosen])];
+      // Entries are told apart by their place: a model may be called anything.
+      const list = field('select', name, {'aria-label': label, disabled: locked_, oninput: null, onchange: () => {
+        const at = list.selectedIndex;
+        typed.set(name, names[at] || '');
+        if (at === names.length) typed.set(name + OTHER, 'yes'); else typed.delete(name + OTHER);
+        render();
+      }}, names.map(n => h('option', {value: n}, n || first)), h('option', null, 'Other…'));
+      list.selectedIndex = open ? names.length : names.indexOf(chosen);
+      if (!open) return h('div', null, list);
+      const input = field('input', name, {id: 'f-' + name + OTHER, 'aria-label': label + ', name', placeholder: 'model name', disabled: locked_, autocomplete: 'off', spellcheck: 'false'});
+      input.addEventListener('input', mark);
+      return h('div', null, list, input);
+    };
     const efforts = first => [h('option', {value: ''}, first), s.efforts.map(e => h('option', {value: e}, e))];
     const rows = shown.map(r => {
-      const list = 'models-' + (now(r, 'harness') || 'claude-code');
       if (r.from === 'team' && !project) return h('div.role', null, h('div', {title: r.about}, h('b', null, r.role)), h('p.dim.span', null, 'Each project\'s team decides.'), h('div', null, !locked_ && h('button.act', {type: 'button', onclick: () => { for (const f of FIELDS) typed.set(scope + r.role + '-' + f, String(r.setting[f] || (f === 'capacity' ? 1 : ''))); render(); }}, 'Set')));
-      return h('div.role' + (changed.includes(r) ? '.changed' : ''), null, h('div', {title: r.about}, h('b', null, r.role), h('small', null, {project: 'set here', default: project ? 'as every project' : 'set here', team: 'from the team', new: 'not saved'}[r.from])),
+      const line = h('div.role' + (differs(r) ? '.changed' : ''), null, h('div', {title: r.about}, h('b', null, r.role), h('small', null, {project: 'set here', default: project ? 'as every project' : 'set here', team: 'from the team', new: 'not saved'}[r.from])),
         put(r, 'harness', 'harness', 'select', {}, h('option', {value: 'claude-code'}, 'Claude Code'), h('option', {value: 'codex'}, 'Codex')),
-        put(r, 'model', 'model', 'input', {list, placeholder: 'its default', autocomplete: 'off', spellcheck: 'false'}), put(r, 'effort', 'effort', 'select', {}, efforts('its default')),
-        r.per_run ? [put(r, 'retry_model', 'model on a second try', 'input', {list, placeholder: 'same', autocomplete: 'off', spellcheck: 'false'}), put(r, 'retry_effort', 'effort on a second try', 'select', {}, efforts('same')), put(r, 'capacity', 'at once', 'input', {type: 'number', min: 1, max: s.max_at_once})] : [h('i'), h('i'), h('i')],
+        models(r, 'model', 'its default'), put(r, 'effort', 'effort', 'select', {}, efforts('its default')),
+        r.per_run ? [models(r, 'retry_model', 'same'), put(r, 'retry_effort', 'effort on a second try', 'select', {}, efforts('same')), put(r, 'capacity', 'at once', 'input', {type: 'number', min: 1, max: s.max_at_once})] : [h('i'), h('i'), h('i')],
         h('div', null, !locked_ && (r.from === (project ? 'project' : 'default') ? button('Reset', 'team', save({[r.role]: null}, scope + r.role + '-')) : r.from === 'new' ? h('button.act', {type: 'button', onclick: () => { forget(scope + r.role + '-'); render(); }}, 'Leave out') : null)));
+      lines.set(r, line);
+      return line;
     });
+    // What changed is worked out at the click: typing does not draw the page again.
+    const saving = locked_ ? null : button(saveWords(), 'team', () => { const roles = changed(); if (!roles.length) throw new Error('Nothing changed.');
+      const unnamed = roles.flatMap(r => Object.keys(MODELS).filter(f => other(r, f) && !now(r, f)).map(f => r.role + ' ' + MODELS[f]));
+      if (unnamed.length) throw new Error(unnamed.join(' and ') + ': write a name or choose another entry.');
+      return save(Object.fromEntries(roles.map(r => [r.role, entry(r)])), scope)(); }, 'main');
     return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › Settings'), heading(project ? 'Agent settings for ' + project : 'Agent settings for every project', project ? 'What is set here counts for ' + project + ' only. The rest follows the settings for every project, then the team ' + mine.team + '.' : 'A project can still set its own.'),
-      unlock(), Object.entries(s.models).map(([k, names]) => h('datalist', {id: 'models-' + k}, names.map(n => h('option', {value: n})))),
+      unlock(),
       h('div.card.roles', null, h('div.role.head', null, ['Role', 'Harness', 'Model', 'Effort', 'Second try: model', 'Second try: effort', 'At once', ''].map(w => h('span', null, w))), rows),
       h('p.sub.rule', null, 'The agents that verify and review must use a different harness from the one that builds.'),
-      locked_ ? null : actions('team', button(changed.length ? 'Save ' + many(changed.length, 'change') : 'Save', 'team', () => { if (!changed.length) throw new Error('Nothing changed.'); return save(Object.fromEntries(changed.map(r => [r.role, entry(r)])), scope)(); }, 'main'))];
+      saving && actions('team', saving)];
   },
   agent([, instance, address]) {
     const s = seats().find(seat => seat.instance === instance && seat.address === address);
@@ -572,9 +602,10 @@ async function refresh() {
     if (mine !== turn) return;
     extra = got;
     // Drawn again only for news, or once a minute for the times: a selection
-    // or a scroll is not lost to an identical page.
+    // or a scroll is not lost to an identical page. Not while a button is held
+    // down: the click would be lost with the button.
     const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000)]);
-    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !(reading() && location.hash === shown)) { seen = news; render(); }
+    if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
     failing = false;
   } catch (error) {
     if (mine !== turn) return;

@@ -410,6 +410,22 @@ instances keep their team spec until the next `up`.
 - A file that cannot be read stops `up` and changes: no agent starts on a
   model nobody chose.
 
+On the page:
+
+- Without a valid page key the page is locked. The notice says that settings
+  cannot be changed until the browser is unlocked and gives `factory open` to
+  copy. The lists and fields look switched off; their values stay readable.
+- The model, and the model on a second try, are each a list: the empty choice
+  ("its default", "same"), the known models of the chosen harness, and
+  "Other…", which opens a field for any other name. A set model that is not a
+  known one is an entry of its own, so saving another change keeps it.
+- "Other…" without a name is not saved: the page names the role and asks for a
+  name or another entry.
+- Changing the harness offers its models and empties both choices.
+- Unsaved choices stay when the page draws itself again, not when it is loaded
+  anew. Typing marks a role as changed without drawing the page again, so the
+  first click on Save counts.
+
 ## 7. Seats, startup, and launch
 
 ### YOLO posture
@@ -1384,7 +1400,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
-| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; model names to suggest |
+| `/api/agents` | each project's roles with harness, model, effort, and where each comes from; the known model names of each harness |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
 | `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
