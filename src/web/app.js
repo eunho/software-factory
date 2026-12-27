@@ -119,7 +119,7 @@ function button(words, place, run, tone, ask) {
 }
 const drawn = new Set();
 const actions = (place, ...kids) => drawn.add(place) && h('div.actions', null, kids, busy.has(place) && h('span.dim', null, 'Working…'), notes.has(place) && h('span.' + notes.get(place)[1], {role: 'status'}, notes.get(place)[0]));
-const unlock = () => locked_ ? h('div.card', null, h('p', null, 'The buttons are locked in this browser. To unlock them, run this in a terminal:'), command('factory open')) : null;
+const unlock = () => locked_ ? h('div.card', null, h('p', null, 'This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:'), command('factory open')) : null;
 
 function command(text) {
   const button = h('button', {type: 'button', onclick: async () => {
