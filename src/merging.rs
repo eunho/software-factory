@@ -8,7 +8,7 @@ use crate::proof::{self, Clearance, Facts, Landing};
 use crate::state::{self, emit_event, FactoryPaths, InstanceState, NewEvent};
 use crate::tickets::Ticket;
 use crate::util::{now_iso, read_json, write_json, FileLock};
-use crate::{branch, gate, queue, sdlc, supervise, tickets, update};
+use crate::{branch, checkfiles, gate, queue, sdlc, supervise, tickets, update};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -139,12 +139,21 @@ pub fn view(paths: &FactoryPaths, state: &InstanceState) -> Value {
     let base = sdlc::known_base(repo);
     let now = in_effect(paths, &state.name, repo, base.as_deref().unwrap_or("main"));
     let chosen = choice(paths, &state.name).ok().flatten();
+    // Programs of the checks that make every merge ask.
+    let unknown = base
+        .as_deref()
+        .and_then(|base| Some((branch::base_head(repo, base)?, base)))
+        .and_then(|(head, base)| {
+            let (policy, _) = gate::policy_at_base(repo, base).ok()??;
+            Some(checkfiles::of(repo, &head, &policy).ok()?.unknown)
+        });
     json!({
         "choice": chosen.map(|choice| choice.to),
         "now": now.merge,
         "by": now.by,
         "at": now.at,
         "why": now.why,
+        "unknown": unknown.unwrap_or_default(),
     })
 }
 
@@ -276,6 +285,7 @@ pub enum Kind {
     NoRisk,
     ProtectedPath,
     PolicyFile,
+    CheckFile,
     Tries,
     CannotTell,
 }
@@ -288,6 +298,7 @@ impl Kind {
             Kind::NoRisk => "no usable risk recorded",
             Kind::ProtectedPath => "a protected path",
             Kind::PolicyFile => "the policy file",
+            Kind::CheckFile => "what the checks run",
             Kind::Tries => "tries used up",
             Kind::CannotTell => "something that cannot be told",
         }
@@ -410,6 +421,20 @@ fn cases(facts: &Facts<'_>, now: &InEffect, commit: &str) -> Vec<Case> {
             }
             if changed.iter().any(|path| path == sdlc::CONFIG_RELATIVE) {
                 add(Kind::PolicyFile, vec![sdlc::CONFIG_RELATIVE.to_string()]);
+            }
+            let checks = proof::facts_base(facts)
+                .and_then(|base| checkfiles::of(facts.repo, &base, facts.config));
+            match checks {
+                Ok(checks) => {
+                    let touched = checks.among(&changed);
+                    if !touched.is_empty() {
+                        add(Kind::CheckFile, touched);
+                    }
+                    unknown.extend(checks.unknown.iter().map(|program| {
+                        format!("what `{program}` in the checks reads is not known")
+                    }));
+                }
+                Err(why) => unknown.push(why),
             }
         }
         Err(why) => unknown.push(why),
@@ -881,8 +906,7 @@ mod tests {
         }
 
         fn risk(&self, phase: &str, value: Value) {
-            let mut config = ProjectConfig::default();
-            config.base_branch = "main".to_string();
+            let config = ProjectConfig::default();
             let status = serde_json::from_value(json!({"phase": phase, "risk": value})).unwrap();
             let facts = Facts {
                 paths: &self.paths,
@@ -1059,6 +1083,43 @@ mod tests {
         desk.commit("other");
         git(&desk.repo, &["checkout", "--quiet", "t-1"]);
         desk.none();
+    }
+
+    #[test]
+    fn merging_asks_when_a_change_could_loosen_the_checks() {
+        let mut scripted = policy();
+        scripted["commands"] = json!({"test": "sh check.sh"});
+        let desk = Desk::new("check-file", scripted);
+        git(&desk.repo, &["checkout", "--quiet", "main"]);
+        desk.write("check.sh", "sh ci/tests.sh\n");
+        desk.write("ci/tests.sh", "true\n");
+        desk.commit("checks");
+        git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
+        desk.risk("define", json!("low"));
+        desk.write("tests/new.rs", "a test\n");
+        desk.commit("change");
+        desk.none();
+        // A branch cannot shorten the list that judges it.
+        desk.write("check.sh", "true\n");
+        desk.write("ci/tests.sh", "");
+        desk.commit("loosen");
+        assert_eq!(desk.only(Kind::CheckFile), ["check.sh", "ci/tests.sh"]);
+
+        let desk = ordinary("cargo-file", policy());
+        desk.write("web/clippy.toml", "");
+        desk.commit("lint");
+        assert_eq!(desk.only(Kind::CheckFile), ["web/clippy.toml"]);
+
+        let mut odd = policy();
+        odd["commands"] = json!({"test": "bazel test"});
+        let desk = Desk::new("odd", odd.clone());
+        desk.risk("define", json!("low"));
+        assert!(desk.only(Kind::CannotTell)[0].contains("bazel"));
+        odd["check_files"] = json!(["*.bazel"]);
+        let desk = ordinary("listed", odd);
+        desk.write("src/BUILD.bazel", "");
+        desk.commit("build");
+        assert_eq!(desk.only(Kind::CheckFile), ["src/BUILD.bazel"]);
     }
 
     #[test]

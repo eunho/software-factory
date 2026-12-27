@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod agent;
 pub mod branch;
+pub mod checkfiles;
 pub mod checkout;
 pub mod checks;
 #[cfg(test)]
