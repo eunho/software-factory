@@ -81,6 +81,11 @@ impl FactoryPaths {
         self.state_dir().join("hub.pid")
     }
 
+    /// Where each hub says at which address it listens.
+    pub fn hub_records_dir(&self) -> PathBuf {
+        self.state_dir().join("hubs")
+    }
+
     pub fn daemon_log_file(&self) -> PathBuf {
         self.logs_dir().join("hub.log")
     }

@@ -505,6 +505,14 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
     print_answer(&hub::respond("GET", target, None, &context))
 }
 
+fn print_unknown_address(status: &service::DaemonStatus) {
+    if status.running && status.address.is_none() {
+        println!(
+            "note: the hub does not say where it listens; this address comes from the settings"
+        );
+    }
+}
+
 /// `POST /api/do/<action>` for the person at the keyboard: no page key, and
 /// the same size limit, checks, and refusals.
 fn api_do(paths: &FactoryPaths, action: &str, run: Option<&str>) -> Result<i32> {
@@ -1181,6 +1189,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                             .map(|pid| pid.to_string())
                             .unwrap_or_else(|| "?".to_string())
                     );
+                    print_unknown_address(&status);
                     println!("log: {}", status.log);
                 }
                 Ok(0)
@@ -1206,6 +1215,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                         println!("pid: {pid}");
                     }
                     println!("url: {}", status.url);
+                    print_unknown_address(&status);
                     println!("reachable: {}", if status.reachable { "yes" } else { "no" });
                     println!("log: {}", status.log);
                 }

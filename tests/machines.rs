@@ -400,10 +400,71 @@ fn write_program(path: &std::path::Path, body: &str) {
     }
 }
 
-/// A served hub. `ssh` answers by the files in the sandbox, and `SHELL` stands
-/// in for this computer's login shell, so no tool of the host is run. What
-/// opens a browser is a stand-in too, so no test opens a window. What the hub
-/// says is in `log`.
+#[cfg(unix)]
+impl Sandbox {
+    /// What a hub here runs in place of the tools of the host. `ssh` answers
+    /// by the files in the sandbox, `SHELL` stands in for this computer's login
+    /// shell, and what opens a browser opens no window.
+    fn stand_ins(&self) {
+        write_program(
+            &self.root.join("shell"),
+            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
+             printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end\n",
+        );
+        write_program(
+            &self.root.join("ssh"),
+            &format!(
+                r#"#!/bin/sh
+root='{}'
+echo "$*" >>"$root/calls"
+case " $* " in *" -O exit "*|*" -G "*) exit 0 ;; esac
+for word; do destination=$last; last=$word; done
+cat >/dev/null
+[ -f "$root/down-$destination" ] && {{ echo 'ssh: connect: refused' >&2; exit 255; }}
+if [ -f "$root/hold-$destination" ]; then
+  i=0
+  while [ ! -f "$root/release" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done
+fi
+printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
+"#,
+                self.root.display()
+            ),
+        );
+        let bin = self.root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for opener in ["open", "xdg-open"] {
+            let opened = self.root.join("opened");
+            let body = format!(
+                "#!/bin/sh\necho \"$@\" >>'{}'\ncat \"$1\"\ncat \"$1\" >&2\n",
+                opened.display()
+            );
+            write_program(&bin.join(opener), &body);
+        }
+    }
+
+    /// Settings of the hub, besides a quick dispatcher.
+    fn configure(&self, daemon: Value) {
+        let mut config = json!({"daemon": {"poll_seconds": 1}});
+        for (name, value) in daemon.as_object().unwrap() {
+            config["daemon"][name] = value.clone();
+        }
+        fs::create_dir_all(self.home()).unwrap();
+        fs::write(self.home().join("config.json"), config.to_string()).unwrap();
+    }
+
+    /// A command that is a hub or starts one, with the stand-ins.
+    fn hub_command(&self, args: &[&str]) -> Command {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::iter::once(self.root.join("bin")).chain(std::env::split_paths(&path));
+        let mut command = self.command(args);
+        command
+            .env("SHELL", self.root.join("shell"))
+            .env("PATH", std::env::join_paths(path).unwrap());
+        command
+    }
+}
+
+/// A hub run by hand, with the stand-ins. What it says is in `log`.
 #[cfg(unix)]
 struct Hub {
     child: std::process::Child,
@@ -425,50 +486,11 @@ impl Hub {
         more: &[&str],
         mut find: impl FnMut() -> Option<std::net::SocketAddr>,
     ) -> Self {
-        write_program(
-            &sandbox.root.join("shell"),
-            "#!/bin/sh\n[ \"$2\" = 'exec sh -s' ] || exec /bin/sh \"$@\"\ncat >/dev/null\n\
-             printf '@factory@ %s\\n' 'os Linux' 'tool git /bin/git' 'version git git 9' end\n",
-        );
-        write_program(
-            &sandbox.root.join("ssh"),
-            &format!(
-                r#"#!/bin/sh
-root='{}'
-echo "$*" >>"$root/calls"
-case " $* " in *" -O exit "*|*" -G "*) exit 0 ;; esac
-for word; do destination=$last; last=$word; done
-cat >/dev/null
-[ -f "$root/down-$destination" ] && {{ echo 'ssh: connect: refused' >&2; exit 255; }}
-if [ -f "$root/hold-$destination" ]; then
-  i=0
-  while [ ! -f "$root/release" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done
-fi
-printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
-"#,
-                sandbox.root.display()
-            ),
-        );
-        fs::create_dir_all(sandbox.home()).unwrap();
-        let config = json!({"daemon": {"poll_seconds": 1}});
-        fs::write(sandbox.home().join("config.json"), config.to_string()).unwrap();
-        let bin = sandbox.root.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        for opener in ["open", "xdg-open"] {
-            let opened = sandbox.root.join("opened");
-            let body = format!(
-                "#!/bin/sh\necho \"$@\" >>'{}'\ncat \"$1\"\ncat \"$1\" >&2\n",
-                opened.display()
-            );
-            write_program(&bin.join(opener), &body);
-        }
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)));
+        sandbox.stand_ins();
+        sandbox.configure(json!({}));
         let log = fs::File::create(sandbox.root.join("log")).unwrap();
         let child = sandbox
-            .command(&[&["serve"], more].concat())
-            .env("SHELL", sandbox.root.join("shell"))
-            .env("PATH", path.unwrap())
+            .hub_command(&[&["serve"], more].concat())
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
@@ -1003,4 +1025,263 @@ fn unlock_leads_to_the_port_the_system_chose() {
     });
     let to = sent_to(&sandbox, &hub, &hub.address.to_string());
     assert_eq!(to, format!("http://{}/", hub.address));
+}
+
+/// The hub that `factory daemon start` leaves running. Ends every hub it saw,
+/// when the test fails too.
+#[cfg(unix)]
+struct Daemon<'a> {
+    sandbox: &'a Sandbox,
+    seen: std::cell::RefCell<Vec<u64>>,
+}
+
+#[cfg(unix)]
+impl<'a> Daemon<'a> {
+    fn new(sandbox: &'a Sandbox, settings: Value) -> Self {
+        sandbox.stand_ins();
+        sandbox.configure(settings);
+        Self {
+            sandbox,
+            seen: Default::default(),
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let output = self.sandbox.hub_command(args).output().unwrap();
+        self.note();
+        output
+    }
+
+    fn pid_file(&self) -> PathBuf {
+        self.sandbox.home().join("state/hub.pid")
+    }
+
+    fn note(&self) {
+        let pid = fs::read_to_string(self.pid_file()).unwrap_or_default();
+        let mut seen = self.seen.borrow_mut();
+        seen.extend(pid.trim().parse::<u64>());
+        for entry in fs::read_dir(self.sandbox.home().join("state/hubs"))
+            .into_iter()
+            .flatten()
+        {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            seen.extend(name.trim_end_matches(".json").parse::<u64>());
+        }
+    }
+
+    fn start(&self) -> Value {
+        let output = self.run(&["--json", "daemon", "start"]);
+        assert!(output.status.success(), "{}", text(&output));
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// The exit code and what it says.
+    fn status(&self) -> (Option<i32>, Value) {
+        let output = self.run(&["--json", "daemon", "status"]);
+        let said = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), said)
+    }
+
+    /// Exit 1, no address of anyone, and no daemon left behind.
+    fn start_fails(&self) -> String {
+        let output = self.run(&["daemon", "start"]);
+        let said = text(&output);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(!said.contains("http://"), "{said}");
+        assert!(!self.pid_file().exists(), "{said}");
+        said
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Daemon<'_> {
+    fn drop(&mut self) {
+        let _ = self.run(&["daemon", "stop"]);
+        for pid in self.seen.borrow().iter() {
+            let _ = Command::new("kill")
+                .args(["-s", "KILL", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// The addresses with a listening socket of process `pid`, by the system.
+#[cfg(unix)]
+fn sockets(pid: &Value) -> Vec<String> {
+    let output = Command::new("lsof")
+        .args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p"])
+        .arg(pid.to_string())
+        .output();
+    // Not every system has it; the connection then has to do.
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix('n').map(str::to_string))
+        .collect()
+}
+
+/// Whether what listens at `address` is a hub.
+#[cfg(unix)]
+fn hub_answers(address: &str) -> bool {
+    use std::io::{Read as _, Write as _};
+    let Ok(mut stream) = std::net::TcpStream::connect(address) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let head = format!("GET /healthz HTTP/1.1\r\nHost: {address}\r\n\r\n");
+    let mut said = String::new();
+    stream.write_all(head.as_bytes()).is_ok()
+        && stream.read_to_string(&mut said).is_ok()
+        && said.contains(" 200 ")
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_start_and_status_show_where_the_hub_listens() {
+    let mut hosts = vec!["127.0.0.1"];
+    if free_port("::1".parse().unwrap()).is_ok() {
+        hosts.push("::1");
+    }
+    for host in hosts {
+        for chosen in [true, false] {
+            let sandbox = Sandbox::new("where");
+            let free = free_port(host.parse().unwrap()).unwrap();
+            let port = if chosen { free.port() } else { 0 };
+            let daemon = Daemon::new(&sandbox, json!({"host": host, "port": port}));
+            let started = daemon.start();
+            let address = started["address"].as_str().unwrap().to_string();
+            let parsed: std::net::SocketAddr = address.parse().unwrap();
+            assert_eq!(parsed.ip(), free.ip(), "{started}");
+            assert_ne!(parsed.port(), 0, "{started}");
+            assert!(!chosen || parsed == free, "{started}");
+            assert_eq!(started["url"], format!("http://{address}/"));
+            assert_eq!(started["reachable"], true);
+            assert_eq!(started["running"], true);
+            // The settings, as before.
+            assert_eq!(
+                (&started["host"], &started["port"]),
+                (&json!(host), &json!(port))
+            );
+            assert!(hub_answers(&address));
+            let sockets = sockets(&started["pid"]);
+            assert!(
+                sockets.is_empty() || sockets == [address.clone()],
+                "{sockets:?}"
+            );
+            assert_eq!(daemon.status(), (Some(0), started.clone()));
+            // The line `factory serve` prints.
+            let log = fs::read_to_string(started["log"].as_str().unwrap()).unwrap();
+            assert!(log.contains(&format!("hub: http://{address}/\n")), "{log}");
+
+            // Settings changed while it runs do not move it.
+            let other = free_port(host.parse().unwrap()).unwrap().port();
+            sandbox.configure(json!({"host": "localhost", "port": other}));
+            for said in [daemon.start(), daemon.status().1] {
+                assert_eq!(said["address"], started["address"], "{said}");
+                assert_eq!(said["url"], started["url"], "{said}");
+                assert_eq!(said["pid"], started["pid"], "{said}");
+                assert_eq!(said["reachable"], true, "{said}");
+                assert_eq!(said["port"], other, "{said}");
+            }
+            assert!(daemon.run(&["daemon", "stop"]).status.success());
+            let (code, stopped) = daemon.status();
+            assert_eq!(code, Some(1), "{stopped}");
+            assert_eq!(stopped["address"], Value::Null, "{stopped}");
+            assert_eq!(stopped["reachable"], false, "{stopped}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_start_fails_when_another_program_has_the_port() {
+    let sandbox = Sandbox::new("taken");
+    let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+    // An earlier hub names the same address in the log.
+    daemon.start();
+    assert!(daemon.run(&["daemon", "stop"]).status.success());
+    let other = std::net::TcpListener::bind(address).unwrap();
+    let said = daemon.start_fails();
+    assert!(said.contains("in use"), "{said}");
+    let (code, status) = daemon.status();
+    assert_eq!(code, Some(1), "{status}");
+    assert_eq!(status["address"], Value::Null, "{status}");
+    drop(other);
+    assert_eq!(daemon.start()["address"], address.to_string());
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_start_fails_when_the_hub_cannot_say_where_it_listens() {
+    let sandbox = Sandbox::new("mute");
+    let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+    let state = sandbox.home().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("hubs"), "").unwrap();
+    let said = daemon.start_fails();
+    assert!(said.contains("state/hubs"), "{said}");
+    assert!(std::net::TcpStream::connect(address).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_started_twice_at_once_is_one_hub() {
+    let sandbox = Sandbox::new("twice");
+    let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+    let starts: Vec<_> = (0..4)
+        .map(|_| {
+            sandbox
+                .hub_command(&["--json", "daemon", "start"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let outputs: Vec<_> = starts
+        .into_iter()
+        .map(|start| start.wait_with_output().unwrap())
+        .collect();
+    daemon.note();
+    let (code, status) = daemon.status();
+    assert_eq!(code, Some(0), "{status}");
+    for output in outputs {
+        assert!(output.status.success(), "{}", text(&output));
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(said["pid"], status["pid"], "{said}");
+        assert_eq!(said["address"], address.to_string(), "{said}");
+    }
+    assert!(daemon.run(&["daemon", "stop"]).status.success());
+    assert!(std::net::TcpStream::connect(address).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_without_a_known_address_shows_the_settings_and_says_so() {
+    let sandbox = Sandbox::new("unknown");
+    let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+    let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+    let started = daemon.start();
+    let pid = &started["pid"];
+    fs::remove_file(sandbox.home().join(format!("state/hubs/{pid}.json"))).unwrap();
+    let (code, status) = daemon.status();
+    assert_eq!(code, Some(0), "{status}");
+    assert_eq!(status["address"], Value::Null, "{status}");
+    assert_eq!(status["url"], format!("http://{address}/"));
+    assert_eq!(status["reachable"], true, "{status}");
+    for verb in ["start", "status"] {
+        let output = daemon.run(&["daemon", verb]);
+        assert!(output.status.success(), "{}", text(&output));
+        assert!(
+            text(&output).contains("from the settings"),
+            "{}",
+            text(&output)
+        );
+    }
 }

@@ -473,7 +473,9 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     let address = listener
         .local_addr()
         .context("read the address of the hub")?;
-    let port = address.port();
+    // Held as long as the hub runs: the commands trust it only so long.
+    let _announced =
+        crate::service::announce(paths, address).context("the hub cannot say where it listens")?;
     let context = Arc::new(HubContext {
         paths: paths.clone(),
         host: host.clone(),
@@ -482,7 +484,10 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         require_token,
         opener: crate::actions::Opener::new(crate::actions::OPENER),
     });
-    println!("hub: http://{host}:{port}/");
+    println!(
+        "hub: http://{}/",
+        SocketAddr::new(address.ip(), address.port())
+    );
     {
         use std::io::Write as _;
         let _ = std::io::stdout().flush();

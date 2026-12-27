@@ -1,20 +1,30 @@
 use crate::hub;
 use crate::skills;
 use crate::state::{load_instance, FactoryPaths};
-use anyhow::{bail, Context, Result};
-use serde::Serialize;
+use crate::util::FileLock;
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::net::{TcpStream, ToSocketAddrs};
-use std::process::{Command, Stdio};
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// How long a start may take until the hub listens.
+const START_LIMIT: Duration = Duration::from_secs(6);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DaemonStatus {
     pub running: bool,
     pub pid: Option<u32>,
+    /// The settings, which can differ from where the hub listens.
     pub host: String,
     pub port: u16,
+    /// Where the hub's own socket listens, when that is known.
+    pub address: Option<SocketAddr>,
+    /// Of `address`, or of the settings without one.
     pub url: String,
     pub reachable: bool,
     pub log: String,
@@ -90,36 +100,147 @@ fn read_pid(paths: &FactoryPaths) -> Option<u32> {
         .and_then(|text| text.trim().parse::<u32>().ok())
 }
 
-fn hub_reachable(host: &str, port: u16) -> bool {
-    let target = format!("{host}:{port}");
-    let Ok(mut addrs) = target.to_socket_addrs() else {
-        return false;
+/// What a hub writes to `state/hubs/<pid>.json`. JSON, since a cut
+/// `127.0.0.1:479` would be a valid address too.
+#[derive(Serialize, Deserialize)]
+struct HubRecord {
+    address: SocketAddr,
+}
+
+/// Holds the record of this hub. Its lock ends with the process, however that
+/// ends, and only a locked record is trusted.
+#[must_use = "the record counts only while this is held"]
+pub struct Announced {
+    _record: fs::File,
+}
+
+fn record_file(paths: &FactoryPaths, pid: u32) -> PathBuf {
+    paths.hub_records_dir().join(format!("{pid}.json"))
+}
+
+/// Tell the commands of this home where this process listens.
+pub fn announce(paths: &FactoryPaths, address: SocketAddr) -> Result<Announced> {
+    let dir = paths.hub_records_dir();
+    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let own = std::process::id();
+    for pid in recorded_hubs(paths) {
+        if pid != own && held_record(paths, pid).is_none() {
+            let _ = fs::remove_file(record_file(paths, pid));
+        }
+    }
+    let path = record_file(paths, own);
+    // Locked before it has its name, so no one sees it without its lock, nor
+    // an old address under a new one.
+    let draft = crate::util::temp_sibling(&path);
+    let write = || -> Result<fs::File> {
+        let mut file = fs::File::create_new(&draft)?;
+        file.lock()?;
+        // Without the scope of an IPv6 address, which no URL can have.
+        let address = SocketAddr::new(address.ip(), address.port());
+        file.write_all(serde_json::to_string(&HubRecord { address })?.as_bytes())?;
+        fs::rename(&draft, &path)?;
+        Ok(file)
     };
-    let Some(addr) = addrs.next() else {
-        return false;
-    };
-    TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+    let file = write()
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&draft);
+        })
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(Announced { _record: file })
+}
+
+/// The process numbers that have a record, trusted or not.
+fn recorded_hubs(paths: &FactoryPaths) -> Vec<u32> {
+    let mut pids: Vec<u32> = fs::read_dir(paths.hub_records_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            name.strip_suffix(".json")?.parse().ok()
+        })
+        .collect();
+    pids.sort_unstable();
+    pids
+}
+
+/// The record of `pid`, open, while a hub holds it.
+fn held_record(paths: &FactoryPaths, pid: u32) -> Option<fs::File> {
+    let file = fs::File::open(record_file(paths, pid)).ok()?;
+    // Shared: two readers that each tried for the whole lock would take one
+    // another for a living hub.
+    #[cfg(unix)]
+    let held = matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock));
+    // A locked file cannot be read there.
+    #[cfg(not(unix))]
+    let held = pid_alive(pid);
+    held.then_some(file)
+}
+
+/// Where the hub with process number `pid` listens. None: not known, or it is
+/// the record of an earlier hub.
+fn hub_address(paths: &FactoryPaths, pid: u32) -> Option<SocketAddr> {
+    let mut text = String::new();
+    held_record(paths, pid)?.read_to_string(&mut text).ok()?;
+    let record: HubRecord = serde_json::from_str(&text).ok()?;
+    let address = SocketAddr::new(record.address.ip(), record.address.port());
+    (address.port() != 0).then_some(address)
+}
+
+/// `host:port` of the settings, as a URL has it.
+fn settings_address(host: &str, port: u16) -> String {
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+fn answers(address: impl ToSocketAddrs) -> bool {
+    address
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut all| all.next())
+        .is_some_and(|address| {
+            TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+        })
 }
 
 pub fn daemon_status(paths: &FactoryPaths) -> Result<DaemonStatus> {
     let config = paths.load_config()?;
-    let pid = read_pid(paths);
-    let alive = pid.map(pid_is_hub).unwrap_or(false);
-    let reachable = hub_reachable(&config.daemon.host, config.daemon.port);
+    let pid = read_pid(paths).filter(|pid| pid_is_hub(*pid));
+    let address = pid.and_then(|pid| hub_address(paths, pid));
+    let shown = address.map_or_else(
+        || settings_address(&config.daemon.host, config.daemon.port),
+        |address| address.to_string(),
+    );
     Ok(DaemonStatus {
-        running: alive,
-        pid: if alive { pid } else { None },
-        host: config.daemon.host.clone(),
+        running: pid.is_some(),
+        pid,
+        host: config.daemon.host,
         port: config.daemon.port,
-        url: format!("http://{}:{}/", config.daemon.host, config.daemon.port),
-        reachable,
+        address,
+        url: format!("http://{shown}/"),
+        reachable: answers(shown.as_str()),
         log: paths.daemon_log_file().display().to_string(),
     })
 }
 
+/// Make sure a hub listens, and tell where.
 pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
     paths.ensure_dirs()?;
     skills::ensure_installed(paths, false)?;
+    let current = daemon_status(paths)?;
+    if current.address.is_some() {
+        return Ok(current);
+    }
+    // One start at a time: a second hub cannot listen, and its start would
+    // take away the `hub.pid` of the first.
+    let _starting = FileLock::acquire(
+        &paths.state_dir().join("hub-start.lock"),
+        START_LIMIT + Duration::from_secs(4),
+        "the start of the hub",
+    )?;
     let current = daemon_status(paths)?;
     if current.running {
         return Ok(current);
@@ -134,6 +255,8 @@ pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
         .append(true)
         .open(&log_path)
         .with_context(|| format!("open {}", log_path.display()))?;
+    // An earlier hub can have logged the address that another program has now.
+    let logged = log.metadata()?.len();
     let log_err = log.try_clone()?;
     let mut child = Command::new(&exe)
         .arg("serve")
@@ -142,36 +265,19 @@ pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
         .stderr(Stdio::from(log_err))
         .spawn()
         .with_context(|| format!("start {}", exe.display()))?;
-    let pid = child.id();
-    fs::write(paths.daemon_pid_file(), format!("{pid}\n"))?;
-    let wait_until = Instant::now() + Duration::from_secs(6);
-    let mut last_error = String::new();
-    while Instant::now() < wait_until {
-        if let Ok(Some(status)) = child.try_wait() {
-            let _ = fs::remove_file(paths.daemon_pid_file());
-            let tail = tail_file(&log_path, 12);
-            bail!(
-                "hub exited during start ({status}). Log {}{}",
-                log_path.display(),
-                if tail.is_empty() {
-                    String::new()
-                } else {
-                    format!(":\n{tail}")
-                }
-            );
-        }
-        let status = daemon_status(paths)?;
-        if status.reachable {
-            return Ok(status);
-        }
-        last_error = format!("hub did not answer on {}", status.url);
-        thread::sleep(Duration::from_millis(150));
-    }
+    let listens = fs::write(paths.daemon_pid_file(), format!("{}\n", child.id()))
+        .with_context(|| format!("write {}", paths.daemon_pid_file().display()))
+        .and_then(|()| await_start(paths, &mut child));
+    let Err(error) = listens else {
+        return daemon_status(paths);
+    };
+    // Nobody could stop a hub that is not in `hub.pid`.
     let _ = child.kill();
+    let _ = child.wait();
     let _ = fs::remove_file(paths.daemon_pid_file());
-    let tail = tail_file(&log_path, 12);
+    let tail = tail_file(&log_path, logged, 12);
     bail!(
-        "{last_error}. See {}{}",
+        "{error:#}. Log {}{}",
         log_path.display(),
         if tail.is_empty() {
             String::new()
@@ -181,8 +287,33 @@ pub fn daemon_start(paths: &FactoryPaths) -> Result<DaemonStatus> {
     )
 }
 
-fn tail_file(path: &std::path::Path, lines: usize) -> String {
-    let text = fs::read_to_string(path).unwrap_or_default();
+/// Wait until `child` itself listens. That its port answers says nothing:
+/// another program can have it.
+fn await_start(paths: &FactoryPaths, child: &mut Child) -> Result<()> {
+    let wait_until = Instant::now() + START_LIMIT;
+    while Instant::now() < wait_until {
+        if let Some(status) = child.try_wait()? {
+            bail!("hub exited during start ({status})");
+        }
+        if hub_address(paths, child.id()).is_some() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err(anyhow!(
+        "hub did not listen within {} seconds",
+        START_LIMIT.as_secs()
+    ))
+}
+
+/// The last `lines` of what was written to `path` after its first `skip` bytes.
+fn tail_file(path: &Path, skip: u64, lines: usize) -> String {
+    let mut bytes = Vec::new();
+    let _ = fs::File::open(path).and_then(|mut file| {
+        file.seek(SeekFrom::Start(skip))?;
+        file.read_to_end(&mut bytes)
+    });
+    let text = String::from_utf8_lossy(&bytes);
     let all: Vec<_> = text.lines().collect();
     let start = all.len().saturating_sub(lines);
     all[start..].join("\n")
@@ -285,5 +416,119 @@ mod tests {
         // This test process is alive but is not `factory serve`.
         assert!(pid_alive(std::process::id()));
         assert!(!pid_is_hub(std::process::id()));
+    }
+
+    fn home(tag: &str) -> FactoryPaths {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let home = std::env::temp_dir().join(format!("fsvc-{tag}-{}-{nanos}", std::process::id()));
+        let paths = FactoryPaths { home };
+        paths.ensure_dirs().unwrap();
+        paths
+    }
+
+    #[test]
+    fn the_record_of_a_hub_counts_until_it_ends() {
+        let paths = home("record");
+        let own = std::process::id();
+        for address in ["127.0.0.1:4790", "[::1]:4790", "0.0.0.0:80"] {
+            let address: SocketAddr = address.parse().unwrap();
+            let held = announce(&paths, address).unwrap();
+            assert_eq!(hub_address(&paths, own), Some(address));
+            drop(held);
+            #[cfg(unix)]
+            assert_eq!(hub_address(&paths, own), None);
+        }
+        // A scope is not valid in a URL.
+        let scoped = std::net::SocketAddrV6::new("fe80::1".parse().unwrap(), 80, 0, 4);
+        let _held = announce(&paths, scoped.into()).unwrap();
+        let found = hub_address(&paths, own).unwrap();
+        assert_eq!(found.to_string(), "[fe80::1]:80");
+        fs::remove_dir_all(&paths.home).unwrap();
+    }
+
+    /// A record of `pid` with `text`, held as a hub holds it.
+    #[cfg(unix)]
+    fn hold(paths: &FactoryPaths, pid: u32, text: &str) -> fs::File {
+        fs::create_dir_all(paths.hub_records_dir()).unwrap();
+        fs::write(record_file(paths, pid), text).unwrap();
+        let file = fs::File::open(record_file(paths, pid)).unwrap();
+        file.lock().unwrap();
+        file
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_is_not_whole_is_no_address() {
+        let paths = home("cut");
+        let whole = r#"{"address":"127.0.0.1:4790"}"#;
+        let held = hold(&paths, 7, whole);
+        assert!(hub_address(&paths, 7).is_some());
+        drop(held);
+        for length in 0..whole.len() {
+            let _held = hold(&paths, 7, &whole[..length]);
+            assert_eq!(hub_address(&paths, 7), None, "{}", &whole[..length]);
+        }
+        for text in [
+            r#"{"address":"localhost:4790"}"#,
+            r#"{"address":"127.0.0.1:0"}"#,
+            r#"{"address":"127.0.0.1"}"#,
+            r#"{"address":null}"#,
+            "127.0.0.1:4790",
+        ] {
+            let _held = hold(&paths, 7, text);
+            assert_eq!(hub_address(&paths, 7), None, "{text}");
+        }
+        assert_eq!(hub_address(&paths, 8), None);
+        fs::remove_dir_all(&paths.home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn readers_at_once_never_trust_the_record_of_an_ended_hub() {
+        let paths = home("readers");
+        drop(hold(&paths, 7, r#"{"address":"127.0.0.1:4790"}"#));
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..500 {
+                        assert_eq!(hub_address(&paths, 7), None);
+                    }
+                });
+            }
+        });
+        // The next hub takes it away, and keeps that of a living one.
+        let _living = hold(&paths, 8, r#"{"address":"127.0.0.1:4791"}"#);
+        let _own = announce(&paths, "127.0.0.1:4792".parse().unwrap()).unwrap();
+        let mut left = vec![8, std::process::id()];
+        left.sort_unstable();
+        assert_eq!(recorded_hubs(&paths), left);
+        fs::remove_dir_all(&paths.home).unwrap();
+    }
+
+    #[test]
+    fn the_address_of_the_settings_has_brackets_once() {
+        for (host, shown) in [
+            ("::1", "[::1]:80"),
+            ("[::1]", "[::1]:80"),
+            ("localhost", "localhost:80"),
+            ("127.0.0.1", "127.0.0.1:80"),
+        ] {
+            assert_eq!(settings_address(host, 80), shown);
+        }
+    }
+
+    #[test]
+    fn the_tail_leaves_out_what_was_logged_before() {
+        let paths = home("tail");
+        let log = paths.daemon_log_file();
+        fs::write(&log, "old\n").unwrap();
+        assert_eq!(tail_file(&log, 4, 12), "");
+        fs::write(&log, "old\na\nb\nc\n").unwrap();
+        assert_eq!(tail_file(&log, 4, 12), "a\nb\nc");
+        assert_eq!(tail_file(&log, 4, 2), "b\nc");
+        fs::remove_dir_all(&paths.home).unwrap();
     }
 }
