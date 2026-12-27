@@ -2,3 +2,9 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category bug	Reproduced: the reported address reached another listener, and an IPv6 host gave an invalid address	factory default
 2026-12-27	triage	T-17 should merge before the build, but define may start	T-17 changes the same code and reads the bound socket	code
 2026-12-27	triage	daemon start and status report the bound address too	They share one source with factory open	factory default
+2026-12-27	define	Without a known bound address, factory open sends nothing and names the restart	Settings can change after the start, and one rule is easier to trust	ticket.md, factory default
+2026-12-27	define	The false success of daemon start on a taken port is in scope	Observed on 979e773 with the default host: it reports the other program's address, which factory open would give the key	observed
+2026-12-27	define	A hub run by hand on the configured address counts as the hub	It works today only through that false success, and factory up would become degraded	observed, README.md
+2026-12-27	define	No page key to a hub beyond loopback	That hub refuses every page action, and a wildcard is no single address	docs/DESIGN.md, factory default
+2026-12-27	define	daemon JSON gets one new field, address; the others keep their type	Scripts can tell a bound address from a configured one	factory default
+2026-12-27	define	How the hub makes its address known is left to plan	Reversible and internal; the criteria fix what must be true	factory default
