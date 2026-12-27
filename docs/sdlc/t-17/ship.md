@@ -24,3 +24,10 @@ gate. Keep the remote ticket branch available for Factory closeout.
 ## Operator authorization
 
 [Answer 1](answers.md) authorizes Ship to merge the freshly cleared PR head and retain the ticket branch for closeout.
+
+## Merge result
+
+Fresh factory ship-check passed and cleared 8cecdfba18818b69a88ab9f838cc45bbffd1e6af.
+PR #23 merged that head as 979e77388a87b084df16f4a14e604d2e780f6416 on main. The merge tree matches
+the cleared head. Factory closeout retains the remote ticket branch.
+No operator action remains.

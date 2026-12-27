@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Operator authorized fresh clearance and merge of PR #23.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #23 merged after fresh Ship clearance.",
   "artifact": "docs/sdlc/t-17/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T22:12:06Z",
-    "heartbeat_at": "2026-12-27T22:12:06Z"
+    "heartbeat_at": "2026-12-27T22:12:43Z"
   },
   "findings": [
     {
@@ -66,5 +66,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "979e77388a87b084df16f4a14e604d2e780f6416"
 }
