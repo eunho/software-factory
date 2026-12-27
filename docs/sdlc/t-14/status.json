@@ -1,20 +1,21 @@
 {
   "ticket": "t-14",
-  "phase": "define",
-  "status": "pass",
+  "phase": "plan",
+  "status": "running",
   "next": "plan",
-  "summary": "Spec ready: 10 criteria, no questions",
+  "summary": "Planning the build slices",
   "artifact": "docs/sdlc/t-14/spec.md",
   "attempts": {
     "triage": 1,
-    "define": 1
+    "define": 1,
+    "plan": 1
   },
   "run": {
-    "id": "q-0143-r1",
+    "id": "q-0145-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T02:56:40Z",
-    "heartbeat_at": "2026-12-27T03:09:08Z"
+    "started_at": "2026-12-27T03:10:11Z",
+    "heartbeat_at": "2026-12-27T03:10:11Z"
   },
   "findings": [],
   "questions": [],
