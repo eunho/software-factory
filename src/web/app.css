@@ -133,3 +133,4 @@ textarea { resize: vertical; margin-top: 10px; max-width: none; } .field textare
 .machine .cmd { margin: 4px 0 8px; } .machine .cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .machine .tool { border-top: 1px solid var(--line); } .machine .tool .row { border: 0; padding: 6px 0; } .machine .tool .ref { width: 64px; }
 .issues { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.unlock .sub { margin-top: 14px; }

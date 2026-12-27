@@ -49,15 +49,17 @@ async function get(path) {
 }
 const query = params => Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 
-// The key `factory open` puts in the address, kept out of the history.
-const arrived = location.hash.match(/^#key=([0-9a-f]+)$/);
-if (arrived) { localStorage.setItem('factory-key', arrived[1]); history.replaceState(null, '', '#/home'); }
+// The key `factory open` or "Unlock" puts in the address, with the page to go
+// to, kept out of the history.
+const arrived = location.hash.match(/^#key=([0-9a-f]+)(?:&place=(\/[\w.%@/-]*))?$/);
+if (arrived) { localStorage.setItem('factory-key', arrived[1]); history.replaceState(null, '', '#' + (arrived[2] || '/home')); }
+const LOCKED = 'This browser is locked, and nothing was changed.';
 let locked_ = !localStorage.getItem('factory-key');
 async function post(name, body) {
   const res = await fetch('/api/do/' + name, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Factory-Key': localStorage.getItem('factory-key') || ''}, body: JSON.stringify(body)});
   const got = await res.json().catch(() => ({}));
   if (res.status === 403 && got.error === 'locked') { locked_ = true; localStorage.removeItem('factory-key'); }
-  if (!res.ok) throw new Error(got.error === 'locked' ? 'The buttons are locked. Run `factory open` in a terminal.' : got.error || 'HTTP ' + res.status);
+  if (!res.ok) throw new Error(got.error === 'locked' ? LOCKED : got.error || 'HTTP ' + res.status);
   return got;
 }
 
@@ -119,7 +121,20 @@ function button(words, place, run, tone, ask) {
 }
 const drawn = new Set();
 const actions = (place, ...kids) => drawn.add(place) && h('div.actions', null, kids, busy.has(place) && h('span.dim', null, 'Working…'), notes.has(place) && h('span.' + notes.get(place)[1], {role: 'status'}, notes.get(place)[0]));
-const unlock = () => locked_ ? h('div.card', null, h('p', null, 'This browser is locked: settings cannot be changed, and the buttons are hidden, until it is unlocked. To unlock it, run this in a terminal:'), command('factory open')) : null;
+// Opens this page unlocked, in the default browser of the hub's computer. What
+// it said stays when this page is unlocked too, until the person moves on.
+let noticed = false;
+const openUnlocked = () => post('unlock', {place: location.hash}).then(got => got.opened === 'before'
+  ? 'An unlocked page was opened a moment ago in the default browser of the computer the factory runs on. Go on there. If it is gone, try again in half a minute.'
+  : 'An unlocked page was opened in the default browser of the computer the factory runs on. Go on there.');
+function unlock() {
+  if (!locked_ && !notes.has('unlock')) return null;
+  noticed = true;
+  if (!locked_) return h('div.card', null, actions('unlock'));
+  return h('div.card.unlock', null, h('p', null, 'This browser is locked: nothing can be changed here until it is unlocked.'),
+    actions('unlock', button('Unlock', 'unlock', openUnlocked, 'main')),
+    h('p.sub', null, '"Unlock" opens this page, unlocked, in the default browser of the computer the factory runs on. For another browser, run this in a terminal there and open the file it prints in that browser:'), command('factory open --print'));
+}
 
 function command(text) {
   const button = h('button', {type: 'button', onclick: async () => {
@@ -400,6 +415,7 @@ const PAGES = {
       const s = d.status || {}, findings = s.findings || [], gate = d.gates.slice().sort((a, b) => b.at.localeCompare(a.at))[0], v = d.verdicts;
       const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
       body = [
+        d.questions.length || w.column === 'proposed' ? unlock() : null,
         d.questions.length ? questionCard({id: d.questions[0].id, created_at: d.questions[0].created_at, ticket: ref, destination: 'human@' + instance, summary: ''}) : null,
         w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
         s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
@@ -550,8 +566,13 @@ function render() {
   const old = main.querySelector('.term'), stick = !old || old.scrollTop + old.clientHeight > old.scrollHeight - 40, at = old ? old.scrollTop : 0;
   // The field being typed in keeps its cursor.
   const on = document.activeElement, held = on && on.dataset && on.dataset.draft ? [on.id, on.selectionStart, on.selectionEnd] : null;
-  drawn.clear();
+  drawn.clear(); noticed = false;
   const body = PAGES[page](r).flat(9).filter(Boolean);
+  // An action was refused, or a page was opened, where no notice is drawn.
+  if (!noticed && (notes.has('unlock') || busy.has('unlock') || locked_ && [...notes.values()].some(note => note[0] === LOCKED))) {
+    const title = body.findIndex(el => el.className === 'title');
+    body.splice(title < 0 ? body.length : title + 1, 0, unlock() || '');
+  }
   // What went wrong with something that is no longer on the page.
   const lost = [...notes].filter(([place, note]) => note[1] === 'red' && !drawn.has(place)).map(([, note]) => h('div.card.wrong', {role: 'status'}, note[0]));
   main.replaceChildren(...lost, ...body);
@@ -604,7 +625,7 @@ async function refresh() {
     // Drawn again only for news, or once a minute for the times: a selection
     // or a scroll is not lost to an identical page. Not while a button is held
     // down: the click would be lost with the button.
-    const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000)]);
+    const news = JSON.stringify([{...board, generated_at: 0, dispatcher: 0}, work, got, location.hash, Math.floor(Date.now() / 60000), locked_]);
     if (news !== seen && !busy.size && !(document.activeElement && document.activeElement.tagName === 'SELECT') && !document.querySelector('button:active') && !(reading() && location.hash === shown)) { seen = news; render(); }
     failing = false;
   } catch (error) {
@@ -620,6 +641,13 @@ async function refresh() {
   if (document.hidden) next = 15000;
   wait = setTimeout(refresh, next);
 }
-addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if ((note[1] === 'red' || place === 'team') && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
+addEventListener('hashchange', () => { for (const [place, note] of [...notes]) if ((note[1] === 'red' || ['team', 'unlock'].includes(place)) && !place.startsWith('project-')) notes.delete(place); render(); refresh(); $('main').focus({preventScroll: true}); });
+// Another page of this browser got the key, or lost it.
+addEventListener('storage', event => {
+  if (event.key !== 'factory-key' && event.key !== null) return;
+  locked_ = !localStorage.getItem('factory-key');
+  if (!locked_) for (const [place, note] of [...notes]) if (note[0] === LOCKED || place === 'unlock' && note[1] === 'red') notes.delete(place);
+  refresh();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();
