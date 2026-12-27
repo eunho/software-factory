@@ -1,22 +1,23 @@
 {
   "ticket": "t-18",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Six failed starts leave non-ticket fallback work queued. The agents list also omits its active run.",
+  "summary": "Build after answer 1: merge the base and record v1 and v2 as known limits",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 1
   },
   "run": {
-    "id": "q-0179-r1",
-    "agent": "codex",
-    "started_at": "2026-12-27T10:01:47Z",
-    "heartbeat_at": "2026-12-27T10:08:13Z"
+    "id": "q-0187-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-27T22:13:45Z",
+    "heartbeat_at": "2026-12-27T22:13:45Z"
   },
   "findings": [
     {
@@ -35,5 +36,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }
