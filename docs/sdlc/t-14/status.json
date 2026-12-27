@@ -1,9 +1,9 @@
 {
   "ticket": "t-14",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing the reviewed branch for the configured operator merge.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "PR #21 awaits the configured operator merge.",
   "artifact": "docs/sdlc/t-14/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0160-r1",
     "agent": "codex",
     "started_at": "2026-12-27T05:08:55Z",
-    "heartbeat_at": "2026-12-27T05:08:55Z"
+    "heartbeat_at": "2026-12-27T05:09:26Z"
   },
   "findings": [
     {
@@ -71,6 +71,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "ship-merge",
+      "question": "Can the operator merge PR #21 and record its merge SHA?",
+      "recommendation": "Refresh ship clearance on the current pushed head, merge PR #21, and record the SHA for Ship closeout.",
+      "why_human": "The base config sets gates.merge to human."
+    }
+  ],
   "answers_consumed": 0
 }
