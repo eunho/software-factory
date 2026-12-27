@@ -2,3 +2,11 @@ date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category enhancement	No fallback exists in the code; the ticket gives checkable outcomes	factory default
 2026-12-27	triage	Not blocked by T-17	Both touch the dashboard script and DESIGN.md, but neither needs the other's behavior	factory default
 2026-12-27	triage	Old retry values without a fallback keep today's behavior, rework included	The ticket says they keep their meaning	factory default
+2026-12-27	define	Take-backs count for the same work, not the same queue item	The router replaces the item when the dead run had pushed its claim	ticket case 1; base test a_retry_gets_a_packet_for_what_the_dead_run_left
+2026-12-27	define	After the fallback also fails, the main is tried again	A fallback that is not set up must not make a role worse than without one	factory default
+2026-12-27	define	Failures send a ticket to a person only at the limits, also when the other harness is barred	The limits count over both harnesses; one dead session is no reason to ask	ticket; AGENTS.md
+2026-12-27	define	The latest build run decides which harness may not judge	The ticket names the latest build; two authors are a known limit	ticket
+2026-12-27	define	A judge with no harness left goes to a person before it starts	Its verdict could never count	ticket
+2026-12-27	define	Saving settings is refused only when the change takes away the last harness that may judge	Otherwise one stuck ticket blocks every change	triage brief; factory default
+2026-12-27	define	Old retry values keep working beside a fallback in a file; a fallback set on the page replaces them	They speak of different runs, and the ticket keeps their meaning	ticket
+2026-12-27	define	Pass without questions	Every open point is reversible or settled by the ticket	factory-decide
