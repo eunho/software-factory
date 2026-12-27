@@ -1,0 +1,4 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Current behavior confirmed in code; the outcome is checkable	factory default
+2026-12-27	triage	One request without the page key is allowed, with every other guard kept	The ticket asks for it and names the guards	ticket
+2026-12-27	triage	Other controls hidden while locked stay hidden	The ticket names question and proposal cards; easy to extend later	factory default
