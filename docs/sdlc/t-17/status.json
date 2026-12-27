@@ -1,9 +1,9 @@
 {
   "ticket": "t-17",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the verified candidate and prior findings.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five prior findings closed. One minor remains open (r5). No majors or blockers.",
   "artifact": "docs/sdlc/t-17/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-27T10:16:57Z",
-    "heartbeat_at": "2026-12-27T10:16:57Z"
+    "heartbeat_at": "2026-12-27T10:21:55Z"
   },
   "findings": [
     {
@@ -55,6 +55,13 @@
       "title": "A randomly generated test key can fail the port assertion",
       "evidence": "docs/sdlc/t-17/review.md",
       "open": false
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "title": "A focused settings list delays relocking",
+      "evidence": "docs/sdlc/t-17/review.md",
+      "open": true
     }
   ],
   "questions": [],
