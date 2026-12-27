@@ -8,3 +8,8 @@ date	phase	decision	why	authority
 2026-12-27	define	No page key to a hub beyond loopback	That hub refuses every page action, and a wildcard is no single address	docs/DESIGN.md, factory default
 2026-12-27	define	daemon JSON gets one new field, address; the others keep their type	Scripts can tell a bound address from a configured one	factory default
 2026-12-27	define	How the hub makes its address known is left to plan	Reversible and internal; the criteria fix what must be true	factory default
+2026-12-27	plan	Each hub keeps state/hubs/<pid>.json under an OS lock for its whole life; a record counts only while the lock is held	The system drops the lock however the hub ends, so no earlier address is used; tried on macOS	observed
+2026-12-27	plan	doorway takes a socket address and leaves the key out beyond loopback	One place decides, for factory open and for unlock, and no name can be passed	spec.md, factory default
+2026-12-27	plan	daemon start holds a lock during a start	Two starts at once would remove each other's hub.pid once the second one fails	code
+2026-12-27	plan	With --print beyond loopback, the private file is written without the key	AC7 opens the page without the key, and --print prints that file	spec.md, factory default
+2026-12-27	plan	A failed start shows only what was logged since that start	Older lines can name the address that another program has now	code, factory default
