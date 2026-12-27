@@ -96,3 +96,41 @@ Commands run on 6802037:
 | `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
 
 `cargo test --locked` as one command was again left to the factory gate.
+
+## Third run: the factory gate was red (test) at 5d83cfb
+
+`machine_actions_add_check_and_remove_under_the_page_key` failed: reading an
+answer of the hub ended with "Connection reset by peer". The 116 `cycle` tests
+and the other 14 `machines` tests passed.
+
+- **Defect found.** The hub took a pause of 3 seconds for the end of a request,
+  though its limits are 5 seconds for a head and 10 for a body. It then answered
+  400 and closed with the rest unread, which resets the connection and throws
+  the answer away. The same happened to every body over 256 KB: the "too long"
+  answer was lost. The code is from the base; this ticket had not changed it.
+- **Fix** (ee39b81), in `src/hub.rs`. `read_more` reads until the limit, not
+  until the first pause. `finish` sends the answer, ends its side, and drops what
+  still comes for at most 2 seconds before it closes. `docs/DESIGN.md` says so.
+- **Proof.** Two new unit tests in `src/hub.rs`:
+  `a_request_that_pauses_is_still_answered` and
+  `an_answer_arrives_when_the_rest_of_the_request_was_not_read`. Both failed
+  before the fix and pass after it. Against a real hub, a client that paused 3.5
+  seconds, and one with a body over the limit, got the error of the gate or a
+  broken pipe before the fix, and the right answer after it.
+- **Not proven.** That a pause caused the red gate. The log does not say which
+  request failed. Before the fix, the test passed 24 times alone and the whole
+  `machines` binary passed 11 times, up to six side by side; 279,024 requests
+  beside such a run had no reset and took at most 0.064 seconds. The defect is the
+  only way to that error found here.
+- **Changed test helper.** `send` in `tests/machines.rs` now names the request
+  and the time it took when reading fails. It asserts the same.
+
+Commands run on ee39b81:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean (run just before the commit, same code) |
+| test binaries of `cargo test --locked`, side by side | 145 unit, 116 `cycle` (two halves), 12 `cli_flow`, 15 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+
+`cargo test --locked` as one command was again left to the factory gate.

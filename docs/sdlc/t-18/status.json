@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build runs again: the factory gate is red (test) at 5d83cfb.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed a hub defect that gives the error of the red gate: a request that paused 3 seconds, or a body too long, lost its answer to a reset connection. That a pause caused the red gate is not proven. All tests, lint, and the page check pass.",
   "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-27T09:45:57Z",
-    "heartbeat_at": "2026-12-27T09:45:57Z"
+    "heartbeat_at": "2026-12-27T09:54:56Z"
   },
   "findings": [],
   "questions": [],
