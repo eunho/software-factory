@@ -292,41 +292,68 @@ pub(crate) fn refresh(
     Ok(waiting)
 }
 
-/// Work already built that this change would have judged by its own model
-/// family: that verdict could never count.
+/// The harnesses each judge can use.
+type Judges = BTreeMap<String, Vec<String>>;
+
+fn judges(paths: &FactoryPaths, settings: &Settings, state: &InstanceState) -> Result<Judges> {
+    let factory = resolved(paths, settings, state)?;
+    Ok(specs::resolve_all_seats(&factory, paths)?
+        .into_iter()
+        .filter(|seat| matches!(seat.member.id.as_str(), "verify" | "review"))
+        .map(|seat| {
+            let per_run = seat.member.per_run();
+            let fallback = seat.member.fallback.filter(|_| per_run);
+            let fallback = fallback.map(|fallback| specs::normalize_runtime(&fallback.runtime));
+            let harnesses = std::iter::once(seat.runtime).chain(fallback).collect();
+            (seat.member.id, harnesses)
+        })
+        .collect())
+}
+
+/// The same from the project's record: what its judges run on now.
+fn judges_on_record(state: &InstanceState) -> Judges {
+    let judge = |seat: &&state::SeatState| matches!(seat.member.as_str(), "verify" | "review");
+    let harnesses = |seat: &state::SeatState| match &seat.run_template {
+        Some(run) => {
+            let fallback = run.fallback.as_ref().map(|other| other.runtime.clone());
+            std::iter::once(run.runtime.clone())
+                .chain(fallback)
+                .collect()
+        }
+        None => vec![seat.runtime.clone()],
+    };
+    let seats = state.seats.iter().filter(judge);
+    seats
+        .map(|seat| (seat.member.clone(), harnesses(seat)))
+        .collect()
+}
+
+/// Work already built that only its own model family could judge after this
+/// change: that verdict could never count. A judge that had no other harness
+/// before loses nothing, so it stands in the way of no change.
 fn judged_by_its_author(
     paths: &FactoryPaths,
+    before: &Settings,
     settings: &Settings,
     state: &InstanceState,
 ) -> Result<()> {
-    let factory = resolved(paths, settings, state)?;
-    let all = runs::list(paths, &state.name);
-    let seats = specs::resolve_all_seats(&factory, paths)?;
-    let judges = seats
+    let after = judges(paths, settings, state)?;
+    let before = judges(paths, before, state).unwrap_or_else(|_| judges_on_record(state));
+    for ticket in tickets::list_tickets(paths, &state.name)?
         .iter()
-        .filter(|seat| matches!(seat.member.id.as_str(), "verify" | "review"));
-    let open = tickets::list_tickets(paths, &state.name)?;
-    for judge in judges {
-        for ticket in open
-            .iter()
-            .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
-        {
-            let built = all
-                .iter()
-                .rev()
-                .find(|run| {
-                    run.ticket.as_deref() == Some(ticket.id.as_str())
-                        && run.phase.as_deref() == Some("build")
-                        && run.outcome.as_deref() != Some("launch-failed")
-                })
-                .and_then(|run| run.runtime.as_deref());
-            if built == Some(judge.runtime.as_str()) {
+        .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
+    {
+        let Some(built) = runs::builder(paths, &state.name, &ticket.id).and_then(|run| run.runtime)
+        else {
+            continue;
+        };
+        let may = |harnesses: &Vec<String>| harnesses.iter().any(|harness| *harness != built);
+        for (role, harnesses) in &after {
+            if !may(harnesses) && before.get(role).is_some_and(may) {
                 bail!(
-                    "{} in {} was built with {built}, which would now also {} it; finish or cancel it first",
+                    "{} in {} was built with {built}, which would now also {role} it; finish or cancel it first",
                     ticket.reference(),
                     state.name,
-                    judge.member.id,
-                    built = judge.runtime
                 );
             }
         }
@@ -348,7 +375,8 @@ pub fn change(
         Duration::from_secs(10),
         "the agent settings",
     )?;
-    let mut settings = load(paths)?;
+    let before = load(paths)?;
+    let mut settings = before.clone();
     let kept = match project {
         Some(project) => settings.projects.entry(project.to_string()).or_default(),
         None => &mut settings.defaults,
@@ -377,7 +405,7 @@ pub fn change(
     let mut locks = Vec::new();
     for state in &affected {
         locks.push(state::lock_lifecycle(paths, &state.name)?);
-        judged_by_its_author(paths, &settings, state)?;
+        judged_by_its_author(paths, &before, &settings, state)?;
     }
     write_json(&settings_path(paths), &settings)?;
     let mut waiting = Vec::new();
@@ -619,5 +647,160 @@ mod tests {
             read(r#"{"harness":"codex","fallback":{"harness":"claude-code","capacity":2}}"#)
                 .is_err()
         );
+    }
+
+    /// A project on the starter team, with one ticket built on `built`.
+    fn project(tag: &str, built: &str) -> FactoryPaths {
+        let home = std::env::temp_dir().join(format!(
+            "sdlc-factory-team-{tag}-{}-{}",
+            std::process::id(),
+            crate::util::now_iso().replace(':', "-")
+        ));
+        let paths = FactoryPaths::with_home(&home);
+        let now = crate::util::now_iso();
+        let factory = specs::load_factory_spec(None, &paths).unwrap();
+        let seats: Vec<Value> = specs::resolve_all_seats(&factory, &paths)
+            .unwrap()
+            .iter()
+            .map(|seat| {
+                json!({
+                    "address": seat.address("demo"), "pod": seat.pod, "member": seat.member.id,
+                    "role": seat.member.id, "runtime": seat.runtime, "cwd": ".",
+                    "session": "none", "startup_path": format!("{}.md", seat.member.id),
+                    "status": "per-run",
+                    "run_template": seat.member.per_run()
+                        .then(|| agent::run_template(seat).unwrap()),
+                })
+            })
+            .collect();
+        let write = |path: PathBuf, value: Value| write_json(&path, &value).unwrap();
+        write(
+            paths.instance_file("demo"),
+            json!({
+                "name": "demo", "spec_name": "sdlc-factory", "spec_ref": "builtin:sdlc-factory",
+                "cwd": home, "host": "test", "created_at": now, "updated_at": now,
+                "status": "running", "seats": seats,
+            }),
+        );
+        write(
+            paths.tickets_dir("demo").join("t-1.json"),
+            json!({
+                "id": "t-1", "title": "x", "state": "in-progress", "repo": home,
+                "created_at": now, "updated_at": now,
+            }),
+        );
+        write(
+            runs::runs_dir(&paths, "demo").join("q-0001-r1.json"),
+            json!({
+                "id": "q-0001-r1", "item": "q-0001", "ticket": "t-1", "phase": "build",
+                "seat": "delivery-build@demo", "runtime": built, "outcome": "done",
+                "started_at": now, "heartbeat_at": now, "ended_at": now,
+            }),
+        );
+        paths
+    }
+
+    fn save(paths: &FactoryPaths, roles: &[(&str, RoleSetting)]) -> Result<Vec<String>> {
+        let roles = roles
+            .iter()
+            .map(|(role, setting)| (role.to_string(), Some(setting.clone())))
+            .collect();
+        change(paths, Some("demo"), roles)
+    }
+
+    fn with(setting: RoleSetting, harness: &str) -> RoleSetting {
+        RoleSetting {
+            fallback: Some(FallbackSetting {
+                harness: harness.to_string(),
+                ..FallbackSetting::default()
+            }),
+            ..setting
+        }
+    }
+
+    #[test]
+    fn a_change_may_not_take_the_last_judge_from_built_work() {
+        let paths = project("last-judge", "claude-code");
+        let (claude, codex) = (
+            setting("claude-code", "opus"),
+            setting("codex", "gpt-6-astra"),
+        );
+        let swapped = |verify: RoleSetting, review: RoleSetting| {
+            [
+                ("build", codex.clone()),
+                ("verify", verify),
+                ("review", review),
+            ]
+        };
+        // The code was built on Claude Code, which would now judge it.
+        let why = save(&paths, &swapped(claude.clone(), claude.clone()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            why.contains("T-1 in demo was built with claude-code, which would now also"),
+            "{why}"
+        );
+        assert!(load(&paths).unwrap().projects.is_empty(), "nothing saved");
+        // One judge without a fallback is enough to refuse.
+        let other = with(claude.clone(), "codex");
+        assert!(save(&paths, &swapped(other.clone(), claude.clone())).is_err());
+        save(&paths, &swapped(other.clone(), other.clone())).unwrap();
+        // The record is in line, so the next run can use it.
+        let state = state::load_instance(&paths, "demo").unwrap();
+        let verify = state
+            .seats
+            .iter()
+            .find(|seat| seat.role == "verify")
+            .unwrap();
+        let template = verify.run_template.as_ref().unwrap();
+        assert_eq!(template.fallback.as_ref().unwrap().runtime, "codex");
+        // Taking that fallback away again is refused.
+        assert!(save(&paths, &[("review", claude)]).is_err());
+        // Work that is over does not count.
+        let mut ticket = tickets::load_ticket(&paths, "demo", "t-1").unwrap();
+        ticket.state = "done".to_string();
+        tickets::save_ticket(&paths, "demo", &ticket).unwrap();
+        save(&paths, &[("review", setting("claude-code", "opus"))]).unwrap();
+    }
+
+    #[test]
+    fn a_ticket_nobody_could_judge_blocks_no_change() {
+        // A build on its fallback, with judges that have none.
+        let paths = project("no-judge", "codex");
+        save(&paths, &[("plan", setting("claude-code", "haiku"))]).unwrap();
+        let repaired = with(setting("codex", "gpt-6-astra"), "claude-code");
+        save(&paths, &[("verify", repaired.clone())]).unwrap();
+        save(&paths, &[("review", repaired)]).unwrap();
+        // Now they can, and that may not be taken away.
+        assert!(save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).is_err());
+    }
+
+    #[test]
+    fn settings_that_do_not_resolve_are_compared_by_the_record() {
+        let paths = project("record", "claude-code");
+        std::fs::create_dir_all(&paths.home).unwrap();
+        // Written by hand: build and its judges on one harness.
+        let broken = Settings {
+            defaults: BTreeMap::from([("build".to_string(), setting("codex", "x"))]),
+            ..Settings::default()
+        };
+        write_json(&settings_path(&paths), &broken).unwrap();
+        let claude = setting("claude-code", "opus");
+        let judges = [("verify", claude.clone()), ("review", claude)];
+        assert!(save(&paths, &judges).is_err(), "codex judges it on record");
+    }
+
+    #[test]
+    fn a_change_takes_the_harness_out_of_a_running_projects_startup_file() {
+        let paths = project("startup", "claude-code");
+        let file = paths.home.join("build.md");
+        std::fs::write(&file, "# Seat\n- Runtime: x\n\n## Skills\n").unwrap();
+        save(
+            &paths,
+            &[("build", with(setting("claude-code", "opus"), "codex"))],
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "# Seat\n\n## Skills\n");
     }
 }
