@@ -5374,8 +5374,14 @@ fn fresh_ask_on_a_proposal_sent_back_is_triaged_again() {
 }
 
 #[test]
-fn fresh_result_on_a_proposal_starts_define_once() {
-    let cycle = fresh_ticket("fresh-pass", true, None);
+fn fresh_result_starts_define_once() {
+    let cycle = fresh_ticket("fresh-pass-plain", false, None);
+    let (id, run) = claim(&cycle, TRIAGE);
+    push_result(&cycle, result("triage", "pass", "define"));
+    complete(&cycle, Some(TRIAGE), &id, &run);
+    settles_on(&cycle, "plain", DEFINE);
+
+    let cycle = fresh_ticket("fresh-pass-proposal", true, None);
     let (id, run) = claim(&cycle, TRIAGE);
     let claimed = cycle.records();
     // `mark`: as the version before the fix left it.
@@ -5405,7 +5411,7 @@ fn fresh_result_on_a_proposal_starts_define_once() {
         assert!(!packet.contains("Factory route:"), "{order}: {packet}");
         claim(&cycle, DEFINE);
         // The mark does not come back with the later run.
-        settles_on(&cycle, order, DEFINE);
+        dispatches(&cycle, order, DEFINE);
         restore(&cycle, &claimed);
     }
 }

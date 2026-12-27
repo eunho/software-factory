@@ -804,8 +804,9 @@ Ticket states: `proposed`, `needs-triage`, `needs-info`, `ready-for-agent`, `in-
    before it reads the branch, no runnable queue item is created, claimed or
    started, answers and `ship-check` are refused, and no agent can change the
    state. Declining withdraws queued work. An approved ticket starts with triage
-   and define: a status its branch already carries does not route
-   (`void_status`). One reopened after a decline is dispatched afresh. The board and `factory status`
+   and define: a status its branch carried before its first triage run does not
+   route (`sdlc::standing`); a result a triage run pushed itself does, as on
+   any ticket. One reopened after a decline is dispatched afresh. The board and `factory status`
    list proposals apart from questions, since the lead cannot answer them.
 6. Warns (stderr, `warning` in JSON) when the base branch's gate policy is
    missing, unreadable, or names no check.
@@ -1081,8 +1082,11 @@ passphrase question. One update runs at a time per instance.
   a new one. An agent asks as the open run of the item the router queued for
   ship, on a ship seat; that is checked again under the queue lock as the
   clearance is written. For a cleared branch that landed, the answer is `merged`.
-- **Triage's lane**, before any status exists: a branch that changes more
-  than its own artifacts, or a protected path, → human (`lane`). The answer
+- **Triage's lane**, before any status exists, and for an agent's proposal
+  also while its status is triage's or no later phase has run: a branch that
+  changes more than its own artifacts, or a protected path, → human (`lane`).
+  The scope check sees only what changed since triage started, and a
+  proposal's branch may hold code from before. The answer
   accepts exactly the head that was asked about (the item's `head`, kept as
   `accepted_head`).
 - **Closure**, when the route is `done` from a status: `ticket` must match;
@@ -1148,9 +1152,23 @@ passphrase question. One update runs at a time per instance.
    - **triage**: with an answer pending, supersede a `blocked` triage item
      whose packet did not carry it, and withdraw a queued one that misses
      a later reply (a reply that came while triage ran makes triage due again
-     even from `needs-info`). A blocked triage status stops routing once
-     triage sets `ready-for-agent` without pushing another (`void_status`),
-     and the next packet says so on a `Factory route:` line;
+     even from `needs-info`). `sdlc::standing` says what a pushed status is
+     worth, for the tick, `factory route`, claims, and the completion check:
+     - *routes*: what the ticket's latest run pushed itself, when that is a
+       triage run that ended (launches that failed do not count, and `running`
+       is no result), and every status not set aside below. A question for a
+       person wins over `ready-for-agent` set by the same run;
+     - *unfinished*: the open triage run wrote it and it would be set aside
+       if it were old. The router waits and records nothing, since the run may
+       still correct it;
+     - *set aside*: a triage question that was there when a later run started,
+       once the ticket is `ready-for-agent`; one settled after its run by a
+       person's `ready-for-agent`, or by a reply the run's packet did not hold
+       when the run made the ticket ready; what a proposal's branch held
+       before triage; and the result of a proposal a person sent back to
+       `needs-triage`. Its digest is kept as the ticket's `void_status` until
+       another status is pushed, and the next packet says so on a
+       `Factory route:` line;
      reuse an open triage item; otherwise write `packets/<id>-triage.md`
      listing the ticket file and the reporter replies triage has not seen
      (from `max(answers_triaged, answers_consumed)`), create `Triage T-<n>`
@@ -1839,7 +1857,10 @@ with `check` has no round to start: a running hub covers it in its next one.
   change, and an unmerged artifact-only ticket all refused closure; and a
   clean base sync shipping without a second verdict; a result the router
   cannot follow refused at completion, then corrected in the same run, for
-  triage, build, and verify, and every other completion left as it was.
+  triage, build, and verify, and every other completion left as it was; what
+  a triage run pushed itself followed on plain tickets and approved proposals
+  (a question to a person, a pass to define once), with old and settled text,
+  a proposal sent back, and code from before triage told apart from it.
 
 ## Known limits
 
