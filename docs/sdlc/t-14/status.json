@@ -3,7 +3,7 @@
   "phase": "triage",
   "status": "pass",
   "next": "define",
-  "summary": "Ready for an agent: bug, reproduced; build on T-12",
+  "summary": "Ready for an agent: bug, reproduced; sync the base first (T-12 merged)",
   "artifact": "docs/sdlc/t-14/ticket.md",
   "attempts": {
     "triage": 1

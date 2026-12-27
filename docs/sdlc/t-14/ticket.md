@@ -30,7 +30,7 @@ Triage: ready for an agent.
   - The sixth row is not in the ticket. It has the same cause: the router ignores the result and dispatches triage again.
   - No other local ticket, GitHub issue, or pull request covers or rejects this. T-12 left it out on purpose.
 - Where it lives: the SDLC router (the rule that sets a status aside, and its callers), the cycle tests, and `docs/DESIGN.md` (ticket intake; router and advance).
-- Blocked by: T-12 (pull request 17, open). The bug is on the base without it, but T-12 changes the same code and adds the check for "this text was there when the run started" that the fix can share. Define should start from a base that has it.
+- Blocked by: none. T-12 (pull request 17) merged during this triage, after this branch was cut. Bring the base into the branch before the build: T-12 changed the same code and added the check for "this text was there when the run started" that the fix can share.
 - Not checked: whether repeated ticks on the sixth row keep dispatching triage without end; a second triage run after a reply; the effect on tickets whose recorded set-aside digest was written before the fix.
 - Assumptions:
   - A result pushed by a triage run wins over the `ready-for-agent` state the same run set: the pushed branch is the truth.

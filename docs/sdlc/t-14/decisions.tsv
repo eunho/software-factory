@@ -1,4 +1,4 @@
 date	phase	decision	why	authority
 2026-12-27	triage	Ready for an agent, category bug	Reproduced on the base with a cycle test; the outcome is checkable	factory default
-2026-12-27	triage	Wait for T-12 before define starts from the base	T-12 changes the same rule and adds a check the fix can share	factory default
+2026-12-27	triage	Not blocked; build on a base that has T-12	T-12 merged during triage, changes the same rule, and adds a check the fix can share	factory default
 2026-12-27	triage	Include the repeated triage of an approved proposal	Same cause as the reported cases	factory default
