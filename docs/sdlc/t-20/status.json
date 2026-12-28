@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Takeover of the interrupted review. Repeating all five axes on the verified build under Answer 3.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Reopened r2 (major). A recommendation for an earlier split reached Define after the split target changed. Both APIs and offline leave also missed a changed scope finding. Return to Build, then Verify and Review.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-28T23:44:54Z",
-    "heartbeat_at": "2026-12-28T23:45:54Z"
+    "heartbeat_at": "2026-12-28T23:54:46Z"
   },
   "findings": [
     {
@@ -39,8 +39,8 @@
       "id": "r2",
       "severity": "major",
       "title": "The lead can leave actionable advice for a superseded question",
-      "evidence": "docs/sdlc/t-20/evidence/r3-route.log",
-      "open": false
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
     },
     {
       "id": "r3",
