@@ -40,3 +40,5 @@ date	phase	decision	why	authority
 2026-12-28	build	Ignore missing records of failed starts and of claims before the latest build on record	Neither can be the latest builder	review r5; reversible
 2026-12-28	build	Accept only the exact names of supported harnesses, for the builder and the judge	An empty or unknown name compared as a different harness	answer 2; review r6
 2026-12-28	verify	Pass 173ff73 to Review and retain four minor limits	Independent fallback build probes held Review and refused verdicts until record repair. All 307 tests passed.	answers 1-3, verify.md
+2026-12-28	review	Count this as Review attempt one since answer 3	The last Review at bdb9e78 consumed two answers	factory-sdlc-contract, answer 3
+2026-12-28	review	Return to Build for r7 and record r8 and r9 as minor	A restored record contradicted a completed claim and allowed a same-harness Review receipt	AC6, S3, answer 2, AGENTS.md, review.md
