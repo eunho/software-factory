@@ -216,3 +216,55 @@ Commands run on cee2e07:
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Sixth run: answer 2
+
+The answer is in `answers.md`. It asks for r1 and r2, with a hold when the
+latest builder cannot be determined, and for r3 and r4 as known limits.
+
+| Finding | What was done |
+| --- | --- |
+| r1, major | Fixed (4989e22). `runs::builder` now has three answers: the harness and run, nothing built, or not known with the reason. The router, the claim, the verdict check, and the settings check all use it. |
+| r2, minor | Fixed (4989e22). A build record without `runtime` counts as not known at all four places. The seat's present harness no longer stands in for it, nor for a judge's own record. |
+| r3, minor | No code, as the answer says. Under Known limits in `docs/DESIGN.md`; stays open. |
+| r4, minor | No code, as the answer says. Under Known limits in `docs/DESIGN.md`; stays open. |
+
+How it behaves:
+
+- **Not known** means: the latest build's record names no harness, the folder of
+  run records cannot be read, or an unreadable record may be a build of this
+  ticket. Its queue item tells; when that is gone too, it may be.
+- **Before a judge starts**, the ticket is held for a person with the name of the
+  record, and a claim is refused with nothing written. As with a judge without a
+  harness, the repair counts once it is answered.
+- **After a judge ran**, its pass is not counted while the builder is not known.
+  Once the record is repaired it counts at the next tick, without an answer.
+- **Settings:** a change that could take the last harness that may judge from a
+  judge is refused. Other changes go through.
+
+Tests added:
+
+- `judges_wait_while_the_builder_is_not_known` (`tests/cycle.rs`), for an
+  unreadable record and one without a harness: before verify, with review queued
+  already, and after review's pass; each time with the repair. With the old
+  `src/` it failed: a review started.
+- `a_judge_does_not_start_while_the_builder_is_not_known` (`src/runs.rs`).
+- `no_harness_is_taken_from_a_judge_while_the_builder_is_not_known`
+  (`src/team.rs`).
+
+One assertion in `a_judge_gets_the_harness_that_did_not_build` was adapted to
+the new return type of `builder`; it asserts the same.
+
+**Known limit added:** a run record that was deleted, not damaged, is not
+noticed.
+
+Commands run on 4989e22:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| test binaries of `cargo test --locked`, side by side | 156 unit, 117 `cycle` (two halves), 12 `cli_flow`, 18 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate.
