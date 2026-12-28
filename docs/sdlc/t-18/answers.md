@@ -9,3 +9,8 @@ Allow one more build, and the verify and review that follow. AC4 is changed: its
 Source: factory answer inbox, `002.md`, for the question of queue item q-0213.
 
 Allow one more build: fix r1 and r2 (when the latest builder cannot be determined, hold instead of judging). Record r3 and r4 under Known limits in docs/DESIGN.md. This also covers the verify and review that follow.
+
+## Answer 3: human, 2026-12-28T18:42:22Z
+Source: factory answer inbox, `003.md`, q-0240.
+
+Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing. This also covers the review that follows.

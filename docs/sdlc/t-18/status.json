@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed r5 and r6: a judge is held when a build record is missing or names no known harness. Four minor known limits stay open.",
-  "artifact": "docs/sdlc/t-18/build.md",
+  "summary": "Verifying 173ff73 under answer 3",
+  "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,10 @@
     "review": 1
   },
   "run": {
-    "id": "q-0228-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-28T06:50:20Z",
-    "heartbeat_at": "2026-12-28T07:01:16Z"
+    "id": "q-0243-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T18:43:10Z",
+    "heartbeat_at": "2026-12-28T18:43:10Z"
   },
   "findings": [
     {
@@ -79,5 +78,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 2
+  "answers_consumed": 3
 }
