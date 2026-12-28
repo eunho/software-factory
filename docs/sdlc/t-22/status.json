@@ -1,7 +1,7 @@
 {
   "ticket": "t-22",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
   "summary": "v2 fixed: scripts are followed from every folder they can be run from, and a folder that cannot be told asks.",
   "artifact": "docs/sdlc/t-22/build.md",
@@ -10,14 +10,13 @@
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2
+    "verify": 3
   },
   "run": {
-    "id": "q-0217-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-28T03:25:30Z",
-    "heartbeat_at": "2026-12-28T03:36:04Z"
+    "id": "q-0219-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T03:41:55Z",
+    "heartbeat_at": "2026-12-28T03:41:55Z"
   },
   "findings": [
     {
