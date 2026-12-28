@@ -1,24 +1,23 @@
 {
   "ticket": "t-18",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed r7, r8, and r9: a build record that contradicts the queue now holds the judges. Four minor known limits stay open.",
-  "artifact": "docs/sdlc/t-18/build.md",
+  "summary": "Checking all criteria and r7 through r9",
+  "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1,
+    "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0251-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-28T19:00:12Z",
-    "heartbeat_at": "2026-12-28T19:10:20Z"
+    "id": "q-0253-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T23:45:25Z",
+    "heartbeat_at": "2026-12-28T23:45:25Z"
   },
   "findings": [
     {
