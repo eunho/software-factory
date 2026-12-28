@@ -223,7 +223,20 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
         .filter(|(name, _)| name != "job")
         .map(|(_, record)| record)
         .collect();
+    let merge = sdlc::ticket_config(ticket).ok().and_then(|config| {
+        let facts = crate::proof::Facts {
+            paths,
+            instance,
+            ticket,
+            repo,
+            config: &config,
+            status: status.as_ref(),
+            head: head.as_deref(),
+        };
+        crate::merging::card(&facts, &items)
+    });
     json!({
+        "merge": merge,
         "work": place(paths, instance, ticket, &items, &runs),
         "text": read_only(tickets::ticket_md_path(paths, instance, &ticket.id)),
         "history": ticket.history,

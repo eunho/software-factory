@@ -277,6 +277,16 @@ pub struct Case {
     pub about: Vec<String>,
 }
 
+impl Case {
+    /// The case and what it is about, for a person.
+    pub fn line(&self) -> String {
+        match self.about.as_slice() {
+            [] => self.kind.words().to_string(),
+            about => format!("{}: {}", self.kind.words(), about.join(", ")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -348,6 +358,187 @@ impl Judged {
 /// Every approval given for a ticket, oldest first.
 pub fn approvals(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<Approval>> {
     read_record(&record_path(paths, instance, ticket, "approvals")).map(Option::unwrap_or_default)
+}
+
+/// A person's "Merge it": for this question and the commit it is about. The
+/// answer that goes with it closes the question and starts ship.
+pub fn approve(
+    paths: &FactoryPaths,
+    instance: &str,
+    reference: &str,
+    question: &str,
+    commit: &str,
+    by: &str,
+) -> Result<()> {
+    if tickets::by_an_agent() {
+        bail!("only a person approves a merge");
+    }
+    // A question that is over by now is closed first.
+    let _ = sdlc::advance_ticket(paths, instance, reference, false);
+    {
+        let _lock = tickets::lock_ticket(paths, instance, reference)?;
+        let mut ticket = tickets::load_ticket(paths, instance, reference)?;
+        if let Some(why) = tickets::not_approved(paths, instance, &ticket.id) {
+            bail!("{why}");
+        }
+        let asked = queue::get_item(paths, instance, question)
+            .ok()
+            .filter(|item| {
+                item.status.is_open()
+                    && item.destination.starts_with("human@")
+                    && item.ticket.as_deref() == Some(&ticket.id)
+            })
+            .and_then(|item| item.merge);
+        match asked {
+            None => bail!(
+                "question {question} does not ask about a merge of {} now; read what is asked",
+                ticket.reference()
+            ),
+            Some(asked) if asked != commit => {
+                bail!("question {question} is about another commit; read what is asked now")
+            }
+            Some(_) => {}
+        }
+        let mut known = approvals(paths, instance, &ticket.id)?;
+        known.push(Approval {
+            by: by.to_string(),
+            at: now_iso(),
+            commit: commit.to_string(),
+            question: question.to_string(),
+        });
+        write_json(
+            &record_path(paths, instance, &ticket.id, "approvals"),
+            &known,
+        )?;
+        finish_approval(paths, instance, &mut ticket)?;
+    }
+    sdlc::advance_ticket(paths, instance, reference, false).map(|_| ())
+}
+
+/// Write the answer of an approval whose question is still open: always the
+/// second half of `approve`, also after a crash. The caller holds the ticket
+/// lock. Ship copies answers to the branch, so it does not name the person.
+pub fn finish_approval(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket) -> Result<()> {
+    if !crate::util::is_safe_name(&ticket.id) {
+        return Ok(());
+    }
+    // One that cannot be read approves nothing.
+    let Some(approval) = approvals(paths, instance, &ticket.id)
+        .ok()
+        .and_then(|known| known.into_iter().next_back())
+    else {
+        return Ok(());
+    };
+    let open = queue::get_item(paths, instance, &approval.question).is_ok_and(|item| {
+        item.status.is_open() && item.merge.as_deref() == Some(approval.commit.as_str())
+    });
+    if open {
+        let text = format!("Merge it: commit {} is approved.", approval.commit);
+        let question = Some(approval.question.as_str());
+        tickets::write_answer(paths, instance, ticket, &text, None, false, question)?;
+    }
+    Ok(())
+}
+
+/// What a person sees about the open question of a ticket.
+pub fn card(facts: &Facts<'_>, items: &[queue::QueueItem]) -> Option<Value> {
+    let (id, commit) = items.iter().find_map(|item| {
+        let commit = item.merge.as_ref().filter(|_| item.status.is_open())?;
+        (item.ticket.as_deref() == Some(&facts.ticket.id)).then_some((&item.id, commit))
+    })?;
+    let judged = judge(facts, commit);
+    let clearance = read_json::<Clearance>(&proof::verdict_path(facts, "cleared"))
+        .ok()
+        .filter(|clearance| clearance.oid == *commit);
+    let given = approvals(facts.paths, facts.instance, &facts.ticket.id).unwrap_or_default();
+    Some(json!({
+        "question": id,
+        "commit": commit,
+        "cases": judged.cases,
+        "proof": clearance.map(|clearance| proof_of(facts, &clearance)),
+        // They approved, and the code is not what it was.
+        "changed": !given.is_empty() && judged.approval.is_none(),
+        "pull_request": pull_request(facts.status),
+    }))
+}
+
+/// The pull request `status.json` names, when it is a plain web address.
+pub fn pull_request(status: Option<&sdlc::Status>) -> Option<String> {
+    let address = status?.extra.get("pull_request")?.as_str()?.trim();
+    (address.starts_with("https://") && !address.contains(|c: char| c.is_whitespace()))
+        .then(|| address.to_string())
+}
+
+/// Why a commit counts as proven, kept as it was when it was merged.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Proof {
+    pub commit: String,
+    pub base: String,
+    /// The checks that passed, and when.
+    pub checks: Vec<String>,
+    pub checked_at: Option<String>,
+    pub verify: Option<Verdict>,
+    pub review: Option<Verdict>,
+    pub risks: Vec<Risk>,
+    /// Open minor findings.
+    pub minor: Vec<Minor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Verdict {
+    pub run: Option<String>,
+    pub harness: Option<String>,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Minor {
+    pub id: String,
+    pub title: String,
+}
+
+pub fn proof_of(facts: &Facts<'_>, clearance: &Clearance) -> Proof {
+    let (paths, instance, id) = (facts.paths, facts.instance, &facts.ticket.id);
+    let gate = gate::green_record(
+        paths,
+        instance,
+        facts.repo,
+        id,
+        &clearance.oid,
+        facts.config,
+    );
+    let verdict = |phase: &str| {
+        let verdict = read_json::<proof::Verdict>(&proof::verdict_path(facts, phase)).ok()?;
+        let run = verdict
+            .run
+            .as_deref()
+            .and_then(|run| crate::runs::load(paths, instance, run).ok());
+        Some(Verdict {
+            harness: run.and_then(|run| run.runtime),
+            run: verdict.run,
+            at: verdict.at,
+        })
+    };
+    let minor = facts.status.map(|status| {
+        status
+            .open_findings()
+            .into_iter()
+            .map(|finding| Minor {
+                id: finding.id.clone(),
+                title: finding.title.clone(),
+            })
+            .collect()
+    });
+    Proof {
+        commit: clearance.oid.clone(),
+        base: clearance.base.clone(),
+        checks: gate.as_ref().map_or(Vec::new(), |gate| gate.checks.clone()),
+        checked_at: gate.map(|gate| gate.at),
+        verify: verdict("verify"),
+        review: verdict("review"),
+        risks: risks(paths, instance, id).unwrap_or_default(),
+        minor: minor.unwrap_or_default(),
+    }
 }
 
 pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
@@ -1157,6 +1348,64 @@ mod tests {
         )
         .unwrap();
         desk.only(Kind::CannotTell);
+    }
+
+    #[test]
+    fn merging_approval_covers_the_same_code_and_clean_merges_of_the_base() {
+        let mut asks = policy();
+        asks["gates"] = json!({"merge": "human"});
+        let desk = Desk::new("covers", asks);
+        desk.write("src/kept.rs", "one\ntwo\nTHREE\n");
+        desk.commit("change");
+        let approval = Approval {
+            by: "someone".to_string(),
+            at: now_iso(),
+            commit: git(&desk.repo, &["rev-parse", "HEAD"]),
+            question: "q-0001".to_string(),
+        };
+        let path = record_path(&desk.paths, "demo", "t-1", "approvals");
+        write_json(&path, &[&approval]).unwrap();
+        let approved = || !desk.judged().needs_person();
+        assert!(approved());
+        desk.write("docs/sdlc/t-1/ship.md", "notes\n");
+        desk.commit("notes");
+        assert!(approved());
+        let on_main = |path: &str, text: &str| {
+            git(&desk.repo, &["checkout", "--quiet", "main"]);
+            desk.write(path, text);
+            desk.commit("base moves");
+            git(&desk.repo, &["checkout", "--quiet", "t-1"]);
+        };
+        on_main("src/other.rs", "other\n");
+        git(&desk.repo, &["merge", "--quiet", "--no-edit", "main"]);
+        assert!(approved());
+        // Someone decided what the conflict becomes: new code.
+        on_main("src/kept.rs", "one\ntwo\n3\n");
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(&desk.repo)
+            .args(["merge", "--quiet", "main"])
+            .output();
+        desk.write("src/kept.rs", "one\ntwo\nTHREE\n");
+        desk.commit("resolved");
+        assert!(!approved());
+        write_json(
+            &path,
+            &[
+                &approval,
+                &Approval {
+                    commit: git(&desk.repo, &["rev-parse", "HEAD"]),
+                    ..approval.clone()
+                },
+            ],
+        )
+        .unwrap();
+        assert!(approved());
+        desk.write("src/more.rs", "more\n");
+        desk.commit("new code");
+        assert!(!approved());
+        fs::write(&path, "[").unwrap();
+        assert!(!approved());
     }
 
     #[test]

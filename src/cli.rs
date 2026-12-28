@@ -517,10 +517,7 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
 fn print_cases(cases: &[crate::merging::Case]) {
     println!("a person is needed before the merge:");
     for case in cases {
-        match case.about.as_slice() {
-            [] => println!("- {}", case.kind.words()),
-            about => println!("- {}: {}", case.kind.words(), about.join(", ")),
-        }
+        println!("- {}", case.line());
     }
 }
 
@@ -1461,6 +1458,7 @@ fn run_queue(
                     answers_delivered: None,
                     basis: None,
                     head: None,
+                    merge: None,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);

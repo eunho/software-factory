@@ -306,6 +306,14 @@ struct Answer {
 }
 
 #[derive(Deserialize)]
+struct ApproveMerge {
+    project: String,
+    ticket: String,
+    question: String,
+    commit: String,
+}
+
+#[derive(Deserialize)]
 struct TicketMove {
     project: String,
     ticket: String,
@@ -409,6 +417,18 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 false,
                 Some(&question),
             )?;
+            json!({"ticket": ticket})
+        }
+        "approve-merge" => {
+            let ApproveMerge {
+                project,
+                ticket,
+                question,
+                commit,
+            } = parse(body)?;
+            known(paths, &project)?;
+            let by = std::env::var("USER").unwrap_or_else(|_| "operator".to_string());
+            crate::merging::approve(paths, &project, &ticket, &question, &commit, &by)?;
             json!({"ticket": ticket})
         }
         "ticket" => {
@@ -652,6 +672,7 @@ mod tests {
             "issues",
             "update",
             "merging",
+            "approve-merge",
             "agents",
             "machine",
             "nothing",

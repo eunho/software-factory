@@ -6287,3 +6287,303 @@ fn merging_never_forgets_a_risk_a_later_phase_lowers() {
     let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
     assert!(!events.contains("\"high\""), "{events}");
 }
+
+/// Ship stops because the merge needs a person, as its skill says, and the
+/// dispatcher asks: the open question.
+fn waits(cycle: &Cycle, (id, run): &(String, String), read: u32) -> Value {
+    let (code, said) = stepped(&mut merge_step(cycle, run, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    let mut blocked =
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human"});
+    blocked["answers_consumed"] = json!(read);
+    stops(cycle, (id, run), blocked);
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert!(!cycle.root.join("ran").exists());
+    cycle.open_item("human@demo")
+}
+
+fn stops(cycle: &Cycle, (id, run): (&String, &String), status: Value) {
+    push_status(cycle, status);
+    let block = ["queue", "block", id, "--reason", "waits", "--run", run];
+    cycle.ok(Some(SHIP), &block);
+}
+
+fn card(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["merge"].clone()
+}
+
+fn kinds(card: &Value) -> Vec<&str> {
+    let cases = card["cases"].as_array().unwrap();
+    cases
+        .iter()
+        .map(|case| case["kind"].as_str().unwrap())
+        .collect()
+}
+
+#[track_caller]
+fn unchanged(cycle: &Cycle, before: &std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+    let now = cycle.records();
+    let paths: std::collections::BTreeSet<_> = now.keys().chain(before.keys()).collect();
+    let text = |all: &std::collections::BTreeMap<PathBuf, Vec<u8>>, path: &PathBuf| {
+        let text = String::from_utf8_lossy(all.get(path).map_or(&[][..], Vec::as_slice));
+        // Any look of the router touches a ticket's time.
+        let kept = text.lines().filter(|line| !line.contains("\"updated_at\""));
+        kept.collect::<Vec<_>>().join("\n")
+    };
+    for path in paths {
+        assert_eq!(text(&now, path), text(before, path), "{path:?}");
+    }
+}
+
+/// A project whose file says that a person approves every merge.
+fn asking(tag: &str) -> Cycle {
+    let policy = json!({"commands": {"test": "true"}, "gates": {"merge": "human"}});
+    Cycle::new(tag, policy)
+}
+
+fn questions(cycle: &Cycle) -> usize {
+    let items = cycle.json(None, &["queue", "list"]);
+    let items = items.as_array().unwrap();
+    let open = |item: &&Value| {
+        item["destination"] == "human@demo" && matches!(item["status"].as_str(), Some("queued"))
+    };
+    items.iter().filter(open).count()
+}
+
+#[test]
+fn merging_a_proven_low_risk_ticket_asks_nobody() {
+    let cycle = asking("merging-alone");
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        write(work, "tests/feature.rs", "a test\n");
+    });
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+    assert!(events_of(&cycle, "needs-you").is_empty());
+}
+
+#[test]
+fn merging_waits_for_a_persons_approval_and_takes_no_other() {
+    let cycle = asking("merging-approved");
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        write(work, "docs/sdlc/t-1/MARKER.md", "MARKER\n");
+    });
+    let asked = waits(&cycle, &held, 0);
+    let id = asked["id"].as_str().unwrap();
+    let seen = card(&cycle);
+    assert_eq!(seen["question"], id, "{seen}");
+    assert_eq!(kinds(&seen), ["every-merge"]);
+    assert_eq!(seen["changed"], false);
+    assert_eq!(seen["proof"]["checks"], json!(["test"]), "{seen}");
+    for judge in ["verify", "review"] {
+        assert!(seen["proof"][judge]["harness"].as_str().is_some(), "{seen}");
+    }
+    let commit = seen["commit"].as_str().unwrap();
+    // Asked once, however often the dispatcher looks.
+    cycle.tick();
+    assert_eq!(questions(&cycle), 1);
+
+    let body = |question: &str, commit: &str| json!({"project": "demo", "ticket": "T-1", "question": question, "commit": commit});
+    let before = cycle.records();
+    let lead = "control-lead@demo";
+    for (seat, body) in [
+        (Some(lead), body(id, commit)),
+        (Some(SHIP), body(id, commit)),
+        (None, body("q-0001", commit)),
+        (None, body(id, &main_head(&cycle))),
+        (
+            None,
+            json!({"project": "demo", "ticket": "T-1", "question": id}),
+        ),
+    ] {
+        let (code, said) = cycle.act(seat, "approve-merge", &body);
+        assert_eq!(code, 1, "{seat:?} {body}: {said}");
+    }
+    for args in [
+        vec!["answer", "T-1", "Merge it", "--factory", "--question", id],
+        vec!["answer", "T-1", "Merge it", "--factory"],
+    ] {
+        for seat in [Some(lead), None] {
+            assert!(
+                !cycle.run(seat, &args).status.success(),
+                "{seat:?} {args:?}"
+            );
+        }
+    }
+    unchanged(&cycle, &before);
+
+    let (code, said) = cycle.act(None, "approve-merge", &body(id, commit));
+    assert_eq!(code, 0, "{said}");
+    let given = on_record(&cycle, "approvals").unwrap();
+    assert_eq!(given[0]["commit"], commit);
+    assert_eq!(given[0]["question"], id);
+    let person = given[0]["by"].as_str().unwrap();
+    assert!(!person.is_empty() && given[0]["at"].as_str().is_some());
+    let answer = cycle
+        .home()
+        .join("instances/demo/tickets/t-1.answers/001.md");
+    let answer = fs::read_to_string(answer).unwrap();
+    assert!(answer.contains("Answer 1: operator at"), "{answer}");
+    // Again, for a question that is over.
+    let before = cycle.records();
+    assert_eq!(cycle.act(None, "approve-merge", &body(id, commit)).0, 1);
+    unchanged(&cycle, &before);
+
+    let held = claim(&cycle, SHIP);
+    let mut read = shipping();
+    read["answers_consumed"] = json!(1);
+    push_status(&cycle, read);
+    // "Ask me first" was in effect all along; the approval stays good.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    let mut done = shipped(said["merged_sha"].as_str().unwrap());
+    done["answers_consumed"] = json!(1);
+    push_status(&cycle, done);
+    cycle.ok(
+        Some(SHIP),
+        &["queue", "complete", &held.0, "--run", &held.1],
+    );
+    cycle.tick();
+    assert_eq!(state_of(&cycle, "T-1"), "done");
+    // What agents wrote, and who approved, is in no event and no summary.
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    let items = cycle.json(None, &["queue", "list"]).to_string();
+    for text in ["MARKER", "Merge me", person] {
+        let told = |line: &str| {
+            let event: Value = serde_json::from_str(line).unwrap();
+            event["message"].as_str().unwrap_or_default().contains(text)
+        };
+        assert!(!events.lines().any(told), "{text}");
+        assert!(text == person || !items.contains(text), "{text}: {items}");
+    }
+}
+
+#[test]
+fn merging_takes_an_answer_in_words_for_no_approval() {
+    let cycle = asking("merging-words");
+    let held = at_ship(&cycle, feature);
+    let first = waits(&cycle, &held, 0);
+    let commit = card(&cycle)["commit"].clone();
+    let body = json!({"project": "demo", "ticket": "T-1", "question": first["id"], "text": "Merge it, go!"});
+    assert_eq!(cycle.act(None, "answer", &body).0, 0);
+    assert!(on_record(&cycle, "approvals").is_none());
+    let held = claim(&cycle, SHIP);
+    let mut read = shipping();
+    read["answers_consumed"] = json!(1);
+    push_status(&cycle, read);
+    let again = waits(&cycle, &held, 1);
+    assert_ne!(again["id"], first["id"]);
+    let code = |oid: &Value| {
+        git(
+            &cycle.work(),
+            &["rev-parse", &format!("{}:src", oid.as_str().unwrap())],
+        )
+    };
+    assert_eq!(code(&card(&cycle)["commit"]), code(&commit));
+}
+
+#[test]
+fn merging_choice_counts_for_tickets_that_wait() {
+    let cycle = asking("merging-waiting");
+    let held = at_ship(&cycle, feature);
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    assert_eq!(questions(&cycle), 0);
+    assert_eq!(cycle.item_status(asked["id"].as_str().unwrap()), "done");
+    let item = cycle.open_item(SHIP);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(packet.contains("Factory route: ship is due"), "{packet}");
+    // Back again: the queued run is not due, and the person is asked.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    let id = item["id"].as_str().unwrap();
+    let claim_it = ["queue", "claim", id, "--by", SHIP];
+    assert!(!cycle.run(Some(SHIP), &claim_it).status.success());
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert_eq!(questions(&cycle), 1);
+    // By the file, for a person who chose nothing.
+    assert_eq!(choose(&cycle, "file").0, 0);
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        r#"{"commands": {"test": "true"}, "gates": {"merge": "auto"}}"#,
+    );
+    cycle.tick();
+    cycle.tick();
+    assert_eq!(questions(&cycle), 0);
+    cycle.open_item(SHIP);
+}
+
+#[test]
+fn merging_choice_leaves_other_reasons_to_wait_alone() {
+    let cycle = asking("merging-others");
+    let held = at_ship(&cycle, |work| write(work, "Makefile", "x:\n"));
+    let risk = cycle.home().join("instances/demo/merges/t-1/risk.json");
+    let low = fs::read_to_string(&risk).unwrap();
+    fs::write(&risk, low.replace("\"low\"", "\"high\"")).unwrap();
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(kinds(&card(&cycle)), ["every-merge", "human-risk"]);
+    // Another case holds: the same question, with what holds now.
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    cycle.tick();
+    assert_eq!(cycle.open_item("human@demo")["id"], asked["id"]);
+    assert_eq!(kinds(&card(&cycle)), ["human-risk"]);
+    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("a risk kept for people: high") && !brief.contains("every merge"));
+    // A question ship asks itself is not about the merge alone.
+    fs::write(&risk, &low).unwrap();
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "Which release?", "recommendation": "the next"}]}),
+    );
+    cycle.tick();
+    assert_eq!(questions(&cycle), 1);
+    assert_eq!(card(&cycle), Value::Null);
+    let brief = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(brief["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("Which release?"), "{brief}");
+}
+
+#[test]
+fn merging_survives_a_crash_after_the_approval_was_written() {
+    let cycle = asking("merging-crash");
+    let held = at_ship(&cycle, feature);
+    let asked = waits(&cycle, &held, 0);
+    let given = json!([{"by": "someone", "at": "2026-01-01T00:00:00Z", "commit": asked["merge"], "question": asked["id"]}]);
+    let path = cycle
+        .home()
+        .join("instances/demo/merges/t-1/approvals.json");
+    fs::write(path, given.to_string()).unwrap();
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let ticket = cycle.json(None, &["ticket", "show", "T-1"]);
+    assert_eq!(ticket["ticket"]["answers_recorded"], 1, "{ticket}");
+    assert_eq!(questions(&cycle), 0);
+}
+
+#[test]
+fn merging_asks_about_a_ship_the_earlier_version_blocked() {
+    let cycle = asking("merging-earlier");
+    let (id, run) = at_ship(&cycle, feature);
+    cycle.ok(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    let cleared = cycle
+        .home()
+        .join("instances/demo/verdicts/t-1/cleared.json");
+    let mut old: Value = serde_json::from_str(&fs::read_to_string(&cleared).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("person").unwrap();
+    fs::write(&cleared, old.to_string()).unwrap();
+    stops(
+        &cycle,
+        (&id, &run),
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "May I merge?", "recommendation": "yes"}]}),
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let asked = cycle.open_item("human@demo");
+    assert_eq!(asked["merge"], old["oid"], "{asked}");
+    assert_eq!(kinds(&card(&cycle)), ["every-merge"]);
+}

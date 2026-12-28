@@ -579,6 +579,7 @@ fn file_ticket(
             answers_delivered: Some(0),
             basis: None,
             head: None,
+            merge: None,
         },
     )?;
     ticket.queue_item = Some(item.id.clone());
@@ -832,6 +833,16 @@ pub fn append_answer_to(
     if text.trim().is_empty() {
         bail!("answer text must not be empty");
     }
+    // Without a question it would answer every open one.
+    if factory_answer {
+        for id in queue::open_human_items(paths, instance, &ticket.id)? {
+            if question.is_none_or(|question| question == id)
+                && queue::get_item(paths, instance, &id)?.merge.is_some()
+            {
+                bail!("question {id} is whether to merge: only a person answers it");
+            }
+        }
+    }
     // An answer is no approval, and nobody would read it.
     if let Some(why) = not_approved(paths, instance, &ticket.id) {
         bail!("{why}");
@@ -858,6 +869,27 @@ pub fn append_answer_to(
         ),
         _ => {}
     }
+    write_answer(
+        paths,
+        instance,
+        &mut ticket,
+        text,
+        author,
+        factory_answer,
+        question,
+    )
+}
+
+/// Record an answer that was allowed. The caller holds the ticket lock.
+pub(crate) fn write_answer(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &mut Ticket,
+    text: &str,
+    author: Option<&str>,
+    factory_answer: bool,
+    question: Option<&str>,
+) -> Result<PathBuf> {
     // An answer file written before a crash that kept the count from being
     // saved is still an answer: count it, and never write over it.
     let on_disk = answers_on_disk(paths, instance, &ticket.id);
@@ -898,14 +930,7 @@ pub fn append_answer_to(
             .with_context(|| format!("write answer {}", answer_path.display()))?;
         let _ = fs::remove_file(&draft);
     }
-    settle_answer(
-        paths,
-        instance,
-        &mut ticket,
-        number,
-        factory_answer,
-        question,
-    )?;
+    settle_answer(paths, instance, ticket, number, factory_answer, question)?;
     emit_event(
         paths,
         NewEvent {

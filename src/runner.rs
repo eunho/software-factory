@@ -106,7 +106,9 @@ fn start_on_demand(paths: &FactoryPaths, state: &InstanceState, report: &mut Lau
         let Some(newest) = items.iter().rev().find(|item| {
             item.status == QueueStatus::Queued
                 && (item.destination == seat.address
-                    || seat.role == "lead" && item.destination.starts_with("human@"))
+                    || seat.role == "lead"
+                        && item.destination.starts_with("human@")
+                        && item.merge.is_none())
         }) else {
             continue;
         };

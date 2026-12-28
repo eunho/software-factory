@@ -133,6 +133,21 @@ pub fn state_for(
         .unwrap_or(GateState::Pending)
 }
 
+/// The record that makes a head green.
+pub fn green_record(
+    paths: &FactoryPaths,
+    instance: &str,
+    repo: &Path,
+    ticket: &str,
+    head: &str,
+    policy: &ProjectConfig,
+) -> Option<GateRecord> {
+    match state_for(paths, instance, repo, ticket, head, policy) {
+        GateState::Green { oid } => record_for(paths, instance, ticket, &oid),
+        _ => None,
+    }
+}
+
 /// The gate policy: the config at the base branch's current head, without
 /// fetching (the job fetches first), and the
 /// `<base>@<oid>` it came from. `None`: the base has no config file.

@@ -1624,6 +1624,7 @@ fn advance_ticket_locked(
         });
     }
     tickets::reconcile_answers(paths, instance, &mut ticket)?;
+    crate::merging::finish_approval(paths, instance, &mut ticket)?;
     let reference_display = ticket.reference();
     // A merge step that died left its end open. Nothing is decided before
     // the base says whether it merged.
@@ -1814,6 +1815,18 @@ fn advance_ticket_locked(
         },
         None => checked.route,
     };
+    // A hold asks something else.
+    let merge = checked.merge.filter(|_| ticket.hold.is_none());
+    if matches!(route.kind, RouteKind::Phase { .. }) {
+        // Nobody has to answer whether to merge any more.
+        let asked: Vec<String> = queue::load_all_items(paths, instance)?
+            .into_iter()
+            .filter(|item| item.merge.is_some() && item.ticket.as_deref() == Some(&ticket.id))
+            .map(|item| item.id)
+            .collect();
+        let over = "closed: the merge waits for no answer any more";
+        queue::close_human_items(paths, instance, &asked, over, "factory")?;
+    }
     let mut notes = checked.notes;
     if let (Standing::SetAside(_), Some(head), RouteKind::Phase { phase, .. }) =
         (&standing, &ticket_status.head, &route.kind)
@@ -2029,7 +2042,34 @@ fn advance_ticket_locked(
                     status.summary.clone(),
                 )
             });
-            let question = hash_str(&format!("{}|{reason}|{asks:?}", route.reason));
+            // About a merge the commit is the question: the cases can change
+            // while it waits.
+            let question = match &merge {
+                Some(asked) => hash_str(&format!("merge|{}", asked.commit)),
+                None => hash_str(&format!("{}|{reason}|{asks:?}", route.reason)),
+            };
+            let packet_path = paths
+                .packets_dir(instance)
+                .join(format!("{}-human.md", ticket.id));
+            if let Some(asked) = &merge {
+                let brief = merge_brief(&ticket, &config, &repo, asked);
+                write_text(&packet_path, &brief)?;
+            }
+            // The same question can come back after a choice closed it.
+            let human_key = match &merge {
+                Some(_) => {
+                    let asked = queue::load_all_items(paths, instance)?
+                        .iter()
+                        .filter(|item| {
+                            item.merge.is_some()
+                                && !item.status.is_open()
+                                && item.ticket.as_deref() == Some(&ticket.id)
+                        })
+                        .count();
+                    format!("human:{route_key}|{asked}")
+                }
+                None => format!("human:{route_key}"),
+            };
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
@@ -2052,8 +2092,8 @@ fn advance_ticket_locked(
                     "factory",
                 )?;
             }
-            if let Some(existing) = asked()?
-                .filter(|item| !unsaved_dispatch(&ticket, item, &format!("human:{route_key}")))
+            if let Some(existing) =
+                asked()?.filter(|item| !unsaved_dispatch(&ticket, item, &human_key))
             {
                 ticket.last_route_key = Some(route_key);
                 // Its run made the ticket ready after the router had asked:
@@ -2075,10 +2115,10 @@ fn advance_ticket_locked(
                     ticket_state: ticket.state,
                 });
             }
-            let seat = seat_for_role(&instance_state, "lead").ok();
-            let packet_path = paths
-                .packets_dir(instance)
-                .join(format!("{}-human.md", ticket.id));
+            // The lead may not approve a merge.
+            let seat = seat_for_role(&instance_state, "lead")
+                .ok()
+                .filter(|_| merge.is_none());
             let mut brief = String::new();
             brief.push_str(&format!("# Person needed: {reference_display}\n\n"));
             brief.push_str(&format!("Reason: {reason}\n\n"));
@@ -2112,20 +2152,26 @@ fn advance_ticket_locked(
             brief.push_str(&format!(
                 "A person answers with: `factory answer {reference_display} \"<answer>\"`\n"
             ));
-            write_text(&packet_path, &brief)?;
+            if merge.is_none() {
+                write_text(&packet_path, &brief)?;
+            }
+            let summary = match &merge {
+                Some(_) => format!("{reference_display} is ready to merge and needs a person"),
+                None => format!("{reference_display} needs a person"),
+            };
             let (item, created) = queue::create_item_once(
                 paths,
                 instance,
                 NewQueueItem {
                     destination: "human".to_string(),
-                    summary: format!("{reference_display} needs a person"),
+                    summary,
                     body: None,
                     body_file: Some(packet_path.display().to_string()),
                     source: Some(ROUTER_SOURCE.to_string()),
                     ticket: Some(ticket.id.clone()),
                     phase: Some("answer".to_string()),
                     context: vec![status_file.clone()],
-                    dedup_key: (!force).then(|| format!("human:{route_key}")),
+                    dedup_key: (!force).then_some(human_key),
                     answers_delivered: None,
                     basis: Some(question),
                     // The branch as it is, which the answer accepts.
@@ -2133,6 +2179,7 @@ fn advance_ticket_locked(
                         .head
                         .clone()
                         .filter(|_| route.reason == "lane"),
+                    merge: merge.as_ref().map(|asked| asked.commit.clone()),
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2303,6 +2350,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: None,
                     head: None,
+                    merge: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2362,15 +2410,20 @@ fn advance_ticket_locked(
             // The close is conditional under the queue lock, so an item that
             // was reclaimed or handed off meanwhile is kept and reused.
             let mut superseded = outdated;
+            let over = answer_pending || checked.resumed;
             if let Some(blocked) = existing
                 .as_ref()
-                .filter(|item| item.status == queue::QueueStatus::Blocked && answer_pending)
+                .filter(|item| item.status == queue::QueueStatus::Blocked && over)
             {
                 if queue::complete_if_blocked(
                     paths,
                     instance,
                     &blocked.id,
-                    Some("superseded: an answer was recorded; a new item carries it"),
+                    Some(if answer_pending {
+                        "superseded: an answer was recorded; a new item carries it"
+                    } else {
+                        "superseded: what it waited for is over; a new item carries it"
+                    }),
                     Some("factory"),
                 )?
                 .is_some()
@@ -2472,6 +2525,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: Some(basis_now),
                     head: ticket_status.head.clone(),
+                    merge: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2536,6 +2590,33 @@ fn advance_ticket_locked(
             })
         }
     }
+}
+
+/// What a person reads about a merge that waits for them.
+fn merge_brief(
+    ticket: &Ticket,
+    config: &ProjectConfig,
+    repo: &Path,
+    asked: &crate::proof::Asked,
+) -> String {
+    let id = ticket.reference();
+    let mut brief = format!(
+        "# Ready to merge: {id}\n\nCommit {} is proven, and its merge needs a person:\n\n",
+        asked.commit
+    );
+    for case in &asked.cases {
+        brief.push_str(&format!("- {}\n", case.line()));
+    }
+    brief.push_str(&format!(
+        "\nRepository: {}\nArtifact directory: {}/{}\n\n## Answer\n\n\
+         A person approves with **Merge it** on the page, or with the action `approve-merge` of \
+         `factory api --do`. No agent can, and an answer in words approves nothing: it goes to \
+         ship, which reads it.\n",
+        repo.display(),
+        config.artifact_dir.trim_end_matches('/'),
+        ticket.id
+    ));
+    brief
 }
 
 /// Put the ticket in `state`, by the router.

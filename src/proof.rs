@@ -44,6 +44,27 @@ pub struct Checked {
     pub verdict: Option<(String, bool)>,
     /// The status is the result of a finished phase that kept to its lane.
     pub finished: bool,
+    /// The route asks a person about merging this commit.
+    pub merge: Option<Asked>,
+    /// Ship is due again without an answer: what it waited for is over.
+    pub resumed: bool,
+}
+
+/// A merge a person is asked about.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    pub commit: String,
+    pub cases: Vec<crate::merging::Case>,
+}
+
+/// What `check` finds besides the route (see `Checked`).
+#[derive(Default)]
+struct Found {
+    notes: Vec<String>,
+    verdict: Option<(String, bool)>,
+    finished: bool,
+    merge: Option<Asked>,
+    resumed: bool,
 }
 
 /// A judge's pass, recorded by the factory when the router accepted it.
@@ -58,7 +79,7 @@ pub struct Verdict {
     pub at: String,
 }
 
-fn verdict_path(facts: &Facts<'_>, phase: &str) -> PathBuf {
+pub(crate) fn verdict_path(facts: &Facts<'_>, phase: &str) -> PathBuf {
     receipt_path(facts.paths, facts.instance, &facts.ticket.id, phase)
 }
 
@@ -436,25 +457,19 @@ fn human(reason: String, label: &str) -> Route {
 }
 
 pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
-    let mut notes = Vec::new();
-    let mut verdict = None;
-    let mut finished = false;
-    let route = check_inner(facts, route, &mut notes, &mut verdict, &mut finished);
+    let mut found = Found::default();
+    let route = check_inner(facts, route, &mut found);
     Checked {
         route,
-        notes,
-        verdict,
-        finished,
+        notes: found.notes,
+        verdict: found.verdict,
+        finished: found.finished,
+        merge: found.merge,
+        resumed: found.resumed,
     }
 }
 
-fn check_inner(
-    facts: &Facts<'_>,
-    route: Route,
-    notes: &mut Vec<String>,
-    verdict: &mut Option<(String, bool)>,
-    finished_result: &mut bool,
-) -> Route {
+fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
     let ticket_id = facts.ticket.id.as_str();
     if let (Some(head), Ok(base)) = (facts.head, facts_base(facts)) {
         // Every later question needs a common history; waiting for one that
@@ -511,7 +526,7 @@ fn check_inner(
             match scope_violation(facts, status) {
                 Ok(Some(violation)) => return human(violation, "scope"),
                 Ok(None) => {
-                    *finished_result = true;
+                    found.finished = true;
                     if matches!(phase.as_str(), "verify" | "review") {
                         // A judge at work may still change its result, and a
                         // retry has not judged yet.
@@ -537,7 +552,7 @@ fn check_inner(
                         // resolved it: no receipt.
                         let open = open_blocking(status);
                         if author.is_none_or(|run| changed_after_run(facts, &phase, &run)) {
-                            notes.extend(due(facts, &phase, "status.json was changed after the judge that wrote it had finished, so its result does not count. Judge the current code yourself"));
+                            found.notes.extend(due(facts, &phase, "status.json was changed after the judge that wrote it had finished, so its result does not count. Judge the current code yourself"));
                             route = Route {
                                 kind: RouteKind::Phase {
                                     phase: phase.clone(),
@@ -548,11 +563,11 @@ fn check_inner(
                                 ),
                             };
                         } else {
-                            *verdict = Some((phase.clone(), passed && open.is_none()));
+                            found.verdict = Some((phase.clone(), passed && open.is_none()));
                             if let Some(open) = open.filter(|_| passed && phase == "verify") {
                                 // The next judge writes its own findings, so
                                 // this one would be lost.
-                                notes.extend(due(facts, "build", &format!("verify passed with open findings ({open}). Fix them, push, and set next to verify")));
+                                found.notes.extend(due(facts, "build", &format!("verify passed with open findings ({open}). Fix them, push, and set next to verify")));
                                 route = Route {
                                     kind: RouteKind::Phase {
                                         phase: "build".to_string(),
@@ -567,6 +582,15 @@ fn check_inner(
                 Err(reason) => return waiting(reason),
             }
         }
+    }
+    if let Some(decided) = merge_route(facts, found) {
+        if matches!(
+            decided.kind,
+            RouteKind::Human { .. } | RouteKind::Waiting { .. }
+        ) {
+            return decided;
+        }
+        route = decided;
     }
     // Before any status, only triage wrote to the branch: its lane is checked
     // here, or its edits would be the starting point of the next phase. The
@@ -620,7 +644,7 @@ fn check_inner(
                     }
                 }
                 let gated = if status.phase.trim() == "ship" {
-                    gate_route(facts, &route, "close", notes)
+                    gate_route(facts, &route, "close", &mut found.notes)
                 } else {
                     None
                 };
@@ -634,12 +658,12 @@ fn check_inner(
                         && matches!(phase.as_str(), "ship" | "define")
                         && live_run(facts, &phase).is_none() =>
                     {
-                        notes.extend(due(
+                        found.notes.extend(due(
                             facts,
                             &phase,
                             "an answer arrived after the result was written (see the note on it)",
                         ));
-                        notes.push(format!(
+                        found.notes.push(format!(
                             "An answer arrived after {phase} reported its result. Read it, set `answers_consumed`, and report again, keeping what is still true (`merged_sha`, `split_into`). When the code is merged already, do not merge again; file a new ticket for any change the answer asks for."
                         ));
                         Route {
@@ -663,12 +687,14 @@ fn check_inner(
             None => route,
         },
         RouteKind::Phase { phase, .. } if phase == "verify" || phase == "ship" => {
-            match gate_route(facts, &route, phase, notes) {
+            match gate_route(facts, &route, phase, &mut found.notes) {
                 Some(changed) => changed,
-                None if phase == "ship" => match ship_route(facts, verdict, notes) {
-                    Some(changed) => changed,
-                    None => route,
-                },
+                None if phase == "ship" => {
+                    match ship_route(facts, &found.verdict, &mut found.notes) {
+                        Some(changed) => changed,
+                        None => route,
+                    }
+                }
                 None => route,
             }
         }
@@ -739,6 +765,80 @@ fn live_run(facts: &Facts<'_>, phase: &str) -> Option<runs::Run> {
         })
 }
 
+/// The label of the route that asks a person about a merge.
+pub const MERGE: &str = "merge";
+
+/// What a ship that stopped at its merge waits for. The factory asks the
+/// person itself, and decides anew each round: once nothing needs them, or
+/// the code is on the base, ship is due without an answer. `None`: this is
+/// about something else, and the route stands.
+fn merge_route(facts: &Facts<'_>, found: &mut Found) -> Option<Route> {
+    let (head, status) = (facts.head?, facts.status?);
+    let is = |value: &str, wanted: &str| value.trim().eq_ignore_ascii_case(wanted);
+    let blocked = is(&status.status, "blocked");
+    if !is(&status.phase, "ship")
+        || !(blocked || is(&status.status, "running"))
+        || open_blocking(status).is_some()
+        // An answer waits: ship reads it first, as after any question.
+        || facts.ticket.answers_released() > status.answers_consumed
+    {
+        return None;
+    }
+    let clearance: Clearance = read_json(&verdict_path(facts, "cleared")).ok()?;
+    // One without a word on it is from a version that let ship ask.
+    if !clearance.person.unwrap_or(blocked) {
+        return None;
+    }
+    let due_again = |found: &mut Found, why: &str| {
+        found.notes.extend(due(facts, "ship", why));
+        found.resumed = true;
+        Some(Route {
+            kind: RouteKind::Phase {
+                phase: "ship".to_string(),
+                takeover: !blocked,
+            },
+            reason: why.to_string(),
+        })
+    };
+    if !branch::code_equivalent(facts.repo, &clearance.oid, head, &own_dir(facts)) {
+        // Judged again on the way to ship.
+        return clearance
+            .person
+            .and_then(|_| due_again(found, "the code changed while its merge waited"));
+    }
+    let base = match facts_base(facts) {
+        Ok(base) => base,
+        Err(reason) => return Some(waiting(reason)),
+    };
+    match landing(facts, &clearance, &base) {
+        Err(reason) => return Some(waiting(reason)),
+        Ok(Landing::No) => {}
+        Ok(_) => {
+            return due_again(
+                found,
+                "the ticket is on the base already. Do not merge again; finish as after a merge",
+            )
+        }
+    }
+    let judged = crate::merging::judge(facts, &clearance.oid);
+    if judged.needs_person() {
+        let kinds = crate::merging::kinds(&judged.cases);
+        found.merge = Some(Asked {
+            commit: clearance.oid,
+            cases: judged.cases,
+        });
+        return Some(human(format!("the merge needs a person: {kinds}"), MERGE));
+    }
+    if !blocked {
+        return None; // A takeover is due as it is.
+    }
+    // Its own questions are another reason to wait.
+    if judged.approval.is_none() && !status.questions.is_empty() {
+        return None;
+    }
+    due_again(found, "the merge needs no person any more")
+}
+
 /// Ship starts only on judged code: it may merge as soon as it runs.
 fn ship_route(
     facts: &Facts<'_>,
@@ -771,7 +871,7 @@ fn ship_route(
 }
 
 /// Open blocker and major findings, as a list of ids.
-fn open_blocking(status: &Status) -> Option<String> {
+pub(crate) fn open_blocking(status: &Status) -> Option<String> {
     let open: Vec<&str> = status
         .open_findings()
         .into_iter()
