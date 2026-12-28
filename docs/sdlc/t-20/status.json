@@ -1,23 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "24 criteria passed. Verified v1 closed. Machine suite passed on repeat after a connection reset.",
+  "summary": "Reviewing the verified candidate on five axes.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 2
+    "verify": 2,
+    "review": 1
   },
   "run": {
-    "id": "q-0214-r1",
+    "id": "q-0215-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-28T03:06:19Z",
-    "heartbeat_at": "2026-12-28T03:13:48Z"
+    "started_at": "2026-12-28T03:14:56Z",
+    "heartbeat_at": "2026-12-28T03:14:56Z"
   },
   "findings": [
     {
