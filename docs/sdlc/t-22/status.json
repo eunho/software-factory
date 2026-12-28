@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking A1 through A24 on 7f0389f.",
+  "status": "fail",
+  "next": "build",
+  "summary": "A6, A7 and A14 fail in the isolated merge probe. One major finding v1.",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,17 @@
     "id": "q-0210-r1",
     "agent": "codex",
     "started_at": "2026-12-28T00:28:38Z",
-    "heartbeat_at": "2026-12-28T00:28:38Z"
+    "heartbeat_at": "2026-12-28T00:33:43Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "A shell check behind an extensionless wrapper can change without approval",
+      "evidence": "docs/sdlc/t-22/evidence/verify-chain.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0,
   "risk": "high"

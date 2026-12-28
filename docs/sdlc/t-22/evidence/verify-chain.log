@@ -1,0 +1,24 @@
+python3 docs/sdlc/t-22/evidence/verify-chain.py
+test: sh ci/run.sh -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "fec921124969ec5a7205f7f5fbc18ca590b76e8c",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 0 {
+  "commit": "bd94c754eb55a70f03222e9802b60877ced7c0fb",
+  "merged_sha": "235d06636e4c6c0f6a212497e35109c89f9d04aa",
+  "result": "merged"
+}
+main ci/tests.sh: echo changed-check
+exit=0

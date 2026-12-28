@@ -1,0 +1,69 @@
+node docs/sdlc/t-22/evidence/page.mjs src/web target/debug/factory
+ok    unlocked cards can be used, #/needs
+ok    AC13 AC14 locked cards have the same controls, #/needs
+ok    AC13 AC14 all are switched off, no command, #/needs
+ok    unlocked cards can be used, #/work/shop/T-1
+ok    AC13 AC14 locked cards have the same controls, #/work/shop/T-1
+ok    AC13 AC14 all are switched off, no command, #/work/shop/T-1
+ok    unlocked cards can be used, #/work/shop/T-9
+ok    AC13 AC14 locked cards have the same controls, #/work/shop/T-9
+ok    AC13 AC14 all are switched off, no command, #/work/shop/T-9
+ok    Edge: a question without a ticket keeps its command
+ok    AC2 notice, #/needs
+ok    AC2 notice, #/new/shop
+ok    AC1 one click on a real hub, #/new/shop
+ok    AC2 notice, #/add
+ok    AC1 one click on a real hub, #/needs
+ok    AC2 notice, #/machines
+ok    AC1 one click on a real hub, #/settings/shop
+ok    AC2 notice, #/settings/shop
+ok    AC2 notice, #/work/shop/T-1
+ok    AC2 notice, #/work/shop/T-9
+ok    AC2 notice, #/work/shop/T-1/files
+ok    AC2 notice, #/work/shop/T-1/files/spec.md
+ok    AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
+ok    AC2 notice, #/work/shop/T-5/files/spec.md
+ok    AC1 Unlock beside a file, ticket with a question
+ok    unlocked, a file page has no notice, ticket 1
+ok    AC1 Unlock beside a file, ticket without a question
+ok    unlocked, a file page has no notice, ticket 5
+ok    AC2 after an action was refused as locked
+ok    AC3 what a click that worked says
+ok    AC4 no browser: the page says so, and Unlock can be clicked again
+ok    AC15 offered only where the recommendation is
+ok    AC15 one question: the recommendation alone, focus, nothing sent
+ok    AC15 several questions: each with its answer
+ok    AC16 the same text again asks nothing
+ok    AC16 refusing keeps the text
+ok    AC16 agreeing replaces it
+ok    AC16 blank space is replaced without asking
+ok    AC18 only blank space is not sent
+ok    AC18 sent unchanged, ends included
+ok    AC18 the recommendation is sent as today, whatever the field holds
+ok    AC17 a redraw keeps text, selection, scroll, and height
+ok    AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    AC17 a redraw keeps the selection of each answer
+ok    AC17 news does not end a drag of the corner
+ok    AC3 the message stays when the page that asked unlocks too
+ok    AC5 another page gets the key: this one unlocks in place
+ok    AC5 text selected on the page does not hold back the unlock, only other news
+ok    A2 the setting: three choices, what is in effect and by whom
+ok    A2 a choice is sent, shown with its time, and pressed
+ok    A2 A15 while a merge is waited for it says so, then names the ticket
+ok    A2 why it asks, and the program that is not known
+ok    A2 locked: all of it shown, nothing to change
+ok    A9 the card shows cases, commit, pull request, proof, #/needs
+ok    A10 Merge it is the main button and sends what is drawn, #/needs
+ok    A9 the card shows cases, commit, pull request, proof, #/work/shop/T-6
+ok    A10 Merge it is the main button and sends what is drawn, #/work/shop/T-6
+ok    A10 an answer in words is an answer, no approval
+ok    A11 the card says that the code changed since they approved, and is drawn again for other cases
+ok    A9 a pull request that is no https address is no link
+ok    A19 merged without a person: said, with commits, proof, and whose setting
+ok    A19 approved: by whom and when
+ok    A21 merged outside the factory
+ok    A20 Home lists eight, newest first, then all; each leads to its ticket
+ok    A1 A2 real hub: chosen on the page, a proven ticket is merged and closed without a question
+ok    A10 real hub: Merge it on the page, and the ticket is merged without another question
+all passed
+exit=0
