@@ -1299,9 +1299,13 @@ and what those scripts, the `scripts` of `package.json`, and make and just recip
 name, until nothing new turns up; in any folder, the files that steer the tools
 used (cargo, the node package managers and their lint and test tools, Python, Go,
 make, just); `.gitattributes` and `.gitmodules`; and `check_files`. A file given to
-a shell, python, or node is a script whatever its name and mode. A program that
-is not known, or a script that cannot be told (`sh "$X"`, `... | sh`), makes every
-ticket `cannot-tell` unless `check_files` is set, and the project's setting names it.
+a shell, python, or node is a script whatever its name and mode. A script is
+followed from every folder it can be run from: its caller's, those either goes to
+or names, its own, and the root. A program that is not known, a script that cannot
+be told (`sh "$X"`, `... | sh`), or a folder that cannot be told or that the base
+does not have (`cd "$1"`, `cd build`) makes every ticket `cannot-tell` unless
+`check_files` is set, and the project's setting names it. The usual ways to the
+script's own folder and to the root (`cd "$(dirname "$0")/.."`) are understood.
 
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
@@ -2137,7 +2141,8 @@ Who approves a merge:
 - Check files are read from shell, package scripts, make, and just. What a script
   in another language starts or reads is not found; list it in `check_files`.
   A folder or a pattern in a command names no file; as the script an interpreter
-  is given, a pattern asks.
+  is given, a pattern asks. A file of the same name in any folder a script can
+  be run from counts too, so a person can be asked about one that never runs.
 - A merge that lands after the step gave up waiting for it, or that somebody made
   by hand, is marked as merged outside the factory.
 - The tests and other source files the checks run are read as the base has them;

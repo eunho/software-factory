@@ -12,6 +12,7 @@ use crate::branch;
 use crate::sdlc::ProjectConfig;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,7 +85,7 @@ pub fn of(repo: &Path, base: &str, policy: &ProjectConfig) -> Result<CheckFiles,
     }
     let mut walk = Walk::new(repo, base)?;
     for command in commands {
-        walk.texts.push(Text::shell(command.clone(), ""));
+        walk.shell(command, "", &[]);
     }
     walk.follow()?;
     let mut found = walk.found;
@@ -184,21 +185,18 @@ const OTHERS: [&str; 9] = [
 
 /// Text whose words can name files.
 struct Text {
-    text: String,
+    text: Rc<str>,
     /// The folder of the file it is from.
     folder: String,
     /// Commands for a shell; otherwise a script in another language.
     shell: bool,
-}
-
-impl Text {
-    fn shell(text: String, folder: &str) -> Self {
-        Self {
-            text,
-            folder: folder.to_string(),
-            shell: true,
-        }
-    }
+    /// The folders it can be run from: those of every text that runs it.
+    given: BTreeSet<String>,
+    /// Those, and the ones it goes to or names itself.
+    from: Vec<String>,
+    /// The texts that source it. It can change the folder they are in.
+    sourced_by: BTreeSet<usize>,
+    waits: bool,
 }
 
 struct Walk<'a> {
@@ -208,15 +206,19 @@ struct Walk<'a> {
     files: BTreeMap<String, bool>,
     folders: BTreeSet<String>,
     found: CheckFiles,
+    /// Every text once, by what it is and how it is run. It is followed again
+    /// when it turns out to be run from another folder.
     texts: Vec<Text>,
-    read: BTreeSet<String>,
-    /// Files whose text was followed, and whether as shell commands. Not the
-    /// same as `read`: a word that names a file does not tell how it is run.
-    followed: BTreeSet<(String, bool)>,
+    known: HashMap<String, usize>,
+    waiting: Vec<usize>,
+    /// The text that is followed now.
+    now: usize,
+    shown: HashMap<String, Rc<str>>,
+    /// Folders a command goes to: the text, the path, and how to name it.
+    goes: BTreeSet<(usize, String, String)>,
     /// The scripts of every `package.json`: folder, name, text. Read once a
     /// package manager is used.
     scripts: Option<Vec<(String, String, String)>>,
-    reached: BTreeSet<String>,
     /// Shell functions of any text: one script can use another's.
     functions: BTreeSet<String>,
 }
@@ -268,37 +270,107 @@ impl<'a> Walk<'a> {
             folders,
             found: CheckFiles::default(),
             texts: Vec::new(),
-            read: BTreeSet::new(),
-            followed: BTreeSet::new(),
+            known: HashMap::new(),
+            waiting: Vec::new(),
+            now: 0,
+            shown: HashMap::new(),
+            goes: BTreeSet::new(),
             scripts: None,
-            reached: BTreeSet::new(),
             functions: BTreeSet::new(),
         })
     }
 
-    fn show(&self, path: &str) -> Result<String, String> {
-        branch::git_output(self.repo, &["show", &format!("{}:{path}", self.base)])
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .ok_or_else(|| "a file the checks use cannot be read on the base".to_string())
+    fn show(&mut self, path: &str) -> Result<Rc<str>, String> {
+        if let Some(text) = self.shown.get(path) {
+            return Ok(text.clone());
+        }
+        let bytes = branch::git_output(self.repo, &["show", &format!("{}:{path}", self.base)])
+            .ok_or("a file the checks use cannot be read on the base")?;
+        let text: Rc<str> = String::from_utf8_lossy(&bytes).into();
+        self.shown.insert(path.to_string(), text.clone());
+        Ok(text)
+    }
+
+    /// Follow a text that can be run from the folders `from`.
+    fn visit(&mut self, key: String, text: Rc<str>, folder: &str, shell: bool, from: &[String]) {
+        let next = self.texts.len();
+        let at = *self.known.entry(key).or_insert(next);
+        if at == next {
+            self.texts.push(Text {
+                text,
+                folder: folder.to_string(),
+                shell,
+                given: BTreeSet::new(),
+                from: Vec::new(),
+                sourced_by: BTreeSet::new(),
+                waits: true,
+            });
+            self.waiting.push(at);
+        }
+        self.give(at, from);
+    }
+
+    fn visit_file(&mut self, path: &str, text: Rc<str>, shell: bool, from: &[String]) {
+        self.visit(file_key(path, shell), text, folder_of(path), shell, from);
+    }
+
+    /// Commands that are in no file of their own.
+    fn shell(&mut self, text: &str, folder: &str, from: &[String]) {
+        let key = format!("text\0{folder}\0{text}");
+        self.visit(key, text.into(), folder, true, from);
+    }
+
+    fn give(&mut self, at: usize, from: &[String]) {
+        let text = &mut self.texts[at];
+        let before = text.given.len();
+        text.given.extend(from.iter().cloned());
+        if text.given.len() > before && !std::mem::replace(&mut text.waits, true) {
+            self.waiting.push(at);
+        }
     }
 
     fn follow(&mut self) -> Result<(), String> {
-        while let Some(text) = self.texts.pop() {
-            let script = if text.shell {
-                Script::parse(&text.text)
+        while let Some(at) = self.waiting.pop() {
+            self.now = at;
+            let Text {
+                text,
+                folder,
+                shell,
+                given,
+                sourced_by,
+                ..
+            } = &self.texts[at];
+            let (text, folder, shell) = (text.clone(), folder.clone(), *shell);
+            let callers: Vec<usize> = sourced_by.iter().copied().collect();
+            let script = if shell {
+                Script::parse(&text)
             } else {
                 Script {
-                    loose: vec![text.text.clone()],
+                    loose: vec![text.to_string()],
                     ..Script::default()
                 }
             };
+            let from = self.seen_folders(&script, &folder, given.iter());
+            self.texts[at].waits = false;
+            self.texts[at].from = from.clone();
+            for caller in callers {
+                self.give(caller, &from);
+            }
             self.functions.extend(script.functions.iter().cloned());
-            let from = self.seen_folders(&script, &text.folder);
-            for word in script.words() {
-                self.names(word, &from, text.shell)?;
+            for word in script.words().collect::<BTreeSet<_>>() {
+                self.names(word, &from, shell)?;
             }
             for command in &script.commands {
-                self.command(command, &script, &text.folder, &from)?;
+                self.command(command, &script, &folder, &from)?;
+            }
+        }
+        // Only now is it known where each text can be run from.
+        for (at, path, shown) in std::mem::take(&mut self.goes) {
+            let there = |folder: &String| {
+                seen_from(folder, &path).is_none_or(|path| self.folders.contains(&path))
+            };
+            if !self.texts[at].from.iter().any(there) {
+                self.unknown(&shown);
             }
         }
         let functions = &self.functions;
@@ -309,24 +381,68 @@ impl<'a> Walk<'a> {
     }
 
     /// Where a path in a text can be seen from: the root, the text's own
-    /// folder, and every folder the text names.
-    fn seen_folders(&self, script: &Script, own: &str) -> Vec<String> {
+    /// folder, those it is run from, and every folder it names, seen from any
+    /// of these.
+    fn seen_folders<'f>(
+        &self,
+        script: &Script,
+        own: &str,
+        given: impl Iterator<Item = &'f String>,
+    ) -> Vec<String> {
+        let named: BTreeSet<&str> = script.words().flat_map(pieces).collect();
+        // `dirname` makes a folder of any path.
+        let above = script.words().any(|word| word == "dirname");
         let mut from = vec![String::new()];
-        if !own.is_empty() {
-            from.push(own.to_string());
+        let mut known = BTreeSet::from([String::new()]);
+        let mut add = |from: &mut Vec<String>, folder: &str| {
+            if known.insert(folder.to_string()) {
+                from.push(folder.to_string());
+            }
+        };
+        add(&mut from, own);
+        for folder in given {
+            add(&mut from, folder);
         }
-        for word in script.words() {
-            for piece in pieces(word) {
-                for start in ["", own] {
-                    if let Some(folder) = seen_from(start, piece) {
-                        if self.folders.contains(&folder) && !from.contains(&folder) {
-                            from.push(folder);
-                        }
-                    }
+        let mut at = 0;
+        while let Some(start) = from.get(at).cloned() {
+            at += 1;
+            if above {
+                add(&mut from, folder_of(&start));
+            }
+            for piece in &named {
+                let Some(path) = seen_from(&start, piece) else {
+                    continue;
+                };
+                if self.folders.contains(&path) {
+                    add(&mut from, &path);
+                } else if above && self.files.contains_key(&path) {
+                    add(&mut from, folder_of(&path));
                 }
             }
         }
         from
+    }
+
+    /// A command goes to the folder `to`. One that cannot be told, or that the
+    /// base does not have, is unknown.
+    fn goes_to(&mut self, command: &str, to: &Word, script: &Script) {
+        let value = to
+            .variable
+            .as_ref()
+            .and_then(|variable| script.value_of(variable).or_else(|| to.default.clone()));
+        let text = value.as_deref().unwrap_or(&to.text);
+        if text.starts_with(['/', '~']) || text == "-" {
+            return;
+        }
+        let shown = format!("{command} {text}");
+        if text.contains(['*', '?', '[', '{']) || !script.is_placed(to) {
+            self.unknown(&shown);
+            return;
+        }
+        let path = text.trim_start_matches('\0').trim_start_matches('/');
+        if !path.is_empty() {
+            self.goes.insert((self.now, path.to_string(), shown));
+        }
     }
 
     /// Take in the files `word` names, and read those that are scripts.
@@ -342,7 +458,7 @@ impl<'a> Walk<'a> {
                     self.found.named.insert(path.to_lowercase());
                 }
                 if there {
-                    self.read_script(&path, runs)?;
+                    self.read_script(&path, runs, from)?;
                 }
             }
         }
@@ -352,11 +468,11 @@ impl<'a> Walk<'a> {
     /// Follow a file at the base when it is a script. One in another language
     /// that no shebang or mode marks counts only where something runs it: a
     /// module such a script imports is source.
-    fn read_script(&mut self, path: &str, runs: bool) -> Result<(), String> {
+    fn read_script(&mut self, path: &str, runs: bool, from: &[String]) -> Result<(), String> {
         const SHELLS: [&str; 5] = [".sh", ".bash", ".zsh", ".ksh", ".bats"];
         const NO_TEXT: [&str; 4] = [".png", ".jpg", ".ico", ".wasm"];
         let ends = |list: &[&str]| list.iter().any(|end| path.to_lowercase().ends_with(end));
-        if self.read.contains(path) || ends(&NO_TEXT) {
+        if ends(&NO_TEXT) {
             return Ok(());
         }
         let make = is_make(path);
@@ -365,18 +481,13 @@ impl<'a> Walk<'a> {
         if !(ends(&SHELLS) || marked || bare || make || (runs && ends(&OTHERS))) {
             return Ok(());
         }
-        self.read.insert(path.to_string());
         let text = self.show(path)?;
         let first = text.lines().next().unwrap_or_default();
         let shebang = first.starts_with("#!");
         if make {
             // Its rules are read when a command runs it. What it includes is
             // named by it.
-            self.texts.push(Text {
-                text,
-                folder: folder_of(path).to_string(),
-                shell: false,
-            });
+            self.visit_file(path, text, false, from);
             return Ok(());
         }
         if bare && !marked && !shebang {
@@ -389,14 +500,7 @@ impl<'a> Walk<'a> {
         } else {
             ends(&SHELLS)
         };
-        if !self.followed.insert((path.to_string(), shell)) {
-            return Ok(());
-        }
-        self.texts.push(Text {
-            text,
-            folder: folder_of(path).to_string(),
-            shell,
-        });
+        self.visit_file(path, text, shell, from);
         Ok(())
     }
 
@@ -483,7 +587,7 @@ impl<'a> Walk<'a> {
                 for path in own {
                     let other = OTHERS.iter().any(|end| path.to_lowercase().ends_with(end));
                     if !other && !self.show(&path)?.starts_with("#!") {
-                        self.follow_as(&path, true)?;
+                        self.follow_as(&path, true, from)?;
                     }
                 }
                 return Ok(());
@@ -510,12 +614,26 @@ impl<'a> Walk<'a> {
         };
         self.found.steering.extend(steering.split_whitespace());
         let is = |list: &str| list.split_whitespace().any(|known| known == program);
+        for to in other_folders(program, rest) {
+            match to {
+                Ok(to) => self.goes_to(&format!("{program} -C"), &to, script),
+                Err(attached) => self.unknown(&format!("{program} {attached}")),
+            }
+        }
         let mut plain = arguments(rest);
         match program {
+            "cd" | "pushd" => {
+                let to = rest
+                    .iter()
+                    .find(|word| word.text == "-" || !word.text.starts_with(['-', '+']));
+                if let Some(to) = to {
+                    self.goes_to(program, to, script);
+                }
+            }
             "sh" | "bash" | "zsh" | "dash" | "ksh" => {
                 match given_to_shell(rest) {
                     Given::Code(code) if code.text.contains('\0') => self.unknown("$"),
-                    Given::Code(code) => self.texts.push(Text::shell(code.text.clone(), folder)),
+                    Given::Code(code) => self.shell(&code.text, folder, from),
                     Given::File(file) => self.given_file(program, file, script, from, true)?,
                     // What it is fed cannot be told.
                     Given::Input => self.unknown(program),
@@ -527,14 +645,18 @@ impl<'a> Walk<'a> {
                 None => self.unknown(program),
             },
             "find" => {
-                let at = |word: &Word| word.text.starts_with("-exec") || word.text == "-ok";
+                let at =
+                    |word: &Word| word.text.starts_with("-exec") || word.text.starts_with("-ok");
                 if let Some(at) = rest.iter().position(at) {
+                    if matches!(rest[at].text.as_str(), "-execdir" | "-okdir") {
+                        self.unknown("find -execdir");
+                    }
                     return self.command(&rest[at + 1..], script, folder, from);
                 }
             }
             "concurrently" => {
                 for word in plain {
-                    self.texts.push(Text::shell(word.text.clone(), folder));
+                    self.shell(&word.text, folder, from);
                 }
             }
             "cargo" => {
@@ -607,14 +729,22 @@ impl<'a> Walk<'a> {
                 if self.files.contains_key(&path) {
                     there = true;
                     self.found.named.insert(path.to_lowercase());
-                    self.follow_as(&path, shell)?;
+                    self.follow_as(&path, shell, from)?;
+                    if matches!(program, "." | "source") {
+                        self.sourced(&path);
+                    }
                 } else if piece == text && !self.folders.contains(&path) {
                     // Only the branch may have it.
                     self.found.named.insert(path.to_lowercase());
                 }
             }
         }
-        if !there && text.contains(['\0', '*', '?', '[', '{']) {
+        let told = if text.contains('\0') {
+            script.is_placed(file)
+        } else {
+            there || !text.contains(['*', '?', '[', '{'])
+        };
+        if !told || (!there && text.contains('\0')) {
             self.unknown(&format!("{program} {text}"));
         }
         Ok(())
@@ -622,20 +752,24 @@ impl<'a> Walk<'a> {
 
     /// Read a file at the base as what runs it does: a shell, or a program
     /// for another language.
-    fn follow_as(&mut self, path: &str, shell: bool) -> Result<(), String> {
-        if !self.followed.insert((path.to_string(), shell)) {
-            return Ok(());
-        }
+    fn follow_as(&mut self, path: &str, shell: bool, from: &[String]) -> Result<(), String> {
         let text = self.show(path)?;
         // A built program is no text.
         if !text.contains('\0') {
-            self.texts.push(Text {
-                text,
-                folder: folder_of(path).to_string(),
-                shell,
-            });
+            self.visit_file(path, text, shell, from);
         }
         Ok(())
+    }
+
+    /// The text followed now sources the file, and is left in its folder.
+    fn sourced(&mut self, path: &str) {
+        let Some(at) = self.known.get(&file_key(path, true)).copied() else {
+            return;
+        };
+        if self.texts[at].sourced_by.insert(self.now) {
+            let from = self.texts[at].from.clone();
+            self.give(self.now, &from);
+        }
     }
 
     /// The program that `rest`, the arguments of another one, starts.
@@ -766,7 +900,7 @@ impl<'a> Walk<'a> {
             }
             for (folder, _, text) in &scripts {
                 let script = Script::parse(text);
-                let from = self.seen_folders(&script, folder);
+                let from = self.seen_folders(&script, folder, std::iter::empty());
                 for word in script.words() {
                     self.names(word, &from, true)?;
                 }
@@ -780,8 +914,9 @@ impl<'a> Walk<'a> {
                     || own.strip_prefix("pre") == Some(name)
                     || own.strip_prefix("post") == Some(name)
             });
-            if wanted && name != Some("") && self.reached.insert(format!("{folder}\0{own}")) {
-                self.texts.push(Text::shell(text, &folder));
+            // It is run from the folder of its package.
+            if wanted && name != Some("") {
+                self.shell(&text, &folder, &[]);
             }
         }
         Ok(())
@@ -832,10 +967,10 @@ impl<'a> Walk<'a> {
             let text = self.show(&path)?;
             let own = folder_of(&path).to_string();
             let script = Script {
-                loose: vec![text.clone()],
+                loose: vec![text.to_string()],
                 ..Script::default()
             };
-            let from = self.seen_folders(&script, &own);
+            let from = self.seen_folders(&script, &own, from.iter());
             self.names(&text, &from, true)?;
             for line in text.lines() {
                 let line = line.trim_start_matches('-').trim();
@@ -850,16 +985,51 @@ impl<'a> Walk<'a> {
                     }
                 }
             }
-            texts.push((own, text));
+            texts.push((own, text.to_string()));
         }
         for (folder, text) in recipes(&texts, &goals) {
-            let mark = format!("{folder}\0{text}");
-            if self.reached.insert(mark) {
-                self.texts.push(Text::shell(text, &folder));
-            }
+            self.shell(&text, &folder, from);
         }
         Ok(())
     }
+}
+
+fn file_key(path: &str, shell: bool) -> String {
+    format!("{}\0{path}", if shell { "shell" } else { "other" })
+}
+
+/// The folders a program is told to work in. One written as `-Cfolder` is an
+/// error: no word names it, so nothing is looked for there.
+fn other_folders(program: &str, rest: &[Word]) -> Vec<Result<Word, String>> {
+    let options: &[&str] = match program {
+        "make" | "gmake" => &["-C", "--directory"],
+        "env" => &["-C", "--chdir"],
+        "just" => &["-d", "--working-directory"],
+        "uv" => &["--directory"],
+        "pnpm" => &["-C", "--dir"],
+        "npm" => &["--prefix"],
+        "yarn" | "bun" => &["--cwd"],
+        _ => return Vec::new(),
+    };
+    let mut found = Vec::new();
+    for (at, word) in rest.iter().enumerate() {
+        for option in options {
+            let Some(tail) = word.text.strip_prefix(option) else {
+                continue;
+            };
+            if tail.is_empty() {
+                found.extend(rest.get(at + 1).cloned().map(Ok));
+            } else if let Some(value) = tail.strip_prefix('=') {
+                found.push(Ok(Word {
+                    text: value.to_string(),
+                    ..word.clone()
+                }));
+            } else if option.len() == 2 {
+                found.push(Err(word.text.clone()));
+            }
+        }
+    }
+    found
 }
 
 fn is_make(path: &str) -> bool {
@@ -1071,9 +1241,45 @@ struct Word {
     variable: Option<String>,
     default: Option<String>,
     quoted: bool,
+    /// What each `\0` stands for.
+    holes: Vec<Hole>,
+}
+
+/// What stands where only the shell knows the text, as far as it tells a
+/// folder.
+#[derive(Debug, Clone)]
+enum Hole {
+    /// The script itself, its folder, the current one, or the root.
+    Place,
+    /// A variable, and what its default is made of.
+    Variable(String, Option<Box<Hole>>),
+    /// Made of these, all of which have to be told.
+    Of(Vec<Hole>),
+    Unknown,
+}
+
+/// `text` is a path, or one that starts with its only hole.
+fn hole_leads(text: &str) -> bool {
+    match text.strip_prefix('\0') {
+        Some(rest) => !rest.contains('\0') && (rest.is_empty() || rest.starts_with('/')),
+        None => !text.contains('\0'),
+    }
 }
 
 impl Word {
+    /// What the word is made of, seen as a path.
+    fn hole(&self) -> Hole {
+        let value = match self.text.split_once('=') {
+            Some((_, value)) if self.is_assignment() => value,
+            _ => &self.text,
+        };
+        if hole_leads(value) && value.matches('\0').count() == self.holes.len() {
+            Hole::Of(self.holes.clone())
+        } else {
+            Hole::Unknown
+        }
+    }
+
     fn is_assignment(&self) -> bool {
         self.text.split_once('=').is_some_and(|(name, _)| {
             let name = name.trim_end_matches('+');
@@ -1091,6 +1297,18 @@ struct Script {
     /// Words outside commands: redirections, lists, here-documents.
     loose: Vec<String>,
     functions: BTreeSet<String>,
+}
+
+/// `tail` is what follows the name in `${name...}`.
+fn variable_hole(name: &str, tail: &str, default: Option<Hole>) -> Hole {
+    match name {
+        // `${0%/*}` and `${BASH_SOURCE[0]}` as well.
+        "0" | "BASH_SOURCE" | "PWD" | "OLDPWD" | "CURDIR" => Hole::Place,
+        _ if tail.is_empty() || default.is_some() => {
+            Hole::Variable(name.to_string(), default.map(Box::new))
+        }
+        _ => Hole::Unknown,
+    }
 }
 
 struct Lexer {
@@ -1129,6 +1347,57 @@ impl Script {
             .flatten()
             .map(|word| word.text.as_str())
             .chain(self.loose.iter().map(String::as_str))
+    }
+
+    /// Whether it can be told where the path `word` leads: to a folder that
+    /// `seen_folders` finds.
+    fn is_placed(&self, word: &Word) -> bool {
+        self.is_told(&word.hole(), &mut Vec::new())
+    }
+
+    fn is_told(&self, hole: &Hole, seen: &mut Vec<String>) -> bool {
+        match hole {
+            Hole::Place => true,
+            Hole::Unknown => false,
+            Hole::Of(holes) => holes.iter().all(|hole| self.is_told(hole, seen)),
+            Hole::Variable(name, default) => {
+                let sets = |word: &&Word| {
+                    word.is_assignment()
+                        && word.text.split_once('=').is_some_and(|(own, _)| {
+                            own.strip_suffix('+').unwrap_or(own) == name.as_str()
+                        })
+                };
+                let mut set = self.commands.iter().flatten().filter(sets);
+                match (set.next(), set.next()) {
+                    (Some(word), None) if !seen.contains(name) => {
+                        seen.push(name.clone());
+                        let told = self.is_told(&word.hole(), seen);
+                        seen.pop();
+                        told
+                    }
+                    (_, Some(_)) => false,
+                    _ => default
+                        .as_ref()
+                        .is_some_and(|default| self.is_told(default, seen)),
+                }
+            }
+        }
+    }
+
+    /// What `$(...)` around this text stands for.
+    fn hole(&self) -> Hole {
+        let tells = |command: &Vec<Word>| {
+            let is = |at: usize, text: &str| command.get(at).is_some_and(|word| word.text == text);
+            match command.first().map(|word| word.text.as_str()) {
+                Some("cd" | "pwd" | "dirname" | "realpath" | "readlink" | ":") => true,
+                Some("git") => is(1, "rev-parse") && is(2, "--show-toplevel"),
+                _ => false,
+            }
+        };
+        if self.commands.is_empty() || !self.commands.iter().all(tells) {
+            return Hole::Unknown;
+        }
+        Hole::Of(self.commands.iter().flatten().map(Word::hole).collect())
     }
 
     /// What the text itself sets a variable to, when it does so once.
@@ -1232,11 +1501,13 @@ impl Lexer {
     }
 
     /// Commands inside another one.
-    fn inner(&mut self, text: &str) {
+    fn inner(&mut self, text: &str) -> Hole {
         let inner = Script::parse(text);
+        let hole = inner.hole();
         self.out.commands.extend(inner.commands);
         self.out.loose.extend(inner.loose);
         self.out.functions.extend(inner.functions);
+        hole
     }
 
     /// `$...` at the current place.
@@ -1244,6 +1515,7 @@ impl Lexer {
         let alone = self.word.as_ref().is_none_or(|word| word.text.is_empty());
         let mut variable = None;
         let mut default = None;
+        let mut hole = Hole::Unknown;
         match self.peek(1) {
             '(' if self.peek(2) == '(' => {
                 self.at = self.closing(self.at + 2, '(', ')') + 1;
@@ -1256,9 +1528,10 @@ impl Lexer {
                 // command in a shell script.
                 let name = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
                 if !text.is_empty() && text.chars().all(name) {
+                    hole = variable_hole(&text, "", None);
                     variable = Some(text);
                 } else {
-                    self.inner(&text);
+                    hole = self.inner(&text);
                 }
             }
             '{' => {
@@ -1276,9 +1549,18 @@ impl Lexer {
                 if let Some(default) = &default {
                     self.out.loose.push(default.clone());
                 }
-                if text.contains("$(") {
-                    self.inner(&format!(": {tail}"));
-                }
+                let inside = match &default {
+                    Some(default) => default.as_str(),
+                    None => tail,
+                };
+                let made_of = if text.contains("$(") {
+                    self.inner(&format!(": {inside}"))
+                } else if inside.contains(['$', '`']) {
+                    Script::parse(&format!(": {inside}")).hole()
+                } else {
+                    Hole::Of(Vec::new())
+                };
+                hole = variable_hole(head, tail, default.is_some().then_some(made_of));
             }
             c if c.is_ascii_alphabetic() || c == '_' => {
                 let mut end = self.at + 1;
@@ -1289,10 +1571,17 @@ impl Lexer {
                 {
                     end += 1;
                 }
-                variable = Some(self.text(self.at + 1, end));
+                let name = self.text(self.at + 1, end);
+                hole = variable_hole(&name, "", None);
+                variable = Some(name);
                 self.at = end;
             }
-            c if c.is_ascii_digit() || "@*#?$!-".contains(c) => self.at += 2,
+            c if c.is_ascii_digit() || "@*#?$!-".contains(c) => {
+                if c == '0' {
+                    hole = Hole::Place;
+                }
+                self.at += 2;
+            }
             _ => {
                 self.at += 1;
                 self.push('$');
@@ -1305,6 +1594,14 @@ impl Lexer {
         }
         word.variable = variable.filter(|_| alone);
         word.text.push('\0');
+        word.holes.push(hole);
+    }
+
+    /// A place whose text only the shell knows.
+    fn push_hole(&mut self, hole: Hole) {
+        let word = self.word.get_or_insert_with(Word::default);
+        word.text.push('\0');
+        word.holes.push(hole);
     }
 
     fn quoted(&mut self) {
@@ -1349,8 +1646,8 @@ impl Lexer {
             end += if self.chars[end] == '\\' { 2 } else { 1 };
         }
         let text = self.text(self.at + 1, end);
-        self.inner(&text);
-        self.push('\0');
+        let hole = self.inner(&text);
+        self.push_hole(hole);
         self.at = end + 1;
     }
 
@@ -1455,7 +1752,7 @@ impl Lexer {
                         self.at += 1;
                     }
                     self.at += 2;
-                    self.push('\0');
+                    self.push_hole(Hole::Unknown);
                 }
                 '&' if self.peek(1) == '>' => self.redirection(),
                 '<' | '>' if !self.in_test() => self.redirection(),
@@ -1762,6 +2059,106 @@ mod tests {
         // One that only the branch has.
         let checks = repo.checks("cargo test && sh ci/new.sh");
         assert_eq!(among(&checks, &["ci/new.sh"]), ["ci/new.sh"]);
+    }
+
+    /// v2 of T-22: a wrapper was followed without the folder it is run from.
+    #[test]
+    fn checkfiles_carries_the_folder_into_the_scripts_a_script_runs() {
+        let repo = Repo::new(
+            "carried",
+            &[
+                ("ci/run", "sh tests.sh\n"),
+                ("ci/scripts/run", "sh tests.sh\n"),
+                ("ci/scripts/deep/run", "sh scripts/run\n"),
+                ("ci/scripts/marked", "#!/bin/sh\nsh tests.sh\n"),
+                ("ci/scripts/read.py", "open('tests.sh')\n"),
+                ("ci/scripts/up", "cd .. && sh tests.sh\n"),
+                ("ci/tests.sh", "echo base-check\n"),
+                ("ci/rules/x.mk", "test:\n\tsh tests.sh\n"),
+                ("run", "sh tests.sh\n"),
+                ("both", "sh run\ncd ci\nsh ../run\n"),
+                ("enter", "cd ci\n"),
+                ("sources", ". ./enter\nsh tests.sh\n"),
+                ("lib", "enter_it() { cd ci; }\n"),
+                ("calls", ". ./lib\nenter_it\nsh ../run\n"),
+                ("own/go", "cd \"$(dirname \"$0\")/../ci\" && sh scripts/run\n"),
+                ("own/root", "ROOT=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"\ncd \"$ROOT/ci\"\nsh scripts/run\n"),
+                ("own/loop", "cd ci\nsh ../own/loop\nsh ../run\n"),
+            ],
+        );
+        for command in [
+            "cd ci && sh run",
+            "cd ci && sh scripts/run",
+            "cd ci && sh scripts/deep/run",
+            "cd ci && scripts/marked",
+            "cd ci && . scripts/run",
+            "cd ci && python3 scripts/read.py",
+            "cd ci && make -f rules/x.mk test",
+            "make -C ci -f rules/x.mk test",
+            "env -C ci sh scripts/run",
+            "cd ci && sh -c 'sh scripts/run'",
+            "cd ci/scripts && sh up",
+            "cd ci; cd scripts; sh up",
+            "pushd ci && sh scripts/run && popd",
+            "cd -P ci && sh scripts/run",
+            "D=ci; cd $D && sh scripts/run",
+            "cd \"${D:-ci}\" && sh scripts/run",
+            "cd \"$(dirname ci/run)\" && sh scripts/run",
+            "cd \"$(git rev-parse --show-toplevel)/ci\" && sh scripts/run",
+            // The same file, first from one folder and then from another.
+            "sh run; cd ci && sh ../run",
+            "cd ci && sh ../run; cd .. && sh run",
+            "sh both",
+            // What a sourced file does to the folder, its caller sees.
+            "sh sources",
+            "sh calls",
+            "sh own/go",
+            "sh own/root",
+            "sh own/loop",
+        ] {
+            let checks = repo.checks(command);
+            known(&checks);
+            let found = among(&checks, &["ci/tests.sh"]);
+            assert_eq!(found, ["ci/tests.sh"], "{command}");
+        }
+        // Where nothing goes to the folder, its file is none.
+        let checks = repo.checks("sh run");
+        assert!(among(&checks, &["ci/tests.sh"]).is_empty());
+    }
+
+    #[test]
+    fn checkfiles_asks_when_it_cannot_tell_the_folder() {
+        let repo = Repo::new(
+            "folder",
+            &[
+                ("run", "sh tests.sh\n"),
+                ("goes", "cd \"$1\" && sh ../run\n"),
+                ("ci/tests.sh", "true\n"),
+                ("tests.sh", "true\n"),
+            ],
+        );
+        for (command, shown) in [
+            ("cd $X && sh ../run", "cd $"),
+            ("cd \"$X/ci\" && sh ../run", "cd $/ci"),
+            ("cd c$X && sh ../run", "cd c$"),
+            ("cd c* && sh ../run", "cd c*"),
+            ("cd \"$(cat where)\" && sh ../run", "cd $"),
+            ("D=$X; cd $D && sh ../run", "cd $"),
+            ("D=ci; D=$X; cd $D && sh ../run", "cd $"),
+            ("cd new && sh ../run", "cd new"),
+            ("sh goes ci", "cd $"),
+            ("make -C $X test", "make -C $"),
+            ("make -Cci test", "make -Cci"),
+            ("env --chdir=$X sh run", "env -C $"),
+            ("find ci -execdir sh tests.sh \\;", "find -execdir"),
+            ("sh \"$X/run\"", "sh $/run"),
+        ] {
+            let unknown = repo.checks(command).unknown;
+            assert_eq!(unknown, [shown.to_string()].into(), "{command}");
+        }
+        for command in ["cd / && ls", "cd ci && cd - && sh run", "cd ci && cd .."] {
+            known(&repo.checks(command));
+        }
     }
 
     #[test]

@@ -1431,19 +1431,26 @@ mod tests {
         assert_eq!(desk.only(Kind::CheckFile), ["check.sh", "ci/tests.sh"]);
 
         // The wrapper's name makes no difference.
-        for wrapper in ["ci/run.sh", "ci/run"] {
+        // Nor does the folder it is run from.
+        let wrappers = [
+            ("sh ci/run.sh", "ci/run.sh", "sh ci/tests.sh\n"),
+            ("sh ci/run", "ci/run", "sh ci/tests.sh\n"),
+            ("cd ci && sh run", "ci/run", "sh tests.sh\n"),
+            ("cd ci && sh scripts/run", "ci/scripts/run", "sh tests.sh\n"),
+        ];
+        for (command, wrapper, text) in wrappers {
             let mut wrapped = policy();
-            wrapped["commands"] = json!({"test": format!("sh {wrapper}")});
-            let desk = Desk::new(&format!("wrapper-{}", wrapper.len()), wrapped);
+            wrapped["commands"] = json!({"test": command});
+            let desk = Desk::new(&format!("wrapper-{}", command.len()), wrapped);
             git(&desk.repo, &["checkout", "--quiet", "main"]);
-            desk.write(wrapper, "sh ci/tests.sh\n");
+            desk.write(wrapper, text);
             desk.write("ci/tests.sh", "echo base-check\n");
             desk.commit("checks");
             git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
             desk.risk("define", json!("low"));
             desk.write("ci/tests.sh", "echo changed-check\n");
             desk.commit("loosen");
-            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{wrapper}");
+            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{command}");
         }
 
         let desk = ordinary("cargo-file", policy());
