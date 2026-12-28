@@ -237,6 +237,7 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
     });
     json!({
         "merge": merge,
+        "merged": crate::merging::merged(paths, instance, &ticket.id),
         "work": place(paths, instance, ticket, &items, &runs),
         "text": read_only(tickets::ticket_md_path(paths, instance, &ticket.id)),
         "history": ticket.history,

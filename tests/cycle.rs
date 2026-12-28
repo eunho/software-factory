@@ -3881,6 +3881,7 @@ fn api_reads_answer_as_the_hub_does() {
         (200, "/api/events?limit=5".to_string()),
         (200, "/api/work".to_string()),
         (200, "/api/projects".to_string()),
+        (200, "/api/merged".to_string()),
         (200, "/api/agents".to_string()),
         (200, format!("/api/ticket?{ticket}")),
         (200, format!("/api/artifact?{ticket}&name=spec.md")),
@@ -6189,7 +6190,11 @@ fn merging_step_that_died_is_settled_from_the_base() {
     cycle.tick();
     assert!(on_record(&cycle, "step").is_none());
     let merged = main_head(&cycle);
-    assert_eq!(on_record(&cycle, "merged").unwrap()["merged"], merged);
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(
+        (&mark["merged"], &mark["mark"]),
+        (&json!(merged), &json!("alone"))
+    );
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ran"));
     assert_eq!((code, &said["merged_sha"]), (0, &json!(merged)), "{said}");
     assert!(!cycle.work().join("ran").exists());
@@ -6362,8 +6367,39 @@ fn merging_a_proven_low_risk_ticket_asks_nobody() {
     });
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
     assert_eq!(code, 0, "{said}");
+    let listed = |cycle: &Cycle| {
+        let output = cycle.run(None, &["api", "/api/merged"]);
+        let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+        got["merged"].clone()
+    };
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "alone");
     closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
     assert!(events_of(&cycle, "needs-you").is_empty());
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["commit"], said["commit"], "{mark}");
+    assert_eq!(mark["merged"], said["merged_sha"]);
+    assert_eq!(mark["judged"]["now"]["by"], "person");
+    assert_eq!(mark["proof"]["checks"], json!(["test"]));
+    assert_eq!(mark["proof"]["risks"][0]["value"], "low");
+    for judge in ["verify", "review"] {
+        assert!(mark["proof"][judge]["harness"].as_str().is_some(), "{mark}");
+    }
+    let list = listed(&cycle);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["ticket"], "T-1");
+    assert_eq!(list[0]["title"], "Merge me");
+    let told = events_of(&cycle, "merged");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["message"], "T-1 merged: without a person");
+    // What changes later leaves it as it was.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        r#"{"commands": {"test": "false"}}"#,
+    );
+    cycle.tick();
+    assert_eq!(on_record(&cycle, "merged").unwrap(), mark);
 }
 
 #[test]
@@ -6451,6 +6487,12 @@ fn merging_waits_for_a_persons_approval_and_takes_no_other() {
     );
     cycle.tick();
     assert_eq!(state_of(&cycle, "T-1"), "done");
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "approved");
+    assert_eq!(mark["judged"]["approval"], given[0]);
+    let output = cycle.run(None, &["api", "/api/merged"]);
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["merged"], json!([]));
     // What agents wrote, and who approved, is in no event and no summary.
     let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
     let items = cycle.json(None, &["queue", "list"]).to_string();
@@ -6586,4 +6628,54 @@ fn merging_asks_about_a_ship_the_earlier_version_blocked() {
     let asked = cycle.open_item("human@demo");
     assert_eq!(asked["merge"], old["oid"], "{asked}");
     assert_eq!(kinds(&card(&cycle)), ["every-merge"]);
+}
+
+/// Merged by hand while the question waited.
+#[test]
+fn merging_by_hand_is_marked_as_outside() {
+    let cycle = asking("merging-outside");
+    let held = at_ship(&cycle, feature);
+    waits(&cycle, &held, 0);
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    git(&work, &["merge", "--quiet", "--squash", "origin/t-1"]);
+    git(&work, &["commit", "--quiet", "-m", "by hand"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    let merged = main_head(&cycle);
+    // Ship finishes what is left, without a merge.
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    assert_eq!(questions(&cycle), 0);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, shipping());
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ../ran"));
+    assert_eq!((code, &said["merged_sha"]), (0, &json!(merged)), "{said}");
+    assert!(!cycle.root.join("ran").exists());
+    closes(&cycle, &held, &merged);
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "outside", "{mark}");
+    assert_eq!(mark["merged"], merged);
+    let told = events_of(&cycle, "merged");
+    assert_eq!(told.len(), 1, "{told:?}");
+    let output = cycle.run(None, &["api", "/api/merged"]);
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["merged"][0]["mark"], "outside");
+}
+
+/// A ticket the earlier version cleared and merged has no mark.
+#[test]
+fn merging_leaves_tickets_of_the_earlier_version_unmarked() {
+    let cycle = Cycle::new("merging-unmarked", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    cycle.ok(Some(SHIP), &["--run", &held.1, "ship-check", "T-1"]);
+    let cleared = cycle
+        .home()
+        .join("instances/demo/verdicts/t-1/cleared.json");
+    let mut old: Value = serde_json::from_str(&fs::read_to_string(&cleared).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("person").unwrap();
+    fs::write(&cleared, old.to_string()).unwrap();
+    let merged = merge_ticket(&cycle.work(), &[]);
+    closes(&cycle, &held, &merged);
+    assert!(on_record(&cycle, "merged").is_none());
+    assert!(events_of(&cycle, "merged").is_empty());
 }

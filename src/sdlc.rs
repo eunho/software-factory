@@ -1981,6 +1981,18 @@ fn advance_ticket_locked(
                         .collect();
                     tickets::release_children(paths, instance, &ticket, &named)?;
                 }
+                let shipped = |status: &&Status| status.phase.trim().eq_ignore_ascii_case("ship");
+                if let Some(status) = status.as_ref().filter(shipped) {
+                    crate::merging::mark_closed(&crate::proof::Facts {
+                        paths,
+                        instance,
+                        ticket: &ticket,
+                        repo: &repo,
+                        config: &config,
+                        status: Some(status),
+                        head: ticket_status.head.as_deref(),
+                    })?;
+                }
                 ticket.state = "done".to_string();
                 ticket.queued_phase = None;
                 ticket.last_route_key = Some(route_key);

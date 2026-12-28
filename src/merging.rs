@@ -733,6 +733,7 @@ struct Step {
     ticket: String,
     clearance: Clearance,
     judged: Judged,
+    proof: Proof,
     /// The command's process group, and when its leader started.
     pgid: u32,
     started: Option<String>,
@@ -740,15 +741,141 @@ struct Step {
     until: i64,
 }
 
-/// `merged.json`: how a ticket was merged.
+/// `merged.json`: how a ticket was merged, as it was then.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Merged {
     pub ticket: String,
+    pub mark: Mark,
+    /// The merge step merged it.
+    pub step: bool,
     /// The commit that was checked, and the one that brought it in.
     pub commit: String,
     pub merged: String,
     pub at: String,
+    /// What was in effect, the cases that held, and the approval.
     pub judged: Judged,
+    pub proof: Proof,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mark {
+    /// A person approved this code.
+    Approved,
+    /// Merged by the merge step without a person.
+    Alone,
+    /// Merged another way, with no approval on record.
+    Outside,
+}
+
+impl Mark {
+    fn words(self) -> &'static str {
+        match self {
+            Mark::Approved => "approved",
+            Mark::Alone => "without a person",
+            Mark::Outside => "outside the factory, no approval on record",
+        }
+    }
+}
+
+/// Keep how a ticket was merged, and say so once.
+fn keep_mark(paths: &FactoryPaths, instance: &str, record: &Merged) -> Result<()> {
+    let path = record_path(paths, instance, &record.ticket, "merged");
+    let known: Option<Merged> = read_json(&path).ok();
+    if known.is_some_and(|known| known.commit == record.commit && known.merged == record.merged) {
+        return Ok(());
+    }
+    write_json(&path, record)?;
+    let reference = record.ticket.to_uppercase();
+    emit_event(
+        paths,
+        NewEvent {
+            event: "merged",
+            instance: Some(instance),
+            ticket: Some(&reference),
+            detail: Some(record.mark.words()),
+            message: &format!("{reference} merged: {}", record.mark.words()),
+            ..NewEvent::default()
+        },
+    )
+}
+
+/// How a ticket was merged; `None` for one from before this was kept.
+pub fn merged(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<Merged> {
+    read_json(&record_path(paths, instance, ticket, "merged")).ok()
+}
+
+/// Ship closes a ticket: a merge the step did not see gets its mark. One the
+/// earlier version cleared gets none.
+pub fn mark_closed(facts: &Facts<'_>) -> Result<()> {
+    let id = &facts.ticket.id;
+    let Some(clearance) = facts.head.and_then(|head| proof::cleared(facts, head)) else {
+        return Ok(());
+    };
+    let own = proof::own_dir(facts);
+    let marked = merged(facts.paths, facts.instance, id).is_some_and(|known| {
+        branch::code_equivalent(facts.repo, &known.commit, &clearance.oid, &own)
+    });
+    if marked || clearance.person.is_none() {
+        return Ok(());
+    }
+    let base = proof::facts_base(facts).map_err(anyhow::Error::msg)?;
+    let landed = match proof::landing(facts, &clearance, &base) {
+        Ok(Landing::As(merged)) => Some(merged),
+        _ => facts
+            .status
+            .and_then(|status| status.extra.get("merged_sha")?.as_str().map(str::to_string)),
+    };
+    let judged = judge(facts, &clearance.oid);
+    let record = Merged {
+        ticket: id.clone(),
+        mark: match judged.approval {
+            Some(_) => Mark::Approved,
+            None => Mark::Outside,
+        },
+        step: false,
+        merged: landed.unwrap_or_default(),
+        at: now_iso(),
+        judged,
+        proof: proof_of(facts, &clearance),
+        commit: clearance.oid,
+    };
+    keep_mark(facts.paths, facts.instance, &record)
+}
+
+/// The tickets of every project that were merged without a person's approval,
+/// newest first.
+pub fn without_approval(paths: &FactoryPaths) -> Result<Vec<Value>> {
+    let mut all = Vec::new();
+    for state in state::list_instances(paths)? {
+        let Ok(dirs) = fs::read_dir(paths.instance_dir(&state.name).join("merges")) else {
+            continue;
+        };
+        for id in dirs
+            .flatten()
+            .filter_map(|dir| dir.file_name().into_string().ok())
+        {
+            let Some(record) = merged(paths, &state.name, &id) else {
+                continue;
+            };
+            if record.mark == Mark::Approved {
+                continue;
+            }
+            let title = tickets::load_ticket(paths, &state.name, &id).map(|ticket| ticket.title);
+            all.push((
+                record.at.clone(),
+                json!({
+                    "instance": state.name,
+                    "ticket": id.to_uppercase(),
+                    "title": title.unwrap_or_default(),
+                    "mark": record.mark,
+                    "at": record.at,
+                }),
+            ));
+        }
+    }
+    all.sort_by(|left, right| right.0.cmp(&left.0));
+    Ok(all.into_iter().map(|(_, entry)| entry).collect())
 }
 
 /// How a merge step ended.
@@ -819,12 +946,18 @@ fn finish(
         Landing::As(merged) => {
             let record = Merged {
                 ticket: ticket.id.clone(),
+                mark: match step.judged.approval {
+                    Some(_) => Mark::Approved,
+                    None => Mark::Alone,
+                },
+                step: true,
                 commit: step.clearance.oid.clone(),
                 merged,
                 at: now_iso(),
                 judged: step.judged.clone(),
+                proof: step.proof.clone(),
             };
-            write_json(&record_path(paths, instance, &ticket.id, "merged"), &record)?;
+            keep_mark(paths, instance, &record)?;
             fs::remove_file(&path)?;
             Ok(Some(record))
         }
@@ -993,6 +1126,7 @@ fn run(
     let recorded = (|| {
         let step = Step {
             ticket: facts.ticket.id.clone(),
+            proof: proof_of(facts, &clearance),
             clearance,
             judged,
             pgid: child.id(),
