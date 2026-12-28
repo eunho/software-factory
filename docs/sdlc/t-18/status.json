@@ -1,23 +1,23 @@
 {
   "ticket": "t-18",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1–16 passed under answers 1–3. Confirmed r7–r9 repairs. Four accepted minor limits remain.",
-  "artifact": "docs/sdlc/t-18/verify.md",
+  "summary": "Independent review of 4935dce under answers 1–3.",
+  "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 2,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0253-r1",
+    "id": "q-0260-r1",
     "agent": "codex",
-    "started_at": "2026-12-28T23:45:25Z",
-    "heartbeat_at": "2026-12-28T23:53:19Z"
+    "started_at": "2026-12-28T23:55:17Z",
+    "heartbeat_at": "2026-12-28T23:56:28Z"
   },
   "findings": [
     {
