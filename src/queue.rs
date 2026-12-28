@@ -846,6 +846,15 @@ pub(crate) fn did_not_start(run: &str) -> String {
     format!("run {run} did not start")
 }
 
+/// Whether `event` is the factory giving `run` back (`release_launch`). The
+/// note alone proves nothing: a caller may close an item with the same words.
+pub(crate) fn is_release(event: &QueueEvent, run: &str) -> bool {
+    event.actor == "factory"
+        && event.from == "claimed"
+        && event.to == "queued"
+        && event.note.as_deref() == Some(did_not_start(run).as_str())
+}
+
 /// Give back an item whose per-run session could not start. Only while
 /// `run` still holds it; does not count as a take-back.
 pub fn release_launch(

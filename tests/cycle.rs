@@ -2514,6 +2514,20 @@ fn judges_wait_while_the_record_of_the_build_is_missing() {
 }
 
 #[test]
+fn judges_wait_while_the_record_of_the_build_says_it_did_not_start() {
+    let stale = |mut record: Value| {
+        record["outcome"] = json!("launch-failed");
+        Some(record.to_string())
+    };
+    judges_wait_while_the_builder_is_not_known(
+        "stale",
+        stale,
+        "no run of it on record",
+        "says it did not start",
+    );
+}
+
+#[test]
 fn judges_wait_while_the_record_of_the_build_names_no_harness() {
     let without = |mut record: Value| {
         record.as_object_mut().unwrap().remove("runtime");

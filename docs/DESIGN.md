@@ -841,10 +841,13 @@ The builder is not known when the record of the latest build names no harness
 (an older version wrote it) or one the factory does not have, when the queue or
 the folder of run records cannot be read, or when a record in it cannot be read
 and may be a build of this ticket: its queue item says so, or is gone. Nor is it
-known when a record is missing: the ticket's build items, in the queue or its
-archive, show a claim that has none. Claims whose session never started do not
-count, nor do claims before the latest build on record. The harness the seat has now proves nothing. Then no
-judge may start, on either harness: the ticket is held for a person in the same
+known when the ticket's build items, in the queue or its archive, show a claim
+whose record is missing, or whose record says the session never started while the
+queue does not. The queue shows that by the factory giving the item back
+(`queue::is_release`); a record alone may be stale, and a note alone may be a
+caller's. Claims given back that way do not count, whatever is left of their
+records, nor do claims before the latest build on record. The harness the seat
+has now proves nothing. Then no judge may start, on either harness: the ticket is held for a person in the same
 way, and the reason names the record. A judge that ran already does not count
 until the record is repaired, nor while its own record names no such harness. A
 ticket with no build on record and no claim of one is not such a case.
@@ -2107,8 +2110,9 @@ Fallback harness:
 - An older `factory` does not know `fallback` and refuses an `agents.json` that
   holds one, so no agent starts. Remove the fallbacks before going back.
 - One damaged run record whose queue item is gone too holds the judges of every
-  ticket of the project until it is repaired. A run record that is missing is not
-  noticed when its queue item is gone too.
+  ticket of the project until it is repaired. A run record that is missing, or
+  that wrongly says its session never started, is not noticed when its queue
+  item is gone too.
 - Model names are checked when settings are saved (the page, `factory api`), not
   when `agents.json` was edited by hand: a fallback's model that belongs to the
   other harness, or is no model name, is found only when the session fails to

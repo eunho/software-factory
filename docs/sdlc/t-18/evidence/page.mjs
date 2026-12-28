@@ -130,6 +130,14 @@ await open('#/agents/shop/delivery-verify@shop');
 await check('AC10 the agent page shows what the open run uses', async () => same(await ask(`[main.querySelector('.title .brand').title, main.querySelector('.title .sub').textContent]`), ['claude-code', 'claude-code · fallback · shop']));
 await open('#/agents/shop/delivery-build@shop');
 await check('AC10 it is the run whose terminal is shown', async () => same(await ask(`[main.querySelector('.title .brand').title, main.querySelector('.title .sub').textContent]`), ['codex', 'codex · gpt-6-mini · max · fallback · shop']));
+// One agent at work on two tickets, whichever comes first in the list.
+const both = [work(4, {title: 'Newer', run: run('q-0010-r1', 'build', {ticket: 't-4', runtime: 'claude-code', model: 'opus'})}), work(3, {title: 'Older', run: run('q-0009-r2', 'build', {ticket: 't-3', runtime: 'codex'})})];
+for (const [order, jobs] of [['newer first', both], ['older first', [...both].reverse()]]) {
+  WORK.push(...jobs);
+  await open('#/agents/shop/delivery-build@shop');
+  await check('AC10 the ticket is that of the terminal\'s run, ' + order, async () => same(await ask(`[main.querySelector('.title .sub').textContent, main.querySelector('.title .ref')?.getAttribute('href'), main.querySelector('.title p.green')?.textContent]`), ['codex · gpt-6-mini · max · fallback · shop', '#/work/shop/T-3', 'Working on T-3 Older']));
+  WORK.splice(-2);
+}
 
 // ---- AC13: the settings
 const S = '#/settings/shop';

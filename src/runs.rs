@@ -369,31 +369,35 @@ fn setup(
     })
 }
 
-/// The claims of the ticket's build items that may have built something: run id
-/// and time. The queue keeps them apart from the run records. A claim whose
-/// session never started is left out.
-fn build_claims(
-    paths: &FactoryPaths,
-    instance: &str,
-    ticket: &str,
-) -> Result<Vec<(String, String)>> {
+/// A claim of a ticket's build item, as the queue tells it.
+struct BuildClaim {
+    run: String,
+    at: String,
+    /// The factory gave the item back because the session never started.
+    released: bool,
+}
+
+/// Every claim of the ticket's build items. The queue keeps them apart from
+/// the run records, so each can show that the other is wrong.
+fn build_claims(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<BuildClaim>> {
     // The queue before its archive: an item on its way is in one of them.
     let mut items = crate::queue::load_all_items(paths, instance)?;
     items.extend(crate::queue::archived_items(paths, instance));
-    let mut claims = Vec::new();
+    let mut claims: Vec<BuildClaim> = Vec::new();
     for item in items.iter().filter(|item| {
         item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
     }) {
-        let claimed = item.history.iter().filter(|event| event.to == "claimed");
-        for (number, event) in claimed.enumerate() {
-            let run = format!("{}-r{}", item.id, number + 1);
-            let failed = crate::queue::did_not_start(&run);
-            if !item
-                .history
-                .iter()
-                .any(|event| event.note.as_ref() == Some(&failed))
-            {
-                claims.push((run, event.at.clone()));
+        let mut number = 0;
+        for event in &item.history {
+            if event.to == "claimed" {
+                number += 1;
+                claims.push(BuildClaim {
+                    run: format!("{}-r{number}", item.id),
+                    at: event.at.clone(),
+                    released: false,
+                });
+            } else if let Some(claim) = claims.last_mut() {
+                claim.released |= crate::queue::is_release(event, &claim.run);
             }
         }
     }
@@ -402,8 +406,8 @@ fn build_claims(
 
 /// Harness and id of the ticket's latest build run: that harness may not judge
 /// the code. `None`: nothing was built. An error, for a person, when the
-/// records do not show it: one that cannot be read, or that is missing for a
-/// claim in the queue, may be the latest build.
+/// records do not show it: one that cannot be read, that is missing for a
+/// claim in the queue, or that contradicts the queue may be the latest build.
 pub(crate) fn builder(
     paths: &FactoryPaths,
     instance: &str,
@@ -421,36 +425,47 @@ pub(crate) fn builder(
     let Ok((mut runs, unreadable)) = records(paths, instance) else {
         return unknown("the run records cannot be read".to_string());
     };
-    // The item of a run still says what the run was for.
-    let may_be_build = |run: &&String| {
-        run.rsplit_once("-r")
-            .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
-            .is_none_or(|item| {
-                item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
-            })
-    };
-    if let Some(run) = unreadable.iter().find(may_be_build) {
-        return unknown(format!("the record of run {run} cannot be read"));
-    }
     runs.retain(|run| {
         run.ticket.as_deref() == Some(ticket) && run.phase.as_deref() == Some("build")
     });
-    let built = runs
-        .iter()
-        .rfind(|run| run.outcome.as_deref() != Some("launch-failed"));
-    // A missing one matters unless the build on record came after it.
-    let came_after = |(id, at): &(String, String)| {
-        built.is_some_and(|built| match id.rsplit_once("-r") {
-            Some((item, number)) if item == built.item => {
-                number.parse().unwrap_or(0) < claim_number(built)
-            }
-            _ => *at < built.started_at,
-        })
+    let did_not_start = |run: &Run| run.outcome.as_deref() == Some("launch-failed");
+    let built = runs.iter().rfind(|run| !did_not_start(run));
+    // The queue rules a claim out as the latest build when its session never
+    // started, or when the build on record came after it.
+    let ruled_out = |claim: &BuildClaim| {
+        claim.released
+            || built.is_some_and(|built| match claim.run.rsplit_once("-r") {
+                Some((item, number)) if item == built.item => {
+                    number.parse().unwrap_or(0) < claim_number(built)
+                }
+                _ => claim.at < built.started_at,
+            })
     };
-    let missing =
-        |claim: &&(String, String)| !runs.iter().any(|run| run.id == claim.0) && !came_after(claim);
-    if let Some((run, _)) = claims.iter().find(missing) {
-        return unknown(format!("the record of run {run} is missing"));
+    // Without a claim, the item of a run still says what the run was for.
+    let may_be_latest = |run: &&String| match claims.iter().find(|claim| claim.run == **run) {
+        Some(claim) => !ruled_out(claim),
+        None => run
+            .rsplit_once("-r")
+            .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
+            .is_none_or(|item| {
+                item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
+            }),
+    };
+    if let Some(run) = unreadable.iter().find(may_be_latest) {
+        return unknown(format!("the record of run {run} cannot be read"));
+    }
+    for claim in claims.iter().filter(|claim| !ruled_out(claim)) {
+        let run = &claim.run;
+        match runs.iter().find(|record| record.id == *run) {
+            None => return unknown(format!("the record of run {run} is missing")),
+            // A release is saved before its record: it may have come since.
+            Some(record) if did_not_start(record) && !released_since(paths, instance, run) => {
+                return unknown(format!(
+                    "the record of run {run} says it did not start, but the queue does not"
+                ));
+            }
+            Some(_) => {}
+        }
     }
     let Some(built) = built else {
         return Ok(None);
@@ -459,6 +474,17 @@ pub(crate) fn builder(
         Ok(harness) => Ok(Some((harness.to_string(), built.id.clone()))),
         Err(why) => unknown(format!("the record of run {} {why}", built.id)),
     }
+}
+
+/// Whether the queue shows by now that the session of `run` never started.
+fn released_since(paths: &FactoryPaths, instance: &str, run: &str) -> bool {
+    run.rsplit_once("-r")
+        .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
+        .is_some_and(|item| {
+            item.history
+                .iter()
+                .any(|event| crate::queue::is_release(event, run))
+        })
 }
 
 /// Harness and id of the build run that `phase` judges, when `seat` is a judge.
@@ -1533,6 +1559,90 @@ mod tests {
         save(&paths, "demo", &later).unwrap();
         fs::remove_file(file(&first)).unwrap();
         assert_eq!(known(), by(&second));
+        assert!(judge().unwrap());
+    }
+
+    /// The queue decides whether a start failed: the record alone may be stale.
+    #[test]
+    fn a_failed_start_counts_only_when_the_queue_shows_it() {
+        let paths = fixture("stale-builder");
+        let known = || builder(&paths, "demo", "t-1");
+        let file = |run: &Run| run_path(&paths, "demo", &run.id).unwrap();
+        let by = |run: &Run| Ok(Some(("claude-code".to_string(), run.id.clone())));
+        let review = item(&paths, "assurance-review@demo", "review");
+        let judge = || {
+            queue::reserve_for_run(&paths, "demo", &review.id, "assurance-review@demo", 9)
+                .map(|run| run.is_some())
+        };
+        let stale = |run: &Run| {
+            let mut record = load(&paths, "demo", &run.id).unwrap();
+            record.outcome = Some("launch-failed".to_string());
+            save(&paths, "demo", &record).unwrap();
+        };
+        let refused = |run: &Run| {
+            let why = known().unwrap_err();
+            let expected = format!("the record of run {} says it did not start", run.id);
+            assert!(why.contains(&expected), "{why}");
+        };
+
+        // The factory died between writing the record and saving the claim: the
+        // record is no build, and the next claim gets the same id.
+        let build = item(&paths, "delivery-build", "build");
+        let before = fs::read(paths.queue_file("demo")).unwrap();
+        let orphan = reserve(&paths, &build.id);
+        fs::write(paths.queue_file("demo"), before).unwrap();
+        queue::close_orphan_runs(&paths, "demo").unwrap();
+        assert_eq!(known(), Ok(None));
+        let left = fs::read(file(&orphan)).unwrap();
+        let first = reserve(&paths, &build.id);
+        assert_eq!(first.id, orphan.id);
+        // A note a caller chose is no release by the factory.
+        let note = queue::did_not_start(&first.id);
+        queue::complete_item(
+            &paths,
+            "demo",
+            &build.id,
+            Some(&note),
+            Some("delivery-build"),
+        )
+        .unwrap();
+        assert_eq!(known(), by(&first));
+        let intact = fs::read(file(&first)).unwrap();
+        fs::write(file(&first), left).unwrap();
+        refused(&first);
+        assert!(judge().is_err());
+        assert_eq!(queue::archive_closed(&paths, "demo", -1).unwrap(), 1);
+        refused(&first);
+        fs::write(file(&first), &intact).unwrap();
+        assert_eq!(known(), by(&first));
+
+        // A start that did fail is no build, whatever is left of its record.
+        let rework = item(&paths, "delivery-build", "build");
+        let failed = reserve(&paths, &rework.id);
+        queue::release_launch(&paths, "demo", &rework.id, &failed.id).unwrap();
+        assert_eq!(known(), by(&first));
+        fs::write(file(&failed), "{").unwrap();
+        assert_eq!(known(), by(&first));
+        let second = reserve(&paths, &rework.id);
+        assert_eq!(known(), by(&second));
+        // Nor does an unreadable record from before the latest build matter.
+        let mut later = load(&paths, "demo", &second.id).unwrap();
+        later.started_at = "2999-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &later).unwrap();
+        fs::write(file(&first), "{").unwrap();
+        assert_eq!(known(), by(&second));
+        // It does when it may be the latest.
+        fs::write(file(&second), "{").unwrap();
+        let why = known().unwrap_err();
+        assert!(why.contains("cannot be read"), "{why}");
+        // A stale older record beside a later build says nothing either.
+        fs::write(file(&first), &intact).unwrap();
+        stale(&first);
+        save(&paths, "demo", &later).unwrap();
+        assert_eq!(known(), by(&second));
+        stale(&second);
+        refused(&second);
+        save(&paths, "demo", &later).unwrap();
         assert!(judge().unwrap());
     }
 }

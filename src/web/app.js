@@ -569,9 +569,11 @@ const PAGES = {
     const s = seats().find(seat => seat.instance === instance && seat.address === address);
     if (!s) return [heading('Agent not found', address)];
     const t = extra['terminal/' + address], on = inUse(s, t && t.run || undefined);
+    // At several runs at once, the ticket is that of the run whose terminal is shown.
+    const job = t && t.run ? data.work.find(w => w.instance === instance && w.run && w.run.id === t.run.id) : s.job;
     return [h('p.crumb', null, h('a', {href: '#/agents'}, 'Agents'), ' › ' + seatName(address)),
       h('div.title', null, brand(on.runtime), h('div.grow', null, h('h1', null, seatName(address)), h('p.sub', null, [uses(on), on.fallback && 'fallback', s.instance].filter(Boolean).join(' · ')),
-        h('p.' + (s.job ? 'green' : 'dim'), null, SEAT_WORDS[s.state], s.job ? [' on ', h('a.ref', {href: ticketLink(s.job)}, s.job.ticket), ' ' + s.job.title] : ''))),
+        h('p.' + (s.job ? 'green' : 'dim'), null, SEAT_WORDS[s.state], job ? [' on ', h('a.ref', {href: ticketLink(job)}, job.ticket), ' ' + job.title] : ''))),
       t && t.live ? h('div.term', {tabindex: 0, 'data-keep': 'term'}, screen(t.text)) : h('div.card', null, h('p.empty', null, t ? (s.state === 'idle' ? 'This agent starts when there is work for it. It has no terminal now.' : 'Its terminal is not running.') : 'Loading…')),
       t && t.live && h('div', null, h('p.sub', null, 'Read-only. To take part, attach to it:'), command('tmux attach -t ' + t.session))];
   },
