@@ -23,3 +23,4 @@ date	phase	decision	why	authority
 2026-12-27	review	Return to Build for r1 and r2, record r3 and r4 as minor limits	Ordinary tests can invoke host sign-in tools and stale advice can answer a different question. The other cases require a partial clone or unusual file input.	AGENTS.md, spec.md AC8 and AC18, review.md
 2026-12-28	build	Hold back the lead's whole note, not only its recommendation, once the branch asks something else	The note is about the old question as well	review.md r2, answers.md 1
 2026-12-28	build	The lead may still leave a note when a refresh fails and nothing known has changed	The question is still the open one, and the card drops the note when a fetch shows another	answers.md 1, review.md r2
+2026-12-28	verify	Reopen r2 as major and return to Build	A recommendation for Define was recorded as the answer for blocked Build	spec.md AC8, answers.md 1, evidence/r3-route.log

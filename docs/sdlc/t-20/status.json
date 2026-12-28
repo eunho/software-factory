@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking the reviewed fixes and all 24 criteria.",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC8 failed on a change of step. Reopened r2 with an independent reproduction. The other 23 criteria passed within the recorded limits.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0230-r1",
     "agent": "codex",
     "started_at": "2026-12-28T06:40:21Z",
-    "heartbeat_at": "2026-12-28T06:40:21Z"
+    "heartbeat_at": "2026-12-28T06:49:05Z"
   },
   "findings": [
     {
@@ -38,8 +38,8 @@
       "id": "r2",
       "severity": "major",
       "title": "The lead can leave actionable advice for a superseded question",
-      "evidence": "docs/sdlc/t-20/review.md",
-      "open": false
+      "evidence": "docs/sdlc/t-20/evidence/r3-route.log",
+      "open": true
     },
     {
       "id": "r3",

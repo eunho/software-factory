@@ -1,0 +1,53 @@
+$ sh docs/sdlc/t-20/evidence/r3-isolate.sh kept
+Recorder control passed
+ok    T-17 unlocked cards can be used, #/needs
+ok    T-17 AC13 AC14 locked cards have the same controls, #/needs
+ok    T-17 AC13 AC14 all are switched off, no command, #/needs
+ok    T-17 unlocked cards can be used, #/work/shop/T-1
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-1
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-1
+ok    T-17 unlocked cards can be used, #/work/shop/T-9
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-9
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-9
+ok    T-17 Edge: a question without a ticket keeps its command
+ok    T-17 AC2 notice, #/needs
+ok    T-17 AC2 notice, #/new/shop
+ok    T-17 AC2 notice, #/add
+ok    T-17 AC2 notice, #/machines
+ok    T-17 AC2 notice, #/settings/shop
+ok    T-17 AC2 notice, #/work/shop/T-1
+ok    T-17 AC2 notice, #/work/shop/T-9
+ok    T-17 AC2 notice, #/work/shop/T-1/files
+ok    T-17 AC2 notice, #/work/shop/T-1/files/spec.md
+ok    T-17 AC2 notice, #/work/shop/T-5/files/spec.md
+ok    T-17 AC1 Unlock beside a file, ticket with a question
+ok    T-17 unlocked, a file page has no notice, ticket 1
+ok    T-17 AC1 Unlock beside a file, ticket without a question
+ok    T-17 unlocked, a file page has no notice, ticket 5
+ok    T-17 AC2 after an action was refused as locked
+ok    T-17 AC3 what a click that worked says
+ok    T-17 AC4 no browser: the page says so, and Unlock can be clicked again
+ok    T-17 AC15 offered only where the recommendation is
+ok    T-17 AC15 one question: the recommendation alone, focus, nothing sent
+ok    T-17 AC15 several questions: each with its answer
+ok    T-17 AC16 the same text again asks nothing
+ok    T-17 AC16 refusing keeps the text
+ok    T-17 AC16 agreeing replaces it
+ok    T-17 AC16 blank space is replaced without asking
+ok    T-17 AC18 only blank space is not sent
+ok    T-17 AC18 sent unchanged, ends included
+ok    T-17 AC18 the recommendation is sent as today, whatever the field holds
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    T-17 AC17 a redraw keeps the selection of each answer
+ok    T-17 AC17 news does not end a drag of the corner
+ok    T-17 AC3 the message stays when the page that asked unlocks too
+ok    T-17 AC1 one click on a real hub, #/needs
+ok    T-17 AC5 another page gets the key: this one unlocks in place
+ok    T-17 AC5 text selected on the page does not hold back the unlock, only other news
+ok    T-17 AC1 one click on a real hub, #/new/shop
+ok    T-17 AC1 one click on a real hub, #/settings/shop
+ok    T-17 AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
+all passed
+Zero recorded calls
+exit=0
