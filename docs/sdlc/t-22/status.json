@@ -1,22 +1,22 @@
 {
   "ticket": "t-22",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "All eight slices are built. The full gate passes, and so do 66 page checks, two of them whole tickets on a real hub.",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "summary": "Checking A1 through A24 on 7f0389f.",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0202-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-27T23:33:02Z",
-    "heartbeat_at": "2026-12-28T00:22:45Z"
+    "id": "q-0210-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T00:28:38Z",
+    "heartbeat_at": "2026-12-28T00:28:38Z"
   },
   "findings": [],
   "questions": [],
