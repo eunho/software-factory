@@ -1,24 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Reopened r2 (major). A recommendation for an earlier split reached Define after the split target changed. Both APIs and offline leave also missed a changed scope finding. Return to Build, then Verify and Review.",
-  "artifact": "docs/sdlc/t-20/review.md",
+  "summary": "Build is fixing r2.",
+  "artifact": "docs/sdlc/t-20/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0257-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-28T23:44:54Z",
-    "heartbeat_at": "2026-12-28T23:54:46Z"
+    "id": "q-0261-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-28T23:55:26Z",
+    "heartbeat_at": "2026-12-28T23:55:26Z"
   },
   "findings": [
     {
