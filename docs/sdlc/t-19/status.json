@@ -1,9 +1,9 @@
 {
   "ticket": "t-19",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing v1.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "v1 fixed: a hub address record counts only while the hub that wrote it still listens. Gate green.",
   "artifact": "docs/sdlc/t-19/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-28T06:05:06Z",
-    "heartbeat_at": "2026-12-28T06:05:06Z"
+    "heartbeat_at": "2026-12-28T06:13:41Z"
   },
   "findings": [
     {
@@ -25,7 +25,7 @@
       "severity": "major",
       "title": "A hub address record can remain trusted after the hub exits",
       "evidence": "docs/sdlc/t-19/evidence/ac4-record-lifetime.txt",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

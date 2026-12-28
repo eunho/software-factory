@@ -1,9 +1,39 @@
 # Build: T-19
 
 All four slices of `plan.md` are built, in its order, on a branch that has
-`origin/main` at `979e773` (T-17). No new dependency. No open findings.
+`origin/main` at `979e773` (T-17). No new dependency. The second
+build (run `q-0222-r1`, allowed by answer 1 in `answers.md`) fixes finding v1.
+
+## Finding v1: fixed
+
+- **Cause.** The lock on a record was taken as proof that its hub runs. A program
+  the hub was just starting has the same open file, and so the lock, until it is
+  loaded. The record of an ended hub could count for that long, also through
+  `hub_by_hand` after a daemon had ended.
+- **Reproduced first.** `open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locked`
+  (`tests/machines.rs`) kills a real hub, keeps the lock on its record, and gives
+  its address to another listener. Before the fix, `daemon status` still gave
+  that address as the hub's.
+- **Fix, `src/service.rs`.** `hub_address` now asks for three things, in this
+  order: the lock is held, the address accepts a connection, and the pid is a
+  running process with the command line that the hub put in its record (new field
+  `command`). A hub has its socket as long as it runs, so when it still runs after
+  the answer, the answer was its own. An ended process not yet waited for does not
+  count.
+- **Tests.** The one above, for a daemon and for a hub run by hand, also with the
+  pid of the record in use by another program. In `service.rs`:
+  `a_locked_record_counts_only_while_its_writer_runs`, and
+  `the_record_of_a_hub_counts_until_it_ends` now also closes the socket while the
+  record is held. Tests that used made-up addresses now listen for real, or check
+  the reading of the record alone.
+- **Document.** `docs/DESIGN.md`, Daemon: when a record counts, and why the lock
+  alone is not enough (AC14).
+- What is left is the known limit of the spec: the hub ends after the check.
 
 ## Slices
+
+As first built; the section above replaces what slice 1 says about trust.
+
 
 1. **`daemon start` and `daemon status` show where the hub listens** (AC8, AC9,
    AC12). `service::announce` writes `state/hubs/<pid>.json` under an OS lock
@@ -62,14 +92,15 @@ ends `degraded` and names "Address already in use".
   hub of an earlier version runs, so that case returns at once too.
 - A unit test that let go of a record failed once in a full run: a program that
   another test was just starting still had the lock. The tests wait for the
-  release now. In use, a killed hub that was starting a program at that moment
-  has its record trusted until that program is loaded.
+  release now. In use this was finding v1, fixed above.
 
 ## Not checked
 
-A real browser; Linux.
+A real browser; Linux. The moment between the start and the loading of a program
+is not hit live: the tests keep the lock themselves.
 
 ## Gate
 
-`factory gate T-19` on the final code: `lint` pass (exit 0), `test` pass
-(exit 0).
+`factory gate T-19` on the final code of the second build: `lint` pass (exit 0),
+`test` pass (exit 0). At the same time, the `service::` unit tests ran 15 times and
+the new test of `factory open` 3 times: all passed.
