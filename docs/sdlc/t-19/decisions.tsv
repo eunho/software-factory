@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2026-12-27	review	Reopen v1 and return the findings to Build	Both open modes trusted a stale address in the same-command PID reuse test. Opener output and test cleanup also need fixes.	answers.md answer 1, spec.md AC4 and AC8, review.md v1, r1 and r2
 2026-12-27	build	A record counts only when the hub at its address gives the secret answer from the record	Only this ties the listener to the hub that wrote the record; a process number and command line can be another hub's (v1)	answers.md answer 1, review.md v1
 2026-12-27	build	Fix r3 now although it is minor	Small, and start, status, and stop share one check	review.md r3
+2026-12-28	build	Take over T-18's test fix cee2e07 instead of writing another	Same cause of the same red gate; equal text on both branches	factory route; reversible

@@ -2,7 +2,8 @@
 
 All four slices of `plan.md` are built, in its order, on a branch that has
 `origin/main` at `979e773` (T-17). No new dependency. The third build (run
-`q-0233-r1`) fixes the findings of `review.md`: v1, r1, r2, and r3.
+`q-0233-r1`) fixes the findings of `review.md`: v1, r1, r2, and r3. The fourth
+fixes a red factory gate, in tests only.
 
 ## Findings fixed
 
@@ -47,6 +48,39 @@ The path is no longer cut at its first space: `/proc/<pid>/cmdline`, or else the
 program name of `ps`, tells where it ends. Start, status, and stop share this.
 Tests: `daemon_in_a_folder_with_a_space_is_found_and_stopped`, with a copy of the
 binary, and `hub_command_line_is_recognized`.
+
+## Fourth build: the factory gate was red (test) at 9a1386d
+
+Run `q-0237-r1`. `machine_actions_add_check_and_remove_under_the_page_key` failed:
+"Connection reset by peer" when it read an answer. The other 34 `machines` tests
+and all other tests passed.
+
+- **Cause.** The test helper, not the hub. `free_port` listens at a free port,
+  closes it, and gives its number to the hub. macOS cannot make a socket in one
+  step that children do not inherit, so a child that another test starts at that
+  moment can keep it open. The child takes the first connection in place of the
+  hub, and resets it when it ends. T-18 had the same red gate and found this.
+- **Fix, tests only.** T-18's commit `cee2e07`, taken over unchanged as `f749c36`:
+  `tests/support/free_port.rs` takes another address while something still
+  answers. T-18 is not on the base yet. `d73e774` adds `release` in
+  `tests/machines.rs`, for the four places where a test stops listening and then
+  wants a hub at the same address. No assertion changed, and no product code.
+- **Proof.** A program outside the repository took free ports for 22 seconds each
+  way while six threads started `sleep 0.05`. No server ran, so nothing should
+  answer.
+
+  | Port from | Tries | Answered by a stray child |
+  | --- | --- | --- |
+  | the old way | 170,948 | 19 |
+  | `tests/support/free_port.rs` | 94,934 | 0 |
+
+  The first four of the 19 were looked at: all gave error 54, that of the gate.
+- **Not reproduced in the test itself.** On the old code it passed 40 times alone
+  and 50 times with four side by side, and the whole binary passed 5 times. That
+  this cause made the gate red is therefore inferred.
+- **Left to T-18.** Its fix of how the hub reads and closes a connection
+  (`ee39b81`) is another defect of the base. `try_out` in `src/update.rs` still
+  picks a port the old way.
 
 ## Slices
 
@@ -122,5 +156,11 @@ reused number, counts as running. `factory open` then sends nothing, but
 
 ## Gate
 
-`factory gate T-19` on `386c211`, the final code of the third build: `lint` pass
-(exit 0), `test` pass (exit 0).
+On `d73e774`, the final code of the fourth build:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings` | exit 0 |
+| all test binaries of `cargo test --locked`, in five parts side by side | exit 0: 144 unit, 108 `cycle`, 35 `machines`, 12 `cli_flow` |
+
+`cargo test --locked` as one command is left to the factory gate.
