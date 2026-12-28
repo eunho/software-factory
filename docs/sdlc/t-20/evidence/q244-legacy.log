@@ -1,0 +1,13 @@
+sh docs/sdlc/t-20/evidence/q244-legacy.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+Removed record, retained queue item q-0001
+q-0001 The factory needs your decision on this ticket. None
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The factory needs your decision on this ticket. None
+rejected
+offline leave accepted: False
+q-0001 The factory needs your decision on this ticket. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+exit=0
