@@ -3,6 +3,42 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Third run: r1 and r2 (major), fixed; r3 and r4 recorded
+
+Allowed by answer 1 (`answers.md`). Commit `a0a6725`.
+
+- **r1.** The hub in `card_text_of_agents_is_on_the_card_alone` and the one in
+  `usedUpTries()` of `evidence/page.mjs` now get the quiet shell that the other
+  hubs use. Check: with a recording `SHELL` in the caller's environment, the whole
+  cycle suite made no `exec sh -s` probe call. With recorders for `claude`,
+  `codex`, and `gh` first on the path as well, both parts of `page.mjs` recorded
+  nothing.
+- **r2.** Cause: `leave` ignored a failed refresh and then checked only that the
+  item was open, and the card always showed the note. The question's record now
+  keeps a digest of what the status asked (`questions::Asks`): its questions and
+  summary, as in the router's `basis`. When the last fetched status asks something
+  else, `queue leave` is refused without a record or event, and both APIs hold
+  back the whole note, so the page has no lead's advice for its buttons.
+  This covers the factory's own questions and a status that is no valid JSON.
+- Tests: `card_drops_advice_once_the_branch_asks_something_else`,
+  `card_drops_advice_on_a_question_of_the_factory_too` (before the next tick, with
+  the remote gone, and with it back; both failed before the fix), and
+  `card_keeps_advice_while_the_same_is_asked` (a new finding alone keeps the note;
+  offline, the lead may still leave one).
+- **r3, r4.** In `docs/DESIGN.md` under Known limits. Not fixed; both stay open as
+  minor.
+- Left as it was: an answer sent offline is still taken. When the remote has
+  changed and nobody here has fetched it, advice is taken and shown until the next
+  fetch.
+
+Checks on the final code: `cargo fmt --check` and Clippy pass. The parts of
+`cargo test --locked`, run side by side: 138 unit, 138 cycle (in four parts), 12
+CLI, and 18 machine tests passed, 0 failed. An earlier run of the cycle suite had 5 failures: the
+recording shell also stood in for the shell of the tests' tmux and did not run
+its commands. With the usual shell all five pass. `page.mjs`: 48 kept and 10 new
+checks passed. `verify-question-api.py` and `specs preview sdlc-factory`: exit 0.
+`factory gate` was not run by hand; the factory runs it on the pushed head.
+
 ## Second run: v1 (major), fixed
 
 - Cause: the pages took the artifact directory from `sdlc::ticket_config`, which
