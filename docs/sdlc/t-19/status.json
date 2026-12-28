@@ -1,9 +1,9 @@
 {
   "ticket": "t-19",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the verified candidate on five axes.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Reopened v1. Three major findings and one minor. Return to Build, then Verify.",
   "artifact": "docs/sdlc/t-19/review.md",
   "attempts": {
     "triage": 1,
@@ -18,15 +18,36 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-28T06:36:26Z",
-    "heartbeat_at": "2026-12-28T06:37:30Z"
+    "heartbeat_at": "2026-12-28T06:52:03Z"
   },
   "findings": [
     {
       "id": "v1",
       "severity": "major",
       "title": "A hub address record can remain trusted after the hub exits",
-      "evidence": "docs/sdlc/t-19/evidence/ac4-record-lifetime.txt",
-      "open": false
+      "evidence": "docs/sdlc/t-19/review.md:14-59",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Opener output can carry the page key",
+      "evidence": "docs/sdlc/t-19/review.md:61-78",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "Cleanup signals historical PIDs",
+      "evidence": "docs/sdlc/t-19/review.md:80-92",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "A space in the executable path hides a live daemon",
+      "evidence": "docs/sdlc/t-19/review.md:94-113",
+      "open": true
     }
   ],
   "questions": [],
