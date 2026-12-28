@@ -33,3 +33,4 @@ date	phase	decision	why	authority
 2026-12-28	build	Hold for a person when the latest builder is not known; the seat's present harness is no proof	An unreadable or old record let the builder's harness judge	human, answer 2
 2026-12-28	build	Record r3 and r4 as known limits, without code for either	Both are minor	human, answer 2
 2026-12-28	build	While the builder is not known, refuse only settings changes that could take a judge's last harness	Refusing all would block unrelated changes	factory default; AC14
+2026-12-28	verify	Pass to Review with v1, v2, r3 and r4 open as minor	Independent history probe and regression suite confirm r1 and r2 repairs	Answers 1 and 2, verify.md
