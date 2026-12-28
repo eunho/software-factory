@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing review findings r7, r8, and r9",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r7, r8, and r9: a build record that contradicts the queue now holds the judges. Four minor known limits stay open.",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-28T19:00:12Z",
-    "heartbeat_at": "2026-12-28T19:00:12Z"
+    "heartbeat_at": "2026-12-28T19:10:20Z"
   },
   "findings": [
     {
@@ -82,21 +82,21 @@
       "severity": "major",
       "title": "A stale failed start can hide a completed build",
       "evidence": "docs/sdlc/t-18/review.md:23",
-      "open": true
+      "open": false
     },
     {
       "id": "r8",
       "severity": "minor",
       "title": "An unreadable failed start holds a known later build",
       "evidence": "docs/sdlc/t-18/review.md:84",
-      "open": true
+      "open": false
     },
     {
       "id": "r9",
       "severity": "minor",
       "title": "The agent page can link a fallback run to the wrong ticket",
       "evidence": "docs/sdlc/t-18/review.md:98",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

@@ -323,3 +323,57 @@ Commands run on the code of fc4a2f5:
 | `factory specs preview sdlc-factory`, built from this code | `Validation: ok` |
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Eighth run: review findings r7, r8, and r9
+
+| Finding | What was done |
+| --- | --- |
+| r7, major | Fixed (e667850). `runs::builder` compares each record that says `launch-failed` with its claim. When the queue does not show that the factory gave that claim back, the builder is not known: no judge starts and no pass counts. |
+| r8, minor | Fixed (e667850). An unreadable record is ruled out by the same evidence as a missing one: its claim was given back, or the latest build on record came after it. |
+| r9, minor | Fixed (e667850). The agent page takes title and link from the ticket of the run whose terminal it shows, by instance and run id. |
+
+How it behaves:
+
+- **Given back** means the entry that `release_launch` writes: by the factory,
+  from `claimed` to `queued`, naming the run (`queue::is_release`). The same words
+  as the outcome of a completed item prove nothing.
+- **No false hold during a release.** The queue is saved before the record, so a
+  reader may see the claim, and then the record as failed. `builder` looks at the
+  item again before it reports the contradiction. No test forces this timing.
+- **A record without a claim** that says `launch-failed` still counts as no build:
+  the factory died before it saved the claim, so no session was started.
+- **Recovery** is as for r1 and r5.
+- **On this machine** none of the build claims of the factory's own instance
+  has a record that contradicts the queue.
+
+**Known limit, widened in words:** a stale record, like a missing one, is not
+noticed when its queue item is gone too.
+
+Tests:
+
+- `a_failed_start_counts_only_when_the_queue_shows_it` (`src/runs.rs`): the
+  interrupted reservation of the review, with the orphan's bytes put back after
+  the build completed; a caller's note with the factory's words; the archive; a
+  real failed start, also with an unreadable record; older and later builds;
+  recovery.
+- `judges_wait_while_the_record_of_the_build_says_it_did_not_start`
+  (`tests/cycle.rs`): before verify, with review queued (no review starts), and
+  after review's pass (no receipt), each with recovery.
+- `evidence/page.mjs`: one agent on two tickets, in both orders of the list.
+
+Before the fix, the first failed because no contradiction was reported, the
+second because a review started, and the page check, run on the old page, because
+it linked to T-4 in place of T-3.
+
+v1, v2, r3, and r4 stay open as minor known limits (answers 1 and 2).
+
+Commands run on the code of e667850:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| test binaries of `cargo test --locked`, side by side | 158 unit, 121 `cycle` (two halves), 12 `cli_flow`, 18 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0, all passed |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate.
