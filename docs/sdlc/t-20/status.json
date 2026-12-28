@@ -1,10 +1,10 @@
 {
   "ticket": "t-20",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "24 criteria passed. 308 Rust tests and 58 browser checks passed. r2 confirmed fixed. r3 and r4 remain minor under Answer 1.",
-  "artifact": "docs/sdlc/t-20/verify.md",
+  "summary": "Independent review of the verified T-20 branch after Answer 2.",
+  "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,10 +14,10 @@
     "review": 1
   },
   "run": {
-    "id": "q-0244-r1",
+    "id": "q-0250-r1",
     "agent": "codex",
-    "started_at": "2026-12-28T18:48:52Z",
-    "heartbeat_at": "2026-12-28T18:57:08Z"
+    "started_at": "2026-12-28T19:00:00Z",
+    "heartbeat_at": "2026-12-28T19:01:04Z"
   },
   "findings": [
     {
