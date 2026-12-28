@@ -2,6 +2,49 @@
 
 All eight slices of `plan.md` are built, one commit each. No finding is open.
 
+## Findings fixed, fourth run
+
+A person allowed this run and named the fix (`answers.md`, answer 1).
+
+**v3**, fixed in `daff1be`. The list of the base's files did not tell a link from a file, and no
+path was followed through one. Now, in `src/checkfiles.rs`:
+
+- Links are read from the base tree and followed wherever a check names a path: scripts,
+  folders, package scripts, make and just files. The link, what it leads to, and the path
+  as written are check files. `..` is taken both as the system takes it and as `cd` does.
+- Files that steer tools (`clippy.toml -> conf/lint`, `.cargo -> conf/cargo`) and the
+  policy's `check_files` count under every name a link gives them.
+- What cannot be resolved asks: a link that is absolute, leaves the repository, leads to
+  nothing, or is one of more than four on the way, and a path into a submodule. A broken
+  link that the checks do not use is no reason to ask.
+- A link, file, or submodule that a branch puts in the place of a folder with a check file
+  counts too. This and the submodule are the same gap, found while fixing v3.
+
+Tests, seen red before the fix: `checkfiles_follows_links_and_counts_link_and_target`,
+`checkfiles_sees_settings_and_listed_files_through_links`,
+`checkfiles_counts_what_a_branch_puts_in_the_place_of_a_folder`,
+`checkfiles_asks_when_a_link_cannot_be_resolved` (its submodule part was added later), and
+verify's pair in `merging_asks_when_a_change_could_loosen_the_checks`. Verify's probes for v3,
+v1, and v2 get exit code 3 in all six cases, and the remote's main is unchanged:
+`evidence/build-v3.log`.
+
+Run on the tree of `daff1be`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`: exit 0.
+- `cargo test --locked`, one command per test program, side by side: library 159 passed,
+  `cli_flow` 12, `cycle` 128. `machines`: 17 passed and 1 failed, then all 18 passed when run
+  again. The failure was `unlock_over_a_connection`, a "connection reset by peer" while the
+  test read the hub's reply, as with another test of that file in the third run. This change
+  does not touch that code; the cause was not looked for.
+- In that same crowded run the second case of the v1 probe and of the v2 probe ended with exit
+  code 1, `fetch failed`, and nothing merged. Run again with less beside them, both gave 3.
+  The log holds the second runs. Why the fetch failed was not looked for.
+- `cargo run --locked -- specs preview sdlc-factory`: exit 0.
+- `evidence/page.mjs` was not run again: the page did not change.
+
+Limits: names are compared as written, except links, which are found in any case. A link
+target is one `git` call each, once per base commit and process.
+
 ## Findings fixed, third run
 
 **v2**, fixed in `01bcee3`. A followed file was seen only from the root, its own folder, and

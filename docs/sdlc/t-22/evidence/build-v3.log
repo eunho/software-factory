@@ -1,0 +1,106 @@
+On the tree of daff1be.
+
+python3 docs/sdlc/t-22/evidence/verify-link.py
+tracked: 120000 79778e5082bd93515d01a4b05a0326e3673d0f4c 0	checks
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+checks -> ci
+sh ci/tests.sh on ticket: changed-check
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "c81f82bd26a51c248318feda71c2a085d7508a66",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+tracked: 120000 79778e5082bd93515d01a4b05a0326e3673d0f4c 0	checks
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+checks -> ci
+sh checks/tests.sh on ticket: changed-check
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "75d65d3aa03fb49288bcf64904fa284189294acc",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
+
+python3 docs/sdlc/t-22/evidence/verify-chain.py
+test: sh ci/run.sh -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "a5b564a5e6e5727d11e68be0e6029bd07a8176c6",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "5219e5e6703cff9c9c2bd1799f673eece951ee9f",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
+
+python3 docs/sdlc/t-22/evidence/verify-cwd.py
+test: cd ci && sh run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "b4d9dcbe923c16eb816de79a30a7a698e99c04eb",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: cd ci && sh scripts/run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "e7d411a7e4a053ee92ee4d9e623608d0fe6b04f9",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
