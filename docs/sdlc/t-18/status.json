@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1 through AC16 passed under answers 1\u20133. Confirmed r1, r2, r5 and r6 repairs. Four accepted minor limits remain.",
-  "artifact": "docs/sdlc/t-18/verify.md",
+  "summary": "Independent five-axis review in progress on 439384e.",
+  "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,10 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0243-r1",
+    "id": "q-0249-r1",
     "agent": "codex",
-    "started_at": "2026-12-28T18:43:10Z",
-    "heartbeat_at": "2026-12-28T18:48:10Z"
+    "model": "GPT-6",
+    "started_at": "2026-12-28T18:49:23Z",
+    "heartbeat_at": "2026-12-28T18:49:23Z"
   },
   "findings": [
     {
