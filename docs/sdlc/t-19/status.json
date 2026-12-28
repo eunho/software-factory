@@ -1,22 +1,24 @@
 {
   "ticket": "t-19",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1-15 passed. v1 confirmed closed. Full unchanged rerun passed 295 tests after one trial hub failure.",
-  "artifact": "docs/sdlc/t-19/verify.md",
+  "summary": "Reviewing the verified candidate on five axes.",
+  "artifact": "docs/sdlc/t-19/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 2
+    "verify": 2,
+    "review": 1
   },
   "run": {
-    "id": "q-0227-r1",
+    "id": "q-0229-r1",
     "agent": "codex",
-    "started_at": "2026-12-28T06:21:34Z",
-    "heartbeat_at": "2026-12-28T06:36:01Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-28T06:36:26Z",
+    "heartbeat_at": "2026-12-28T06:37:30Z"
   },
   "findings": [
     {
