@@ -1058,21 +1058,16 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(
     if !seat(&run.seat).is_some_and(|seat| seat.role == phase || seat.member == phase) {
         return Err(refused(format!("{} is not a {phase} seat", run.seat)));
     }
-    let family = |run: &runs::Run| {
-        run.runtime
-            .clone()
-            .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
-    };
-    let judge = family(run);
-    if let Some(author) = runs::builder(facts.paths, facts.instance, &facts.ticket.id) {
-        if judge.is_none() || family(&author) == judge {
-            return Err(refused(format!(
-                "it ran on the same model family as the build ({})",
-                judge.as_deref().unwrap_or("unknown")
-            )));
-        }
+    // Only the records say what ran: the seat may have changed since.
+    let built = runs::builder(facts.paths, facts.instance, &facts.ticket.id)
+        .map_err(|why| refused(format!("{why}. Repair that record")))?;
+    match (built, &run.runtime) {
+        (Some(_), None) => Err(refused("its record names no harness".to_string())),
+        (Some((author, _)), Some(judge)) if author == *judge => Err(refused(format!(
+            "it ran on the same model family as the build ({judge})"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// The latest unbroken series of `phase` runs for the ticket, oldest first.

@@ -129,14 +129,33 @@ pub fn save(paths: &FactoryPaths, instance: &str, run: &Run) -> Result<()> {
     write_json(&run_path(paths, instance, &run.id)?, run)
 }
 
+/// The runs on record, oldest first. A record that cannot be read is left out;
+/// `builder` does not overlook one.
 pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
-    let mut runs: Vec<Run> = fs::read_dir(runs_dir(paths, instance))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| read_json::<Run>(&entry.path()).ok())
-        .collect();
+    records(paths, instance).unwrap_or_default().0
+}
+
+/// The runs on record, oldest first, and the ids of the records that cannot be
+/// read. An error when the folder itself cannot be.
+fn records(paths: &FactoryPaths, instance: &str) -> std::io::Result<(Vec<Run>, Vec<String>)> {
+    let entries = match fs::read_dir(runs_dir(paths, instance)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        entries => entries?,
+    };
+    let (mut runs, mut unreadable) = (Vec::new(), Vec::new());
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            match read_json::<Run>(&path) {
+                Ok(run) => runs.push(run),
+                Err(_) => unreadable.extend(
+                    path.file_stem()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                ),
+            }
+        }
+    }
+    unreadable.sort();
     let claim_number = |run: &Run| {
         run.id
             .rsplit_once("-r")
@@ -150,7 +169,7 @@ pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
             claim_number(right),
         ))
     });
-    runs
+    Ok((runs, unreadable))
 }
 
 /// Whether the run of `item` is a retry: a takeover, or a phase that already
@@ -261,13 +280,12 @@ fn setup(
     per_run: bool,
 ) -> Result<Setup> {
     let work = item.ticket.as_deref().zip(item.phase.as_deref());
-    let author = work.and_then(|(ticket, phase)| {
-        if let Some(why) = no_judge(paths, instance, seat, ticket, phase) {
-            return Some(Err(anyhow!(why)));
+    let author = match work {
+        Some((ticket, phase)) => {
+            barred(paths, instance, seat, ticket, phase).map_err(|why| anyhow!(why))?
         }
-        author_barred(paths, instance, seat, ticket, phase).map(Ok)
-    });
-    let author = author.transpose()?;
+        None => None,
+    };
     let main = |runtime: &String, model, effort| Setup {
         runtime: Some(runtime.clone()),
         model,
@@ -339,32 +357,89 @@ fn setup(
     })
 }
 
-/// The ticket's latest build run. Its harness may not judge the code.
-pub(crate) fn builder(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<Run> {
-    list(paths, instance).into_iter().rfind(|run| {
+/// Harness and id of the ticket's latest build run: that harness may not judge
+/// the code. `None`: nothing was built. An error, for a person, when the
+/// records do not show it: one that cannot be read may be the latest build.
+pub(crate) fn builder(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+) -> std::result::Result<Option<(String, String)>, String> {
+    let unknown = |why: String| {
+        Err(format!(
+            "it is not known which harness built the code: {why}"
+        ))
+    };
+    let Ok((runs, unreadable)) = records(paths, instance) else {
+        return unknown("the run records cannot be read".to_string());
+    };
+    // The item of a run still says what the run was for.
+    let may_be_build = |run: &&String| {
+        run.rsplit_once("-r")
+            .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
+            .is_none_or(|item| {
+                item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
+            })
+    };
+    if let Some(run) = unreadable.iter().find(may_be_build) {
+        return unknown(format!("the record of run {run} cannot be read"));
+    }
+    let built = runs.into_iter().rfind(|run| {
         run.ticket.as_deref() == Some(ticket)
             && run.phase.as_deref() == Some("build")
             && run.outcome.as_deref() != Some("launch-failed")
-    })
+    });
+    match built {
+        None => Ok(None),
+        Some(Run {
+            runtime: Some(harness),
+            id,
+            ..
+        }) => Ok(Some((harness, id))),
+        Some(run) => unknown(format!("the record of run {} names no harness", run.id)),
+    }
 }
 
 /// Harness and id of the build run that `phase` judges, when `seat` is a judge.
-fn author_barred(
+/// An error, for a person, when `seat` cannot judge it: every harness it has is
+/// the one that built the code, or it is not known which one did.
+fn barred(
     paths: &FactoryPaths,
     instance: &str,
     seat: &SeatState,
     ticket: &str,
     phase: &str,
-) -> Option<(String, String)> {
+) -> std::result::Result<Option<(String, String)>, String> {
     if !matches!(phase, "verify" | "review") || (seat.role != phase && seat.member != phase) {
-        return None;
+        return Ok(None);
     }
-    let built = builder(paths, instance, ticket)?;
-    Some((built.runtime?, built.id))
+    let built = builder(paths, instance, ticket).map_err(|why| {
+        format!("{phase} may not judge the code: {why}. Repair that record in the factory's `runs` folder, then answer")
+    })?;
+    let Some((harness, run)) = built else {
+        return Ok(None);
+    };
+    let (has_other, way_out) = match &seat.run_template {
+        Some(template) => (
+            template.runtime != harness
+                || template
+                    .fallback
+                    .as_ref()
+                    .is_some_and(|fallback| fallback.runtime != harness),
+            "another harness, or a fallback on another one,",
+        ),
+        None => (seat.runtime != harness, "another harness"),
+    };
+    if !has_other {
+        return Err(format!(
+            "{phase} has no harness that may judge the code: {harness} built it (run {run}), and {phase} runs on {harness} only. Give {phase} {way_out} in the agent settings, then answer"
+        ));
+    }
+    Ok(Some((harness, run)))
 }
 
-/// Why `seat` cannot judge the ticket's latest build: every harness it has is
-/// the one that built it. `None`: it can, or it is no judge.
+/// Why `seat` cannot judge the ticket's latest build. `None`: it can, or it is
+/// no judge.
 pub(crate) fn no_judge(
     paths: &FactoryPaths,
     instance: &str,
@@ -372,23 +447,7 @@ pub(crate) fn no_judge(
     ticket: &str,
     phase: &str,
 ) -> Option<String> {
-    let (built, run) = author_barred(paths, instance, seat, ticket, phase)?;
-    let (has_other, way_out) = match &seat.run_template {
-        Some(template) => (
-            template.runtime != built
-                || template
-                    .fallback
-                    .as_ref()
-                    .is_some_and(|fallback| fallback.runtime != built),
-            "another harness, or a fallback on another one,",
-        ),
-        None => (seat.runtime != built, "another harness"),
-    };
-    (!has_other).then(|| {
-        format!(
-            "{phase} has no harness that may judge the code: {built} built it (run {run}), and {phase} runs on {built} only. Give {phase} {way_out} in the agent settings, then answer"
-        )
-    })
+    barred(paths, instance, seat, ticket, phase).err()
 }
 
 /// Record the start of the run a claim just created (`item.run`). Called under
@@ -563,7 +622,7 @@ pub(crate) fn tried(
 ) -> Option<String> {
     let mut runs = list(paths, instance);
     runs.retain(|run| is_of(run, ticket, phase, answers));
-    in_words(&runs, builder(paths, instance, ticket))
+    in_words(&runs, builder(paths, instance, ticket).ok().flatten())
 }
 
 /// `tried` for the work of `item`: the ticket's phase or, when it is none, the
@@ -581,7 +640,7 @@ pub(crate) fn tried_for(
             let answers = tickets::load_ticket(paths, instance, ticket)
                 .map_or(0, |ticket| ticket.answers_released());
             runs.retain(|run| is_of(run, ticket, phase, answers));
-            built = builder(paths, instance, ticket);
+            built = builder(paths, instance, ticket).ok().flatten();
         }
         _ => runs.retain(|run| run.item == item.id),
     }
@@ -594,15 +653,14 @@ pub(crate) fn tried_for(
     in_words(&runs, built)
 }
 
-/// `built` is the ticket's latest build run: a judge does not get its harness.
-fn in_words(runs: &[Run], built: Option<Run>) -> Option<String> {
+/// `built` is the ticket's latest build: a judge does not get its harness.
+fn in_words(runs: &[Run], built: Option<(String, String)>) -> Option<String> {
     if !runs.iter().any(|run| run.fallback_set) {
         return None;
     }
     let judges = matches!(runs[0].phase.as_deref(), Some("verify" | "review"));
     let barred = built
         .filter(|_| judges)
-        .and_then(|built| Some((built.runtime?, built.id)))
         .map(|(harness, run)| {
             format!(". {harness} built the code (run {run}), so it may not judge it")
         })
@@ -1295,6 +1353,56 @@ mod tests {
         (failed.ticket, failed.phase) = (Some("t-1".to_string()), Some("build".to_string()));
         failed.started_at = "2026-01-02T00:00:00Z".to_string();
         save(&paths, "demo", &failed).unwrap();
-        assert_eq!(builder(&paths, "demo", "t-1").unwrap().id, "r1");
+        assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r1");
+    }
+
+    #[test]
+    fn a_judge_does_not_start_while_the_builder_is_not_known() {
+        let paths = fixture("unknown-builder");
+        let seat = "assurance-review@demo";
+        let known = |id: &str| builder(&paths, "demo", id);
+        let write = |id: &str, text: &str| {
+            let file = run_path(&paths, "demo", id).unwrap();
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        // Nothing was built: that is known.
+        assert_eq!(known("t-1"), Ok(None));
+        let build = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &build.id);
+        queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+        let by_claude = Ok(Some(("claude-code".to_string(), run.id.clone())));
+        assert_eq!(known("t-1"), by_claude);
+
+        // The unreadable record of another phase says nothing about the build,
+        // nor does the build's about another ticket.
+        let review = item(&paths, seat, "review");
+        write(&format!("{}-r9", review.id), "{");
+        assert_eq!(known("t-1"), by_claude);
+        let intact = fs::read_to_string(run_path(&paths, "demo", &run.id).unwrap()).unwrap();
+        write(&run.id, "{");
+        assert_eq!(known("t-2"), Ok(None));
+
+        let start = || queue::reserve_for_run(&paths, "demo", &review.id, seat, 9);
+        let mut nameless: serde_json::Value = serde_json::from_str(&intact).unwrap();
+        nameless.as_object_mut().unwrap().remove("runtime");
+        for (text, why) in [
+            ("{".to_string(), "cannot be read"),
+            (nameless.to_string(), "names no harness"),
+        ] {
+            write(&run.id, &text);
+            let said = start().unwrap_err().to_string();
+            assert!(said.contains(&format!("run {} {why}", run.id)), "{said}");
+            let claimed = queue::claim_item(&paths, "demo", &review.id, Some(seat));
+            assert!(claimed.is_err());
+            let untouched = queue::get_item(&paths, "demo", &review.id).unwrap();
+            assert_eq!(untouched.status, QueueStatus::Queued);
+        }
+        // A record nobody can place may be the ticket's latest build.
+        write(&run.id, &intact);
+        write("q-9999-r1", "{");
+        assert!(known("t-1").unwrap_err().contains("q-9999-r1"));
+        fs::remove_file(run_path(&paths, "demo", "q-9999-r1").unwrap()).unwrap();
+        assert!(start().unwrap().is_some());
     }
 }

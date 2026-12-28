@@ -343,18 +343,26 @@ fn judged_by_its_author(
         .iter()
         .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
     {
-        let Some(built) = runs::builder(paths, &state.name, &ticket.id).and_then(|run| run.runtime)
-        else {
-            continue;
+        // Any harness may have built it when the records do not say which.
+        let (built, unknown) = match runs::builder(paths, &state.name, &ticket.id) {
+            Ok(None) => continue,
+            Ok(Some((built, _))) => (vec![built], None),
+            Err(why) => (
+                HARNESSES.iter().map(|name| name.to_string()).collect(),
+                Some(why),
+            ),
         };
-        let may = |harnesses: &Vec<String>| harnesses.iter().any(|harness| *harness != built);
-        for (role, harnesses) in &after {
-            if !may(harnesses) && before.get(role).is_some_and(may) {
-                bail!(
-                    "{} in {} was built with {built}, which would now also {role} it; finish or cancel it first",
-                    ticket.reference(),
-                    state.name,
-                );
+        for built in &built {
+            let may = |harnesses: &Vec<String>| harnesses.iter().any(|harness| harness != built);
+            for (role, harnesses) in &after {
+                if may(harnesses) || !before.get(role).is_some_and(may) {
+                    continue;
+                }
+                let (ticket, project) = (ticket.reference(), &state.name);
+                match &unknown {
+                    None => bail!("{ticket} in {project} was built with {built}, which would now also {role} it; finish or cancel it first"),
+                    Some(why) => bail!("{ticket} in {project} may lose the only harness that can {role} it: {why}; repair that record, or finish or cancel the ticket first"),
+                }
             }
         }
     }
@@ -773,6 +781,25 @@ mod tests {
         save(&paths, &[("review", repaired)]).unwrap();
         // Now they can, and that may not be taken away.
         assert!(save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).is_err());
+    }
+
+    #[test]
+    fn no_harness_is_taken_from_a_judge_while_the_builder_is_not_known() {
+        let paths = project("unknown-builder", "claude-code");
+        let record = runs::runs_dir(&paths, "demo").join("q-0001-r1.json");
+        std::fs::write(&record, "{").unwrap();
+        // Another model leaves the judges what they have.
+        save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).unwrap();
+        let more = with(setting("codex", "gpt-6-astra"), "claude-code");
+        save(&paths, &[("verify", more)]).unwrap();
+        // Either harness may be the only one that can judge.
+        let why = save(&paths, &[("verify", setting("codex", "gpt-6-astra"))])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            why.contains("the record of run q-0001-r1 cannot be read"),
+            "{why}"
+        );
     }
 
     #[test]

@@ -418,7 +418,9 @@ instances keep their team spec until the next `up`.
   them or none. It is refused when it takes away the last harness, main or
   fallback, that may verify or review an open ticket's latest build. A judge
   that had none before stands in the way of no change, so a team can be
-  repaired one role at a time.
+  repaired one role at a time. While it is not known which harness built the
+  code (see Fallback), either may have: a change that takes a harness from a
+  judge is refused if that one could be its last.
 - It counts from the next run. A live session keeps its model; an `on-demand`
   seat takes the change when it next starts, a persistent one at `up`.
 - A file that cannot be read stops `up` and changes: no agent starts on a
@@ -835,6 +837,15 @@ advance), and a claim is refused with the reason. A claim by hand on a per-run
 judge whose main is barred is refused too, since such a run would be on the
 main; the dispatcher starts it on the fallback.
 
+The builder is not known when the record of the latest build names no harness
+(an older version wrote it), when the folder of run records cannot be read, or
+when a record in it cannot be read and may be a build of this ticket: its queue
+item says so, or is gone. The harness the seat has now proves nothing. Then no
+judge may start, on either harness: the ticket is held for a person in the same
+way, and the reason names the record. A judge that ran already does not count
+until the record is repaired. A ticket with no build on record is not such a
+case.
+
 ## 9. Tickets and the SDLC contract
 
 ### Local tickets
@@ -1116,9 +1127,10 @@ passphrase question. One update runs at a time per instance.
   evidence that cannot be read routes to `waiting` ("evidence unavailable"),
   never to a pass.
 - **A judge**, when the route is verify or review and no run of that phase is
-  live: no harness may judge the latest build (`runs::no_judge`) → human
-  (`no-judge`), before any run and before the attempt cap. The reason names the
-  role, the harness, and the build run.
+  live: no harness may judge the latest build, or it is not known which one
+  built it (`runs::no_judge`) → human (`no-judge`), before any run and before
+  the attempt cap. The reason names the role, the harness, and the build run,
+  or the record to repair.
 - **Factory gate**, when the route is verify, ship, or `done` from ship, and
   the status came from a commit: a green gate record under the current
   policy on the head, or on a commit with the same code (`git diff --quiet
@@ -1146,7 +1158,8 @@ passphrase question. One update runs at a time per instance.
   not taken.
   A pass counts only when the router queued the item (`source`
   `sdlc-router`, which the CLI cannot set), a seat of that role ran it, and
-  the run's `runtime` differs from the build's; otherwise → human.
+  the run's `runtime` differs from the build's, both read from the run records
+  alone; otherwise, also when either is not known → human.
   Like a gate record it is evidence about one commit, not ticket state. A
   verdict covers the head when nothing outside the ticket's artifact
   directory differs from what it judged plus a clean merge of the base; a
@@ -1988,9 +2001,11 @@ with `check` has no round to start: a running hub covers it in its next one.
   fencing of a taken-back run;
 - `runs::tests` — which harness, model, and effort a run gets: retries, two
   failed starts, a take-back, both harnesses failing, answers, rework, and a
-  judge after a build on either harness; what a person is told;
+  judge after a build on either harness, or while the builder is not known;
+  what a person is told;
 - `team::tests` — settings over the spec, checks of a setting and its fallback,
-  the last judge of built work kept, repair one judge at a time;
+  the last judge of built work kept, also while the builder is not known,
+  repair one judge at a time;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
 - `supervise::tests` — session names, dry-run up, startup packet, ps projection;
 - `actions::tests` — the guards of an action and of the unlock request, its
@@ -2036,8 +2051,10 @@ with `check` has no round to start: a running hub covers it in its next one.
   that only started made due again; and, with a stand-in for each harness, a
   fallback after two failed starts and after a take-back, both harnesses
   failing up to a person, judges that change harness with the builder up to
-  ship and after rework, a judge whose fallback built the code, and a judge
-  without a harness asked about once, before it starts.
+  ship and after rework, a judge whose fallback built the code, a judge
+  without a harness asked about once, before it starts, and no judge started
+  and no pass counted while the record of the build cannot be read or names no
+  harness.
 
 `docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
 page in headless Chrome. It is run by hand.
@@ -2086,6 +2103,16 @@ Fallback harness:
   the run is on the fallback. The agent's own page shows what the run uses.
 - An older `factory` does not know `fallback` and refuses an `agents.json` that
   holds one, so no agent starts. Remove the fallbacks before going back.
+- One damaged run record whose queue item is gone too holds the judges of every
+  ticket of the project until it is repaired. A run record that was deleted is
+  not noticed.
+- Model names are checked when settings are saved (the page, `factory api`), not
+  when `agents.json` was edited by hand: a fallback's model that belongs to the
+  other harness, or is no model name, is found only when the session fails to
+  start.
+- The test `the_factory_updates_itself_and_goes_back_when_it_must` has no time
+  limit of its own while it waits for the update to be ready. An update that
+  hangs there stalls the test run.
 
 Checkout update:
 
