@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing r5 and r6",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r5 and r6: a judge is held when a build record is missing or names no known harness. Four minor known limits stay open.",
   "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-28T06:50:20Z",
-    "heartbeat_at": "2026-12-28T06:50:20Z"
+    "heartbeat_at": "2026-12-28T07:01:16Z"
   },
   "findings": [
     {
@@ -68,14 +68,14 @@
       "severity": "major",
       "title": "A missing build file lets the builder judge its work",
       "evidence": "docs/sdlc/t-18/review.md:23",
-      "open": true
+      "open": false
     },
     {
       "id": "r6",
       "severity": "major",
       "title": "An empty harness name counts as a different harness",
       "evidence": "docs/sdlc/t-18/review.md:45",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

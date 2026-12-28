@@ -268,3 +268,58 @@ Commands run on 4989e22:
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Seventh run: review findings r5 and r6
+
+| Finding | What was done |
+| --- | --- |
+| r5, major | Fixed (fc4a2f5). `runs::builder` compares the claims of the ticket's build items, in the queue and its archive, with the run records. A claim without a record of a build of this ticket makes the builder not known. |
+| r6, major | Fixed (fc4a2f5). `Run::harness` accepts only the harnesses the factory has. `builder` uses it, and so the choice of harness, the router, and the settings check; the verdict check uses it for the judge's own record too. |
+
+How it behaves:
+
+- **Left out**: a claim whose session never started (the item's history says so),
+  and a claim before the latest build on record. So no build claims, or only
+  failed starts, still means nothing was built.
+- **A blank or unsupported name** reads "names an unknown harness". A missing
+  field still reads "names no harness".
+- **Recovery** is as for r1: before a judge ran, put the record back and answer;
+  after it ran, its pass counts at the next tick.
+- **On this machine** all 56 build claims of the factory's own instance have a
+  record with a known harness, so the stricter rule holds none of its tickets.
+
+**Known limit, narrowed:** a missing record is not noticed when its queue item is
+gone too.
+
+Tests:
+
+- `a_build_whose_record_is_missing_is_noticed` (`src/runs.rs`): failed starts,
+  a lost record, a lost folder, an archived item, a record of another ticket,
+  older and later builds, and recovery.
+- `judges_wait_while_the_record_of_the_build_...` (`tests/cycle.rs`), four tests:
+  unreadable, missing, no harness, unknown harness. Each covers before verify,
+  with review queued, and after review's pass, with recovery. Each also gives the
+  review's own record a blank and an unsupported harness. They replace
+  `judges_wait_while_the_builder_is_not_known`, whose two cases and assertions
+  are kept; as four tests they run side by side.
+- The blank and unsupported names were added to
+  `a_judge_does_not_start_while_the_builder_is_not_known`, and the blank name to
+  `no_harness_is_taken_from_a_judge_while_the_builder_is_not_known`.
+
+Before the fix, the two tests in `src/runs.rs` failed because the judge started
+or nothing was reported. The cycle test failed because a review with a blank
+harness on its record led to `queued:ship`. It stopped there, so its new cases
+for the build's record were not seen to fail in a cycle.
+
+v1, v2, r3, and r4 stay open as minor known limits (answers 1 and 2).
+
+Commands run on the code of fc4a2f5:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| test binaries of `cargo test --locked`, side by side | 157 unit, 120 `cycle` (two halves), 12 `cli_flow`, 18 `machines`: all passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0 |
+| `factory specs preview sdlc-factory`, built from this code | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate.

@@ -36,3 +36,6 @@ date	phase	decision	why	authority
 2026-12-28	verify	Pass to Review with v1, v2, r3 and r4 open as minor	Independent history probe and regression suite confirm r1 and r2 repairs	Answers 1 and 2, verify.md
 2026-12-28	review	Count the first Review since answer 2 as attempt one	The preceding Review in 8c62774 had consumed one answer	factory-sdlc-contract, answer 2
 2026-12-28	review	Fail to Build for r5 and r6, confirm the original r1 and r2 repairs and keep the four minor limits	Two independent cycles accepted a Review pass from the builder and queued Ship with incomplete evidence	answers 1 and 2, spec AC6 and S3, AGENTS.md, review.md
+2026-12-28	build	Compare the build claims in the queue and its archive with the run records; a claim without one means the builder is not known	A lost record let the builder judge its own work	answer 2; review r5
+2026-12-28	build	Ignore missing records of failed starts and of claims before the latest build on record	Neither can be the latest builder	review r5; reversible
+2026-12-28	build	Accept only the exact names of supported harnesses, for the builder and the judge	An empty or unknown name compared as a different harness	answer 2; review r6
