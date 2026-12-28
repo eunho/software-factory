@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying A1-A24 and rechecking v1",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "A6, A7, A14 fail. v1 confirmed fixed. v2 reproduced twice with a nested wrapper.",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "id": "q-0216-r1",
     "agent": "codex",
     "started_at": "2026-12-28T03:15:18Z",
-    "heartbeat_at": "2026-12-28T03:15:18Z"
+    "heartbeat_at": "2026-12-28T03:25:02Z"
   },
   "findings": [
     {
@@ -25,6 +25,13 @@
       "title": "A shell check behind an extensionless wrapper can change without approval",
       "evidence": "docs/sdlc/t-22/evidence/verify-chain.log",
       "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "A nested wrapper loses the caller's working directory and lets a changed check merge without approval",
+      "evidence": "docs/sdlc/t-22/evidence/verify-cwd.log",
+      "open": true
     }
   ],
   "questions": [],
