@@ -1,23 +1,22 @@
 {
   "ticket": "t-19",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v1 fixed: a hub address record counts only while the hub that wrote it still listens. Gate green.",
-  "artifact": "docs/sdlc/t-19/build.md",
+  "summary": "Rechecking v1 and AC1-15",
+  "artifact": "docs/sdlc/t-19/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 2
   },
   "run": {
-    "id": "q-0222-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-28T06:05:06Z",
-    "heartbeat_at": "2026-12-28T06:13:41Z"
+    "id": "q-0227-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T06:21:34Z",
+    "heartbeat_at": "2026-12-28T06:21:34Z"
   },
   "findings": [
     {
