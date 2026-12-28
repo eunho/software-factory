@@ -2,6 +2,43 @@
 
 All eight slices of `plan.md` are built, one commit each. No finding is open.
 
+## Findings fixed, third run
+
+**v2**, fixed in `01bcee3`. A followed file was seen only from the root, its own folder, and
+the folders it names, and was read once whoever ran it. In `src/checkfiles.rs` each text
+now carries the folders it can be run from:
+
+- A script gets every folder of the text that runs it, also through `sh -c`, `make`, and
+  `just`. It is followed again when a new folder turns up, until none does.
+- What a sourced file does to the folder is given back to the text that sources it.
+- Folders add up: `cd ci; cd scripts` leads to `ci/scripts`.
+- A folder that cannot be told asks: `cd "$1"`, `cd c*`, `make -C $X`, `find -execdir`, and
+  a `cd` to a folder the base does not have. So does `sh "$X/run"` with an unknown `$X`,
+  even when the root has a `run`. `cd "$(dirname "$0")/.."`, `git rev-parse
+  --show-toplevel`, and variables set once to such a place are understood.
+
+Tests, seen red before the fix: `checkfiles_carries_the_folder_into_the_scripts_a_script_runs`
+and `checkfiles_asks_when_it_cannot_tell_the_folder`. Verify's pair is in
+`merging_asks_when_a_change_could_loosen_the_checks`. Verify's probes for v2 and v1 now get
+exit code 3 in all four cases, and the remote's main is unchanged: `evidence/build-v2.log`.
+
+Run on the tree of `01bcee3`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`: exit 0.
+- `cargo test --locked`, one command per test program, side by side: library 155 passed,
+  `cli_flow` 12, `cycle` 128. `machines`: 17 passed and 1 failed, then all 18 passed when
+  run again. The failure was `unlock_leads_to_the_listening_address_of_localhost`, a
+  "connection reset by peer" while the test read the hub's reply. This change does not
+  touch that code; the cause was not looked for.
+- `cargo run --locked -- specs preview sdlc-factory`: exit 0.
+- `evidence/page.mjs` was not run again: the page did not change.
+
+Limits: the folders are all possible ones, not the exact one, so a file of the same name in
+another of them asks too. A program run by a path with an unknown start (`"$X/run"`) is
+still looked for in these folders and asks only when none has it. Following is slower for
+many scripts that call each other: 160 of them in 80 folders took 11 s in a debug build,
+once per base commit and process.
+
 ## Findings fixed, second run
 
 **v1**, fixed in `0989419`. The code that follows the file a shell is given was there, but

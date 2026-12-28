@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing v2: scripts are followed with the folder they run in",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "v2 fixed: scripts are followed from every folder they can be run from, and a folder that cannot be told asks.",
+  "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-28T03:25:30Z",
-    "heartbeat_at": "2026-12-28T03:25:30Z"
+    "heartbeat_at": "2026-12-28T03:36:04Z"
   },
   "findings": [
     {
@@ -32,7 +32,7 @@
       "severity": "major",
       "title": "A nested wrapper loses the caller's working directory and lets a changed check merge without approval",
       "evidence": "docs/sdlc/t-22/evidence/verify-cwd.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
