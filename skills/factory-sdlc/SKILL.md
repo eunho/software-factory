@@ -50,6 +50,10 @@ The factory is built to run without a person. Clean work always continues.
 - Clean phase passes route straight to the next phase. Do not stop for routine
   spec or merge approval. The starter config sets `gates.define: "auto"` and
   `gates.merge: "auto"`.
+- The factory itself asks before a merge that needs a person: the project's
+  person chose "Ask me first", or the ticket is risky, unrated, or changes what
+  guards the merges (see `factory-sdlc-contract`). Only a person approves it, with
+  **Merge it** on the page. No seat asks for it, answers it, or merges around it.
 - A phase answers reversible questions from the ticket, spec, ADR, glossary,
   config, or a safe default. It records the choice in `decisions.tsv` and
   continues.

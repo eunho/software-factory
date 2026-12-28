@@ -219,9 +219,10 @@ a question and stops.
 5. Verify and review run fresh and on a different model family. They never edit
    product code; a phase that changes files outside its lane, or any
    `protected_paths` entry, goes to a person.
-6. Ship syncs with the base and runs `factory ship-check`: the factory gates
-   that exact commit and clears it, or says what is missing. It then merges when `gates.merge` is `auto` (the default) and every check and
-   verdict is green, and records `merged_sha`. The factory closes the ticket
+6. Ship syncs with the base and merges with `factory merge`: the factory gates
+   that exact commit, checks both verdicts, looks whether a person has to approve
+   (see When a ticket is ready to merge), and only then runs the merge command
+   and reads the base. The factory closes the ticket
    only when the gated head's code is on the base branch. Define may instead
    split a ticket into children filed with `factory add --parent`.
 
@@ -241,6 +242,7 @@ The factory is built so a person mostly does not need to be there.
   - an important decision with low confidence and no written authority;
   - a high-risk ticket with no written authority;
   - a phase at its attempt cap;
+  - a merge, when they chose to be asked or the ticket is one of the cases below;
   - a merge or environment failure the factory cannot repair.
 - Every escalation becomes one durable item in the human attention queue:
   `factory queue list --destination human`.
@@ -248,6 +250,30 @@ The factory is built so a person mostly does not need to be there.
   factory's answer inbox, outside the repository, and resumes the blocked
   phase. The next packet lists it; the phase acknowledges it in `status.json`.
   A seat cannot record a person's answer or close a ticket as done.
+
+### When a ticket is ready to merge
+
+Under Projects, each project has a setting **When a ticket is ready to merge**:
+
+- **Ask me first**: every proven ticket waits under Needs you, with its proof and
+  a button **Merge it**.
+- **Merge it when it is proven**: tickets that passed the checks, verify, and
+  review are merged without you.
+- **As the project's file says**: `gates.merge` in `docs/sdlc/config.json` on the
+  base branch, `"human"` or `"auto"`.
+
+You are asked in any case when a ticket has a risk you keep for yourself
+(`autonomy.human_risks`, by default `high`) or none on record, when it changes a
+protected path, the settings file, or a file that decides what the checks run,
+when a step used up its tries, and when the factory cannot tell one of these. If
+the checks use a program the factory does not know, list what decides about
+them in `check_files`; the page names the program. The factory's own repository
+always asks.
+
+Your approval covers the commit you saw and clean merges of the base into it.
+Words in the answer field reach the agent and approve nothing. Every ticket says
+later who approved it, or **Merged without a person** with the proof, or that it
+was merged outside the factory; Home lists the ones no one approved.
 
 ## Common commands
 
@@ -271,7 +297,8 @@ The factory is built so a person mostly does not need to be there.
 | `factory advance <ticket> [--force]` | queue the next due seat |
 | `factory answer <ticket> "<text>"` | record an answer and resume |
 | `factory gate [ticket] [--dir DIR]` | run the deterministic gate |
-| `factory ship-check <ticket>` | gate the pushed branch and clear it for merging |
+| `factory ship-check <ticket>` | gate the pushed branch; says whether it is proven and whether its merge needs a person |
+| `factory merge <ticket> -- <command>` | how ship merges: check again, run the command, read the base (exit 3: a person decides first) |
 | `factory init [path]` | write `docs/sdlc/config.json` |
 | `factory machine add <name> <ssh destination>`, `list`, `remove <name>` | name other machines (`add` and `remove` are for a person) |
 | `factory machine check [<name>]` | over SSH: reachable, tools, sign-ins, and the command that fixes each gap |

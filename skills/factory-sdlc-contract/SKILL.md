@@ -97,6 +97,7 @@ The pushed `status.json` is the lock.
   "status": "fail",
   "next": "build",
   "summary": "Criterion AC3 fails: export drops rows over 10k",
+  "risk": "low",
   "artifact": "docs/sdlc/t-42/verify.md",
   "attempts": { "define": 1, "plan": 1, "build": 2, "verify": 2 },
   "run": {
@@ -134,7 +135,17 @@ The pushed `status.json` is the lock.
   only grows: every later status keeps it (never above the number the
   packet gives). While the factory holds more, an answer is pending, the
   blocked phase reruns, and the ticket cannot close.
-- `merged_sha` (ship, on `done`): the merge commit on the base branch.
+- `risk`: `low`, `medium`, or `high`, nothing else. Define records it; verify
+  and review each record what they judge it to be from the change itself. The
+  factory keeps every value a finished phase pushed, and the highest counts: a
+  later lower or missing value takes none back. A ticket without a usable risk is
+  merged only after a person approved it. Rate `high` what touches sign-in,
+  payments, secrets, stored data, deletion, or who may do what; `medium` what
+  changes behavior many rely on or is hard to undo; `low` the rest.
+- `pull_request` (ship): its `https://` address, shown beside the question
+  whether to merge.
+- `merged_sha` (ship, on `done`): the commit on the base branch that
+  `factory merge` printed.
 - `split_into` (define, on `done`): the ticket ids the work was split into.
 - `ticket` must name this ticket; a status naming another goes to a person.
 
@@ -166,9 +177,14 @@ The router also checks evidence before it moves a ticket:
 - **Verdicts.** Ship starts, and closes, only on code that a verify and a
   review pass cover: what they judged plus at most a clean merge of the base.
   Otherwise the ticket goes back to verify.
-- **Clearance.** Ship merges only a commit `factory ship-check <ticket>`
-  cleared: synced with the base, gated by the factory, covered by both
-  verdicts. Code that was merged without it does not close the ticket.
+- **Clearance.** A commit is proven when it is synced with the base, gated by the
+  factory, and covered by both verdicts. `factory ship-check <ticket>` says so,
+  and whether the merge needs a person; it allows no merge. Code that was merged
+  without being proven does not close the ticket.
+- **Merge.** Ship merges only with `factory merge <ticket> -- <command>`. The
+  factory proves the commit again, looks whether a person has to approve, runs
+  the command, and reads the base. Exit code 0: merged; 3: a person decides
+  first; 1: not merged.
 - **Closure.** `done` from ship needs a green factory gate and the clearance
   on the head, and the head's code on the base branch: the head merged as it
   is, or `merged_sha` a base
@@ -191,10 +207,22 @@ The skills were designed for two human gates: define and merge. The factory
 answers both for the operator by default:
 
 - `gates.define: "auto"` — define passes when no question needs a person.
-- `gates.merge: "auto"` — ship merges once checks, verdicts, and the gate are
-  green.
+- `gates.merge: "auto"` — a proven ticket is merged without a person, unless
+  one of the cases below holds.
 
-A repository can set either gate to `"human"`. The lead seat still applies the
+A repository can set either gate to `"human"`. A person can also choose for a
+project on the page, under **When a ticket is ready to merge**; that choice wins
+over the file. No agent can change it.
+
+A person approves a merge in any case when the ticket has a risk in
+`autonomy.human_risks` or no usable risk, when it changes a `protected_paths`
+entry, `docs/sdlc/config.json`, or a file that decides what the checks run, when a
+phase used up its tries, or when one of these cannot be told. The factory
+asks by itself. Only a person approves, only with **Merge it** on the page (or
+`factory api --do approve-merge`), and only for the commit they saw and clean
+merges of the base into it. An answer in words, or the lead's, approves nothing.
+
+The lead seat still applies the
 factory's answer policy: routine, reversible decisions are answered by the
 factory, recorded as the factory's, and the cycle continues. A person is asked
 only for an important decision with low confidence, an action only a person can
@@ -236,11 +264,16 @@ phase from the factory's answer inbox (`factory answer` records them there).
     "answers": "auto",
     "human_risks": ["high"],
     "max_answers_per_phase": 3
-  }
+  },
+  "protected_paths": [],
+  "check_files": ["ci/**"]
 }
 ```
 
-Leave out a command the repo does not have. `tracker` is `github`, `gitlab`,
+`check_files` is optional: paths, written as in `protected_paths`, that decide
+what the checks run. The factory finds most of them from the commands. It is
+needed when a command uses a program the factory does not know; until it is set,
+every ticket asks a person before the merge. Leave out a command the repo does not have. `tracker` is `github`, `gitlab`,
 `linear`, `local`, or `none`.
 
 ## Rules that hold in every phase

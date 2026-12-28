@@ -61,6 +61,8 @@ the truth.
 | `src/checkout.rs` | fast-forward of the checkout before a triage run, and the packet note |
 | `src/sdlc.rs` | project config, `status.json`, routing, advance, seat-run gate |
 | `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
+| `src/merging.rs` | who is asked before a merge: the choice, the cases, approvals, the merge step, and the mark of each merge |
+| `src/checkfiles.rs` | which files decide what a project's checks run |
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
 | `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
 | `src/watchdog.rs` | custody recovery: take back silent or dead runs, escalate stalls |
@@ -106,6 +108,13 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
     runs/<run-id>.json             # one record per claim
     gates/<ticket>/<oid>.json      # factory gate result per commit (+ logs)
     gate-worktrees/<ticket>/       # detached checkout while a gate runs
+    verdicts/<ticket>/             # verify.json, review.json, cleared.json
+    merging.json                   # a person's choice for merges, if there is one
+    merge.lock                     # held by a merge step and by a change of the choice
+    merges/<ticket>/risk.json      # every risk a finished phase pushed
+    merges/<ticket>/approvals.json # a person's approvals: who, when, commit, question
+    merges/<ticket>/step.json      # only while a merge step is not settled
+    merges/<ticket>/merged.json    # how it was merged, with the proof as it was
   logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
   state/tick.json                  # dispatcher health: last tick, errors
@@ -365,7 +374,9 @@ When a project's base branch holds this program's own source (`Cargo.toml`
 names the package), the factory can replace itself with what was merged. A
 person turns it on (`update.json`), or runs `factory update`. It is refused
 unless `gates.merge` is `human` there: merged code runs on this machine as
-the person. An agent cannot start it.
+the person. An agent cannot start it. A merge into this repository always asks
+a person, whatever the file says, and "Merge it when it is proven" cannot be
+chosen for it (see Who approves a merge).
 
 The hub looks at the base branch every two minutes. For a commit it has not
 tried, whose changes reach beyond `docs/` and `tests/`, it starts
@@ -857,9 +868,14 @@ never sets `done` (only the router closes, with proof); `needs-triage` and
     "max_answers_per_phase": 3
   },
   "verify_skill": null,
-  "protected_paths": []
+  "protected_paths": [],
+  "check_files": ["ci/**"]
 }
 ```
+
+`check_files` is optional and absent by default: patterns, as in
+`protected_paths`, of files that decide what the checks run, beyond those the
+factory finds (see Who approves a merge). An empty list says there are none.
 
 The policy that judges a ticket is this file **as the ticket's base branch
 holds it** (`sdlc::ticket_config`): the base pinned at intake, read at the
@@ -873,7 +889,7 @@ manager, Cargo, Makefile targets, pyproject pytest), writes the file if absent,
 and never commits. If the file exists, it validates and leaves it unchanged.
 `gates.define` and `gates.merge` default to `auto`: clean work continues without
 a person. Routine human gates are answered by the factory under
-`factory-human`.
+`factory-human`. A person's choice on the page wins over `gates.merge`.
 
 ### status.json
 
@@ -918,7 +934,11 @@ Fields:
 - `findings` (id, severity, title, evidence, open);
 - `questions` (id, question, recommendation, why_human);
 - `answers_consumed`: how many inbox answers this status has read;
-- `merged_sha` (ship, closing): the merge commit on the base branch;
+- `risk` (`low`, `medium`, `high`): from define, verify, and review. The factory
+  keeps every value a finished phase pushed (`merges/<ticket>/risk.json`);
+- `pull_request` (ship): its address; the page links only `https://` ones;
+- `merged_sha` (ship, closing): the commit on the base branch that
+  `factory merge` printed;
 - `split_into` (define, closing): the child ticket ids;
 - unknown fields are preserved through `extra`.
 
@@ -1088,19 +1108,26 @@ passphrase question. One update runs at a time per instance.
   conflict resolution or a later edit is not covered. A missing verdict
   before ship routes to verify, with a `Factory route:` directive that makes
   verify due. Open `blocker`/`major` findings before ship → human.
-- **Clearance** (`factory ship-check <ticket>`, `sdlc::ship_check`). Ship asks
-  before it merges, inside its own run. The pushed head must contain the
+- **Clearance** (`factory ship-check <ticket>`, `sdlc::ship_check`, and again in
+  `factory merge`). It says that a commit is proven, and allows no merge. Ship
+  asks inside its own run. The pushed head must contain the
   current base head, keep ship's scope, have no open blocker or major
   finding, pass the factory gate (run now, holding the lease with
   heartbeats), and be covered by both verdicts. Everything is read again
   under the ticket lock after the gate. The commit is then recorded in
-  `verdicts/<ticket>/cleared.json` (`oid`, `base`); a judge's fail removes it.
+  `verdicts/<ticket>/cleared.json` (`oid`, `base`, and `person`: whether its
+  merge needed one then; records of an earlier version lack it); a judge's fail
+  removes it.
   It is decided while the ticket is not yet on the base; a branch that
   already landed is never cleared afterwards. Asking again checks everything
   again: an earlier clearance proves a merge that happened, it never allows
   a new one. An agent asks as the open run of the item the router queued for
   ship, on a ship seat; that is checked again under the queue lock as the
   clearance is written. For a cleared branch that landed, the answer is `merged`.
+- **Merge** (`merging::judge`, see Who approves a merge). When ship is `blocked`
+  for `human`, asks nothing itself, and its proven commit needs a person, the
+  route is human with the cases; when no case holds any more, or an approval
+  covers the commit, it is ship again.
 - **Triage's lane**, before any status exists, and for an agent's proposal
   also while its status is triage's or no later phase has run: a branch that
   changes more than its own artifacts, or a protected path, → human (`lane`).
@@ -1233,6 +1260,85 @@ route (the watchdog's "stalled").
 
 `route_for_ticket` performs the read-only version for `factory route`.
 
+### Who approves a merge
+
+`merging.rs` decides whether a proven ticket is merged without a person.
+
+**The choice.** `merging.json` holds what a person chose for the project: `ask`
+or `proven`, with who and when. Without one, `gates.merge` on the base branch
+decides: `auto` is `proven`, `human` is `ask`. Anything else, a file that is
+missing or cannot be read, and a choice that cannot be read are `ask`, and the page
+says why. `ask` for the project also counts for a ticket whose base is another
+repository; `proven` does not, there that repository's file decides. A
+repository that holds this program's own source always asks, and choosing
+`proven` for it is refused.
+
+A change takes `merge.lock`, so it waits for a merge under way (up to 180
+seconds; a merge command has 60) and names its ticket. Once it is confirmed, no
+merge starts under the old choice. A command whose merge step died is stopped
+first. Each change writes one `merging-changed` event. Tickets that already wait
+follow at the next dispatcher round.
+
+**The cases.** `judge` lists every one that holds, each with the paths, risks, or
+phases it is about:
+
+| Case | Holds when |
+| --- | --- |
+| `every-merge` | `ask` is in effect |
+| `human-risk` | a recorded risk is in `autonomy.human_risks` |
+| `no-risk` | no finished phase recorded one, or one is not `low`, `medium`, or `high` |
+| `protected-path` | the change touches a `protected_paths` entry |
+| `policy-file` | the change touches `docs/sdlc/config.json` |
+| `check-file` | the change touches a file that decides what the checks run |
+| `tries` | a phase had `limits.max_attempts` or more runs since a person last answered or approved; failed starts and the lead's answers do not count |
+| `cannot-tell` | one of these cannot be read or decided |
+
+The policy is always the base branch's. **Check files** (`checkfiles.rs`) are
+found from the `typecheck`, `lint`, and `test` commands: every file they name,
+and what those scripts, the `scripts` of `package.json`, and make and just recipes
+name, until nothing new turns up; in any folder, the files that steer the tools
+used (cargo, the node package managers and their lint and test tools, Python, Go,
+make, just); `.gitattributes` and `.gitmodules`; and `check_files`. A program that
+is not known makes every ticket `cannot-tell` unless `check_files` is set, and
+the project's setting names it.
+
+**The approval.** The router asks once per commit, with one human item that
+names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
+lead is not woken for it, and `factory answer --factory` is refused. Only the
+action `approve-merge` approves, for the open question and the commit it shows. The
+record goes to `approvals.json`, then an answer that starts ship; one that was
+written before a crash is finished by the next advance. An approval covers a later commit
+that differs only by a clean merge of the base and the ticket's own artifacts.
+For another commit the person is asked again, and the card says that the
+code changed. A person's answer in words closes the question and goes to ship; it
+approves nothing, so the question comes back when ship stops for it again.
+
+**The merge step.** `factory merge <ticket> -- <command>`, inside ship's run:
+
+1. settles what an earlier step left (`step.json`): the base says whether it
+   merged;
+2. runs the gate if the head has no green record;
+3. takes `merge.lock`, then the ticket lock, and proves the head as `ship-check`
+   does. It refuses while an answer is unread or a question is open;
+4. ends with exit code 3 when a case holds and no approval covers the commit;
+5. writes `step.json`, runs the command in its own session without input for at
+   most 60 seconds, and reads the base, whatever the command said;
+6. writes `merged.json` when the base has the commit (as it is, squashed, or
+   rebased), and removes `step.json`.
+
+A step that died is settled by the next `factory merge`, advance, or change of
+the choice, so nothing is merged twice and nothing merged is lost. A merge that
+altered the change is no proof and goes to a person, as at closure. Locks are always taken in
+the order `merge.lock`, ticket, queue; `advance` never takes `merge.lock`.
+
+**The mark.** `merged.json` keeps how the ticket was merged: `approved` (by whom and
+when), `alone` (without a person), or `outside` (proven, but not merged by the
+step, and with no approval), with the choice, cases, checks, runs, risks, and open minor
+findings as they were then. It is written once, by the step or at closure, with one
+`merged` event. Tickets the earlier version cleared get none. The approver's
+name is in these records and on the page only, never on the branch or the pull
+request.
+
 ### Answers
 
 `factory answer <ticket> [--factory] [--question ITEM] [--author NAME] "<text>"`:
@@ -1270,6 +1376,9 @@ route (the watchdog's "stalled").
    caller asks for directly use `Authority::Caller`.
 4. Calls `advance_ticket` so the blocked phase is queued again.
 5. Emits `answer-recorded` with reference and author kind only.
+
+An answer the lead gives for the factory to a question whether to merge is
+refused; a person's answer to it is an answer, not an approval.
 
 The next task packet lists the unread inbox files (`answers_consumed + 1
 ..= answers_recorded`) by absolute path and the `answers_consumed` value to
@@ -1399,9 +1508,10 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions, the card of a merge that waits (`merge`), and how it was merged (`merged`) |
+| `/api/merged` | tickets merged without a person's approval, newest first: project, ticket, title, mark, time |
 | `/api/agents` | each project's roles with harness, model, effort, and where each comes from; the known model names of each harness |
-| `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
+| `/api/projects` | projects (repository, base, what keeps tickets from finishing, and `merging`: the choice, what is in effect, by whom, since when, why, and unknown programs in the checks) and the teams to choose from |
 | `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
 | `/api/terminal?instance=&seat=` | what the seat's terminal shows (last 300 lines, with colours) |
 
@@ -1469,6 +1579,8 @@ through the same function, as the operator:
 | `update` | `project, to: on\|off\|now` | `now` is `factory update` (see Updating itself) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
+| `merging` | `project, to: ask\|proven\|file` | only here: who is asked before a merge; answers with the tickets whose merge it waited for |
+| `approve-merge` | `project, ticket, question, commit` | only here: approve the merge the question asks about |
 | `machine` | `name, to: add\|remove\|check, destination?` | `factory machine add\|remove`; `check` asks for a round; an empty `name` is this computer |
 
 - An action needs the page key in `X-Factory-Key`: 32 random bytes in
@@ -1715,8 +1827,11 @@ another run).
 - `advance <ticket> [--force]`, `route <ticket>`
 - `answer <ticket> [--factory] [--question ITEM] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
-- `ship-check <ticket>`: clear the pushed head for merging (exit 1 with what is
-  missing)
+- `ship-check <ticket>`: whether the pushed head is proven, and whether its merge
+  needs a person and why (exit 1 with what is missing). It merges nothing.
+- `merge <ticket> -- <command>`: the only way ship merges (see Who approves a
+  merge). Exit 0 merged, 3 a person decides first, 1 not merged or not known
+  yet. `--json` prints `result`, `commit`, and `merged_sha` or `cases`.
 - `init [path]`
 - `machine add <name> <destination>|list|remove <name>|check [name]` (see
   Machines); it skips the first-run skill install.
@@ -1877,6 +1992,9 @@ with `check` has no round to start: a running hub covers it in its next one.
 - Closing needs proof, moving to verify or ship needs a factory gate on the
   current code, and a phase stays in its lane: the router checks evidence
   the factory can see, not only what an agent wrote.
+- No merge command of the factory starts without a proven commit and either
+  `proven` in effect with no case, or a person's approval that covers the commit.
+  No agent's action, answer, or branch can approve or change the choice.
 - Custody is fenced: only the claimant closes a work item, and a run that was
   taken back cannot.
 - The hub is read-only, binds loopback by default, requires a token beyond
@@ -1910,6 +2028,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   acknowledge, a gate that cannot run going to a person after three errors,
   and a restarted gate stopping a crashed owner's check;
 - `proof::tests` — protected path patterns;
+- `merging::tests` — each case alone, risks that stay, what an approval covers,
+  and every case shown beside what cannot be told; `checkfiles::tests` — scripts,
+  package scripts, make and just recipes, unknown programs, cut-off text;
 - `watchdog::tests` — take-back of a silent run, escalation past the cap,
   fencing of a taken-back run;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
@@ -1954,7 +2075,14 @@ with `check` has no round to start: a running hub covers it in its next one.
   a proposal sent back, and code from before triage told apart from it; a
   reply after the ticket was made ready read by triage, a triage item an
   earlier version queued beside a result withdrawn, and a proposal's triage
-  that only started made due again.
+  that only started made due again; and the `merging_` tests: the choice and
+  who may make it, the factory's own repository, a merge in every way a forge
+  does it, each refusal of the step, one that died, a change of the choice while a
+  merge is under way and for tickets that wait, approvals and what is none, and
+  the marks.
+
+`docs/sdlc/t-22/evidence/page.mjs` drives the page in headless Chrome, with
+made-up data and with a real hub.
 
 ## Known limits
 
@@ -2000,6 +2128,18 @@ Checkout update:
   switches branches in between has the new branch fast-forwarded, if it can be.
 - With unusually slow local git and a stalled remote, the note can say no
   remote base commit is known although one was fetched earlier.
+
+Who approves a merge:
+
+- An agent that clears its environment or edits the factory's records can choose
+  or approve like a person, as with every action.
+- Check files are read from shell, package scripts, make, and just. What a script
+  in another language starts or reads is not found; list it in `check_files`.
+  A folder or a pattern in a command names no file.
+- A merge that lands after the step gave up waiting for it, or that somebody made
+  by hand, is marked as merged outside the factory.
+- The tests and other source files the checks run are read as the base has them;
+  a change to a test is judged by verify and review, not by a case here.
 
 The hub's machine checks:
 

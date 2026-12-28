@@ -16,6 +16,8 @@ requests yourself.
 4. Look for stale claimed items. Nudge the owner first. Take over only when the
    owner is gone or has failed twice.
 5. Never manufacture a human gate. Clean work continues.
+6. Leave a question whether to merge alone. The factory asked it, only a person
+   approves it, and your answer to it is refused.
 
 ## What needs a person
 

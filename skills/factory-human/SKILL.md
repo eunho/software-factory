@@ -34,7 +34,12 @@ routine gates for the operator by default.
 - a high-risk ticket where no written authority settles the choice;
 - a phase at its attempt cap with unresolved blockers;
 - an irreversible action outside the configured gate or authority;
-- an environment failure the factory cannot repair.
+- an environment failure the factory cannot repair;
+- a merge the factory asks about: it creates that item itself and shows the
+  reasons and the proof. Only a person approves it, with **Merge it** on the page
+  or `factory api --do approve-merge`. Do not create such an item, and do not
+  answer it: `factory answer --factory` is refused there, and a person's words
+  reach ship but approve nothing.
 
 A solvable technical failure is never a human gate. A status update is not a
 human gate.
