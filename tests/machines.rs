@@ -11,6 +11,8 @@ use std::process::{Command, Output};
 
 struct Sandbox {
     root: PathBuf,
+    /// The binary under test.
+    program: PathBuf,
 }
 
 impl Sandbox {
@@ -22,7 +24,10 @@ impl Sandbox {
         // Short: the sockets live under the home, and their paths are limited.
         let root = PathBuf::from("/tmp").join(format!("fm-{tag}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
-        Self { root }
+        Self {
+            root,
+            program: env!("CARGO_BIN_EXE_factory").into(),
+        }
     }
 
     fn home(&self) -> PathBuf {
@@ -34,7 +39,7 @@ impl Sandbox {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
+        let mut command = Command::new(&self.program);
         command
             .args(args)
             .current_dir(&self.root)
@@ -1046,12 +1051,11 @@ fn unlock_leads_to_the_port_the_system_chose() {
     assert_eq!(to, format!("http://{}/", hub.address));
 }
 
-/// The hub that `factory daemon start` leaves running. Ends every hub it saw,
-/// when the test fails too.
+/// The hub that `factory daemon start` leaves running. Ends the hubs of its
+/// home, when the test fails too.
 #[cfg(unix)]
 struct Daemon<'a> {
     sandbox: &'a Sandbox,
-    seen: std::cell::RefCell<Vec<u64>>,
 }
 
 #[cfg(unix)]
@@ -1059,33 +1063,46 @@ impl<'a> Daemon<'a> {
     fn new(sandbox: &'a Sandbox, settings: Value) -> Self {
         sandbox.stand_ins();
         sandbox.configure(settings);
-        Self {
-            sandbox,
-            seen: Default::default(),
-        }
+        Self { sandbox }
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let output = self.sandbox.hub_command(args).output().unwrap();
-        self.note();
-        output
+        self.sandbox.hub_command(args).output().unwrap()
     }
 
     fn pid_file(&self) -> PathBuf {
         self.sandbox.home().join("state/hub.pid")
     }
 
-    fn note(&self) {
-        let pid = fs::read_to_string(self.pid_file()).unwrap_or_default();
-        let mut seen = self.seen.borrow_mut();
-        seen.extend(pid.trim().parse::<u64>());
-        for entry in fs::read_dir(self.sandbox.home().join("state/hubs"))
+    /// The hubs that still run in this home: the record is locked, and the
+    /// process is the binary of this sandbox. A number alone can be anyone's.
+    fn left(&self) -> Vec<String> {
+        let hubs = self.sandbox.home().join("state/hubs");
+        let serve = format!("{} serve", self.sandbox.program.display());
+        fs::read_dir(hubs)
             .into_iter()
             .flatten()
-        {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            seen.extend(name.trim_end_matches(".json").parse::<u64>());
-        }
+            .flatten()
+            .filter(|entry| {
+                fs::File::open(entry.path()).is_ok_and(|record| {
+                    matches!(record.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
+                })
+            })
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                Some(name.strip_suffix(".json")?.to_string())
+            })
+            .filter(|pid| {
+                Command::new("ps")
+                    .args(["-ww", "-o", "args=", "-p", pid])
+                    .output()
+                    .is_ok_and(|said| {
+                        String::from_utf8_lossy(&said.stdout)
+                            .trim()
+                            .starts_with(&serve)
+                    })
+            })
+            .collect()
     }
 
     fn start(&self) -> Value {
@@ -1116,9 +1133,9 @@ impl<'a> Daemon<'a> {
 impl Drop for Daemon<'_> {
     fn drop(&mut self) {
         let _ = self.run(&["daemon", "stop"]);
-        for pid in self.seen.borrow().iter() {
+        for pid in self.left() {
             let _ = Command::new("kill")
-                .args(["-s", "KILL", &pid.to_string()])
+                .args(["-s", "KILL", &pid])
                 .stderr(std::process::Stdio::null())
                 .status();
         }
@@ -1267,7 +1284,6 @@ fn daemon_started_twice_at_once_is_one_hub() {
         .into_iter()
         .map(|start| start.wait_with_output().unwrap())
         .collect();
-    daemon.note();
     let (code, status) = daemon.status();
     assert_eq!(code, Some(0), "{status}");
     for output in outputs {
@@ -1384,6 +1400,17 @@ impl Daemon<'_> {
         rest.split_once("\")").unwrap().0.to_string()
     }
 
+    /// The page key, which `output` must not have. Never shown when it does.
+    fn key_not_in(&self, output: &Output) -> String {
+        let key = fs::read_to_string(self.sandbox.home().join("state/page.key")).unwrap();
+        assert_eq!(key.len(), 64);
+        for (name, bytes) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
+            let leaked = String::from_utf8_lossy(bytes).contains(&key);
+            assert!(!leaked, "the key is in {name}");
+        }
+        key
+    }
+
     /// `factory open` and `factory open --print` lead to `address` with the
     /// key, which is nowhere else.
     fn opens(&self, address: &str) {
@@ -1396,10 +1423,9 @@ impl Daemon<'_> {
             } else {
                 &["open"]
             });
+            let key = self.key_not_in(&output);
             let said = text(&output);
             assert!(output.status.success(), "{said}");
-            let key = fs::read_to_string(self.sandbox.home().join("state/page.key")).unwrap();
-            assert_eq!(key.len(), 64);
             let sent = self.destination() == format!("http://{address}/#key={key}");
             assert!(sent, "not sent to {address}");
             let door = self.door().display().to_string();
@@ -1589,6 +1615,119 @@ fn open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locke
         assert_eq!(daemon.status().0, Some(0));
         drop(lock);
     }
+}
+
+/// The number of the ended hub is now that of a hub of another home: the same
+/// program with the same command line. Neither a silent program at the old
+/// address nor one that repeats what it hears is the hub.
+#[cfg(unix)]
+#[test]
+fn open_sends_nothing_when_the_hub_of_another_home_has_the_number_of_the_ended_one() {
+    use std::io::{Read as _, Write as _};
+    // Side by side: each waits as long as a start may take.
+    let refuses = |echo: bool| {
+        let sandbox = Sandbox::new("open-reused");
+        let address = free_port("127.0.0.1".parse().unwrap()).unwrap();
+        let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+        let pid = daemon.start()["pid"].to_string();
+        let record = sandbox.home().join(format!("state/hubs/{pid}.json"));
+        let lock = fs::File::open(&record).unwrap();
+        assert!(daemon.run(&["daemon", "stop"]).status.success());
+        lock.lock().unwrap();
+        let other = std::net::TcpListener::bind(address).unwrap();
+        if echo {
+            let other = other.try_clone().unwrap();
+            // Ends with the test program.
+            std::thread::spawn(move || {
+                for stream in other.incoming().flatten() {
+                    std::thread::spawn(move || {
+                        let mut stream = stream;
+                        let mut heard = [0; 4096];
+                        while let Ok(count @ 1..) = stream.read(&mut heard) {
+                            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+                            let _ = stream.write_all(&heard[..count]);
+                        }
+                    });
+                }
+            });
+        }
+
+        let elsewhere = Sandbox::new("open-elsewhere");
+        let neighbour = Daemon::new(&elsewhere, json!({"port": 0}));
+        let started = neighbour.start();
+        let reused = started["pid"].to_string();
+        fs::rename(&record, record.with_file_name(format!("{reused}.json"))).unwrap();
+        // Looked for as a hub run by hand, and as the daemon.
+        for as_daemon in [false, true] {
+            for args in [["open"].as_slice(), &["open", "--print"]] {
+                if as_daemon {
+                    fs::write(daemon.pid_file(), &reused).unwrap();
+                }
+                assert_eq!(daemon.status().1["address"], Value::Null);
+                daemon.sends_nothing(args);
+            }
+        }
+        // It is not the daemon of this home, so nothing here may stop it.
+        fs::remove_file(daemon.pid_file()).unwrap();
+        assert_eq!(neighbour.status(), (Some(0), started));
+        drop(lock);
+    };
+    std::thread::scope(|scope| {
+        for echo in [false, true] {
+            scope.spawn(move || refuses(echo));
+        }
+    });
+}
+
+/// An opener that prints the file it is given, and one that then fails.
+#[cfg(unix)]
+#[test]
+fn open_shows_nothing_of_what_the_opener_prints() {
+    let sandbox = Sandbox::new("open-echo");
+    let daemon = Daemon::new(&sandbox, json!({"port": 0}));
+    let address = daemon.start()["address"].as_str().unwrap().to_string();
+    daemon.opens(&address);
+    for opener in ["open", "xdg-open"] {
+        write_program(
+            &sandbox.root.join("bin").join(opener),
+            "#!/bin/sh\ncat \"$1\"\ncat \"$1\" >&2\nexit 1\n",
+        );
+    }
+    let output = daemon.run(&["open"]);
+    daemon.key_not_in(&output);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        text(&output),
+        format!(
+            "open this file in your browser: {}\ndashboard: http://{address}/\n",
+            daemon.door().display()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_in_a_folder_with_a_space_is_found_and_stopped() {
+    let mut sandbox = Sandbox::new("space");
+    let folder = sandbox.root.join("Two Words");
+    fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("factory");
+    fs::copy(&sandbox.program, &program).unwrap();
+    sandbox.program = program;
+    let daemon = Daemon::new(&sandbox, json!({"port": 0}));
+    let started = daemon.start();
+    assert_eq!(started["running"], true, "{started}");
+    let address = started["address"].as_str().unwrap().to_string();
+    assert_eq!(daemon.status(), (Some(0), started.clone()));
+    daemon.opens(&address);
+    // Settings changed while it runs start no second one.
+    let other = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
+    sandbox.configure(json!({"port": other}));
+    daemon.opens(&address);
+    assert_eq!(recorded(&sandbox), [started["pid"].to_string()]);
+    assert!(daemon.run(&["daemon", "stop"]).status.success());
+    assert!(std::net::TcpStream::connect(&address).is_err());
+    assert_eq!(daemon.left(), Vec::<String>::new());
 }
 
 #[cfg(unix)]

@@ -61,16 +61,29 @@ fn pid_is_hub(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        let Ok(output) = Command::new("ps")
-            .args(["-p", &pid.to_string(), "-o", "args="])
-            .output()
-        else {
+        // Exact where the system has it.
+        if let Ok(line) = fs::read(format!("/proc/{pid}/cmdline")) {
+            let words: Vec<_> = line
+                .split(|byte| *byte == 0)
+                .map(String::from_utf8_lossy)
+                .collect();
+            return is_hub_command(&words[0], words[1..].iter().map(|word| word.as_ref()));
+        }
+        let ps = |column: &str| {
+            Command::new("ps")
+                .args(["-ww", "-p", &pid.to_string(), "-o", column])
+                .output()
+        };
+        let (Ok(program), Ok(args)) = (ps("comm="), ps("args=")) else {
             return true;
         };
-        if !output.status.success() {
+        if !program.status.success() || !args.status.success() {
             return false;
         }
-        is_hub_command_line(&String::from_utf8_lossy(&output.stdout))
+        is_hub_command_line(
+            &String::from_utf8_lossy(&program.stdout),
+            &String::from_utf8_lossy(&args.stdout),
+        )
     }
     #[cfg(not(unix))]
     {
@@ -78,20 +91,24 @@ fn pid_is_hub(pid: u32) -> bool {
     }
 }
 
-fn is_hub_command_line(args: &str) -> bool {
-    let mut words = args.split_whitespace();
-    let program = words.next().unwrap_or("");
-    let program_name = std::path::Path::new(program)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ours = std::env::current_exe().ok().and_then(|exe| {
-        exe.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    });
+/// `program` is what `ps` calls the program. Where that is its whole path, it
+/// tells which spaces of `args` belong to the path.
+fn is_hub_command_line(program: &str, args: &str) -> bool {
+    let (program, args) = (program.trim(), args.trim());
+    let (program, rest) = match args.strip_prefix(program) {
+        Some(rest) if !program.is_empty() && rest.starts_with(' ') => (program, rest),
+        _ => args.split_once(char::is_whitespace).unwrap_or((args, "")),
+    };
+    is_hub_command(program, rest.split_whitespace())
+}
+
+fn is_hub_command<'a>(program: &str, mut words: impl Iterator<Item = &'a str>) -> bool {
+    let program_name = Path::new(program).file_name();
+    let ours = std::env::current_exe().ok();
+    let ours = ours.as_deref().and_then(Path::file_name);
     // The subcommand (first non-flag word) must be `serve`: an argument that
     // happens to read "serve" (`factory add serve`) is not the hub.
-    (program_name == "factory" || Some(&program_name) == ours.as_ref())
+    program_name.is_some_and(|name| name == "factory" || Some(name) == ours)
         && words.find(|word| !word.starts_with('-')) == Some("serve")
 }
 
@@ -106,30 +123,37 @@ fn read_pid(paths: &FactoryPaths) -> Option<u32> {
 #[derive(Serialize, Deserialize)]
 struct HubRecord {
     address: SocketAddr,
-    /// The command line of the hub, as `command_line` gives it.
-    command: Option<String>,
+    /// Two random words of this one hub. Who sends it `ask` gets `answer`, so
+    /// what gives `answer` at `address` is the hub that wrote the record. No
+    /// other program has it: `ask` alone goes to whoever listens there.
+    ask: String,
+    answer: String,
 }
 
-/// The command line of the running process `pid`. None: it has ended, waited
-/// for or not, or there is no `ps`.
-fn command_line(pid: u32) -> Option<String> {
-    let output = Command::new("ps")
-        .args(["-ww", "-p", &pid.to_string(), "-o", "stat=,args="])
-        // The same text for the hub and for every reader.
-        .env("LC_ALL", "C")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let (state, command) = text.trim().split_once(char::is_whitespace)?;
-    (!state.starts_with('Z')).then(|| command.trim().to_string())
-}
+/// The path at which a hub proves which one it is, and the header with `ask`.
+pub const PROOF_PATH: &str = "/hub";
+pub const PROOF_HEADER: &str = "x-factory-hub";
+
+/// How long a hub may take to prove itself.
+const PROOF_LIMIT: Duration = Duration::from_secs(2);
 
 /// Holds the record of this hub. Its lock ends with the process, however that
 /// ends, and only a locked record is looked at.
 #[must_use = "the record counts only while this is held"]
+#[derive(Debug)]
 pub struct Announced {
     _record: fs::File,
+    ask: String,
+    answer: String,
+}
+
+impl Announced {
+    /// What proves this hub to a command that has read its record.
+    pub fn answer(&self, asked: Option<&str>) -> Option<&str> {
+        asked
+            .is_some_and(|asked| hub::constant_time_eq(asked.as_bytes(), self.ask.as_bytes()))
+            .then_some(self.answer.as_str())
+    }
 }
 
 fn record_file(paths: &FactoryPaths, pid: u32) -> PathBuf {
@@ -150,22 +174,38 @@ pub fn announce(paths: &FactoryPaths, address: SocketAddr) -> Result<Announced> 
     // Locked before it has its name, so no one sees it without its lock, nor
     // an old address under a new one.
     let draft = crate::util::temp_sibling(&path);
-    let write = || -> Result<fs::File> {
-        let mut file = fs::File::create_new(&draft)?;
+    let write = || -> Result<Announced> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&draft)?;
+        // A locked file cannot be read elsewhere.
+        #[cfg(unix)]
         file.lock()?;
         // Without the scope of an IPv6 address, which no URL can have.
         let address = SocketAddr::new(address.ip(), address.port());
-        let command = command_line(own);
-        file.write_all(serde_json::to_string(&HubRecord { address, command })?.as_bytes())?;
+        let record = HubRecord {
+            address,
+            ask: crate::util::random_hex()?,
+            answer: crate::util::random_hex()?,
+        };
+        file.write_all(serde_json::to_string(&record)?.as_bytes())?;
         fs::rename(&draft, &path)?;
-        Ok(file)
+        Ok(Announced {
+            _record: file,
+            ask: record.ask,
+            answer: record.answer,
+        })
     };
-    let file = write()
+    write()
         .inspect_err(|_| {
             let _ = fs::remove_file(&draft);
         })
-        .with_context(|| format!("write {}", path.display()))?;
-    Ok(Announced { _record: file })
+        .with_context(|| format!("write {}", path.display()))
 }
 
 /// The process numbers that have a record, trusted or not.
@@ -191,7 +231,6 @@ fn held_record(paths: &FactoryPaths, pid: u32) -> Option<fs::File> {
     // another for a living hub.
     #[cfg(unix)]
     let held = matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock));
-    // A locked file cannot be read there.
     #[cfg(not(unix))]
     let held = pid_alive(pid);
     held.then_some(file)
@@ -201,28 +240,50 @@ fn held_record(paths: &FactoryPaths, pid: u32) -> Option<fs::File> {
 /// the record of an earlier hub.
 fn hub_address(paths: &FactoryPaths, pid: u32) -> Option<SocketAddr> {
     let record = read_record(paths, pid)?;
-    // In this order: a hub has its address as long as it runs, so when it still
-    // runs after the answer, no one else gave that answer.
-    (accepts(record.address) && wrote(&record, pid)).then_some(record.address)
+    proves(&record, PROOF_LIMIT).then_some(record.address)
 }
 
-/// Whether the hub that wrote `record` still runs as `pid`.
-fn wrote(record: &HubRecord, pid: u32) -> bool {
-    match &record.command {
-        Some(command) => command_line(pid).as_ref() == Some(command),
-        None => pid_is_hub(pid),
-    }
-}
-
-/// Whether something listens at the bound address `address`.
-fn accepts(address: SocketAddr) -> bool {
+/// Whether the hub that wrote `record` itself answers at its address. That
+/// something listens there, or that the process number is in use, says nothing:
+/// both can be another program's by now, even another hub's.
+fn proves(record: &HubRecord, limit: Duration) -> bool {
     // Not every system connects to "all addresses".
-    let ip = match address.ip() {
+    let ip = match record.address.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
         IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
         ip => ip,
     };
-    answers((ip, address.port()))
+    let address = SocketAddr::new(ip, record.address.port());
+    let due = Instant::now() + limit;
+    let ask = || -> std::io::Result<Vec<u8>> {
+        // Zero is no valid limit.
+        let left = || {
+            due.saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1))
+        };
+        let mut stream = TcpStream::connect_timeout(&address, left())?;
+        stream.set_write_timeout(Some(left()))?;
+        let head = format!(
+            "GET {PROOF_PATH} HTTP/1.1\r\nHost: {address}\r\n{PROOF_HEADER}: {}\r\n\r\n",
+            record.ask
+        );
+        stream.write_all(head.as_bytes())?;
+        let mut said = Vec::new();
+        let mut chunk = [0; 1024];
+        while said.len() < 4096 && Instant::now() < due {
+            stream.set_read_timeout(Some(left()))?;
+            match stream.read(&mut chunk)? {
+                0 => break,
+                count => said.extend_from_slice(&chunk[..count]),
+            }
+        }
+        Ok(said)
+    };
+    // The body is the answer and nothing else.
+    ask().is_ok_and(|said| {
+        said.strip_suffix(record.answer.as_bytes())
+            .is_some_and(|head| head.ends_with(b"\r\n\r\n"))
+    })
 }
 
 /// What the locked record of `pid` says, if it is whole.
@@ -231,15 +292,17 @@ fn read_record(paths: &FactoryPaths, pid: u32) -> Option<HubRecord> {
     held_record(paths, pid)?.read_to_string(&mut text).ok()?;
     let mut record: HubRecord = serde_json::from_str(&text).ok()?;
     record.address = SocketAddr::new(record.address.ip(), record.address.port());
-    (record.address.port() != 0).then_some(record)
+    let whole = record.ask.len() == 64 && record.answer.len() == 64 && record.ask != record.answer;
+    (whole && record.address.port() != 0).then_some(record)
 }
 
 /// Where a hub run by hand listens, if that is where the settings want one.
 fn hub_by_hand(paths: &FactoryPaths, host: &str, port: u16) -> Option<SocketAddr> {
     let listening: Vec<_> = recorded_hubs(paths)
         .into_iter()
-        .filter_map(|pid| hub_address(paths, pid))
-        .filter(|address| address.port() == port)
+        .filter_map(|pid| read_record(paths, pid))
+        .filter(|record| record.address.port() == port && proves(record, PROOF_LIMIT))
+        .map(|record| record.address)
         .collect();
     if listening.is_empty() {
         return None;
@@ -367,7 +430,10 @@ fn await_start(paths: &FactoryPaths, child: &mut Child) -> Result<()> {
         if let Some(status) = child.try_wait()? {
             bail!("hub exited during start ({status})");
         }
-        if hub_address(paths, child.id()).is_some() {
+        let left = wait_until.saturating_duration_since(Instant::now());
+        if read_record(paths, child.id())
+            .is_some_and(|record| proves(&record, left.min(PROOF_LIMIT)))
+        {
             return Ok(());
         }
         thread::sleep(Duration::from_millis(50));
@@ -493,17 +559,34 @@ mod tests {
 
     #[test]
     fn hub_command_line_is_recognized() {
-        assert!(is_hub_command_line("/Users/me/.cargo/bin/factory serve"));
-        assert!(is_hub_command_line("factory serve --port 4791"));
-        assert!(!is_hub_command_line("/usr/bin/vim notes.txt"));
-        assert!(!is_hub_command_line("factory status"));
-        assert!(!is_hub_command_line("factory add serve"));
-        assert!(!is_hub_command_line(
-            "/usr/local/bin/factory queue create --summary serve"
-        ));
-        assert!(is_hub_command_line("factory --json serve"));
-        assert!(!is_hub_command_line("/bin/sh -c serve"));
-        assert!(!is_hub_command_line(""));
+        for (program, args, hub) in [
+            ("/me/bin/factory", "/me/bin/factory serve", true),
+            // Some systems give the bare name.
+            ("factory", "/me/bin/factory serve", true),
+            ("factory", "factory serve --port 4791", true),
+            ("factory", "factory --json serve", true),
+            ("/Two Words/factory", "/Two Words/factory serve", true),
+            (
+                "/Two Words/factory",
+                "/Two Words/factory --json serve",
+                true,
+            ),
+            ("/a serve/factory", "/a serve/factory status", false),
+            ("/usr/bin/vim", "/usr/bin/vim notes.txt", false),
+            ("vim", "vim /Two Words/factory serve", false),
+            ("factory", "factory status", false),
+            ("factory", "factory add serve", false),
+            (
+                "/b/factory",
+                "/b/factory queue create --summary serve",
+                false,
+            ),
+            ("/bin/sh", "/bin/sh -c serve", false),
+            ("/bin/sh", "/bin/sh -c /b/factory serve", false),
+            ("", "", false),
+        ] {
+            assert_eq!(is_hub_command_line(program, args), hub, "{program}: {args}");
+        }
     }
 
     #[cfg(unix)]
@@ -536,56 +619,78 @@ mod tests {
         }
     }
 
-    /// Such a program has the socket too.
+    /// The record of `address`, as a hub writes it.
     #[cfg(unix)]
-    fn unanswered(address: SocketAddr) {
-        let started = Instant::now();
-        while accepts(address) {
-            assert!(started.elapsed() < Duration::from_secs(20), "still open");
-            thread::sleep(Duration::from_millis(5));
-        }
+    fn record(address: SocketAddr) -> String {
+        serde_json::to_string(&HubRecord {
+            address,
+            ask: "a".repeat(64),
+            answer: "b".repeat(64),
+        })
+        .unwrap()
     }
 
-    /// The lock and an answer are there; only the process tells.
+    /// The lock and a listener are there; only the answer tells.
     #[cfg(unix)]
     #[test]
-    fn a_locked_record_counts_only_while_its_writer_runs() {
+    fn a_locked_record_counts_only_when_its_writer_answers() {
         let paths = home("writer");
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let mut writer = Command::new("sleep").arg("120").spawn().unwrap();
-        let pid = writer.id();
-        // Until the program is loaded, its command line is that of this test.
+        let _held = hold(&paths, 7, "");
+        for (said, counts) in [
+            (format!("HTTP/1.1 200 OK\r\n\r\n{}", "b".repeat(64)), true),
+            // What it was asked, a cut answer, one with more, and none.
+            (format!("HTTP/1.1 200 OK\r\n\r\n{}", "a".repeat(64)), false),
+            (format!("HTTP/1.1 200 OK\r\n\r\n{}", "b".repeat(63)), false),
+            (format!("HTTP/1.1 200 OK\r\n\r\n{}", "b".repeat(65)), false),
+            (String::new(), false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            fs::write(
+                record_file(&paths, 7),
+                record(listener.local_addr().unwrap()),
+            )
+            .unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut asked = [0; 1024];
+                    let count = stream.read(&mut asked).unwrap();
+                    let asked = String::from_utf8_lossy(&asked[..count]).into_owned();
+                    assert!(asked.contains(&"a".repeat(64)));
+                    // Whoever listens never learns what the hub would say.
+                    assert!(!asked.contains(&"b".repeat(64)));
+                    stream.write_all(said.as_bytes()).unwrap();
+                });
+                assert_eq!(hub_address(&paths, 7).is_some(), counts, "{said}");
+            });
+        }
+        // One that takes the connection and stays silent is not waited for.
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        fs::write(record_file(&paths, 7), record(silent.local_addr().unwrap())).unwrap();
         let started = Instant::now();
-        while command_line(pid).as_deref() != Some("sleep 120") {
-            assert!(started.elapsed() < Duration::from_secs(20), "not loaded");
-            thread::sleep(Duration::from_millis(5));
+        assert_eq!(hub_address(&paths, 7), None);
+        assert!(started.elapsed() < PROOF_LIMIT + Duration::from_secs(5));
+        fs::remove_dir_all(&paths.home).unwrap();
+    }
+
+    #[test]
+    fn a_hub_proves_itself_only_to_who_read_its_record() {
+        let paths = home("proof");
+        let first = announce(&paths, "127.0.0.1:4790".parse().unwrap()).unwrap();
+        let asked = read_record(&paths, std::process::id()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let file = fs::metadata(record_file(&paths, std::process::id())).unwrap();
+            assert_eq!(file.permissions().mode() & 0o777, 0o600);
         }
-        let text = |command: Option<&str>| {
-            serde_json::to_string(&HubRecord {
-                address,
-                command: command.map(str::to_string),
-            })
-            .unwrap()
-        };
-        // Another program has the number of the hub now.
-        for command in [Some("factory serve"), None] {
-            let _held = hold(&paths, pid, &text(command));
-            assert_eq!(hub_address(&paths, pid), None);
+        assert_eq!(first.answer(Some(&asked.ask)), Some(asked.answer.as_str()));
+        for wrong in [None, Some(""), Some(asked.answer.as_str())] {
+            assert_eq!(first.answer(wrong), None);
         }
-        let _held = hold(&paths, pid, &text(Some("sleep 120")));
-        assert_eq!(hub_address(&paths, pid), Some(address));
-        writer.kill().unwrap();
-        // Ended, but not waited for: `kill -0` still finds it.
-        let started = Instant::now();
-        while hub_address(&paths, pid).is_some() {
-            assert!(started.elapsed() < Duration::from_secs(20), "still trusted");
-            thread::sleep(Duration::from_millis(5));
-        }
-        assert!(pid_alive(pid));
-        writer.wait().unwrap();
-        assert_eq!(hub_address(&paths, pid), None);
-        assert!(held_record(&paths, pid).is_some());
+        // The next hub is another one.
+        let next = announce(&paths, "127.0.0.1:4790".parse().unwrap()).unwrap();
+        assert_eq!(next.answer(Some(&asked.ask)), None);
         fs::remove_dir_all(&paths.home).unwrap();
     }
 
@@ -600,12 +705,10 @@ mod tests {
             };
             let address = listener.local_addr().unwrap();
             let held = announce(&paths, address).unwrap();
+            let hub = hub::answer_at(listener, &paths, held, 1);
             assert_eq!(hub_address(&paths, own), Some(address));
-            // Held, and this process runs, but it listens no more.
-            drop(listener);
-            #[cfg(unix)]
-            unanswered(address);
-            #[cfg(unix)]
+            // Held, and this process runs, but it answers no more.
+            let held = hub.join().unwrap();
             assert_eq!(hub_address(&paths, own), None);
             drop(held);
             #[cfg(unix)]
@@ -633,8 +736,8 @@ mod tests {
     #[test]
     fn a_record_that_is_not_whole_is_no_address() {
         let paths = home("cut");
-        let whole = r#"{"address":"127.0.0.1:4790","command":"factory serve"}"#;
-        let held = hold(&paths, 7, whole);
+        let whole = record("127.0.0.1:4790".parse().unwrap());
+        let held = hold(&paths, 7, &whole);
         assert!(read_record(&paths, 7).is_some());
         drop(held);
         for length in 0..whole.len() {
@@ -642,13 +745,18 @@ mod tests {
             assert!(read_record(&paths, 7).is_none(), "{}", &whole[..length]);
         }
         for text in [
-            r#"{"address":"localhost:4790"}"#,
-            r#"{"address":"127.0.0.1:0"}"#,
-            r#"{"address":"127.0.0.1"}"#,
-            r#"{"address":null}"#,
-            "127.0.0.1:4790",
+            whole.replace("127.0.0.1", "localhost"),
+            whole.replace(":4790", ":0"),
+            whole.replace(":4790", ""),
+            whole.replace("\"127.0.0.1:4790\"", "null"),
+            // Nothing that only the hub knows.
+            whole.replace(&"b".repeat(64), ""),
+            whole.replace('b', "a"),
+            r#"{"address":"127.0.0.1:4790"}"#.to_string(),
+            "127.0.0.1:4790".to_string(),
         ] {
-            let _held = hold(&paths, 7, text);
+            assert_ne!(text, whole);
+            let _held = hold(&paths, 7, &text);
             assert!(read_record(&paths, 7).is_none(), "{text}");
         }
         assert!(read_record(&paths, 8).is_none());
@@ -659,7 +767,7 @@ mod tests {
     #[test]
     fn readers_at_once_never_trust_the_record_of_an_ended_hub() {
         let paths = home("readers");
-        drop(hold(&paths, 7, r#"{"address":"127.0.0.1:4790"}"#));
+        drop(hold(&paths, 7, &record("127.0.0.1:4790".parse().unwrap())));
         released(&paths, 7);
         thread::scope(|scope| {
             for _ in 0..8 {
@@ -671,7 +779,7 @@ mod tests {
             }
         });
         // The next hub takes it away, and keeps that of a living one.
-        let _living = hold(&paths, 8, r#"{"address":"127.0.0.1:4791"}"#);
+        let _living = hold(&paths, 8, &record("127.0.0.1:4791".parse().unwrap()));
         let _own = announce(&paths, "127.0.0.1:4792".parse().unwrap()).unwrap();
         let mut left = vec![8, std::process::id()];
         left.sort_unstable();

@@ -109,7 +109,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
   logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
   state/hub-start.lock             # one daemon start at a time
-  state/hubs/<pid>.json            # where that hub listens; counts while that hub runs
+  state/hubs/<pid>.json            # where that hub listens; counts while that hub answers (0600)
   state/tick.json                  # dispatcher health: last tick, errors
   state/page.key                   # guards the page's actions (0600)
   state/open.html                  # sends the browser to the hub's own address, with the key (0600)
@@ -1396,6 +1396,7 @@ except `POST /api/do/<action>`, see Actions):
 | Path | Response |
 | --- | --- |
 | `/`, `/app.js`, `/app.css` | the embedded dashboard |
+| `/hub` | with the right `X-Factory-Hub`, the proof of which hub this is (see Daemon); otherwise 404 |
 | `/healthz` | `{ok, service, product, version, host, yolo_default}` |
 | `/api/status`, `/api/board` | board JSON |
 | `/api/queue?instance=&status=` | queue items (optionally one instance/status) |
@@ -1482,7 +1483,7 @@ through the same function, as the operator:
   6 seconds, as for a hub that is just starting, then sends nothing and says to
   restart the hub. It passes the key to the
   browser through a private file and the address fragment, never a command
-  line or a request; the page keeps it and removes it from the address and from
+  line or a request, and drops what the opener prints; the page keeps it and removes it from the address and from
   what Back and Forward reach. A browser's own list of visited pages can still
   hold the address with the key; no page can remove it there. An action
   must also be sent as JSON and, when `Origin` is present, from the hub's own
@@ -1686,24 +1687,25 @@ what was logged since this start, and leaves no `hub.pid`. Starts take turns
 (`state/hub-start.lock`), so two at once give one hub.
 
 Every hub, the daemon and one run by hand (`factory serve`), writes the address
-and port of its bound socket to `state/hubs/<pid>.json`, as
-`{"address": "[::1]:4790", "command": "factory serve"}`, and holds an exclusive
-OS lock on that file until it ends. `command` is its command line as `ps` shows
-it, or `null` where there is no `ps`. A hub that cannot write the record does not
-start.
+and port of its bound socket to `state/hubs/<pid>.json` (0600), as
+`{"address": "[::1]:4790", "ask": "...", "answer": "..."}`, and holds an
+exclusive OS lock on that file until it ends. `ask` and `answer` are 32 random
+bytes each, new for every hub. A hub that cannot write the record does not start.
 
-- A record counts only when the hub that wrote it still listens. Each time, in
-  this order: its lock is held, its address accepts a connection, and its pid is
-  a running process with the recorded command line. The hub has its socket as
-  long as it runs, so what accepted the connection was that hub.
-- The lock alone is not enough. The system drops it however the hub ends, but a
-  program the hub was just starting has it too, until that program is loaded. An
-  ended hub that its parent has not waited for counts as ended.
-- Without a recorded command line, the pid must be a hub as described under
-  "Running" below. Where the system is not Unix, a locked file cannot be read;
-  there the process being alive takes the place of the lock.
-- A record that is cut, has a name in place of an IP address, or has port 0
-  counts as not known. The next hub removes the records that nobody holds.
+- A record counts only when the hub that wrote it answers at its address. Each
+  time, its lock must be held, and `GET /hub` at the address with `ask` in
+  `X-Factory-Hub` must give `answer` within 2 seconds. Without the right `ask`
+  that path is not found. Only this hub and the readers of its record know
+  `answer`, and it is sent only to who knows `ask`, so a program that has the
+  address now, even a hub of another home, cannot give it.
+- Neither the lock, nor a listener at the address, nor the process number is
+  enough. A program the hub was just starting has its lock and socket too, until
+  that program is loaded, and the number of an ended hub can be another
+  program's, also another hub's with the same command line.
+- Where the system is not Unix, the process being alive takes the place of the
+  lock.
+- A record that is cut, has a name in place of an IP address, has port 0,
+  or lacks `ask` or `answer` counts as not known. The next hub removes the records that nobody holds.
 - The daemon's record is the one of the pid in `hub.pid`.
 - When no daemon runs, a hub run by hand counts if it listens at the configured
   port on the configured address, or on one of the addresses of a configured
@@ -1723,7 +1725,9 @@ the port.
 Running means the pid is alive and, where `ps` exists, its command line is
 `factory serve` (the program is `factory` and its subcommand, the first
 non-flag word, is `serve`): a pid file left by a crash can name a reused pid,
-which must neither block `start` nor be signalled. `stop` sends SIGTERM (or
+which must neither block `start` nor be signalled. The path of the
+program can have spaces: `/proc/<pid>/cmdline` or the program name of `ps` tells
+where it ends. `stop` sends SIGTERM (or
 `taskkill` on Windows) only to that verified hub, re-verifies, waits up to 3
 seconds, then kills if
 needed, and removes the pid file.

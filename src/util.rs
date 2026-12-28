@@ -9,6 +9,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// 32 random bytes of the operating system, as 64 hexadecimal digits.
+pub fn random_hex() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::Read as _;
+        fs::File::open("/dev/urandom")
+            .and_then(|mut source| source.read_exact(&mut bytes))
+            .context("read random bytes")?;
+    }
+    // The standard library has no source but the seed of its hash maps, which
+    // the system gives.
+    #[cfg(not(unix))]
+    for part in bytes.chunks_mut(8) {
+        use std::hash::BuildHasher as _;
+        let state = std::collections::hash_map::RandomState::new();
+        part.copy_from_slice(&state.hash_one(now_iso()).to_le_bytes());
+    }
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 /// An exclusive lock held by the operating system on a lock file (`flock` on
 /// Unix, `LockFileEx` on Windows). The kernel releases it when the holder
 /// exits, however it exits (Ctrl-C, a killed pane, SIGKILL), so no lock is

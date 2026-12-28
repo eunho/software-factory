@@ -31,6 +31,8 @@ pub struct HubContext {
     pub token: Option<String>,
     pub require_token: bool,
     pub opener: crate::actions::Opener,
+    /// The record of where this hub listens, held as long as it runs.
+    pub announced: Option<crate::service::Announced>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -473,8 +475,7 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     let address = listener
         .local_addr()
         .context("read the address of the hub")?;
-    // Held as long as the hub runs: without its lock the record does not count.
-    let _announced =
+    let announced =
         crate::service::announce(paths, address).context("the hub cannot say where it listens")?;
     let context = Arc::new(HubContext {
         paths: paths.clone(),
@@ -483,6 +484,7 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
         token,
         require_token,
         opener: crate::actions::Opener::new(crate::actions::OPENER),
+        announced: Some(announced),
     });
     println!(
         "hub: http://{}/",
@@ -594,6 +596,8 @@ struct RequestHead {
     hosts: Vec<String>,
     origin: Option<String>,
     key: Option<String>,
+    /// Of a command that wants to know which hub this is.
+    proof: Option<String>,
     content_type: Option<String>,
     content_length: usize,
     /// Where the body starts.
@@ -626,6 +630,8 @@ fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
                 head.origin = Some(value.trim().to_string());
             } else if name.eq_ignore_ascii_case("x-factory-key") {
                 head.key = Some(value.trim().to_string());
+            } else if name.eq_ignore_ascii_case(crate::service::PROOF_HEADER) {
+                head.proof = Some(value.trim().to_string());
             } else if name.eq_ignore_ascii_case("content-type") {
                 head.content_type = Some(value.trim().to_string());
             } else if name.eq_ignore_ascii_case("content-length") {
@@ -719,6 +725,15 @@ fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
                 Err(response) => response,
             };
             base_response(path, response)
+        } else if let Some(answer) = (head.method == "GET" && path == crate::service::PROOF_PATH)
+            .then_some(context.announced.as_ref())
+            .flatten()
+            .and_then(|announced| announced.answer(head.proof.as_deref()))
+        {
+            let answer = answer.as_bytes().to_vec();
+            let response = HttpResponse::new(200, "text/plain; charset=utf-8", answer)
+                .header("Cache-Control", "no-store");
+            base_response(path, response)
         } else {
             respond(
                 &head.method,
@@ -736,6 +751,33 @@ fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
     let bytes = render_http(&head.method, &response);
     let _ = stream.write_all(&bytes);
     let _ = stream.flush();
+}
+
+/// Answer at `listener` as the hub that `announced`, until the test ends or,
+/// with `times`, after so many connections.
+#[cfg(test)]
+pub(crate) fn answer_at(
+    listener: TcpListener,
+    paths: &FactoryPaths,
+    announced: crate::service::Announced,
+    times: usize,
+) -> thread::JoinHandle<crate::service::Announced> {
+    let mut context = Arc::new(HubContext {
+        paths: paths.clone(),
+        host: "127.0.0.1".to_string(),
+        address: listener.local_addr().ok(),
+        token: None,
+        require_token: false,
+        opener: crate::actions::Opener::new("/nonexistent/opener"),
+        announced: Some(announced),
+    });
+    thread::spawn(move || {
+        for stream in listener.incoming().take(times) {
+            handle_connection(stream.unwrap(), Arc::clone(&context));
+        }
+        let context = Arc::get_mut(&mut context).unwrap();
+        context.announced.take().unwrap()
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1306,6 +1348,7 @@ mod tests {
             token: token.map(str::to_string),
             require_token,
             opener: crate::actions::Opener::new("/nonexistent/opener"),
+            announced: None,
         }
     }
 

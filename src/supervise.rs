@@ -1720,10 +1720,11 @@ mod tests {
     fn a_hub_run_by_hand_is_the_dispatcher() {
         let paths = FactoryPaths::with_home(temp_home("dispatcher"));
         paths.ensure_dirs().unwrap();
-        // This test listens and holds the record, as `factory serve` does.
+        // This test listens, holds the record, and answers, as `factory serve` does.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let _hub = crate::service::announce(&paths, address).unwrap();
+        let hub = crate::service::announce(&paths, address).unwrap();
+        crate::hub::answer_at(listener, &paths, hub, usize::MAX);
         let settings = serde_json::json!({"daemon": {"port": address.port()}});
         crate::util::write_text(&paths.config_file(), &settings.to_string()).unwrap();
         let status = crate::service::daemon_status(&paths).unwrap();

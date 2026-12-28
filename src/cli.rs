@@ -497,6 +497,7 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
         token: None,
         require_token: false,
         opener: actions::Opener::new(actions::OPENER),
+        announced: None,
     };
     hub::act_as_the_person();
     // Nothing relative is meant to be read from wherever the caller is; leave
@@ -1150,6 +1151,10 @@ pub fn run(cli: Cli) -> Result<i32> {
             }
             let opened = std::process::Command::new(actions::OPENER)
                 .arg(&door)
+                // The file has the key, and an opener can print what it opens.
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .status()
                 .is_ok_and(|status| status.success());
             if !opened {
