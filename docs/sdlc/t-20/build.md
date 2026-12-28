@@ -1,7 +1,32 @@
 # Build: T-20
 
-All seven slices of `plan.md` are built, in its order. No new dependency. No
-finding was open.
+All seven slices of `plan.md` are built, in its order. No new dependency. The
+second run fixed finding v1; the sections after it describe the first run.
+
+## Second run: v1 (major), fixed
+
+- Cause: the pages took the artifact directory from `sdlc::ticket_config`, which
+  asks the remote for the base branch when the ticket has no pinned one.
+- Fix, commit `be34ebb`: `sdlc::shown_artifact_dir` finds the directory from
+  what was last fetched. Without a pin it uses the default branch the clone
+  recorded, else `main`, and the base that branch's config names. `/api/questions`
+  and `/api/ticket` use it, and the latter finds the directory once. Decisions
+  of the router and the gate still use `ticket_config`.
+- `/api/artifact` had the same call with the same cause, so it uses the same
+  function.
+- Test: `card_of_a_ticket_without_a_pinned_base_asks_no_remote`. A git that
+  notes and fails remote commands is first on the path. The base names another
+  artifact directory, so a default would not pass. It runs with and without a
+  recorded default branch. Before the fix it failed with `ls-remote`, `fetch`.
+- `evidence/verify-question-api.py`: every line passes, exit 0. It exited 1 before.
+- Known limit: when the clone recorded no default branch, the base is not `main`,
+  and the artifact directory is not `docs/sdlc`, an unpinned ticket's page
+  shows no pushed status or files. Its question keeps its reason and field.
+
+Checks on the final code: `cargo fmt --check` and Clippy pass. The parts of
+`cargo test --locked`, run side by side: 138 + 135 + 12 + 18 passed, 0 failed.
+`page.mjs`: 48 kept and 10 new checks passed.
+`specs preview sdlc-factory`: exit 0.
 
 ## Slices
 

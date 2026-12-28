@@ -18,3 +18,4 @@ date	phase	decision	why	authority
 2026-12-27	build	Slices 3 and 4 are one commit	Both change the same record and the same lines of the nudge	factory default
 2026-12-27	build	The lead's recommended answer enables both buttons even when some questions of the step have none	It is one answer for all of them	spec.md AC9
 2026-12-27	build	A filed body stays on its queue item as before	AC20 does not list it, and factory queue show is how the lead reads it	spec.md AC20, code
+2026-12-27	build	/api/artifact finds its directory without a remote too	Same call and same cause as v1; one function for all three pages	verify.md v1, code
