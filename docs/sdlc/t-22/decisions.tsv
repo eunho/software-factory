@@ -19,3 +19,4 @@ date	phase	decision	why	authority
 2026-12-27	build	A script given to an interpreter that cannot be told asks a person, also when a shell reads its input	When a check cannot be decided a person is asked; check_files settles it	A6, A7, finding v1
 2026-12-27	build	A script counts as run from every folder its callers can be in, and a folder that cannot be told asks a person	Asking once too often is safe, merging a changed check is not; check_files settles it	A6, A7, finding v2
 2026-12-28	build	Links count with their target, and a path that cannot be resolved asks a person, also one into a submodule	A person asked for this; a submodule hides a check in the same way	answer 1, A6, A7, finding v3
+2026-12-28	verify	Takeover of q-0245-r1 by q-0254-r1	Interrupted before verdict push, repeat all checks	q-0254 packet and answer 3
