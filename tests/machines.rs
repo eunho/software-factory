@@ -599,16 +599,6 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// Stop listening at `address`. A child of another test can still have the
-/// socket for a moment, as `free_port` says.
-#[cfg(unix)]
-fn release(listener: impl Sized, address: std::net::SocketAddr) {
-    drop(listener);
-    eventually("nothing listens there", || {
-        std::net::TcpStream::connect(address).is_err()
-    });
-}
-
 #[cfg(unix)]
 fn stored(sandbox: &Sandbox) -> Value {
     fs::read_to_string(sandbox.home().join("machine-checks.json"))
@@ -995,6 +985,16 @@ fn sent_to(sandbox: &Sandbox, hub: &Hub, host: &str) -> String {
     let page = fs::read_to_string(sandbox.home().join("state/open.html")).unwrap();
     let (_, address) = page.split_once("location.replace(\"").unwrap();
     address.split_once("#key=").unwrap().0.to_string()
+}
+
+/// Stop listening at `address`. A child of another test can still have the
+/// socket for a moment, as `free_port` says.
+#[cfg(unix)]
+fn release(listener: impl Sized, address: std::net::SocketAddr) {
+    drop(listener);
+    eventually("nothing listens there", || {
+        std::net::TcpStream::connect(address).is_err()
+    });
 }
 
 /// The addresses of `localhost` here.
