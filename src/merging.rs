@@ -1430,6 +1430,22 @@ mod tests {
         desk.commit("loosen");
         assert_eq!(desk.only(Kind::CheckFile), ["check.sh", "ci/tests.sh"]);
 
+        // The wrapper's name makes no difference.
+        for wrapper in ["ci/run.sh", "ci/run"] {
+            let mut wrapped = policy();
+            wrapped["commands"] = json!({"test": format!("sh {wrapper}")});
+            let desk = Desk::new(&format!("wrapper-{}", wrapper.len()), wrapped);
+            git(&desk.repo, &["checkout", "--quiet", "main"]);
+            desk.write(wrapper, "sh ci/tests.sh\n");
+            desk.write("ci/tests.sh", "echo base-check\n");
+            desk.commit("checks");
+            git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
+            desk.risk("define", json!("low"));
+            desk.write("ci/tests.sh", "echo changed-check\n");
+            desk.commit("loosen");
+            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{wrapper}");
+        }
+
         let desk = ordinary("cargo-file", policy());
         desk.write("web/clippy.toml", "");
         desk.commit("lint");

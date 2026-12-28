@@ -1298,9 +1298,10 @@ found from the `typecheck`, `lint`, and `test` commands: every file they name,
 and what those scripts, the `scripts` of `package.json`, and make and just recipes
 name, until nothing new turns up; in any folder, the files that steer the tools
 used (cargo, the node package managers and their lint and test tools, Python, Go,
-make, just); `.gitattributes` and `.gitmodules`; and `check_files`. A program that
-is not known makes every ticket `cannot-tell` unless `check_files` is set, and
-the project's setting names it.
+make, just); `.gitattributes` and `.gitmodules`; and `check_files`. A file given to
+a shell, python, or node is a script whatever its name and mode. A program that
+is not known, or a script that cannot be told (`sh "$X"`, `... | sh`), makes every
+ticket `cannot-tell` unless `check_files` is set, and the project's setting names it.
 
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
@@ -2135,7 +2136,8 @@ Who approves a merge:
   or approve like a person, as with every action.
 - Check files are read from shell, package scripts, make, and just. What a script
   in another language starts or reads is not found; list it in `check_files`.
-  A folder or a pattern in a command names no file.
+  A folder or a pattern in a command names no file; as the script an interpreter
+  is given, a pattern asks.
 - A merge that lands after the step gave up waiting for it, or that somebody made
   by hand, is marked as merged outside the factory.
 - The tests and other source files the checks run are read as the base has them;

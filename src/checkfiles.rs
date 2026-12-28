@@ -177,6 +177,11 @@ const VALUED: &str = "-s -u -k -n -p -c -C -I -L -P -F -w --signal --kill-after 
     --with --python --extra --group --filter --dir --prefix --workspace --cwd --unset --chdir \
     --directory --project --manifest-path --config --color -Z";
 
+/// Scripts in other languages.
+const OTHERS: [&str; 9] = [
+    ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".rb", ".pl", ".php",
+];
+
 /// Text whose words can name files.
 struct Text {
     text: String,
@@ -205,6 +210,9 @@ struct Walk<'a> {
     found: CheckFiles,
     texts: Vec<Text>,
     read: BTreeSet<String>,
+    /// Files whose text was followed, and whether as shell commands. Not the
+    /// same as `read`: a word that names a file does not tell how it is run.
+    followed: BTreeSet<(String, bool)>,
     /// The scripts of every `package.json`: folder, name, text. Read once a
     /// package manager is used.
     scripts: Option<Vec<(String, String, String)>>,
@@ -261,6 +269,7 @@ impl<'a> Walk<'a> {
             found: CheckFiles::default(),
             texts: Vec::new(),
             read: BTreeSet::new(),
+            followed: BTreeSet::new(),
             scripts: None,
             reached: BTreeSet::new(),
             functions: BTreeSet::new(),
@@ -345,9 +354,6 @@ impl<'a> Walk<'a> {
     /// module such a script imports is source.
     fn read_script(&mut self, path: &str, runs: bool) -> Result<(), String> {
         const SHELLS: [&str; 5] = [".sh", ".bash", ".zsh", ".ksh", ".bats"];
-        const OTHERS: [&str; 9] = [
-            ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".rb", ".pl", ".php",
-        ];
         const NO_TEXT: [&str; 4] = [".png", ".jpg", ".ico", ".wasm"];
         let ends = |list: &[&str]| list.iter().any(|end| path.to_lowercase().ends_with(end));
         if self.read.contains(path) || ends(&NO_TEXT) {
@@ -383,6 +389,9 @@ impl<'a> Walk<'a> {
         } else {
             ends(&SHELLS)
         };
+        if !self.followed.insert((path.to_string(), shell)) {
+            return Ok(());
+        }
         self.texts.push(Text {
             text,
             folder: folder_of(path).to_string(),
@@ -464,12 +473,19 @@ impl<'a> Walk<'a> {
         }
         let path = program.trim_start_matches('\0').trim_start_matches('/');
         if program.contains('/') {
-            // A file of the repository is followed as a name.
-            if from
+            let own: Vec<String> = from
                 .iter()
                 .filter_map(|folder| seen_from(folder, path))
-                .any(|path| self.files.contains_key(&path))
-            {
+                .filter(|path| self.files.contains_key(path))
+                .collect();
+            if !own.is_empty() {
+                // Followed as a name. Without a `#!` line a shell runs it.
+                for path in own {
+                    let other = OTHERS.iter().any(|end| path.to_lowercase().ends_with(end));
+                    if !other && !self.show(&path)?.starts_with("#!") {
+                        self.follow_as(&path, true)?;
+                    }
+                }
                 return Ok(());
             }
             let installed = [
@@ -497,17 +513,19 @@ impl<'a> Walk<'a> {
         let mut plain = arguments(rest);
         match program {
             "sh" | "bash" | "zsh" | "dash" | "ksh" => {
-                let code = rest
-                    .iter()
-                    .position(|word| word.text.starts_with('-') && word.text.ends_with('c'))
-                    .and_then(|at| rest.get(at + 1));
-                match code {
-                    Some(code) if code.text.contains('\0') => self.unknown("$"),
-                    Some(code) => self.texts.push(Text::shell(code.text.clone(), folder)),
-                    None => self.shell_file(rest, from)?,
+                match given_to_shell(rest) {
+                    Given::Code(code) if code.text.contains('\0') => self.unknown("$"),
+                    Given::Code(code) => self.texts.push(Text::shell(code.text.clone(), folder)),
+                    Given::File(file) => self.given_file(program, file, script, from, true)?,
+                    // What it is fed cannot be told.
+                    Given::Input => self.unknown(program),
+                    Given::Nothing => {}
                 }
             }
-            "." | "source" => self.shell_file(rest, from)?,
+            "." | "source" => match plain.next() {
+                Some(file) => self.given_file(program, file, script, from, true)?,
+                None => self.unknown(program),
+            },
             "find" => {
                 let at = |word: &Word| word.text.starts_with("-exec") || word.text == "-ok";
                 if let Some(at) = rest.iter().position(at) {
@@ -539,6 +557,13 @@ impl<'a> Walk<'a> {
                             self.unknown(&format!("{program} -m {}", module.text));
                         }
                     }
+                } else if let Some(file) = given_to_other(rest) {
+                    self.given_file(program, file, script, from, false)?;
+                }
+            }
+            "node" | "tsx" | "ts-node" => {
+                if let Some(file) = given_to_other(rest) {
+                    self.given_file(program, file, script, from, false)?;
                 }
             }
             "uv" | "poetry" | "pipenv" | "pdm" | "hatch" => {
@@ -559,21 +584,56 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    /// The file a shell is given: a shell script, whatever it is called.
-    fn shell_file(&mut self, rest: &[Word], from: &[String]) -> Result<(), String> {
-        let Some(file) = arguments(rest).next() else {
-            return Ok(());
-        };
-        for piece in pieces(&file.text) {
-            for folder in from {
-                let Some(path) = seen_from(folder, piece) else {
-                    continue;
-                };
-                if self.files.contains_key(&path) && self.read.insert(path.clone()) {
-                    let text = self.show(&path)?;
-                    self.texts.push(Text::shell(text, folder_of(&path)));
+    /// The script an interpreter is given: it is one whatever its name and
+    /// mode say. One that cannot be told is unknown.
+    fn given_file(
+        &mut self,
+        program: &str,
+        file: &Word,
+        script: &Script,
+        from: &[String],
+        shell: bool,
+    ) -> Result<(), String> {
+        let value = file.variable.as_ref().and_then(|variable| {
+            script
+                .value_of(variable)
+                .or_else(|| file.default.clone())
+                .filter(|value| !value.trim().is_empty())
+        });
+        let text = value.as_deref().unwrap_or(&file.text);
+        let mut there = false;
+        for piece in pieces(text) {
+            for path in from.iter().filter_map(|folder| seen_from(folder, piece)) {
+                if self.files.contains_key(&path) {
+                    there = true;
+                    self.found.named.insert(path.to_lowercase());
+                    self.follow_as(&path, shell)?;
+                } else if piece == text && !self.folders.contains(&path) {
+                    // Only the branch may have it.
+                    self.found.named.insert(path.to_lowercase());
                 }
             }
+        }
+        if !there && text.contains(['\0', '*', '?', '[', '{']) {
+            self.unknown(&format!("{program} {text}"));
+        }
+        Ok(())
+    }
+
+    /// Read a file at the base as what runs it does: a shell, or a program
+    /// for another language.
+    fn follow_as(&mut self, path: &str, shell: bool) -> Result<(), String> {
+        if !self.followed.insert((path.to_string(), shell)) {
+            return Ok(());
+        }
+        let text = self.show(path)?;
+        // A built program is no text.
+        if !text.contains('\0') {
+            self.texts.push(Text {
+                text,
+                folder: folder_of(path).to_string(),
+                shell,
+            });
         }
         Ok(())
     }
@@ -811,6 +871,70 @@ fn is_make(path: &str) -> bool {
 
 fn steering_of_module(module: &str) -> bool {
     steering(module) == Some(PYTHON)
+}
+
+/// What a shell's arguments make it run.
+enum Given<'w> {
+    Code(&'w Word),
+    File(&'w Word),
+    /// What comes in on its input.
+    Input,
+    Nothing,
+}
+
+fn given_to_shell(rest: &[Word]) -> Given<'_> {
+    let (mut code, mut input) = (false, false);
+    let mut words = rest.iter();
+    let mut first = None;
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        match text {
+            "--version" | "--help" => return Given::Nothing,
+            "--rcfile" | "--init-file" => {
+                words.next();
+            }
+            "-" | "--" => {
+                first = words.next();
+                break;
+            }
+            _ if text.starts_with("--") => {}
+            _ if text.starts_with(['-', '+']) => {
+                code |= text.starts_with('-') && text.contains('c');
+                input |= text.starts_with('-') && text.contains('s');
+                // `-o pipefail`, also as `-euo pipefail`.
+                if text.contains(['o', 'O']) {
+                    words.next();
+                }
+            }
+            _ => {
+                first = Some(word);
+                break;
+            }
+        }
+    }
+    match first {
+        Some(word) if code => Given::Code(word),
+        Some(word) if !input => Given::File(word),
+        _ => Given::Input,
+    }
+}
+
+/// The script file among the arguments of python or node, if there is one.
+fn given_to_other(rest: &[Word]) -> Option<&Word> {
+    const TAKES_ONE: &str = "-W -X -r --require --import --loader --experimental-loader \
+        --env-file --test-reporter --test-name-pattern -C --conditions --tsconfig";
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match word.text.as_str() {
+            "-c" | "-e" | "-p" | "-pe" | "--eval" | "--print" => return None,
+            text if TAKES_ONE.split_whitespace().any(|option| option == text) => {
+                words.next();
+            }
+            text if text.starts_with('-') => {}
+            _ => return Some(word),
+        }
+    }
+    None
 }
 
 /// The words of a command that are no options, nor the value of a known one.
@@ -1540,6 +1664,87 @@ mod tests {
         ];
         assert_eq!(among(&checks, &files), files);
         assert!(among(&checks, &["README.md", "src/app.mjs", "ci/other.sh"]).is_empty());
+    }
+
+    /// v1 of T-22: a word of the command had marked the wrapper as read, so it
+    /// was never followed as the shell script it is.
+    #[test]
+    fn checkfiles_follows_a_script_an_interpreter_is_given_whatever_its_name() {
+        let repo = Repo::new(
+            "given",
+            &[
+                ("ci/run.sh", "sh ci/tests.sh\n"),
+                ("ci/run", "sh ci/tests.sh\n"),
+                ("ci/run.txt", "sh ci/tests.sh\n"),
+                ("ci/other", "#!/usr/bin/env python3\nsh ci/tests.sh\n"),
+                ("ci/twice", "sh ci/run\n"),
+                ("ci/tests.sh", "echo base-check\n"),
+                ("ci/python", "open('ci/tests.sh')\n"),
+                ("run", "sh ci/tests.sh\n"),
+            ],
+        );
+        for command in [
+            "sh ci/run.sh",
+            "sh ci/run",
+            "sh ./ci/run",
+            "sh run",
+            "sh ci/run.txt",
+            "sh ci/other",
+            "sh ci/twice",
+            "/bin/sh ci/run",
+            "ci/run",
+            ". ci/run",
+            "bash -eu ci/run",
+            "bash -eo pipefail ci/run",
+            "bash -o pipefail -- ci/run",
+            "bash --norc ci/run",
+            "sh -ec 'sh ci/run'",
+            "timeout 60 sh ci/run",
+            "cd ci && sh run",
+            "S=ci/run; sh $S",
+            "sh \"${S:-ci/run}\"",
+            "sh \"$(pwd)/ci/run\"",
+            "python3 ci/python",
+            "python3 -W error ci/python",
+            "node --require ./x.js ci/python",
+        ] {
+            let checks = repo.checks(command);
+            known(&checks);
+            let found = among(&checks, &["ci/tests.sh"]);
+            assert_eq!(found, ["ci/tests.sh"], "{command}");
+        }
+        // One that only the branch has.
+        let checks = repo.checks("sh check");
+        known(&checks);
+        assert_eq!(among(&checks, &["check"]), ["check"]);
+    }
+
+    #[test]
+    fn checkfiles_asks_when_it_cannot_tell_which_script_runs() {
+        let repo = Repo::new(
+            "unresolved",
+            &[("ci/run", "mystery\n"), ("ci/a.sh", "true\n")],
+        );
+        for (command, program) in [
+            ("sh $X", "sh $"),
+            ("sh \"$@\"", "sh $"),
+            ("sh ci/$X", "sh ci/$"),
+            (". \"$X/lib.sh\"", ". $/lib.sh"),
+            ("sh ci/*.sh", "sh ci/*.sh"),
+            ("find ci -exec sh {} \\;", "sh {}"),
+            ("cat ci/a.sh | sh", "sh"),
+            ("bash -s < ci/a.sh", "bash"),
+            ("python3 $X", "python3 $"),
+            // Followed as shell, its unknown program shows.
+            ("sh ci/run", "mystery"),
+            ("ci/run", "mystery"),
+        ] {
+            let unknown = repo.checks(command).unknown;
+            assert_eq!(unknown, [program.to_string()].into(), "{command}");
+        }
+        for command in ["bash --version", "python3 --version", "python3 -c 'x' $Y"] {
+            known(&repo.checks(command));
+        }
     }
 
     #[test]
