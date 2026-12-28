@@ -1,10 +1,10 @@
 {
   "ticket": "t-20",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the verified candidate on five axes.",
-  "artifact": "docs/sdlc/t-20/verify.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "Two major findings require Build to isolate hub tests and reject stale advice. Two minor limits recorded.",
+  "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-28T03:14:56Z",
-    "heartbeat_at": "2026-12-28T03:14:56Z"
+    "heartbeat_at": "2026-12-28T03:26:09Z"
   },
   "findings": [
     {
@@ -27,6 +27,34 @@
       "title": "Question API reads contact the remote for existing unpinned tickets",
       "evidence": "docs/sdlc/t-20/evidence/verify-question-api.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Offline hub tests can run host sign-in commands",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "The lead can leave actionable advice for a superseded question",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "A partial clone can fetch during a card read",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "File options can wait on a pipe or read an entire oversized file",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
     }
   ],
   "questions": [],

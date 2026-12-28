@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2026-12-27	build	A filed body stays on its queue item as before	AC20 does not list it, and factory queue show is how the lead reads it	spec.md AC20, code
 2026-12-27	build	/api/artifact finds its directory without a remote too	Same call and same cause as v1; one function for all three pages	verify.md v1, code
 2026-12-27	verify	Accept AC24 after repeating the machine suite	One connection reset did not recur in the full suite of 18 machine tests and the candidate gate passed	evidence/r2-receipt.log and evidence/r2-repeat.log
+2026-12-27	review	Return to Build for r1 and r2, record r3 and r4 as minor limits	Ordinary tests can invoke host sign-in tools and stale advice can answer a different question. The other cases require a partial clone or unusual file input.	AGENTS.md, spec.md AC8 and AC18, review.md
