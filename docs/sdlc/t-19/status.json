@@ -1,10 +1,10 @@
 {
   "ticket": "t-19",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Major finding v1. A hub address record can remain trusted after the hub exits.",
-  "artifact": "docs/sdlc/t-19/verify.md",
+  "summary": "Fixing v1.",
+  "artifact": "docs/sdlc/t-19/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -13,10 +13,11 @@
     "verify": 1
   },
   "run": {
-    "id": "q-0203-r1",
-    "agent": "codex",
-    "started_at": "2026-12-27T22:57:32Z",
-    "heartbeat_at": "2026-12-27T23:05:15Z"
+    "id": "q-0222-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-28T06:05:06Z",
+    "heartbeat_at": "2026-12-28T06:05:06Z"
   },
   "findings": [
     {
@@ -28,5 +29,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }
