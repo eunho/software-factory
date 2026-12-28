@@ -2,6 +2,35 @@
 
 All eight slices of `plan.md` are built, one commit each. No finding is open.
 
+## Findings fixed, second run
+
+**v1**, fixed in `0989419`. The code that follows the file a shell is given was there, but
+never ran for `sh ci/run`: the word `ci/run` had already marked the file as read, and an
+extensionless file without `#!` or mode was then left unread. What was followed is now
+recorded by how it is run. In `src/checkfiles.rs`:
+
+- A file given to a shell, `.`, `source`, python, or node is followed whatever its name and
+  mode. So is an own file that is run by its path and has no `#!` line.
+- Shell options with a value (`-eo pipefail`), `-ec`, and variables set once are understood.
+- A script that cannot be told is "cannot tell" and asks: `sh "$X"`, `sh ci/*.sh`, `... | sh`,
+  `sh < file`. Projects with such a check command now ask until `check_files` is set.
+
+Tests, seen red before the fix: `checkfiles_follows_a_script_an_interpreter_is_given_whatever_its_name`
+and `checkfiles_asks_when_it_cannot_tell_which_script_runs`. Verify's pair is also kept in
+`merging_asks_when_a_change_could_loosen_the_checks`. Verify's probe now gets exit code 3 for
+both names, and the remote's main is unchanged: `evidence/build-v1.log`.
+
+Run on the tree of `0989419`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`: exit 0. Clippy ran
+  before a last change that only wrapped lines in `docs/DESIGN.md`.
+- `cargo test --locked`, one command per test program, side by side: library 153 passed,
+  `cli_flow` 12, `machines` 18, `cycle` 128; none failed or ignored.
+- `cargo run --locked -- specs preview sdlc-factory`: exit 0.
+- `evidence/page.mjs` was not run again: the page did not change.
+
+## First run
+
 | Slice | Commit | Criteria | Proof |
 | --- | --- | --- | --- |
 | 1 the choice | `c2bfc6b` | A1-A5 | `cargo test merging_` |

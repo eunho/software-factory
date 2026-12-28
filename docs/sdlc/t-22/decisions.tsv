@@ -16,3 +16,4 @@ date	phase	decision	why	authority
 2026-12-27	plan	Once per commit means one open question; after a text answer the same commit is asked about again	A text answer is no approval, and the ticket must not wait without a question	A9, A10
 2026-12-27	plan	The mark for a merge outside the factory is for merges without an approval; an approved one names the approval	The mark says that no approval is on record	A19, A21
 2026-12-27	plan	Unknown programs are also looked for in package scripts, shell scripts, and make and just recipes	A check behind a script steers the result as much; check_files settles it	A7
+2026-12-27	build	A script given to an interpreter that cannot be told asks a person, also when a shell reads its input	When a check cannot be decided a person is asked; check_files settles it	A6, A7, finding v1
