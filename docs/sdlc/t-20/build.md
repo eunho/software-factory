@@ -3,6 +3,41 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Fourth run: r2 (major), fixed
+
+Commit `1d1afbd`. No other finding was touched; r3 and r4 stay open as minor
+known limits (answer 1).
+
+- **Cause.** The digest that tells whether the branch still asks the same covered
+  only a status's questions and summary. The router also replaces a question for
+  its label and reason, so a change of step with both fields empty went unseen.
+- **Fix.** `sdlc::asks_digest` now covers what can be in the router's reason. For
+  a step that asks itself that is the router's own `basis`. For any other status
+  it is the phase, status, next, and attempts. The ticket, the answers consumed,
+  and, on the way to ship or the end, the open blockers and majors count for both.
+  A question about a changed lane is also tied to its commit.
+- The digest can differ where the router then keeps the question. The note is held
+  back until the next tick, when the router records the new digest
+  (`questions::kept`) and the note is on the card again.
+- A question without a kept digest is compared by its `basis` when a step asks.
+- Tests: `card_drops_advice_once_another_step_asks` (another step, another reason,
+  a result that cannot be followed; each with both APIs, a refusal offline without
+  an event or a change of the record, and the replacement once the remote is back;
+  it failed before the fix) and
+  `card_has_advice_again_when_the_router_keeps_the_question`.
+  `card_keeps_advice_while_the_same_is_asked` still covers a new finding alone.
+- `evidence/r3-route.sh`, unchanged, exits 0 with and without `SEND=1`
+  (`evidence/build4-route.log`). It exited 1 before.
+- The policy for answers sent offline is unchanged. Not covered by a test of their
+  own: the commit of a changed lane, a question without a kept digest, and open
+  findings on the way to ship.
+
+Checks on the final code: `cargo fmt --check` and Clippy pass. The parts of
+`cargo test --locked`, run side by side: 138 unit, 140 cycle (in three parts), 12
+CLI, and 18 machine tests passed, 0 failed. `page.mjs`: 48 kept and 10 new checks
+passed. `verify-question-api.py` and `specs preview sdlc-factory`: exit 0.
+`factory gate` was not run by hand; the factory runs it on the pushed head.
+
 ## Third run: r1 and r2 (major), fixed; r3 and r4 recorded
 
 Allowed by answer 1 (`answers.md`). Commit `a0a6725`.
