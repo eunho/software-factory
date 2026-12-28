@@ -156,7 +156,9 @@ reused number, counts as running. `factory open` then sends nothing, but
 
 ## Gate
 
-On `d73e774`, the final code of the fourth build:
+On `d73e774`. The final code, `670040a`, only moves `release` within
+`tests/machines.rs`, so that this branch merges with T-18 without a conflict; there
+the lint command and the 35 `machines` tests were run again and pass.
 
 | Command | Result |
 | --- | --- |
