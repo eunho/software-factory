@@ -1533,6 +1533,64 @@ fn open_sends_nothing_to_a_program_that_has_the_port() {
     let _ = stranger.wait();
 }
 
+/// A program the hub was just starting has the lock of its record too, so the
+/// lock can outlive the hub. Here this test keeps it.
+#[cfg(unix)]
+#[test]
+fn open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locked() {
+    let taken = |address: std::net::SocketAddr| {
+        let mut other = None;
+        eventually("the address is free", || {
+            other = std::net::TcpListener::bind(address).ok();
+            other.is_some()
+        });
+        other.unwrap()
+    };
+    for by_hand in [false, true] {
+        let sandbox = Sandbox::new("open-locked");
+        let mut hub = by_hand.then(|| Hub::start(&sandbox));
+        let address = match &hub {
+            Some(hub) => hub.address,
+            None => free_port("127.0.0.1".parse().unwrap()).unwrap(),
+        };
+        let daemon = Daemon::new(&sandbox, json!({"port": address.port()}));
+        daemon.opens(&address.to_string());
+        let [pid] = recorded(&sandbox).try_into().unwrap();
+        let record = sandbox.home().join(format!("state/hubs/{pid}.json"));
+        let lock = fs::File::open(&record).unwrap();
+        match &mut hub {
+            // Not waited for, so its process number is still in use.
+            Some(hub) => hub.child.kill().unwrap(),
+            None => {
+                let killed = Command::new("kill").args(["-s", "KILL", &pid]).status();
+                assert!(killed.unwrap().success());
+            }
+        }
+        lock.lock().unwrap();
+        let other = taken(address);
+        let refuses = || {
+            assert_eq!(daemon.status().1["address"], Value::Null);
+            for args in [["open"].as_slice(), &["open", "--print"]] {
+                let said = daemon.sends_nothing(args);
+                assert!(said.contains("in use"), "{said}");
+            }
+        };
+        refuses();
+        // Its process number now is that of a program that is no hub.
+        let mut stranger = Command::new("sleep").arg("120").spawn().unwrap();
+        let reused = record.with_file_name(format!("{}.json", stranger.id()));
+        fs::rename(&record, &reused).unwrap();
+        refuses();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        // With the port free again, it leads to a new hub.
+        drop(other);
+        daemon.opens(&address.to_string());
+        assert_eq!(daemon.status().0, Some(0));
+        drop(lock);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn open_sends_nothing_while_the_address_of_the_hub_is_not_known() {

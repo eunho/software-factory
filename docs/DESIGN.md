@@ -109,7 +109,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
   logs/                            # seat-run gate logs, hub.log
   state/hub.pid                    # daemon pid
   state/hub-start.lock             # one daemon start at a time
-  state/hubs/<pid>.json            # where that hub listens; counts while the hub holds its lock
+  state/hubs/<pid>.json            # where that hub listens; counts while that hub runs
   state/tick.json                  # dispatcher health: last tick, errors
   state/page.key                   # guards the page's actions (0600)
   state/open.html                  # sends the browser to the hub's own address, with the key (0600)
@@ -1687,13 +1687,21 @@ what was logged since this start, and leaves no `hub.pid`. Starts take turns
 
 Every hub, the daemon and one run by hand (`factory serve`), writes the address
 and port of its bound socket to `state/hubs/<pid>.json`, as
-`{"address": "[::1]:4790"}`, and holds an exclusive OS lock on that file until
-it ends. A hub that cannot write it does not start.
+`{"address": "[::1]:4790", "command": "factory serve"}`, and holds an exclusive
+OS lock on that file until it ends. `command` is its command line as `ps` shows
+it, or `null` where there is no `ps`. A hub that cannot write the record does not
+start.
 
-- A record counts only while its lock is held. The system drops the lock
-  however the hub ends, so an address of an earlier hub is never used, also
-  when its pid is in use again. Where the system is not Unix, a locked file
-  cannot be read; there the process being alive decides.
+- A record counts only when the hub that wrote it still listens. Each time, in
+  this order: its lock is held, its address accepts a connection, and its pid is
+  a running process with the recorded command line. The hub has its socket as
+  long as it runs, so what accepted the connection was that hub.
+- The lock alone is not enough. The system drops it however the hub ends, but a
+  program the hub was just starting has it too, until that program is loaded. An
+  ended hub that its parent has not waited for counts as ended.
+- Without a recorded command line, the pid must be a hub as described under
+  "Running" below. Where the system is not Unix, a locked file cannot be read;
+  there the process being alive takes the place of the lock.
 - A record that is cut, has a name in place of an IP address, or has port 0
   counts as not known. The next hub removes the records that nobody holds.
 - The daemon's record is the one of the pid in `hub.pid`.

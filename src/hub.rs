@@ -473,7 +473,7 @@ pub fn serve(paths: &FactoryPaths, options: HubOptions) -> Result<Option<TickRep
     let address = listener
         .local_addr()
         .context("read the address of the hub")?;
-    // Held as long as the hub runs: the commands trust it only so long.
+    // Held as long as the hub runs: without its lock the record does not count.
     let _announced =
         crate::service::announce(paths, address).context("the hub cannot say where it listens")?;
     let context = Arc::new(HubContext {
