@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the verified candidate under answers 1 and 2.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Two major findings. Missing or invalid harness evidence allowed the builder's Review pass to queue Ship in separate cycles.",
   "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0226-r1",
     "agent": "codex",
     "started_at": "2026-12-28T06:17:18Z",
-    "heartbeat_at": "2026-12-28T06:18:14Z"
+    "heartbeat_at": "2026-12-28T06:29:03Z"
   },
   "findings": [
     {
@@ -38,28 +38,42 @@
       "id": "r1",
       "severity": "major",
       "title": "Unreadable build history can authorize a same-harness Review pass",
-      "evidence": "docs/sdlc/t-18/review.md:25",
+      "evidence": "docs/sdlc/t-18/review.md:96",
       "open": false
     },
     {
       "id": "r2",
       "severity": "minor",
       "title": "Legacy build records allow a barred judge launch",
-      "evidence": "docs/sdlc/t-18/review.md:64",
+      "evidence": "docs/sdlc/t-18/review.md:99",
       "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "Hand-edited settings bypass fallback model validation",
-      "evidence": "docs/sdlc/t-18/review.md:82",
+      "evidence": "docs/sdlc/t-18/review.md:101",
       "open": true
     },
     {
       "id": "r4",
       "severity": "minor",
       "title": "The update test lost its independent timeout",
-      "evidence": "docs/sdlc/t-18/review.md:94",
+      "evidence": "docs/sdlc/t-18/review.md:103",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "A missing build file lets the builder judge its work",
+      "evidence": "docs/sdlc/t-18/review.md:23",
+      "open": true
+    },
+    {
+      "id": "r6",
+      "severity": "major",
+      "title": "An empty harness name counts as a different harness",
+      "evidence": "docs/sdlc/t-18/review.md:45",
       "open": true
     }
   ],

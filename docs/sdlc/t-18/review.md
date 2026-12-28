@@ -1,126 +1,141 @@
 # T-18 independent review
 
-**Fail → Build.** Review run `q-0206-r1` found one major and three minor
-issues. In a disposable CLI cycle a Review pass from the builder's own harness
-queued Ship when the build record could not be read. Fix r1 and run the gate
-and Verify again before returning to Review.
+**Fail → Build.** In two disposable cycles the factory assigned Review to
+the same harness that built the change. Both times it recorded the pass and
+queued Ship. I simulated a lost build record (r5) and an empty harness
+name (r6) with stand-in programs. Both violate AC6, S3 and
+[answer 2](answers.md). Both are major because they weaken authorization
+for Ship, even though the storage faults are unusual.
 
-## Candidate and evidence
+## Candidate
 
-Reviewed the full change from `979e77388a87b084df16f4a14e604d2e780f6416`
-to the routed head `d9c2b13428758dd2920a75e5e772834fc028b918`, including
-the phase artifacts, decisions and [answer 1](answers.md). The base is an
-ancestor. The factory's Verify verdict names that head and run `q-0205-r1`.
-The retained lint and test gate passed at `f6e49b24010524c0a37ebbb6b164dbd7d10946df`
-under that base policy. `git diff --exit-code f6e49b2 HEAD -- . ':!docs/sdlc/t-18'`
-exited 0 at review claim `3c1bb7e`. Verify covered the product under review.
+Run `q-0226-r1` reviewed the full diff from base
+`979e77388a87b084df16f4a14e604d2e780f6416` through the pushed head
+`5dd2a984f0558f372ade5bb9f2571afe28d308b4` and both operator answers.
+The factory's Verify receipt names this head and run `q-0225-r1`. Verify
+started at Build's `b0aac1540b09766061f8f0f02e3063326aa2f518`, which passed
+the factory's lint and test gate under that base policy. At Review claim
+`2d91d32`, `git diff --exit-code b0aac15 HEAD -- . ':!docs/sdlc/t-18'`
+exited 0. The previous review is in `8c62774`.
 
-Fresh checks at the review claim: `cargo test --quiet` exited 0 with
-154 library, 12 CLI flow, 116 cycle and 18 machines tests passing, none
-ignored. `cargo run -- specs preview sdlc-factory` printed `Validation: ok`.
-The two additional CLI probes below ran separately from that suite.
+## New findings
 
-## Findings
+### r5 — Major, open — A missing build file lets the builder judge its work
 
-### r1 — Major — Unreadable build history can authorize the builder's Review pass
+At `src/runs.rs:140-158,373-393`, the queue is consulted only for files
+that directory enumeration found but could not read. With the third run
+missing, only the first two failed launches remain. The lookup returns
+`Ok(None)` even though the router's Build item records a third claim and
+completion. The judge then uses its main harness (`src/runs.rs:283-312`).
+The default arm of `src/proof.rs:1062-1070` accepts its pass. The settings
+check also skips the ticket at `src/team.rs:347-349`.
 
-**Open. AC7, S3.** `src/runs.rs:132-139,343-348` silently drops unreadable
-records. With no visible builder, `src/runs.rs:263-294,352-364` applies
-ordinary failure switching to a judge. At verdict time
-`src/proof.rs:1061-1075` checks the family only if the lookup returned a
-builder. The same loss of evidence also skips the settings check at
-`src/team.rs:346-349`.
+The lost file is mentioned in `docs/DESIGN.md:2106-2108`. The queue still
+identifies the completed run. Answer 2 requires a hold when the builder
+cannot be determined. The documented limit allows a same-harness verdict
+to count in precisely that situation.
 
-I ran an external test against the candidate CLI using the `tests/cycle.rs`
-helpers, a local bare remote, private tmux and stand-ins. To reproduce:
+Compare the expected build claims in the current and archived queue with
+the run records before deciding that there was no build or relying on an
+older one. The claim ordinal determines the ID (`src/runs.rs:113-122`).
+If a missing claim could be the latest builder, use the existing unknown
+builder outcome. Preserve the cases with no build claims or only confirmed
+failed starts. Test loss before launch and after launch, plus recovery.
 
-1. Start with `with_judges`, call `to_build` and `build` with a source change.
-   Build is on Claude Code. Allow Verify on Codex to finish with pass → review.
-2. Before the next tick make just the completed build run file unreadable
-   (mode 000 as an unprivileged user). Remove the fixture's `fake-codex`.
-3. Tick twice to start and release Review, age the failed start with
-   `skip_backoff`, use `fails_to_start` for the second attempt and tick again.
-   Check the third run and the executable recorded by `started_with`.
-4. Use `finish_run` for a Review pass → ship, tick and read the route.
+### r6 — Major, open — An empty harness name counts as a different harness
 
-Observed output:
+`src/runs.rs:392-400` accepts every `Some(String)` as an identified builder.
+An empty name matches neither harness at `src/runs.rs:301-312`, so Review
+starts on its main harness. At `src/proof.rs:1064-1070`, a present but
+invalid value in either record compares unequal to the other harness.
+A blank builder produced a Review receipt and a queued Ship item. With
+the actual build record restored, a blank judge alone also yielded the
+Ship route in a read-only check.
 
-```text
-unreadable: build q-0004-r1, review q-0006-r3 "claude-code", actual fake-harness
-unreadable: after pass ["queued:ship"] ship (review pass -> ship)
-```
+Validate both identities against the supported harnesses before comparing
+them. Use one interpretation for selection, settings and verdicts. Report
+an unknown identity for blank or unsupported names. Test both fields and
+retain the current behavior for a missing legacy field.
 
-The read failure is unusual. It weakens the authorization check for Ship by
-allowing a same-family verdict to count. The probe stopped at the queued
-Ship item. The silent read behavior predates this change, but fallback now
-selects the builder even with correctly separated mains and no settings change.
+## Independent reproduction
 
-Use a fallible builder lookup for admission, reservation, settings and
-verdict authorization. Distinguish incomplete history from a known absence
-and defer the decision until the latest builder is established. Test both a
-failed read before launch and one after launch but before counting a pass,
-including recovery after access returns.
+I compiled a temporary test outside the worktree using the cycle helpers
+and the [Verify probe's compilation method](evidence/verify-q-0225-history.sh).
+Each cycle used the candidate CLI, an isolated home, a local bare remote,
+private tmux and two stand-in programs.
 
-### r2 — Minor — Legacy build records allow a barred launch
+1. Follow `tests/cycle.rs:2350-2365`. Let Claude Code fail twice, age only
+   the failed starts, and let the dispatcher launch Build on Codex. Restore
+   the Claude Code executable. Tick and call
+   `finish_run(VERIFY, "verify", "pass", "review")`.
+2. Before the next tick, move only `runs/q-0004-r3.json` outside the runs
+   directory for r5. In a fresh cycle for r6 use
+   `set_runtime("q-0004-r3", "")` instead. Leave the queue unchanged.
+3. Tick, inspect `started_with` and the run records, then call
+   `finish_run(REVIEW, "review", "pass", "ship")`. Compare
+   `factory route T-1` before and after restoring the original build record.
+   Reapply the single change and run `factory serve --once --json`.
 
-**Open. AC7, S6.** A readable build record without `runtime` (the format
-before `1b19d42`) drops out at `src/runs.rs:362-363`. Verdict authorization
-instead consults the seat at `src/proof.rs:1061-1065`. In a second independent
-cycle, omit only that field on a Claude Code build, keep the seat unchanged,
-and fail Codex twice as above, this time for Verify. The third launch ran on
-Claude Code. Its pass was caught later:
+Both cycles recorded `q-0004-r3` on `fake-codex`, `q-0005-r1` on
+`fake-harness` (Claude Code) and `q-0006-r1` on `fake-codex`. The build
+item was `done` with three claims. The first two ended `launch-failed`.
 
-```text
-legacy: build q-0004-r1, verify q-0005-r3 "claude-code", actual fake-harness
-legacy: after pass ["human:answer"] human: the verify pass of q-0005-r3 does not count: it ran on the same model family as the build (claude-code)
-```
+| Build record at the decision | Observed result |
+| --- | --- |
+| Invalid JSON or omitted `runtime` before Review | Verify pass refused, human route naming `q-0004-r3` |
+| Missing file, r5 | `["queued:review"]`, then `["queued:ship"]` with Review receipt for `q-0006-r1` at `cb45617` |
+| Empty `runtime`, r6 | `["queued:review"]`, then `["queued:ship"]` with Review receipt for `q-0006-r1` at `7322f48` |
+| Unsupported `runtime` of `unknown` | Read-only routes to Review before the run and Ship after the pass |
+| Original builder restored after the same Review pass | Both cycles returned `human: the review pass of q-0006-r1 does not count: it ran on the same model family as the build (codex)` |
 
-A control at `runs::begin` with the runtime present selected Codex after the
-same two failures. Use one legacy policy at all decision points and hold
-when the builder cannot be reliably determined.
+The short commit IDs above belong to the disposable repositories. Both
+Ship items remained unclaimed. Neither cycle requested merge clearance.
 
-### r3 — Minor — Hand-edited settings bypass fallback model validation
+## Earlier findings
 
-**Open. AC12.** In a disposable home I set `defaults.build` in `agents.json`
-to `{"harness":"claude-code","fallback":{"harness":"codex","model":"claude-opus"}}`.
-`factory up sdlc-factory --dry-run` exited 0. Submitting the same role via
-`factory api --do agents` exited 1 with `build: claude-opus does not run in codex`.
-The dry run also accepted `bad name` and `--model`. Both paths rejected an
-unknown or same harness. `src/team.rs:71-76,503-513` loads and overlays
-settings without the model check used at lines 127-139 and 389-392.
-Validate effective file settings before launch, retaining a way to repair
-them. The normal settings action already checks new values.
+- **r1, major, closed for the original read error.** Malformed JSON now
+  stops the route. [Verify's permission test](evidence/verify-q-0225-history.log)
+  also found one question and zero Review starts over three ticks.
+- **r2, minor, closed.** Omitting `runtime` produced `names no harness`
+  in my probe. Verify also saw the Review pass refused until repair.
+- **r3, minor, open.** File loading still skips the model check applied to
+  new settings (`src/team.rs:71-76,127-139,392-400,511-521`).
+- **r4, minor, open.** The update test still waits for a stage or child
+  exit without its own deadline (`tests/cycle.rs:4425-4431`).
+- **v1 and v2, minor, open.** Non-ticket retries continue after six failed
+  starts and the agent list can show that seat as idle while its detail
+  view shows the fallback. [Verify's browser log](evidence/verify-q-0225-browser.log)
+  covers both. The four open minor limits are documented per answers 1
+  and 2 in `docs/DESIGN.md:2098-2115`.
 
-### r4 — Minor — The update test lost its independent timeout
+## Review axes
 
-**Open. Tests.** `tests/cycle.rs:4343-4350` replaces the bounded
-`eventually` at lines 3723-3732 with a loop that stops only on the expected
-stage or child exit. A stuck child or an unreadable stage while the child
-waits for the test's held item can stall the suite. Keep the child-exit
-diagnostics and use a finite deadline allowing for the longer trial start.
-This is a static finding. I did not induce a hung update.
+- **Correctness fails.** Retry selection spans replacement items and resets
+  on rework. The selected run supplies the launch arguments. Incomplete
+  evidence still permits a barred judge in r5 and r6.
+- **Scope passes.** Answer 1 covers the merged dashboard and the retained
+  hub and update fixes. The shared port helper changes tests only. The
+  starter team, bundled skills and dependencies match the base.
+- **Security fails.** Both new findings authorize a same-family verdict.
+  Launch still uses the existing quoting, policy and isolation wrapper.
+  The page renders the new values as text.
+- **Tests have gaps.** `tests/cycle.rs:2499-2525` covers a parse error
+  and an omitted field. Add the two cases above and assert both the
+  absence of a launch and the absence of a receipt on a late fault.
+- **Simplicity passes.** The shared builder lookup and setup at reservation
+  keep the launch and the record together. Use that shared lookup for the
+  missing evidence checks.
 
-## Review axes and remaining limits
+## Checks and limits
 
-- **Correctness — fail.** With intact records, launch uses the reservation's
-  model and effort, retry history spans replacement items, and the judge rule
-  takes priority over failure switching. See r1–r3 for incomplete inputs.
-- **Scope — pass.** Answer 1 covers the merged dashboard, retained hub and
-  update fixes, and the ticket-only cap. The shared port helper is test-only.
-  The starter team, bundled skills and dependency files have no diff.
-- **Security — fail.** r1 permits unauthorized evidence. The launch still
-  uses the existing quoting, posture and isolation wrapper. Fallback event
-  text uses harnesses and run references. The dashboard renders text through
-  the existing element helper.
-- **Tests — gaps.** Existing tests check actual arguments, caps, rework,
-  barred claims and verdict refusal with complete records. Add the interrupted
-  history and file-settings cases above. See r4 for timeout coverage.
-- **Simplicity.** Selection is centralized in the run record. Resolving the
-  builder once per decision would avoid separate reads in `no_judge` and
-  `author_barred` and make the failure behavior consistent.
+At the Review claim, `cargo test --locked` exited 0 with 303 passing
+tests (156 library, 12 CLI flow, 117 cycle and 18 machines), zero failures
+and none ignored. The two disposable probes ran separately.
+`cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`
+both exited 0.
+`cargo run --locked -- specs preview sdlc-factory` printed `Validation: ok`.
+`node docs/sdlc/t-18/evidence/page.mjs src/web` printed `all passed`.
+The browser check used fixture data. I reviewed Verify's live hub evidence.
+I did not test real providers, credit exhaustion or interactive dialogs.
 
-[Verify's browser evidence](evidence/verify-q-0205-browser.log) covers the
-merged UI. I reviewed that evidence and its scripts. I did not retest live
-providers, credit exhaustion or browser dialogs. Retain v1 and v2 as open
-minor limits under answer 1. Non-ticket work keeps retrying and the Agents
-list omits its active fallback run. Both are in [Known limits](../../DESIGN.md#known-limits).
+Return to Build for r5 and r6, then run the factory gate and Verify again.
