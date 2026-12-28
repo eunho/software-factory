@@ -1453,6 +1453,22 @@ mod tests {
             assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{command}");
         }
 
+        // Nor does a link on the way, which counts as well.
+        for command in ["sh ci/tests.sh", "sh checks/tests.sh"] {
+            let mut linked = policy();
+            linked["commands"] = json!({"test": command});
+            let desk = Desk::new(&format!("linked-{}", command.len()), linked);
+            git(&desk.repo, &["checkout", "--quiet", "main"]);
+            desk.write("ci/tests.sh", "echo base-check\n");
+            std::os::unix::fs::symlink("ci", desk.repo.join("checks")).unwrap();
+            desk.commit("checks");
+            git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
+            desk.risk("define", json!("low"));
+            desk.write("ci/tests.sh", "echo changed-check\n");
+            desk.commit("loosen");
+            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{command}");
+        }
+
         let desk = ordinary("cargo-file", policy());
         desk.write("web/clippy.toml", "");
         desk.commit("lint");

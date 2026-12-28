@@ -1307,6 +1307,13 @@ does not have (`cd "$1"`, `cd build`) makes every ticket `cannot-tell` unless
 `check_files` is set, and the project's setting names it. The usual ways to the
 script's own folder and to the root (`cd "$(dirname "$0")/.."`) are understood.
 
+Symbolic links are resolved from the base tree. A link on the way of such a path, and
+what it leads to, are check files; the tools' files and `check_files` also count under
+every name a link gives them. A path that cannot be resolved (a link that is absolute,
+leaves the repository, leads to nothing, or is one of more than four on the way, or a
+path into a submodule) is `cannot-tell` as above. A link, file, or submodule put in the
+place of a folder that holds a check file is a check file.
+
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
 lead is not woken for it, and `factory answer --factory` is refused. Only the

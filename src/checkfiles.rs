@@ -24,6 +24,9 @@ pub struct CheckFiles {
     steering: BTreeSet<&'static str>,
     /// The policy's own patterns.
     listed: Vec<String>,
+    /// Every symbolic link at the base whose target is inside the repository,
+    /// with that target.
+    links: Vec<(String, String)>,
     /// Programs that are not known, unless the policy lists `check_files`.
     pub unknown: BTreeSet<String>,
 }
@@ -32,16 +35,73 @@ impl CheckFiles {
     /// The check files among `changed`.
     pub fn among(&self, changed: &[String]) -> Vec<String> {
         let is_one = |path: &&String| {
-            let lower = path.to_lowercase();
-            self.named.contains(&lower)
-                || self.steering.iter().any(|pattern| steers(pattern, &lower))
-                || self
-                    .listed
-                    .iter()
-                    .any(|pattern| crate::proof::matches_protected(pattern, path))
+            self.also_called(path)
+                .is_none_or(|names| names.iter().any(|name| self.is_one(name)))
         };
         changed.iter().filter(is_one).cloned().collect()
     }
+
+    fn is_one(&self, path: &str) -> bool {
+        let lower = path.to_lowercase();
+        // A link, a file, or a submodule in the place of a folder decides
+        // about everything in it.
+        let inside = format!("{lower}/");
+        self.named.contains(&lower)
+            || self
+                .named
+                .range(inside.clone()..)
+                .next()
+                .is_some_and(|named| named.starts_with(&inside))
+            || self
+                .steering
+                .iter()
+                .any(|pattern| steers(pattern, &lower) || steers(pattern, &inside))
+            || self.listed.iter().any(|pattern| {
+                crate::proof::matches_protected(pattern, path)
+                    || pattern
+                        .trim()
+                        .trim_start_matches("./")
+                        .starts_with(&format!("{path}/"))
+            })
+    }
+
+    /// `path` and its names through links; `None`: too many to tell.
+    fn also_called(&self, path: &str) -> Option<BTreeSet<String>> {
+        let mut names = BTreeSet::from([path.to_string()]);
+        let mut last = vec![path.to_string()];
+        for _ in 0..MOST_LINKS {
+            let mut more = Vec::new();
+            for name in &last {
+                for (link, target) in &self.links {
+                    let Some(rest) = inside(name, target) else {
+                        continue;
+                    };
+                    let through = format!("{link}/{rest}");
+                    let through = through.trim_end_matches('/').to_string();
+                    if names.insert(through.clone()) {
+                        more.push(through);
+                    }
+                    if names.len() > 2000 {
+                        return None;
+                    }
+                }
+            }
+            last = more;
+        }
+        Some(names)
+    }
+}
+
+/// A path through more links than this is not followed: links can lead round
+/// in a circle.
+const MOST_LINKS: usize = 4;
+
+/// What is left of `path` in `folder`; empty for the folder itself.
+fn inside<'p>(path: &'p str, folder: &str) -> Option<&'p str> {
+    if folder.is_empty() || path == folder {
+        return Some(if folder.is_empty() { path } else { "" });
+    }
+    path.strip_prefix(folder)?.strip_prefix('/')
 }
 
 /// `name`, `pre*post`, or `folder/`, matched in any folder. `path` is in
@@ -88,8 +148,11 @@ pub fn of(repo: &Path, base: &str, policy: &ProjectConfig) -> Result<CheckFiles,
         walk.shell(command, "", &[]);
     }
     walk.follow()?;
+    walk.found
+        .steering
+        .extend([".gitattributes", ".gitmodules"]);
+    walk.settings_behind_links();
     let mut found = walk.found;
-    found.steering.extend([".gitattributes", ".gitmodules"]);
     if let Some(listed) = &policy.check_files {
         found.listed = listed.clone();
         found.unknown.clear();
@@ -205,6 +268,11 @@ struct Walk<'a> {
     /// Every file at the base, and whether it can be executed.
     files: BTreeMap<String, bool>,
     folders: BTreeSet<String>,
+    /// Every symbolic link at the base, by its path in lower case: the path
+    /// and what the link says.
+    links: BTreeMap<String, (String, String)>,
+    /// Submodules: what is in them is not at the base.
+    modules: BTreeSet<String>,
     found: CheckFiles,
     /// Every text once, by what it is and how it is run. It is followed again
     /// when it turns out to be run from another folder.
@@ -221,6 +289,36 @@ struct Walk<'a> {
     scripts: Option<Vec<(String, String, String)>>,
     /// Shell functions of any text: one script can use another's.
     functions: BTreeSet<String>,
+}
+
+/// Where a path leads.
+#[derive(Default)]
+struct Places {
+    /// What it can be at the base, without links. The root is empty, and only
+    /// a link leads there.
+    real: Vec<String>,
+    /// The path as written, when a link is on the way.
+    linked: Option<String>,
+}
+
+impl Places {
+    /// The name `real` is used by.
+    fn name<'p>(&'p self, real: &'p str) -> &'p str {
+        self.linked.as_deref().unwrap_or(real)
+    }
+
+    /// The folders a script found here can be run from: `from`, and the one
+    /// its name is in.
+    fn from(&self, from: &[String]) -> Vec<String> {
+        let mut from = from.to_vec();
+        if let Some(linked) = &self.linked {
+            let folder = folder_of(linked).to_string();
+            if !from.contains(&folder) {
+                from.push(folder);
+            }
+        }
+        from
+    }
 }
 
 fn folder_of(path: &str) -> &str {
@@ -252,12 +350,25 @@ impl<'a> Walk<'a> {
         let listed = branch::git_output(repo, &["ls-tree", "-r", "-z", "--full-tree", base])
             .ok_or("the base branch's files cannot be listed")?;
         let mut files = BTreeMap::new();
-        let mut folders = BTreeSet::new();
+        let mut folders = BTreeSet::from([String::new()]);
+        let mut links = BTreeMap::new();
+        let mut modules = BTreeSet::new();
         for entry in String::from_utf8_lossy(&listed).split('\0') {
             let Some((mode, path)) = entry.split_once('\t') else {
                 continue;
             };
-            files.insert(path.to_string(), mode.starts_with("100755"));
+            if mode.starts_with("120000") {
+                let oid = mode.rsplit(' ').next().unwrap_or_default();
+                let target = branch::git_output(repo, &["cat-file", "blob", oid])
+                    .ok_or("a link on the base branch cannot be read")?;
+                let target = String::from_utf8_lossy(&target).into_owned();
+                links.insert(path.to_lowercase(), (path.to_string(), target));
+            } else {
+                files.insert(path.to_string(), mode.starts_with("100755"));
+            }
+            if mode.starts_with("160000") {
+                modules.insert(path.to_string());
+            }
             let mut folder = folder_of(path);
             while !folder.is_empty() && folders.insert(folder.to_string()) {
                 folder = folder_of(folder);
@@ -268,6 +379,8 @@ impl<'a> Walk<'a> {
             base,
             files,
             folders,
+            links,
+            modules,
             found: CheckFiles::default(),
             texts: Vec::new(),
             known: HashMap::new(),
@@ -278,6 +391,134 @@ impl<'a> Walk<'a> {
             scripts: None,
             functions: BTreeSet::new(),
         })
+    }
+
+    /// Follow the links on the way of `path`, as the system does: `..` leaves
+    /// the folder a link leads to. The links are added to `passed`. `None`
+    /// leaves the repository; the error is a link that cannot be resolved.
+    fn resolve(
+        &self,
+        start: &str,
+        path: &str,
+        passed: &mut Vec<String>,
+    ) -> Result<Option<String>, String> {
+        // What is still to go, the next part last, and whether a link says it.
+        let mut parts: Vec<(&str, bool)> = path.rsplit('/').map(|part| (part, false)).collect();
+        parts.extend(start.rsplit('/').map(|part| (part, false)));
+        let mut at = String::new();
+        while let Some((part, by_link)) = parts.pop() {
+            match part {
+                "" | "." => continue,
+                ".." if at.is_empty() => {
+                    return match passed.last() {
+                        Some(link) if by_link => Err(link.clone()),
+                        _ => Ok(None),
+                    }
+                }
+                ".." => {
+                    at.truncate(folder_of(&at).len());
+                    continue;
+                }
+                _ => {}
+            }
+            let above = at.len();
+            if above > 0 {
+                at.push('/');
+            }
+            at.push_str(part);
+            if let Some((link, target)) = self.links.get(&at.to_lowercase()) {
+                passed.push(link.clone());
+                if target.starts_with('/') || passed.len() > MOST_LINKS {
+                    return Err(link.clone());
+                }
+                at.truncate(above);
+                parts.extend(target.rsplit('/').map(|part| (part, true)));
+            } else if self.modules.contains(&at) && parts.iter().any(|(part, _)| !part.is_empty()) {
+                return Err(at);
+            }
+        }
+        Ok(Some(at))
+    }
+
+    /// Where a link leads, if that is something at the base.
+    fn target_of(&self, link: &str) -> Option<String> {
+        let target = self.resolve("", link, &mut Vec::new()).ok()??;
+        (self.files.contains_key(&target) || self.folders.contains(&target)).then_some(target)
+    }
+
+    /// Where `path` leads from `folder`, the links on the way, and what of it
+    /// cannot be resolved.
+    fn look(&self, folder: &str, path: &str) -> (Places, Vec<String>, Vec<String>) {
+        let written = seen_from(folder, path);
+        if self.links.is_empty() && self.modules.is_empty() {
+            let real = written.into_iter().collect();
+            return (Places { real, linked: None }, Vec::new(), Vec::new());
+        }
+        let (mut real, mut links, mut lost) = (Vec::new(), Vec::new(), Vec::new());
+        // `cd` takes `..` as written, everything else as the system does.
+        for (start, path) in [(folder, path), ("", written.as_deref().unwrap_or_default())] {
+            let mut passed = Vec::new();
+            match self.resolve(start, path, &mut passed) {
+                Ok(Some(path)) if !real.contains(&path) => real.push(path),
+                Ok(_) => {}
+                Err(link) => lost.push(link),
+            }
+            links.extend(passed);
+        }
+        for link in &links {
+            if self.target_of(link).is_none() {
+                lost.push(link.clone());
+            }
+        }
+        if links.is_empty() {
+            real.retain(|path| !path.is_empty());
+            return (Places { real, linked: None }, links, lost);
+        }
+        let linked = Some(written.unwrap_or_default());
+        (Places { real, linked }, links, lost)
+    }
+
+    /// The same for a path the checks use: links on the way are check files,
+    /// and one that cannot be resolved is unknown.
+    fn places(&mut self, folder: &str, path: &str) -> Places {
+        let (places, links, lost) = self.look(folder, path);
+        if let Some(linked) = places.linked.iter().find(|linked| !linked.is_empty()) {
+            self.found.named.insert(linked.to_lowercase());
+            let files = places
+                .real
+                .iter()
+                .filter(|path| !self.folders.contains(*path));
+            self.found
+                .named
+                .extend(files.map(|path| path.to_lowercase()));
+        }
+        self.found
+            .named
+            .extend(links.iter().chain(&lost).map(|link| link.to_lowercase()));
+        for link in lost {
+            self.unknown(&link);
+        }
+        places
+    }
+
+    /// Tools read their settings through links as well.
+    fn settings_behind_links(&mut self) {
+        let links: Vec<String> = self.links.values().map(|(link, _)| link.clone()).collect();
+        for link in links {
+            if let Some(target) = self.target_of(&link) {
+                self.found.links.push((link, target));
+            } else {
+                let lower = link.to_lowercase();
+                let inside = format!("{lower}/");
+                let steering = &self.found.steering;
+                if steering
+                    .iter()
+                    .any(|pattern| steers(pattern, &lower) || steers(pattern, &inside))
+                {
+                    self.unknown(&link);
+                }
+            }
+        }
     }
 
     fn show(&mut self, path: &str) -> Result<Rc<str>, String> {
@@ -367,7 +608,8 @@ impl<'a> Walk<'a> {
         // Only now is it known where each text can be run from.
         for (at, path, shown) in std::mem::take(&mut self.goes) {
             let there = |folder: &String| {
-                seen_from(folder, &path).is_none_or(|path| self.folders.contains(&path))
+                let (places, ..) = self.look(folder, &path);
+                places.real.is_empty() || places.real.iter().any(|path| self.folders.contains(path))
             };
             if !self.texts[at].from.iter().any(there) {
                 self.unknown(&shown);
@@ -410,13 +652,16 @@ impl<'a> Walk<'a> {
                 add(&mut from, folder_of(&start));
             }
             for piece in &named {
-                let Some(path) = seen_from(&start, piece) else {
-                    continue;
-                };
-                if self.folders.contains(&path) {
-                    add(&mut from, &path);
-                } else if above && self.files.contains_key(&path) {
-                    add(&mut from, folder_of(&path));
+                let (places, ..) = self.look(&start, piece);
+                for path in &places.real {
+                    // Also as written: `cd ..` goes back the way it came.
+                    for name in [path.as_str(), places.name(path)] {
+                        if self.folders.contains(path) {
+                            add(&mut from, name);
+                        } else if above && self.files.contains_key(path) {
+                            add(&mut from, folder_of(name));
+                        }
+                    }
                 }
             }
         }
@@ -450,15 +695,15 @@ impl<'a> Walk<'a> {
         for piece in pieces(word) {
             let like_a_path = piece.contains(['/', '.']);
             for folder in from {
-                let Some(path) = seen_from(folder, piece) else {
-                    continue;
-                };
-                let there = self.files.contains_key(&path);
-                if there || (like_a_path && !self.folders.contains(&path)) {
-                    self.found.named.insert(path.to_lowercase());
-                }
-                if there {
-                    self.read_script(&path, runs, from)?;
+                let places = self.places(folder, piece);
+                for path in &places.real {
+                    let there = self.files.contains_key(path);
+                    if there || (like_a_path && !self.folders.contains(path)) {
+                        self.found.named.insert(path.to_lowercase());
+                    }
+                    if there {
+                        self.read_script(path, places.name(path), runs, &places.from(from))?;
+                    }
                 }
             }
         }
@@ -468,14 +713,25 @@ impl<'a> Walk<'a> {
     /// Follow a file at the base when it is a script. One in another language
     /// that no shebang or mode marks counts only where something runs it: a
     /// module such a script imports is source.
-    fn read_script(&mut self, path: &str, runs: bool, from: &[String]) -> Result<(), String> {
+    /// `name` is the path it is used by, which can be a link.
+    fn read_script(
+        &mut self,
+        path: &str,
+        name: &str,
+        runs: bool,
+        from: &[String],
+    ) -> Result<(), String> {
         const SHELLS: [&str; 5] = [".sh", ".bash", ".zsh", ".ksh", ".bats"];
         const NO_TEXT: [&str; 4] = [".png", ".jpg", ".ico", ".wasm"];
-        let ends = |list: &[&str]| list.iter().any(|end| path.to_lowercase().ends_with(end));
+        let ends = |list: &[&str]| {
+            [path, name]
+                .iter()
+                .any(|path| list.iter().any(|end| path.to_lowercase().ends_with(end)))
+        };
         if ends(&NO_TEXT) {
             return Ok(());
         }
-        let make = is_make(path);
+        let make = is_make(path) || is_make(name);
         let bare = !name_of(path).contains('.');
         let marked = self.files.get(path) == Some(&true);
         if !(ends(&SHELLS) || marked || bare || make || (runs && ends(&OTHERS))) {
@@ -490,7 +746,7 @@ impl<'a> Walk<'a> {
             self.visit_file(path, text, false, from);
             return Ok(());
         }
-        if bare && !marked && !shebang {
+        if bare && !marked && !shebang && !ends(&SHELLS) && !ends(&OTHERS) {
             return Ok(());
         }
         let shell = if shebang {
@@ -577,17 +833,21 @@ impl<'a> Walk<'a> {
         }
         let path = program.trim_start_matches('\0').trim_start_matches('/');
         if program.contains('/') {
-            let own: Vec<String> = from
-                .iter()
-                .filter_map(|folder| seen_from(folder, path))
-                .filter(|path| self.files.contains_key(path))
-                .collect();
+            let mut own = Vec::new();
+            for folder in from {
+                let places = self.places(folder, path);
+                for path in &places.real {
+                    if self.files.contains_key(path) {
+                        own.push((path.clone(), places.from(from)));
+                    }
+                }
+            }
             if !own.is_empty() {
                 // Followed as a name. Without a `#!` line a shell runs it.
-                for path in own {
+                for (path, from) in own {
                     let other = OTHERS.iter().any(|end| path.to_lowercase().ends_with(end));
                     if !other && !self.show(&path)?.starts_with("#!") {
-                        self.follow_as(&path, true, from)?;
+                        self.follow_as(&path, true, &from)?;
                     }
                 }
                 return Ok(());
@@ -725,17 +985,20 @@ impl<'a> Walk<'a> {
         let text = value.as_deref().unwrap_or(&file.text);
         let mut there = false;
         for piece in pieces(text) {
-            for path in from.iter().filter_map(|folder| seen_from(folder, piece)) {
-                if self.files.contains_key(&path) {
-                    there = true;
-                    self.found.named.insert(path.to_lowercase());
-                    self.follow_as(&path, shell, from)?;
-                    if matches!(program, "." | "source") {
-                        self.sourced(&path);
+            for folder in from {
+                let places = self.places(folder, piece);
+                for path in &places.real {
+                    if self.files.contains_key(path) {
+                        there = true;
+                        self.found.named.insert(path.to_lowercase());
+                        self.follow_as(path, shell, &places.from(from))?;
+                        if matches!(program, "." | "source") {
+                            self.sourced(path);
+                        }
+                    } else if piece == text && !self.folders.contains(path) {
+                        // Only the branch may have it.
+                        self.found.named.insert(path.to_lowercase());
                     }
-                } else if piece == text && !self.folders.contains(&path) {
-                    // Only the branch may have it.
-                    self.found.named.insert(path.to_lowercase());
                 }
             }
         }
@@ -878,15 +1141,10 @@ impl<'a> Walk<'a> {
     /// cannot be told which. Files are taken from all of them.
     fn reach(&mut self, name: Option<&str>) -> Result<(), String> {
         if self.scripts.is_none() {
-            let packages: Vec<String> = self
-                .files
-                .keys()
-                .filter(|path| name_of(path) == "package.json")
-                .cloned()
-                .collect();
+            let packages = self.called(|path| name_of(path) == "package.json");
             let mut scripts = Vec::new();
-            for path in packages {
-                let text = self.show(&path)?;
+            for (path, real) in packages {
+                let text = self.show(&real)?;
                 // One that is no JSON runs nothing.
                 let Ok(package) = serde_json::from_str::<serde_json::Value>(&text) else {
                     continue;
@@ -922,32 +1180,46 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
+    /// The files at the base whose path is `wanted`, links to files as well:
+    /// that path, and the file.
+    fn called(&self, wanted: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+        let files = self.files.keys().map(|path| (path.clone(), path.clone()));
+        let links = self.links.values().filter_map(|(link, _)| {
+            let target = wanted(link).then(|| self.target_of(link))??;
+            self.files
+                .contains_key(&target)
+                .then(|| (link.clone(), target))
+        });
+        files
+            .filter(|(path, _)| wanted(path))
+            .chain(links)
+            .collect()
+    }
+
     /// The recipes a `make` or `just` command runs, in the files it can see.
     fn make(&mut self, program: &str, rest: &[Word], from: &[String]) -> Result<(), String> {
         let just = program == "just";
         let mut files: BTreeSet<String> = BTreeSet::new();
         for folder in from {
-            files.extend(
-                self.files
-                    .keys()
-                    .filter(|path| folder_of(path) == folder)
-                    .filter(|path| {
-                        let name = name_of(path).to_lowercase();
-                        if just {
-                            matches!(name.as_str(), "justfile" | ".justfile")
-                        } else {
-                            matches!(name.as_str(), "makefile" | "gnumakefile")
-                        }
-                    })
-                    .cloned(),
-            );
+            let used = self.called(|path| {
+                let name = name_of(path).to_lowercase();
+                folder_of(path) == folder
+                    && if just {
+                        matches!(name.as_str(), "justfile" | ".justfile")
+                    } else {
+                        matches!(name.as_str(), "makefile" | "gnumakefile")
+                    }
+            });
+            files.extend(used.into_iter().map(|(_, file)| file));
         }
         for word in rest {
             for piece in pieces(&word.text) {
-                for path in from.iter().filter_map(|folder| seen_from(folder, piece)) {
-                    if self.files.contains_key(&path) {
-                        files.insert(path);
-                    }
+                for folder in from {
+                    let real = self.places(folder, piece).real;
+                    files.extend(
+                        real.into_iter()
+                            .filter(|path| self.files.contains_key(path)),
+                    );
                 }
             }
         }
@@ -978,10 +1250,12 @@ impl<'a> Walk<'a> {
                     .iter()
                     .find_map(|word| line.strip_prefix(word));
                 for piece in included.into_iter().flat_map(pieces) {
-                    for path in from.iter().filter_map(|folder| seen_from(folder, piece)) {
-                        if self.files.contains_key(&path) {
-                            queue.push(path);
-                        }
+                    for folder in &from {
+                        let real = self.places(folder, piece).real;
+                        queue.extend(
+                            real.into_iter()
+                                .filter(|path| self.files.contains_key(path)),
+                        );
                     }
                 }
             }
@@ -1842,6 +2116,10 @@ mod tests {
             for (path, text) in files {
                 let path = root.join(path);
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
+                if let Some(target) = text.strip_prefix("-> ") {
+                    std::os::unix::fs::symlink(target, &path).unwrap();
+                    continue;
+                }
                 fs::write(&path, text).unwrap();
                 if text.starts_with("#!") {
                     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -2159,6 +2437,132 @@ mod tests {
         for command in ["cd / && ls", "cd ci && cd - && sh run", "cd ci && cd .."] {
             known(&repo.checks(command));
         }
+    }
+
+    #[test]
+    fn checkfiles_follows_links_and_counts_link_and_target() {
+        let repo = Repo::new(
+            "links",
+            &[
+                ("ci/tests.sh", "sh ./more.sh\nsh ../top.sh\n"),
+                ("ci/more.sh", "true\n"),
+                ("ci/run", "sh tests.sh\n"),
+                ("top.sh", "true\n"),
+                ("checks", "-> ci"),
+                ("deep/checks", "-> ../checks"),
+                ("deep/top.sh", "true\n"),
+                ("one.sh", "-> ci/run"),
+                ("ci/Main", "test:\n\tsh checks/tests.sh\n"),
+                ("Makefile", "-> ci/Main"),
+                ("src/a.rs", ""),
+            ],
+        );
+        let all = ["checks", "ci/tests.sh", "ci/more.sh"];
+        for command in [
+            "sh checks/tests.sh",
+            "cd checks && sh tests.sh",
+            "cd checks && sh run",
+            "sh deep/../checks/tests.sh",
+            "D=checks; sh $D/tests.sh",
+            "bash -c 'cd deep/checks; . ./tests.sh'",
+            "sh deep/checks/tests.sh",
+            "make test",
+            "make -C checks/.. test",
+        ] {
+            let checks = repo.checks(command);
+            known(&checks);
+            assert_eq!(among(&checks, &all), all, "{command}");
+            assert!(among(&checks, &["src/a.rs"]).is_empty(), "{command}");
+        }
+        let checks = repo.checks("sh deep/checks/tests.sh");
+        assert_eq!(among(&checks, &["deep/checks", "top.sh"]).len(), 2);
+        // `..` leaves the folder a link leads to, or the one it is in.
+        let checks = repo.checks("cd deep/checks && sh ../top.sh");
+        let tops = ["top.sh", "deep/top.sh"];
+        assert_eq!(among(&checks, &tops), tops);
+        let checks = repo.checks("cd ci && sh ../one.sh");
+        assert_eq!(among(&checks, &["one.sh", "ci/run"]).len(), 2);
+        let checks = repo.checks("make test");
+        assert_eq!(among(&checks, &["Makefile", "ci/Main"]).len(), 2);
+    }
+
+    #[test]
+    fn checkfiles_sees_settings_and_listed_files_through_links() {
+        let repo = Repo::new(
+            "link-settings",
+            &[
+                ("clippy.toml", "-> conf/lint"),
+                ("conf/lint", ""),
+                (".cargo", "-> conf/cargo"),
+                ("conf/cargo/x", ""),
+                ("conf/other", ""),
+                ("checks", "-> ci"),
+                ("ci/a", ""),
+            ],
+        );
+        let checks = repo.checks("cargo test");
+        known(&checks);
+        let files = ["clippy.toml", "conf/lint", ".cargo", "conf/cargo/x"];
+        assert_eq!(among(&checks, &files), files);
+        assert!(among(&checks, &["conf/other", "checks", "ci/a"]).is_empty());
+        let mut policy = policy("cargo test");
+        policy.check_files = Some(vec!["checks/**".to_string()]);
+        let checks = of(&repo.0, "main", &policy).unwrap();
+        assert_eq!(among(&checks, &["checks", "ci/a"]).len(), 2);
+    }
+
+    #[test]
+    fn checkfiles_counts_what_a_branch_puts_in_the_place_of_a_folder() {
+        let repo = Repo::new("place", &[("ci/a.sh", ""), ("src/a.rs", "")]);
+        let checks = repo.checks("cargo test; [ -f ci/b/t.sh ] && sh ci/b/t.sh");
+        let links = ["ci/b", "ci", ".cargo"];
+        assert_eq!(among(&checks, &links), links);
+        assert!(among(&checks, &["src", "c"]).is_empty());
+    }
+
+    #[test]
+    fn checkfiles_asks_when_a_link_cannot_be_resolved() {
+        for (name, target) in [
+            ("away", "/opt/checks"),
+            ("above", "../../checks"),
+            ("gone", "nowhere"),
+            ("itself", "checks"),
+        ] {
+            let repo = Repo::new(name, &[("checks", &format!("-> {target}")), ("a.sh", "")]);
+            for command in [
+                "sh checks/tests.sh",
+                "cd checks && sh tests.sh",
+                "sh checks",
+            ] {
+                let checks = repo.checks(command);
+                assert!(!checks.unknown.is_empty(), "{command} {target}");
+                assert_eq!(among(&checks, &["checks"]), ["checks"]);
+            }
+            // One the checks do not use is no reason to ask.
+            known(&repo.checks("sh a.sh"));
+        }
+        let gone = Repo::new("gone-lint", &[("clippy.toml", "-> /opt/clippy.toml")]);
+        assert!(!gone.checks("cargo clippy").unknown.is_empty());
+        // What is in a submodule is not at the base; the change names its folder.
+        let repo = Repo::new("module", &[("a.sh", "")]);
+        let entry = format!("160000,{},vendor/ci", "1".repeat(40));
+        for args in [
+            vec!["update-index", "--add", "--cacheinfo", &entry],
+            vec!["commit", "--quiet", "-m", "module"],
+        ] {
+            let mut git = Command::new("git");
+            git.arg("-C").arg(&repo.0);
+            git.args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]);
+            assert!(git.args(args).status().unwrap().success());
+        }
+        known(&repo.checks("sh a.sh"));
+        let checks = repo.checks("sh vendor/ci/tests.sh");
+        assert_eq!(checks.unknown, ["vendor/ci".to_string()].into());
+        assert_eq!(among(&checks, &["vendor/ci"]), ["vendor/ci"]);
+        // A link to a folder above it has no end, but following it has one.
+        let repo = Repo::new("round", &[("ci/up", "-> .."), ("ci/t.sh", "cd ci/up/ci\n")]);
+        let checks = repo.checks("sh ci/up/ci/t.sh");
+        assert_eq!(among(&checks, &["ci/up", "ci/t.sh"]).len(), 2);
     }
 
     #[test]
