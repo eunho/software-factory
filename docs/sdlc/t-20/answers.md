@@ -1,0 +1,7 @@
+# Answers: T-20
+
+## Answer 1: a person, 2026-12-28T05:53:27Z, question q-0218
+
+Source: the factory's answer inbox, `tickets/t-20.answers/001.md`.
+
+> Allow one more build: fix r1 (give both hub test fixtures the quiet shell) and r2 (refuse and withhold lead advice when the question has changed, also when the refresh fails). Record r3 and r4 under Known limits in docs/DESIGN.md. This also covers the verify and review that follow.
