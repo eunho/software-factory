@@ -1,0 +1,114 @@
+$ sed -n "110,112p;1477,1493p;1680,1721p;2035,2037p" docs/DESIGN.md
+  state/hub.pid                    # daemon pid
+  state/hub-start.lock             # one daemon start at a time
+  state/hubs/<pid>.json            # where that hub listens; counts while that hub runs
+- An action needs the page key in `X-Factory-Key`: 32 random bytes in
+  `state/page.key`, readable by its owner only. The one exception is the
+  unlock request, below. `factory open` sends the browser to the address the
+  hub's own socket has (see Daemon), never to one from the settings, where
+  another program can listen. When it is not known, `factory open` waits up to
+  6 seconds, as for a hub that is just starting, then sends nothing and says to
+  restart the hub. It passes the key to the
+  browser through a private file and the address fragment, never a command
+  line or a request; the page keeps it and removes it from the address and from
+  what Back and Forward reach. A browser's own list of visited pages can still
+  hold the address with the key; no page can remove it there. An action
+  must also be sent as JSON and, when `Origin` is present, from the hub's own
+  page. This keeps out other web sites and other accounts. It does not keep
+  out an agent that runs as the same user and reads the file (Known limits).
+- A hub that listens beyond this machine refuses every action, and the unlock
+  request too. `factory open` opens its page without the key and says that the
+  buttons stay locked.
+`factory daemon start` spawns the current binary with `serve`, redirects output
+to `$FACTORY_HOME/logs/hub.log`, writes the child pid to
+`$FACTORY_HOME/state/hub.pid`, and waits up to 6 seconds until that child says
+where it listens. That the port answers is not enough: another program can have
+it. A child that exits early or does not listen in time fails the command with
+what was logged since this start, and leaves no `hub.pid`. Starts take turns
+(`state/hub-start.lock`), so two at once give one hub.
+
+Every hub, the daemon and one run by hand (`factory serve`), writes the address
+and port of its bound socket to `state/hubs/<pid>.json`, as
+`{"address": "[::1]:4790", "command": "factory serve"}`, and holds an exclusive
+OS lock on that file until it ends. `command` is its command line as `ps` shows
+it, or `null` where there is no `ps`. A hub that cannot write the record does not
+start.
+
+- A record counts only when the hub that wrote it still listens. Each time, in
+  this order: its lock is held, its address accepts a connection, and its pid is
+  a running process with the recorded command line. The hub has its socket as
+  long as it runs, so what accepted the connection was that hub.
+- The lock alone is not enough. The system drops it however the hub ends, but a
+  program the hub was just starting has it too, until that program is loaded. An
+  ended hub that its parent has not waited for counts as ended.
+- Without a recorded command line, the pid must be a hub as described under
+  "Running" below. Where the system is not Unix, a locked file cannot be read;
+  there the process being alive takes the place of the lock.
+- A record that is cut, has a name in place of an IP address, or has port 0
+  counts as not known. The next hub removes the records that nobody holds.
+- The daemon's record is the one of the pid in `hub.pid`.
+- When no daemon runs, a hub run by hand counts if it listens at the configured
+  port on the configured address, or on one of the addresses of a configured
+  name. `daemon start` then starts nothing and shows its address. `running`,
+  `pid`, and `daemon stop` are about the daemon only. A hub run by hand on
+  another port changes nothing.
+
+`status` reports running, address, URL, reachability, and log path. `address`
+in the JSON is the bound address, such as `"127.0.0.1:4790"`, or `null` when it
+is not known; `url` and `reachable` are about it. `host` and `port` are the
+settings, which can have changed since the start. Without a known address, `url`
+and `reachable` are about the settings, and the text output of a running daemon
+says so: a hub of an earlier version writes no record until it is restarted.
+Such a hub run by hand cannot be recognised, so `daemon start` fails while it has
+the port.
+- When the hub ends after `factory open` checked it and before the browser loads
+  the page, another program can take the address in between and get the key.
+
+$ sed -n "987,1017p;1435,1450p" tests/machines.rs
+fn localhost() -> Vec<std::net::IpAddr> {
+    use std::net::ToSocketAddrs as _;
+    let all = ("localhost", 0).to_socket_addrs().unwrap();
+    let mut all: Vec<_> = all.map(|address| address.ip()).collect();
+    all.sort_unstable();
+    all.dedup();
+    all.retain(|ip| free_port(*ip).is_ok());
+    assert!(!all.is_empty());
+    all
+}
+
+/// An address of `own` that is free, while someone else listens on its port at
+/// every other address of `localhost`.
+#[cfg(unix)]
+fn beside_others(own: std::net::IpAddr) -> (std::net::SocketAddr, Vec<std::net::TcpListener>) {
+    loop {
+        let address = free_port(own).unwrap();
+        let others: std::io::Result<Vec<_>> = localhost()
+            .into_iter()
+            .filter(|other| *other != own)
+            .map(|other| std::net::TcpListener::bind((other, address.port())))
+            .collect();
+        if let Ok(others) = others {
+            return (address, others);
+        }
+    }
+}
+
+/// `localhost` can be two addresses, and the hub listens at one. Another
+/// account can listen at the other, and a browser may try that one first.
+#[cfg(unix)]
+fn open_leads_to_the_listening_address_of_localhost() {
+    for own in localhost() {
+        let sandbox = Sandbox::new("open-local");
+        let (address, others) = beside_others(own);
+        let settings = json!({"host": "localhost", "port": address.port()});
+        let daemon = Daemon::new(&sandbox, settings);
+        daemon.opens(&address.to_string());
+        let pid = daemon.status().1["pid"].clone();
+        let sockets = sockets(&pid);
+        assert!(
+            sockets.is_empty() || sockets == [address.to_string()],
+            "{sockets:?}"
+        );
+        drop(others);
+    }
+}

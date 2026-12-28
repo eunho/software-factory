@@ -1,0 +1,97 @@
+$ mkdir -p /tmp/q0227-old
+$ git archive 979e773 | tar -xf - -C /tmp/q0227-old
+$ (cd /tmp/q0227-old && cargo build --locked)
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling autocfg v1.5.2
+   Compiling serde v1.0.230
+   Compiling utf8parse v0.2.2
+   Compiling zmij v1.0.23
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling anstyle v1.0.15
+   Compiling core-foundation-sys v0.8.7
+   Compiling hashbrown v0.17.2
+   Compiling anyhow v1.0.105
+   Compiling equivalent v1.0.3
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling anstyle-parse v1.0.1
+   Compiling clap_lex v1.1.2
+   Compiling serde_json v1.0.157
+   Compiling itoa v1.0.19
+   Compiling iana-time-zone v0.1.65
+   Compiling anstream v1.0.1
+   Compiling sdlc-factory v0.1.0 (/tmp/q0227-old)
+   Compiling num-traits v0.2.19
+   Compiling unsafe-libyaml v0.2.11
+   Compiling ryu v1.0.23
+   Compiling memchr v2.8.4
+   Compiling clap_builder v4.6.10
+   Compiling indexmap v2.15.0
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+   Compiling clap v4.6.10
+   Compiling serde_yaml v0.9.34+deprecated
+   Compiling chrono v0.4.46
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 22.15s
+$ python3 -u docs/sdlc/t-19/evidence/live-checks.py target/debug/factory /tmp/q0227-old/target/debug/factory
+Cold start, last error line only, executable path shortened
+subprocess.TimeoutExpired: Command '['target/debug/factory', '--json', 'daemon', 'start']' timed out after 20 seconds
+Separate cold wildcard probe, last error line only, executable path shortened
+subprocess.TimeoutExpired: Command '['target/debug/factory', '--json', 'daemon', 'start']' timed out after 20 seconds
+$ python3 -u docs/sdlc/t-19/evidence/recheck.py target/debug/factory /tmp/q0227-old/target/debug/factory
+Offline skill install complete
+  open and open --print exit 0, destination=http://[::]:56701/, key=False, mode=0600
+  open and open --print exit 0, destination=http://0.0.0.0:56756/, key=False, mode=0600
+AC4 ended foreground hub, record locked, replacement reachable, address=null
+  open exit 1 (0.27s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:56785: Address already in use (os error 48)
+  open --print exit 1 (0.13s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:56785: Address already in use (os error 48)
+  open and open --print exit 0, destination=http://127.0.0.1:56785/, key=True, mode=0600
+AC4 new daemon started after port released
+AC1 localhost resolves to 127.0.0.1 and ::1
+  occupied ::1, lsof=['127.0.0.1:56843']
+  open and open --print exit 0, destination=http://127.0.0.1:56843/, key=True, mode=0600
+  occupied 127.0.0.1, lsof=['[::1]:56892']
+  open and open --print exit 0, destination=http://[::1]:56892/, key=True, mode=0600
+AC2/AC9/AC12 port 0, default and IPv6 hosts, settings changed
+  open and open --print exit 0, destination=http://127.0.0.1:57052/, key=True, mode=0600
+  start/status and serve log agree with lsof=127.0.0.1:57052; changed settings stay separate
+  open and open --print exit 0, destination=http://127.0.0.1:57052/, key=True, mode=0600
+  open and open --print exit 0, destination=http://[::1]:57166/, key=True, mode=0600
+  start/status and serve log agree with lsof=[::1]:57166; changed settings stay separate
+  open and open --print exit 0, destination=http://[::1]:57166/, key=True, mode=0600
+AC3/AC8 busy port
+  daemon start exit 1, no URL or pid file
+  open exit 1 (0.10s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:57348: Address already in use (os error 48)
+  open --print exit 1 (0.10s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:57348: Address already in use (os error 48)
+AC5/AC9 earlier daemon binary
+  running=true, address=null, reachable=true, fallback IPv6 URL bracketed, source explained
+  open exit 1 (6.16s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open --print exit 1 (6.19s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open and open --print exit 0, destination=http://[::1]:57485/, key=True, mode=0600
+AC8 older foreground hub on configured port
+  daemon start exit 1 with bind error; no daemon pid file
+AC10 foreground hub is the dispatcher
+  open and open --print exit 0, destination=http://127.0.0.1:57788/, key=True, mode=0600
+  factory up exit 0, status=running, dispatcher=running; one hub record and no daemon PID
+AC11 foreground hub on another port
+  open and open --print exit 0, destination=http://127.0.0.1:57829/, key=True, mode=0600
+Live CLI checks passed
+Exit 0
