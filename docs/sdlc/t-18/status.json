@@ -1,23 +1,24 @@
 {
   "ticket": "t-18",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Two major findings. Missing or invalid harness evidence allowed the builder's Review pass to queue Ship in separate cycles.",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "summary": "Fixing r5 and r6",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0226-r1",
-    "agent": "codex",
-    "started_at": "2026-12-28T06:17:18Z",
-    "heartbeat_at": "2026-12-28T06:29:03Z"
+    "id": "q-0228-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-28T06:50:20Z",
+    "heartbeat_at": "2026-12-28T06:50:20Z"
   },
   "findings": [
     {
