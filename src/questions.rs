@@ -213,8 +213,9 @@ impl Why {
     }
 }
 
-/// What the branch asked when a question was asked (`sdlc::asks_digest`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// What the branch asked when the router last asked or kept a question
+/// (`sdlc::asks_digest`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asks {
     pub digest: String,
     /// The router asked because of that status, so any other makes another
@@ -405,6 +406,24 @@ fn change(
     Ok(Some(item))
 }
 
+/// The router read the branch again and still asks `item`: what the branch asks
+/// now is what the question, and advice on it, is about.
+pub(crate) fn kept(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    asks: Asks,
+) -> Result<()> {
+    if load(paths, instance, item).asks.as_ref() == Some(&asks) {
+        return Ok(());
+    }
+    change(paths, instance, &item.id, |_, record| {
+        record.asks = Some(asks);
+        Ok(())
+    })
+    .map(|_| ())
+}
+
 /// The lead's text as it is kept, or why it is refused.
 fn checked(what: &str, text: &str) -> Result<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -567,16 +586,24 @@ fn routed(item: &QueueItem, record: &Record) -> bool {
 /// the router will replace: advice on it would answer another one. A status
 /// that is not there or cannot be read now proves nothing.
 fn outdated(item: &QueueItem, record: &Record, pushed: &Pushed) -> bool {
-    let (Some(asks), Some(raw)) = (&record.asks, pushed.raw.as_deref()) else {
+    if !routed(item, record) {
+        return false;
+    }
+    // A question about the branch as it was at one commit names that commit.
+    if item.head.is_some() && pushed.head.is_some() && item.head != pushed.head {
+        return true;
+    }
+    let Some(raw) = pushed.raw.as_deref() else {
         return false;
     };
-    routed(item, record)
-        && asks.digest != sdlc::asks_digest(Some(raw))
-        && (asks.decisive
-            || pushed
-                .status
-                .as_ref()
-                .is_some_and(|status| sdlc::question_of(status).is_some()))
+    let asked = pushed.status.as_ref().and_then(sdlc::question_of);
+    match &record.asks {
+        Some(asks) => {
+            asks.digest != sdlc::asks_digest(Some(raw)) && (asks.decisive || asked.is_some())
+        }
+        // From before this was kept: only what a step itself asks can tell.
+        None => item.basis.is_some() && asked.is_some() && asked != item.basis,
+    }
 }
 
 /// What the card of one question shows. `pushed` is its ticket's status.
@@ -635,19 +662,22 @@ pub(crate) struct Pushed {
     raw: Option<String>,
     /// `None` also when the text is no status.
     pub(crate) status: Option<Status>,
+    /// The commit it was read at.
+    head: Option<String>,
 }
 
 /// The status the ticket's branch had when the dispatcher last fetched it:
 /// nobody who looks at a question waits for a remote.
 pub(crate) fn pushed(ticket: &Ticket, artifact_dir: &str) -> Pushed {
-    let raw =
-        crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false)
-            .raw;
+    let read =
+        crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false);
+    let raw = read.raw;
     Pushed {
         status: raw
             .as_deref()
             .and_then(|raw| serde_json::from_str(raw).ok()),
         raw,
+        head: read.head,
     }
 }
 

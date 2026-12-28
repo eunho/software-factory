@@ -6736,6 +6736,59 @@ fn card_drops_advice_on_a_question_of_the_factory_too() {
     advice_is_over(&cycle, id);
 }
 
+/// A status without questions or a summary, so only the step tells it apart.
+fn bare(phase: &str, status: &str, next: &str) -> Value {
+    json!({"ticket": "t-1", "phase": phase, "status": status, "next": next, "questions": []})
+}
+
+#[test]
+fn card_drops_advice_once_another_step_asks() {
+    let cycle = Cycle::new("card-stale-step", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Step");
+    cycle.seat_run("delivery-define@demo", |work| {
+        status(work, bare("define", "blocked", "human"))
+    });
+    let mut id = asked(&cycle)["id"].as_str().unwrap().to_string();
+    // Another step, then the same step for another reason.
+    for next in [
+        bare("build", "blocked", "human"),
+        bare("build", "fail", "human"),
+        bare("build", "fail", "nowhere"),
+        bare("verify", "fail", "nowhere"),
+    ] {
+        advise(&cycle, &id, "retry");
+        push_status(&cycle, next);
+        git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+        advice_is_over(&cycle, &id);
+        let now = the_card(&cycle);
+        assert_ne!(now["id"], id.as_str());
+        assert_eq!(now["note"], Value::Null);
+        id = now["id"].as_str().unwrap().to_string();
+    }
+}
+
+#[test]
+fn card_has_advice_again_when_the_router_keeps_the_question() {
+    let (cycle, first) = to_question("card-kept");
+    let mut lost = bare("build", "fail", "nowhere");
+    push_status(&cycle, lost.clone());
+    let card = asked(&cycle);
+    let id = card["id"].as_str().unwrap();
+    assert_ne!(id, first);
+    advise(&cycle, id, "send it back");
+    // A count can be in the router's reason, and is not in this one: only the
+    // router can tell, so the advice waits for it.
+    lost["attempts"] = json!({"build": 1});
+    push_status(&cycle, lost);
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    assert_eq!(the_card(&cycle)["note"], Value::Null);
+    cycle.tick();
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id);
+    assert_eq!(card["note"]["recommendation"], "send it back");
+    advise(&cycle, id, "still send it back");
+}
+
 #[test]
 fn card_keeps_advice_while_the_same_is_asked() {
     let (cycle, id) = to_question("card-same");

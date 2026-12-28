@@ -714,7 +714,7 @@ fn ship_route(
 }
 
 /// The ids of the open blocker and major findings.
-fn open_blocking(status: &Status) -> Option<Vec<&str>> {
+pub(crate) fn open_blocking(status: &Status) -> Option<Vec<&str>> {
     let open: Vec<&str> = status
         .open_findings()
         .into_iter()

@@ -778,16 +778,23 @@ record, so an old note never shows on a later question.
   router runs first, so a question that the branch replaced is refused and the
   open ones are named. It writes one `question-left` event with references only.
 - **Outdated advice.** The record of a router's question keeps a digest of what
-  the pushed status asked then: its questions and summary, the parts that also
-  make the router replace a question. Once the last fetched status asks
-  something else, `queue leave` is refused without a record or an event, and the
-  card holds the note and its recommendation back, before the router has replaced
-  the question and also when it cannot refresh the branch. A question
-  that was not asked because of a status (the ticket was set to wait, the status
-  was set aside, blocked work) is outdated only when the new status asks a person
-  itself. A status that is missing or cannot be read proves no change. When a
-  refresh fails and nothing known has changed, the lead may still leave a note.
-  Answers a person sends are taken offline as before.
+  the pushed status asked when the router last asked or kept it: every part of a
+  status that can make the router replace a question. These are its questions
+  and summary, the reason of a step that asks itself (which step, and whether it
+  is blocked or leaves what comes next), and for any other status its phase,
+  status, next, and attempts; also its ticket and the answers it consumed, and
+  its open blockers and majors when it goes to ship or the end. A question about
+  a changed lane is tied to its commit as well. Other changes, such as a new
+  finding, leave the note. When the digest differs and the router still keeps
+  the question, it records the new one, and the note is back on the card. Once
+  the last fetched status asks something else, `queue leave` is refused without
+  a record or an event, and the card holds the note and its recommendation back,
+  before the router has replaced the question and also when it cannot refresh
+  the branch. A question that was not asked because of a status (the ticket was
+  set to wait, the status was set aside, blocked work) is outdated only when the
+  new status asks a person itself. A status that is missing or cannot be read
+  proves no change. When a refresh fails and nothing known has changed, the lead
+  may still leave a note. Answers a person sends are taken offline as before.
 - **A step's questions** belong to the item whose `basis` the pushed status
   gives, and to no other: not to one the factory asked for its own reasons, not
   to one a seat filed, and not to an older one.

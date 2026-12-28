@@ -1029,13 +1029,31 @@ fn asks_of(status: &Status) -> (String, Option<String>) {
 }
 
 /// What the status text of a branch asks, to tell whether it has changed since
-/// a question was asked. `None`: there is no status.
+/// a question was asked. `None`: there is no status. It covers every part of a
+/// status that can be in the router's reason, so it can differ where the router
+/// then keeps the question (`questions::kept`), but not the other way round.
 pub(crate) fn asks_digest(raw: Option<&str>) -> String {
     let asks = raw.map(|raw| {
-        serde_json::from_str::<Status>(raw)
-            .ok()
-            .as_ref()
-            .map(asks_of)
+        let status = serde_json::from_str::<Status>(raw).ok()?;
+        let next = normalized(&status.next);
+        // A step that asks itself is told apart exactly as the router does.
+        let route = question_of(&status).ok_or_else(|| {
+            (
+                normalized(&status.phase),
+                normalized(&status.status),
+                next.clone(),
+                status.attempts.clone(),
+            )
+        });
+        // Only ship and the end are refused for the findings that are open.
+        let open = matches!(next.as_str(), "ship" | "done")
+            .then(|| crate::proof::open_blocking(&status).map(|open| open.join(",")));
+        Some(format!(
+            "{}|{}|{route:?}|{open:?}|{:?}",
+            normalized(&status.ticket),
+            status.answers_consumed,
+            asks_of(&status)
+        ))
     });
     hash_str(&format!("{asks:?}"))
 }
@@ -2108,6 +2126,13 @@ fn advance_ticket_locked(
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
             let question = question_basis(&route.reason, reason, status.as_ref());
+            let asks = questions::Asks {
+                digest: asks_digest(raw_status.as_deref()),
+                // Else the status did not lead here: it was set aside, or
+                // there is none.
+                decisive: matches!(standing, Standing::Routes) && raw_status.is_some()
+                    || ticket.hold.is_some(),
+            };
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
@@ -2133,6 +2158,9 @@ fn advance_ticket_locked(
             if let Some(existing) = asked()?
                 .filter(|item| !unsaved_dispatch(&ticket, item, &format!("human:{route_key}")))
             {
+                if existing.basis.as_ref() == Some(&question) {
+                    questions::kept(paths, instance, &existing, asks)?;
+                }
                 ticket.last_route_key = Some(route_key);
                 // Its run made the ticket ready after the router had asked:
                 // the ticket waits for the person all the same.
@@ -2219,13 +2247,7 @@ fn advance_ticket_locked(
                     asked: Some(Asked {
                         why: why.clone(),
                         finding: Some(reason.clone()),
-                        asks: Some(questions::Asks {
-                            digest: asks_digest(raw_status.as_deref()),
-                            // Else the status did not lead here: it was set
-                            // aside, or there is none.
-                            decisive: matches!(standing, Standing::Routes) && raw_status.is_some()
-                                || ticket.hold.is_some(),
-                        }),
+                        asks: Some(asks),
                         ..Asked::default()
                     }),
                     // The branch as it is, which the answer accepts.
