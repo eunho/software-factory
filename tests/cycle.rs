@@ -6112,6 +6112,87 @@ fn card_has_a_steps_questions_only_when_that_status_asked() {
     assert_eq!(card["questions"], json!([]), "{card}");
 }
 
+/// A ticket from before bases were pinned is shown from what was fetched, in
+/// the directory its base names, and no remote is asked.
+#[test]
+fn card_of_a_ticket_without_a_pinned_base_asks_no_remote() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cycle = Cycle::new("card-unpinned", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Unpinned");
+    let asks = json!({"ticket": "t-1", "phase": "define", "status": "blocked", "next": "human",
+        "summary": "s",
+        "questions": [{"id": "q1", "question": "scope?", "recommendation": "small", "why_human": "product"}]});
+    cycle.seat_run("delivery-define@demo", |work| status(work, asks.clone()));
+    let card = asked(&cycle);
+    assert_eq!(card["questions"][0]["question"], "scope?");
+    // The base names another directory: a default would miss the status.
+    let moved = json!({"artifact_dir": "records", "commands": {"test": "true"}});
+    push_main(&cycle, "docs/sdlc/config.json", &moved.to_string());
+    cycle.push_ticket("moved", |work| {
+        write(work, "records/t-1/status.json", &asks.to_string());
+        write(work, "records/t-1/spec.md", "the spec");
+        fs::remove_file(work.join("docs/sdlc/t-1/status.json")).unwrap();
+    });
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let record = cycle.home().join("instances/demo/tickets/t-1.json");
+    let mut ticket: Value = serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
+    assert_eq!(ticket["base_branch"], "main");
+    ticket.as_object_mut().unwrap().remove("base_branch");
+    fs::write(&record, ticket.to_string()).unwrap();
+
+    // A git that notes each command that would reach a remote, and fails it.
+    let find = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    let real = String::from_utf8(find.stdout).unwrap();
+    let calls = cycle.root.join("remote-calls");
+    let bin = cycle.root.join("bin");
+    let script = format!(
+        "#!/bin/sh\nfor arg do\n  case \"$arg\" in fetch|ls-remote|pull) echo \"$arg\" >> '{}'; exit 99;; esac\ndone\nexec '{}' \"$@\"\n",
+        calls.display(),
+        real.trim()
+    );
+    write(&bin, "git", &script);
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let read = |target: &str| {
+        let output = cycle
+            .command(None, &["api", target])
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{target}");
+        assert!(
+            !calls.exists(),
+            "{target} asked a remote: {}",
+            fs::read_to_string(&calls).unwrap()
+        );
+        output.stdout
+    };
+    // The second time the clone has no record of the remote's default branch.
+    for recorded in [true, false] {
+        if !recorded {
+            git(&cycle.repo(), &["remote", "set-head", "origin", "--delete"]);
+        }
+        let all: Value = serde_json::from_slice(&read("/api/questions")).unwrap();
+        assert_eq!(all["questions"], json!([card]));
+        let one: Value =
+            serde_json::from_slice(&read("/api/ticket?instance=demo&ticket=T-1")).unwrap();
+        assert_eq!(one["questions"], json!([card]));
+        assert_eq!(one["files"], json!(["spec.md", "status.json"]));
+        let spec = read("/api/artifact?instance=demo&ticket=T-1&name=spec.md");
+        assert_eq!(spec, b"the spec");
+    }
+    // The guard does see a command that asks a remote.
+    let guarded = Command::new(bin.join("git"))
+        .args(["ls-remote", "origin"])
+        .status()
+        .unwrap();
+    assert_eq!(guarded.code(), Some(99));
+    assert!(calls.exists());
+}
+
 #[test]
 fn card_without_a_record_has_the_general_reason() {
     let cycle = Cycle::new("card-general", json!({"commands": {"test": "true"}}));

@@ -570,11 +570,8 @@ fn card(
 
 /// The status the ticket's branch had when the dispatcher last fetched it:
 /// nobody who looks at a question waits for a remote.
-pub(crate) fn pushed_status(ticket: &Ticket) -> Option<Status> {
-    let artifact_dir = sdlc::ticket_config(ticket)
-        .map(|config| config.artifact_dir)
-        .unwrap_or_else(|_| "docs/sdlc".to_string());
-    crate::branch::read_ticket_status(Path::new(&ticket.repo), &artifact_dir, &ticket.id, false)
+pub(crate) fn pushed_status(ticket: &Ticket, artifact_dir: &str) -> Option<Status> {
+    crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false)
         .raw
         .as_deref()
         .and_then(|raw| serde_json::from_str(raw).ok())
@@ -636,7 +633,7 @@ pub fn open(paths: &FactoryPaths) -> Result<Vec<Value>> {
         for ticket in items.iter().filter_map(|item| item.ticket.as_deref()) {
             read.entry(ticket).or_insert_with(|| {
                 let ticket = tickets::load_ticket(paths, instance, ticket).ok()?;
-                pushed_status(&ticket)
+                pushed_status(&ticket, &sdlc::shown_artifact_dir(&ticket))
             });
         }
         all.extend(cards(paths, &state, &items, |item| {

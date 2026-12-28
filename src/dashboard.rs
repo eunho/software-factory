@@ -174,10 +174,8 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
     let items = queue::load_all_items(paths, instance).unwrap_or_default();
     let runs = runs::list(paths, instance);
     let repo = Path::new(&ticket.repo);
-    let artifact_dir = sdlc::ticket_config(ticket)
-        .map(|config| config.artifact_dir)
-        .unwrap_or_else(|_| "docs/sdlc".to_string());
-    let status = crate::questions::pushed_status(ticket);
+    let artifact_dir = sdlc::shown_artifact_dir(ticket);
+    let status = crate::questions::pushed_status(ticket, &artifact_dir);
     let head = crate::branch::ticket_head(repo, &ticket.id);
     let own = format!("{}/{}/", artifact_dir.trim_matches('/'), ticket.id);
     let files: Vec<String> = head

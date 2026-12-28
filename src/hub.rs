@@ -1185,9 +1185,7 @@ fn artifact_response(context: &HubContext, params: &[(String, String)]) -> HttpR
         return HttpResponse::json(400, &json!({"error": "invalid artifact name"}));
     }
     let repo = PathBuf::from(&ticket.repo);
-    let artifact_dir = sdlc::ticket_config(&ticket)
-        .map(|config| config.artifact_dir)
-        .unwrap_or_else(|_| "docs/sdlc".to_string());
+    let artifact_dir = sdlc::shown_artifact_dir(&ticket);
     // The pushed ticket branch is the truth, and a blob read from it cannot
     // be swapped for a symlink between the check and the read.
     if let Some(bytes) = branch_artifact(&repo, &artifact_dir, &ticket.id, name) {

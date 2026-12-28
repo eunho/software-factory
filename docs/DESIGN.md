@@ -1466,8 +1466,10 @@ no inline script.
 titles, ticket text, questions, findings, notes, filed text, and terminal output:
 they are for the person at the page. The terminal
 endpoint takes a seat, never a tmux session name; the session comes from the
-factory's own records. These endpoints read what the dispatcher last fetched
-and never contact a remote.
+factory's own records. These endpoints, and `/api/artifact`, read what the
+dispatcher last fetched and never contact a remote. For a ticket without a
+pinned base they use the default branch the clone recorded, else `main`, only
+to find the artifact directory (`sdlc::shown_artifact_dir`).
 
 #### Locked and unlocked
 

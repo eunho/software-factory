@@ -149,6 +149,44 @@ pub(crate) fn ticket_base(ticket: &Ticket) -> Result<String> {
     }
 }
 
+/// Where a ticket's artifacts are, for a page that shows them: from what was
+/// last fetched, so nobody who looks waits for a remote. A ticket without a
+/// pinned base gets the base its clone knows. Never for a decision: those use
+/// `ticket_config`.
+pub(crate) fn shown_artifact_dir(ticket: &Ticket) -> String {
+    let repo = Path::new(&ticket.repo);
+    let config = if ticket.base_branch.is_none() && branch::has_origin(repo) {
+        let default =
+            branch::recorded_default_branch(repo).unwrap_or(ProjectConfig::default().base_branch);
+        base_named_on(repo, default).and_then(|base| {
+            ticket_config(&Ticket {
+                base_branch: Some(base),
+                ..ticket.clone()
+            })
+        })
+    } else {
+        // Pinned, or with no remote to ask.
+        ticket_config(ticket)
+    };
+    config.unwrap_or_default().artifact_dir
+}
+
+/// The base branch that the config on `default`, as last fetched, names; else
+/// `default` itself.
+fn base_named_on(repo: &Path, default: String) -> Result<String> {
+    let head = branch::base_head(repo, &default)
+        .with_context(|| format!("origin has no branch '{default}'"))?;
+    Ok(match branch::show_at(repo, &head, CONFIG_RELATIVE) {
+        None => default,
+        Some(text) => serde_json::from_str::<serde_json::Value>(&text)
+            .with_context(|| format!("parse {CONFIG_RELATIVE} on {default}"))?
+            .get("base_branch")
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .unwrap_or(default),
+    })
+}
+
 /// The base branch of a repository, from a source a seat working in the
 /// checkout does not control: the remote's default branch, or the
 /// `base_branch` its own config names. Without an `origin` (or without git)
@@ -167,17 +205,7 @@ pub fn trusted_base(repo: &Path) -> Result<String> {
                 repo.display()
             );
         }
-        let head = branch::base_head(repo, &default)
-            .with_context(|| format!("origin has no branch '{default}'"))?;
-        match branch::show_at(repo, &head, CONFIG_RELATIVE) {
-            None => default,
-            Some(text) => serde_json::from_str::<serde_json::Value>(&text)
-                .with_context(|| format!("parse {CONFIG_RELATIVE} on {default}"))?
-                .get("base_branch")
-                .and_then(|value| value.as_str())
-                .map(str::to_string)
-                .unwrap_or(default),
-        }
+        base_named_on(repo, default)?
     } else {
         read_config(repo)?.base_branch
     };
