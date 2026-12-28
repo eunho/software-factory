@@ -1,43 +1,48 @@
 # T-18 verification
 
-**Pass to Review.** The four judge repairs held in the independent cycles. Four accepted minor findings remain open.
+**Pass to Review.** All 16 criteria passed under the recorded answers. Four accepted minors remain open.
 
-Run `q-0243-r1` checked pushed candidate
-`173ff73c9c6bbe830a9a0c7814037a16811bc358` against base `979e773` under
-[all three operator answers](answers.md). The previous report is in `5dd2a98`.
+Run `q-0253-r1` checked pushed candidate `2fc741095fddf4a446fbd6ea610a72dc1d2a8e3a`
+against base `979e773` under [answers 1–3](answers.md). The prior report is in
+`439384e`. Only the ticket artifacts changed for the verification claim.
 
 ## Review repairs
 
-The [independent CLI probe](evidence/verify-q-0243-history.sh) uses the existing
-cycle helpers in a temporary test binary. Its [output](evidence/verify-q-0243-history.log)
-covers AC6 through AC8 and S3. The harness executables are stand-ins.
+The [CLI probe](evidence/verify-q-0253-history.sh) extends the previous
+independent cycle probe in a temporary directory. Its [transcript](evidence/verify-q-0253-history.log)
+covers both directions of the judge rule. The first probe stopped when its own
+directory scan parsed a deliberately malformed file. I excluded only the two
+damaged failed starts from that assertion and reran both cycles. The factory
+read the entire directory throughout.
 
-- **r1 confirmed fixed.** After Verify passed, I removed read permission from
-  the completed build record and checked that reading it failed. Three ticks
-  produced one question naming the record and no Review run. Restoring access
-  and answering allowed Review on Codex for a Claude Code build.
-- **r2 confirmed fixed.** After Review finished, I removed only the builder's
-  `runtime`. The next tick refused the verdict and wrote no Review receipt.
-  Restoring that field allowed the verdict to count and queued Ship.
-- **r5 and r6 confirmed fixed.** I repeated the Review setup with two failed
-  Claude Code starts and a successful Codex Build on the third claim. Verify
-  ran on Claude Code. I then removed the third record, restored it and tried
-  an empty runtime instead. Both ticks requested a human answer and neither
-  started Review. With the record restored, Review ran on Claude Code.
-  Repeating each fault before counting its pass produced the human route and
-  no Review receipt. Restoring the original record allowed Ship to queue.
-  In the transcript, `missing=false` means the file exists with an empty runtime.
-- The four `judges_wait_while_the_record_of_the_build_*` cycles also exercise
-  a queued judge and blank or unsupported identities on Review's own record.
-  `a_build_whose_record_is_missing_is_noticed` covers the queue archive and
-  failed starts. Simultaneous loss of the run and its queue item remains a
-  [documented limit](../../DESIGN.md#known-limits).
+- **r7 confirmed fixed (AC6–8, S3).** After two failed Claude Code starts,
+  Codex completed Build on claim three. I changed only that third record's
+  outcome to `launch-failed` while the queue still showed completion. The
+  router requested an answer naming the contradiction. No Review started.
+  After restoring the record, Claude Code ran Review. Repeating the mismatch
+  before counting its pass produced the same hold and no Review receipt.
+  Restoring the record allowed Ship to queue. The Cargo tests also exercise
+  the orphan record, archive, misleading completion note and queued judge.
+- **r8 confirmed fixed (AC6).** I replaced both released launch records with
+  malformed JSON before Verify. Verify ran on Claude Code and the final Review
+  pass counted with both files still damaged.
+- **r9 confirmed fixed (AC10).** In [Chrome](evidence/verify-q-0253-browser.log),
+  the terminal's Codex fallback, T-3 title and link to `#/work/shop/T-3`
+  stayed together with T-4 listed either first or last.
+- **r1, r2, r5 and r6 remain fixed.** An unreadable completed build caused
+  one question across three ticks and no Review. Omitting its harness prevented
+  a receipt. In the fallback cycle, deleting the third record or blanking its
+  harness held both launch and verdict. Both cycles recovered after repair.
+
+Simultaneous loss of queue evidence and a missing or stale record remains a
+[documented limit](../../DESIGN.md#known-limits). I did not force a concurrent
+release between the two queue reads.
 
 ## Acceptance criteria
 
-The [Cargo transcript](evidence/verify-q-0243-cargo.log) records the named
+The [Cargo transcript](evidence/verify-q-0253-cargo.log) records the named
 results. The cycle tests drive the built CLI with disposable Git repositories,
-private tmux servers, and stand-in harness executables. The [browser transcript](evidence/verify-q-0243-browser.log)
+private tmux servers, and stand-in harness executables. The [browser transcript](evidence/verify-q-0253-browser.log)
 records both the browser fixtures and the independent loopback-hub probe.
 
 | Criterion | Verdict | Proof |
@@ -57,7 +62,7 @@ records both the browser fixtures and the independent loopback-hub probe.
 | AC13 | Pass | Chrome exercised the fallback control, Other…, main-harness changes, model clearing, the lead row, the locked settings view, and the exact save payload. |
 | AC14 | Pass | `a_change_may_not_take_the_last_judge_from_built_work` checks the last eligible harness. `a_ticket_nobody_could_judge_blocks_no_change` checks that an existing hold allows unrelated changes and repairs. |
 | AC15 | Pass | The reservation tests check legacy retry values on main and fallback-only values on the alternate. Chrome checked that editing another field preserves legacy values, adding a fallback removes them, and switching harness clears the old retry model. |
-| AC16 | Pass | The named tests cover the specified launch, judge, and settings cases. Chrome exercised both dashboard criteria after the T-17 merge. The [design transcript](evidence/verify-q-0243-checks.log) locates the selection, records, admission, settings, dashboard, and known-limit documentation. The [lint transcript](evidence/verify-q-0243-checks.log) and Cargo transcript show successful exits. |
+| AC16 | Pass | The named tests cover the specified launch, judge, and settings cases. Chrome exercised both dashboard criteria after the T-17 merge. The [design transcript](evidence/verify-q-0253-checks.log) locates the selection, records, admission, settings, dashboard, and known-limit documentation. The [lint transcript](evidence/verify-q-0253-checks.log) and Cargo transcript show successful exits. |
 
 The suite also exercised refusal of a same-harness verdict, capacity and
 reservation, failed starts that use no attempt, and legacy run records. The
@@ -80,7 +85,7 @@ starter spec preview validated and the bundled spec and skill trees match
   documentation for this case. AC12 covers the settings action and team spec.
 - **r4, minor.** The update test has no separate deadline while waiting for
   readiness. Answer 2 accepts documentation here as well. Both entries are
-  visible in the [design excerpt](evidence/verify-q-0243-checks.log).
+  visible in the [design excerpt](evidence/verify-q-0253-checks.log).
 
 ## Checks and limits
 
@@ -89,6 +94,6 @@ for ticket runs and a disposable loopback hub for the independent non-ticket
 probe. The latter advanced timestamps to check backoff. No live provider
 credit conditions or interactive provider dialogs were tested.
 
-`cargo test --locked` passed 307 tests (157 library, 12 CLI, 120 cycle,
-18 machines), with zero failures or ignored tests. Formatting, Clippy and
-the starter preview passed. Both supplemental history probes passed separately.
+`cargo test --locked` passed 309 tests (158 library, 12 CLI, 121 cycle,
+18 machines), with none failed or ignored. Both supplemental cycles passed.
+Formatting, Clippy and starter preview passed.
