@@ -1,0 +1,19 @@
+date	phase	decision	why	authority
+2026-12-28	define	One ticket, not split	The parts need each other, each merge needs a person, and the size is like T-18	factory default
+2026-12-28	define	Source is the run's own session file, structured fields only	A hook fires on errors only and misses the wrap-up form; screen or message text can be quoted	ticket; session files of Claude Code 2.1.358 and Codex 0.179.0
+2026-12-28	define	The wrap-up form of Claude Code counts as a limit stop	It ends the turn with no error record, so the item would sit until stale_minutes	session file of q-0202-r1; program docs
+2026-12-28	define	After a limit stop always a new run; the stopped session is ended first	Going on by itself is not dependable (24 hours, repeated hits, a setting) and Codex does not do it	ticket leaves it open
+2026-12-28	define	Spend limits and used-up credits count as usage limits	All 19 Codex stops on record have that form, also while a window was full	session files; triage question
+2026-12-28	define	Limits of one model and unknown kinds never pause	The ticket excludes the first; a wrong pause would stop all projects	ticket; triage assumption
+2026-12-28	define	The Codex reset time may come from an earlier factory run's session	For eight of nine runs it stands nowhere else	session files; triage question
+2026-12-28	define	A reset time counts only if later than the stop and at most 32 days after it	The longest limits seen are monthly; anything else is treated as not known	triage question
+2026-12-28	define	Unknown time: 5 minutes, doubled up to 2 hours	A refused start costs little and two hours is short next to a week	ticket; factory default
+2026-12-28	define	Limit stops leave both counts of tries alone, the one in status.json included	The router sends a ticket to a person on either count	ticket; base code src/sdlc.rs
+2026-12-28	define	A limit stop still counts in the checks of who built and what changed	The run may have pushed work	base code src/proof.rs
+2026-12-28	define	Sessions at work on a paused harness are left alone	They may finish on their allowance or on credits	triage question
+2026-12-28	define	The lead is not started or typed to during a pause and its session is kept	A person may be using it; lines typed into the stopped session hit the limit again	triage question; the lead's session file
+2026-12-28	define	A build waits when a switch would leave no harness that may judge	T-18 would then send the ticket to a person	ticket
+2026-12-28	define	Ending a pause ignores older stops; a new stop pauses again without a try	The person's word counts until the program says otherwise	ticket; triage question
+2026-12-28	define	An unreadable record of the pauses is reported and counts as no pause	Nothing may wait without end; the next stop writes it anew	ticket
+2026-12-28	define	Seats that keep one session for all items stay as today	Only custom teams have them; they need another way to end and go on	factory default
+2026-12-28	define	Plan waits for T-18 on the base	This builds on its fallback, judge rule, and run records	triage
