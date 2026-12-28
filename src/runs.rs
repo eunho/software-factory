@@ -97,6 +97,16 @@ impl Run {
             .map(|time| time.with_timezone(&Utc))
             .max()
     }
+
+    /// The harness on record, for the rule that a builder is no judge. An
+    /// error when the record names none, or none there is.
+    pub(crate) fn harness(&self) -> std::result::Result<&str, &'static str> {
+        match self.runtime.as_deref() {
+            None => Err("names no harness"),
+            Some(name) if crate::team::HARNESSES.contains(&name) => Ok(name),
+            Some(_) => Err("names an unknown harness"),
+        }
+    }
 }
 
 pub fn runs_dir(paths: &FactoryPaths, instance: &str) -> PathBuf {
@@ -129,6 +139,14 @@ pub fn save(paths: &FactoryPaths, instance: &str, run: &Run) -> Result<()> {
     write_json(&run_path(paths, instance, &run.id)?, run)
 }
 
+/// Which claim of its item a run is (`next_run_id`).
+fn claim_number(run: &Run) -> u32 {
+    run.id
+        .rsplit_once("-r")
+        .and_then(|(_, number)| number.parse().ok())
+        .unwrap_or(0)
+}
+
 /// The runs on record, oldest first. A record that cannot be read is left out;
 /// `builder` does not overlook one.
 pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
@@ -156,12 +174,6 @@ fn records(paths: &FactoryPaths, instance: &str) -> std::io::Result<(Vec<Run>, V
         }
     }
     unreadable.sort();
-    let claim_number = |run: &Run| {
-        run.id
-            .rsplit_once("-r")
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .unwrap_or(0)
-    };
     runs.sort_by(|left, right| {
         (&left.started_at, &left.item, claim_number(left)).cmp(&(
             &right.started_at,
@@ -357,9 +369,41 @@ fn setup(
     })
 }
 
+/// The claims of the ticket's build items that may have built something: run id
+/// and time. The queue keeps them apart from the run records. A claim whose
+/// session never started is left out.
+fn build_claims(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+) -> Result<Vec<(String, String)>> {
+    // The queue before its archive: an item on its way is in one of them.
+    let mut items = crate::queue::load_all_items(paths, instance)?;
+    items.extend(crate::queue::archived_items(paths, instance));
+    let mut claims = Vec::new();
+    for item in items.iter().filter(|item| {
+        item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
+    }) {
+        let claimed = item.history.iter().filter(|event| event.to == "claimed");
+        for (number, event) in claimed.enumerate() {
+            let run = format!("{}-r{}", item.id, number + 1);
+            let failed = crate::queue::did_not_start(&run);
+            if !item
+                .history
+                .iter()
+                .any(|event| event.note.as_ref() == Some(&failed))
+            {
+                claims.push((run, event.at.clone()));
+            }
+        }
+    }
+    Ok(claims)
+}
+
 /// Harness and id of the ticket's latest build run: that harness may not judge
 /// the code. `None`: nothing was built. An error, for a person, when the
-/// records do not show it: one that cannot be read may be the latest build.
+/// records do not show it: one that cannot be read, or that is missing for a
+/// claim in the queue, may be the latest build.
 pub(crate) fn builder(
     paths: &FactoryPaths,
     instance: &str,
@@ -370,7 +414,11 @@ pub(crate) fn builder(
             "it is not known which harness built the code: {why}"
         ))
     };
-    let Ok((runs, unreadable)) = records(paths, instance) else {
+    // Read before the records: a claim is saved after its record.
+    let Ok(claims) = build_claims(paths, instance, ticket) else {
+        return unknown("the queue cannot be read".to_string());
+    };
+    let Ok((mut runs, unreadable)) = records(paths, instance) else {
         return unknown("the run records cannot be read".to_string());
     };
     // The item of a run still says what the run was for.
@@ -384,19 +432,32 @@ pub(crate) fn builder(
     if let Some(run) = unreadable.iter().find(may_be_build) {
         return unknown(format!("the record of run {run} cannot be read"));
     }
-    let built = runs.into_iter().rfind(|run| {
-        run.ticket.as_deref() == Some(ticket)
-            && run.phase.as_deref() == Some("build")
-            && run.outcome.as_deref() != Some("launch-failed")
+    runs.retain(|run| {
+        run.ticket.as_deref() == Some(ticket) && run.phase.as_deref() == Some("build")
     });
-    match built {
-        None => Ok(None),
-        Some(Run {
-            runtime: Some(harness),
-            id,
-            ..
-        }) => Ok(Some((harness, id))),
-        Some(run) => unknown(format!("the record of run {} names no harness", run.id)),
+    let built = runs
+        .iter()
+        .rfind(|run| run.outcome.as_deref() != Some("launch-failed"));
+    // A missing one matters unless the build on record came after it.
+    let came_after = |(id, at): &(String, String)| {
+        built.is_some_and(|built| match id.rsplit_once("-r") {
+            Some((item, number)) if item == built.item => {
+                number.parse().unwrap_or(0) < claim_number(built)
+            }
+            _ => *at < built.started_at,
+        })
+    };
+    let missing =
+        |claim: &&(String, String)| !runs.iter().any(|run| run.id == claim.0) && !came_after(claim);
+    if let Some((run, _)) = claims.iter().find(missing) {
+        return unknown(format!("the record of run {run} is missing"));
+    }
+    let Some(built) = built else {
+        return Ok(None);
+    };
+    match built.harness() {
+        Ok(harness) => Ok(Some((harness.to_string(), built.id.clone()))),
+        Err(why) => unknown(format!("the record of run {} {why}", built.id)),
     }
 }
 
@@ -414,7 +475,7 @@ fn barred(
         return Ok(None);
     }
     let built = builder(paths, instance, ticket).map_err(|why| {
-        format!("{phase} may not judge the code: {why}. Repair that record in the factory's `runs` folder, then answer")
+        format!("{phase} may not judge the code: {why}. Repair or restore that record in the factory's `runs` folder, then answer")
     })?;
     let Some((harness, run)) = built else {
         return Ok(None);
@@ -1386,9 +1447,16 @@ mod tests {
         let start = || queue::reserve_for_run(&paths, "demo", &review.id, seat, 9);
         let mut nameless: serde_json::Value = serde_json::from_str(&intact).unwrap();
         nameless.as_object_mut().unwrap().remove("runtime");
+        let on = |runtime: &str| {
+            let mut record: serde_json::Value = serde_json::from_str(&intact).unwrap();
+            record["runtime"] = json!(runtime);
+            record.to_string()
+        };
         for (text, why) in [
             ("{".to_string(), "cannot be read"),
             (nameless.to_string(), "names no harness"),
+            (on(""), "names an unknown harness"),
+            (on("unknown"), "names an unknown harness"),
         ] {
             write(&run.id, &text);
             let said = start().unwrap_err().to_string();
@@ -1404,5 +1472,67 @@ mod tests {
         assert!(known("t-1").unwrap_err().contains("q-9999-r1"));
         fs::remove_file(run_path(&paths, "demo", "q-9999-r1").unwrap()).unwrap();
         assert!(start().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_build_whose_record_is_missing_is_noticed() {
+        let paths = fixture("missing-builder");
+        let known = || builder(&paths, "demo", "t-1");
+        let file = |run: &Run| run_path(&paths, "demo", &run.id).unwrap();
+        let by = |run: &Run| Ok(Some(("claude-code".to_string(), run.id.clone())));
+        let lost = |run: &Run| {
+            let why = known().unwrap_err();
+            assert!(why.contains(&format!("run {} is missing", run.id)), "{why}");
+        };
+        let build = item(&paths, "delivery-build", "build");
+        let review = item(&paths, "assurance-review@demo", "review");
+        let judge = || {
+            queue::reserve_for_run(&paths, "demo", &review.id, "assurance-review@demo", 9)
+                .map(|run| run.is_some())
+        };
+
+        // A start that failed built nothing, with or without its record.
+        let failed = reserve(&paths, &build.id);
+        queue::release_launch(&paths, "demo", &build.id, &failed.id).unwrap();
+        assert_eq!(known(), Ok(None));
+        fs::remove_file(file(&failed)).unwrap();
+        assert_eq!(known(), Ok(None));
+
+        let first = reserve(&paths, &build.id);
+        queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+        assert_eq!(known(), by(&first));
+        let intact = fs::read_to_string(file(&first)).unwrap();
+        fs::remove_file(file(&first)).unwrap();
+        lost(&first);
+        assert!(judge().is_err());
+        assert_eq!(builder(&paths, "demo", "t-2"), Ok(None));
+        // Not even the folder is left.
+        fs::rename(runs_dir(&paths, "demo"), paths.home.join("away")).unwrap();
+        lost(&first);
+        fs::rename(paths.home.join("away"), runs_dir(&paths, "demo")).unwrap();
+        // The archive says it as well as the queue.
+        assert_eq!(queue::archive_closed(&paths, "demo", -1).unwrap(), 1);
+        lost(&first);
+        // A record that is there, but not of this build, is no record of it.
+        fs::write(file(&first), intact.replace("\"t-1\"", "\"t-2\"")).unwrap();
+        lost(&first);
+
+        // An older build says nothing about a later one that is missing; the
+        // other way round, the later one is known to be the latest.
+        let mut older: Run = serde_json::from_str(&intact).unwrap();
+        older.started_at = "2026-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &older).unwrap();
+        let rework = item(&paths, "delivery-build", "build");
+        let second = reserve(&paths, &rework.id);
+        assert_eq!(known(), by(&second));
+        let latest = fs::read_to_string(file(&second)).unwrap();
+        fs::remove_file(file(&second)).unwrap();
+        lost(&second);
+        let mut later: Run = serde_json::from_str(&latest).unwrap();
+        later.started_at = "2999-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &later).unwrap();
+        fs::remove_file(file(&first)).unwrap();
+        assert_eq!(known(), by(&second));
+        assert!(judge().unwrap());
     }
 }

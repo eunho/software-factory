@@ -2493,85 +2493,121 @@ fn judge_without_a_harness_is_asked_about_before_it_starts() {
     }
 }
 
-/// While nobody can say which harness built the code, no judge starts and no
-/// pass counts, however the judges fail to start.
 #[test]
-fn judges_wait_while_the_builder_is_not_known() {
+fn judges_wait_while_the_record_of_the_build_is_unreadable() {
+    judges_wait_while_the_builder_is_not_known(
+        "unreadable",
+        |_| Some("{".to_string()),
+        "no run of it on record",
+        "cannot be read",
+    );
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_is_missing() {
+    judges_wait_while_the_builder_is_not_known(
+        "missing",
+        |_| None,
+        "no run of it on record",
+        "is missing",
+    );
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_names_no_harness() {
+    let without = |mut record: Value| {
+        record.as_object_mut().unwrap().remove("runtime");
+        Some(record.to_string())
+    };
+    let why = "names no harness";
+    judges_wait_while_the_builder_is_not_known("legacy", without, why, why);
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_names_an_unknown_harness() {
+    let blank = |mut record: Value| {
+        record["runtime"] = json!("");
+        Some(record.to_string())
+    };
+    let why = "names an unknown harness";
+    judges_wait_while_the_builder_is_not_known("blank", blank, why, why);
+}
+
+/// While nobody can say which harness built the code, no judge starts and no
+/// pass counts, however the judges fail to start. `damage` is what is left of
+/// the build's record; `before_verify` is what a person reads before verify (a
+/// build without a readable record has not even ended), `why` later.
+fn judges_wait_while_the_builder_is_not_known(
+    tag: &str,
+    damage: impl Fn(Value) -> Option<String>,
+    before_verify: &str,
+    why: &str,
+) {
     if !tmux_present() {
         eprintln!("skipped: tmux is not installed");
         return;
     }
-    let unreadable = |_: Value| "{".to_string();
-    let without_harness = |mut record: Value| {
-        record.as_object_mut().unwrap().remove("runtime");
-        record.to_string()
+    let cycle = with_judges(&format!("builder-{tag}"));
+    to_build(&cycle, "Who built it");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    let built = cycle.built_on("claude-code");
+    let intact = cycle.run_record(&built);
+    let break_it = || match damage(intact.clone()) {
+        Some(text) => fs::write(cycle.run_file(&built), text).unwrap(),
+        None => fs::remove_file(cycle.run_file(&built)).unwrap(),
     };
-    // What a person reads before verify (a build without a readable record has
-    // not even ended), and later.
-    type Case<'a> = (&'a str, &'a dyn Fn(Value) -> String, &'a str, &'a str);
-    let cases: [Case; 2] = [
-        (
-            "unreadable",
-            &unreadable,
-            "no run of it on record",
-            "cannot be read",
-        ),
-        (
-            "legacy",
-            &without_harness,
-            "names no harness",
-            "names no harness",
-        ),
-    ];
-    for (tag, damage, before_verify, why) in cases {
-        let cycle = with_judges(&format!("builder-{tag}"));
-        to_build(&cycle, "Who built it");
-        build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
-        let built = cycle.built_on("claude-code");
-        let intact = cycle.run_record(&built);
-        let break_it = || fs::write(cycle.run_file(&built), damage(intact.clone())).unwrap();
-        let mend_it = || fs::write(cycle.run_file(&built), intact.to_string()).unwrap();
-        let expected = format!("the record of run {built} {why}");
+    let mend_it = || fs::write(cycle.run_file(&built), intact.to_string()).unwrap();
+    let expected = format!("the record of run {built} {why}");
 
-        // Before a judge starts: a person is asked, and nothing runs.
-        break_it();
-        let report = cycle.tick();
-        assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
-        let brief = asked(&cycle);
-        assert!(brief.contains(before_verify), "{brief}");
-        mend_it();
-        cycle.ok(None, &["answer", "T-1", "the record is back"]);
-        cycle.tick();
-        let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
-        assert_eq!(judged["runtime"], "codex", "{judged}");
+    // Before a judge starts: a person is asked, and nothing runs.
+    break_it();
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let brief = asked(&cycle);
+    assert!(brief.contains(before_verify), "{brief}");
+    mend_it();
+    cycle.ok(None, &["answer", "T-1", "the record is back"]);
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
 
-        // Its item is queued already: it is taken back unstarted.
-        cycle.set_paused(true);
-        cycle.tick();
-        let id = cycle.open_item(REVIEW)["id"].as_str().unwrap().to_string();
-        break_it();
-        cycle.set_paused(false);
-        cycle.tick();
-        assert!(!cycle.run_file(&format!("{id}-r1")).exists());
-        let brief = asked(&cycle);
-        assert!(brief.contains(&expected), "{brief}");
+    // Its item is queued already: it is taken back unstarted.
+    cycle.set_paused(true);
+    cycle.tick();
+    let id = cycle.open_item(REVIEW)["id"].as_str().unwrap().to_string();
+    break_it();
+    cycle.set_paused(false);
+    cycle.tick();
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    let brief = asked(&cycle);
+    assert!(brief.contains(&expected), "{brief}");
 
-        // After it ran, before its pass is counted.
-        mend_it();
-        cycle.tick();
-        cycle.finish_run(REVIEW, "review", "pass", "ship");
-        break_it();
-        let report = cycle.tick();
-        assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    // After it ran, before its pass is counted.
+    mend_it();
+    cycle.tick();
+    let review = cycle.finish_run(REVIEW, "review", "pass", "ship");
+    break_it();
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let brief = asked(&cycle);
+    assert!(brief.contains("does not count"), "{brief}");
+    assert!(brief.contains(&expected), "{brief}");
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/review.json");
+    assert!(!receipt.exists());
+    // Nor does it count while its own record names no such harness.
+    mend_it();
+    let review = review["id"].as_str().unwrap();
+    for unknown in ["", "unknown"] {
+        cycle.set_runtime(review, unknown);
+        let routed = queued_phase(&cycle.tick());
+        assert!(!routed.contains(&"queued:ship".to_string()), "{routed:?}");
         let brief = asked(&cycle);
         assert!(brief.contains("does not count"), "{brief}");
-        assert!(brief.contains(&expected), "{brief}");
-        let receipt = cycle.home().join("instances/demo/verdicts/t-1/review.json");
         assert!(!receipt.exists());
-        // The pass stands once the record shows who built the code.
-        mend_it();
-        assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
     }
+    // The pass stands once the records show who built and who judged.
+    cycle.set_runtime(review, "codex");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
 }
 
 #[test]

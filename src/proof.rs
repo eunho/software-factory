@@ -1060,10 +1060,10 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(
     }
     // Only the records say what ran: the seat may have changed since.
     let built = runs::builder(facts.paths, facts.instance, &facts.ticket.id)
-        .map_err(|why| refused(format!("{why}. Repair that record")))?;
-    match (built, &run.runtime) {
-        (Some(_), None) => Err(refused("its record names no harness".to_string())),
-        (Some((author, _)), Some(judge)) if author == *judge => Err(refused(format!(
+        .map_err(|why| refused(format!("{why}. Repair or restore that record")))?;
+    match (built, run.harness()) {
+        (Some(_), Err(why)) => Err(refused(format!("its record {why}"))),
+        (Some((author, _)), Ok(judge)) if author == judge => Err(refused(format!(
             "it ran on the same model family as the build ({judge})"
         ))),
         _ => Ok(()),

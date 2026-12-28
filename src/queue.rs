@@ -841,6 +841,11 @@ pub fn reserve_for_run(
     Ok(Some((result, started)))
 }
 
+/// The note in an item's history for a run whose session never started.
+pub(crate) fn did_not_start(run: &str) -> String {
+    format!("run {run} did not start")
+}
+
 /// Give back an item whose per-run session could not start. Only while
 /// `run` still holds it; does not count as a take-back.
 pub fn release_launch(
@@ -867,7 +872,7 @@ pub fn release_launch(
         actor: "factory".to_string(),
         from: "claimed".to_string(),
         to: "queued".to_string(),
-        note: Some(format!("run {run} did not start")),
+        note: Some(did_not_start(run)),
     });
     save_queue_unlocked(paths, instance, &queue)?;
     crate::runs::end(paths, instance, run, "launch-failed")?;

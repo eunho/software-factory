@@ -361,7 +361,7 @@ fn judged_by_its_author(
                 let (ticket, project) = (ticket.reference(), &state.name);
                 match &unknown {
                     None => bail!("{ticket} in {project} was built with {built}, which would now also {role} it; finish or cancel it first"),
-                    Some(why) => bail!("{ticket} in {project} may lose the only harness that can {role} it: {why}; repair that record, or finish or cancel the ticket first"),
+                    Some(why) => bail!("{ticket} in {project} may lose the only harness that can {role} it: {why}; repair or restore that record, or finish or cancel the ticket first"),
                 }
             }
         }
@@ -800,6 +800,22 @@ mod tests {
             why.contains("the record of run q-0001-r1 cannot be read"),
             "{why}"
         );
+        // A harness the factory does not have says as little.
+        let mut run = runs::Run {
+            id: "q-0001-r1".to_string(),
+            ticket: Some("t-1".to_string()),
+            phase: Some("build".to_string()),
+            runtime: Some(String::new()),
+            ..runs::Run::default()
+        };
+        let mut refused = || {
+            runs::save(&paths, "demo", &run).unwrap();
+            run.runtime = Some("claude-code".to_string());
+            save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).err()
+        };
+        let why = refused().unwrap().to_string();
+        assert!(why.contains("names an unknown harness"), "{why}");
+        assert!(refused().is_none());
     }
 
     #[test]

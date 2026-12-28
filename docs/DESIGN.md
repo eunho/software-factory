@@ -838,13 +838,16 @@ judge whose main is barred is refused too, since such a run would be on the
 main; the dispatcher starts it on the fallback.
 
 The builder is not known when the record of the latest build names no harness
-(an older version wrote it), when the folder of run records cannot be read, or
-when a record in it cannot be read and may be a build of this ticket: its queue
-item says so, or is gone. The harness the seat has now proves nothing. Then no
+(an older version wrote it) or one the factory does not have, when the queue or
+the folder of run records cannot be read, or when a record in it cannot be read
+and may be a build of this ticket: its queue item says so, or is gone. Nor is it
+known when a record is missing: the ticket's build items, in the queue or its
+archive, show a claim that has none. Claims whose session never started do not
+count, nor do claims before the latest build on record. The harness the seat has now proves nothing. Then no
 judge may start, on either harness: the ticket is held for a person in the same
 way, and the reason names the record. A judge that ran already does not count
-until the record is repaired. A ticket with no build on record is not such a
-case.
+until the record is repaired, nor while its own record names no such harness. A
+ticket with no build on record and no claim of one is not such a case.
 
 ## 9. Tickets and the SDLC contract
 
@@ -2053,8 +2056,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   failing up to a person, judges that change harness with the builder up to
   ship and after rework, a judge whose fallback built the code, a judge
   without a harness asked about once, before it starts, and no judge started
-  and no pass counted while the record of the build cannot be read or names no
-  harness.
+  and no pass counted while the record of the build cannot be read, is missing,
+  or names no known harness, nor while the judge's own names none.
 
 `docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
 page in headless Chrome. It is run by hand.
@@ -2104,8 +2107,8 @@ Fallback harness:
 - An older `factory` does not know `fallback` and refuses an `agents.json` that
   holds one, so no agent starts. Remove the fallbacks before going back.
 - One damaged run record whose queue item is gone too holds the judges of every
-  ticket of the project until it is repaired. A run record that was deleted is
-  not noticed.
+  ticket of the project until it is repaired. A run record that is missing is not
+  noticed when its queue item is gone too.
 - Model names are checked when settings are saved (the page, `factory api`), not
   when `agents.json` was edited by hand: a fallback's model that belongs to the
   other harness, or is no model name, is found only when the session fails to
