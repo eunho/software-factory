@@ -1,22 +1,23 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "A6, A7, A14 fail. v1 confirmed fixed. v2 reproduced twice with a nested wrapper.",
+  "summary": "Fixing v2: scripts are followed with the folder they run in",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 2
   },
   "run": {
-    "id": "q-0216-r1",
-    "agent": "codex",
-    "started_at": "2026-12-28T03:15:18Z",
-    "heartbeat_at": "2026-12-28T03:25:02Z"
+    "id": "q-0217-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-28T03:25:30Z",
+    "heartbeat_at": "2026-12-28T03:25:30Z"
   },
   "findings": [
     {
