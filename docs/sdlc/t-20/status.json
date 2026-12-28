@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Independent review of the verified T-20 branch after Answer 2.",
+  "summary": "Takeover of the interrupted review. Repeating all five axes on the verified build under Answer 3.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
@@ -14,10 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0250-r1",
+    "id": "q-0257-r1",
     "agent": "codex",
-    "started_at": "2026-12-28T19:00:00Z",
-    "heartbeat_at": "2026-12-28T19:01:04Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-28T23:44:54Z",
+    "heartbeat_at": "2026-12-28T23:45:54Z"
   },
   "findings": [
     {
@@ -57,5 +58,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 2
+  "answers_consumed": 3
 }

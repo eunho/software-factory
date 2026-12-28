@@ -26,3 +26,4 @@ date	phase	decision	why	authority
 2026-12-28	verify	Reopen r2 as major and return to Build	A recommendation for Define was recorded as the answer for blocked Build	spec.md AC8, answers.md 1, evidence/r3-route.log
 2026-12-28	build	Hold advice back when any part of the status that can be in the router's reason changed, and show it again once the router keeps the question	The full route needs proof checks that may contact a remote, which a page must not do	AC8, AC18, r2
 2026-12-28	verify	Confirm r2 fixed and route to review on the first attempt after Answer 2	Both APIs hid superseded advice and offline leave was refused, including on a legacy item	answers.md 1 and 2, evidence/q244-checks.log, evidence/q244-legacy.log
+2026-12-28	review	Take over q-0250-r1 with q-0257-r1 and reset Review to attempt 1 after Answer 3	The interrupted run left no verdict. Repeat the review on the verified code.	answers.md 3, takeover packet, factory-sdlc-contract

@@ -11,3 +11,9 @@ Source: the factory's answer inbox, `tickets/t-20.answers/001.md`.
 Source: the factory's answer inbox, `tickets/t-20.answers/002.md` (human).
 
 > Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing. This also covers the review that follows.
+
+## Answer 3, 2026-12-28T23:44:43Z, question q-0256
+
+Source is the human answer in the factory inbox, `tickets/t-20.answers/003.md`.
+
+> Run review again on the verified build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing.
