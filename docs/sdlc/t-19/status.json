@@ -1,10 +1,10 @@
 {
   "ticket": "t-19",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build fixes review findings v1, r1, r2, r3",
-  "artifact": "docs/sdlc/t-19/review.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed v1, r1, r2, r3: a hub now proves itself at its address before the key goes there. Gate green.",
+  "artifact": "docs/sdlc/t-19/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-28T07:11:50Z",
-    "heartbeat_at": "2026-12-28T07:11:50Z"
+    "heartbeat_at": "2026-12-28T07:27:35Z"
   },
   "findings": [
     {
@@ -26,28 +26,28 @@
       "severity": "major",
       "title": "A hub address record can remain trusted after the hub exits",
       "evidence": "docs/sdlc/t-19/review.md:14-59",
-      "open": true
+      "open": false
     },
     {
       "id": "r1",
       "severity": "major",
       "title": "Opener output can carry the page key",
       "evidence": "docs/sdlc/t-19/review.md:61-78",
-      "open": true
+      "open": false
     },
     {
       "id": "r2",
       "severity": "major",
       "title": "Cleanup signals historical PIDs",
       "evidence": "docs/sdlc/t-19/review.md:80-92",
-      "open": true
+      "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "A space in the executable path hides a live daemon",
       "evidence": "docs/sdlc/t-19/review.md:94-113",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

@@ -1,39 +1,56 @@
 # Build: T-19
 
 All four slices of `plan.md` are built, in its order, on a branch that has
-`origin/main` at `979e773` (T-17). No new dependency. The second
-build (run `q-0222-r1`, allowed by answer 1 in `answers.md`) fixes finding v1.
+`origin/main` at `979e773` (T-17). No new dependency. The third build (run
+`q-0233-r1`) fixes the findings of `review.md`: v1, r1, r2, and r3.
 
-## Finding v1: fixed
+## Findings fixed
 
-- **Cause.** The lock on a record was taken as proof that its hub runs. A program
-  the hub was just starting has the same open file, and so the lock, until it is
-  loaded. The record of an ended hub could count for that long, also through
-  `hub_by_hand` after a daemon had ended.
-- **Reproduced first.** `open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locked`
-  (`tests/machines.rs`) kills a real hub, keeps the lock on its record, and gives
-  its address to another listener. Before the fix, `daemon status` still gave
-  that address as the hub's.
-- **Fix, `src/service.rs`.** `hub_address` now asks for three things, in this
-  order: the lock is held, the address accepts a connection, and the pid is a
-  running process with the command line that the hub put in its record (new field
-  `command`). A hub has its socket as long as it runs, so when it still runs after
-  the answer, the answer was its own. An ended process not yet waited for does not
-  count.
-- **Tests.** The one above, for a daemon and for a hub run by hand, also with the
-  pid of the record in use by another program. In `service.rs`:
-  `a_locked_record_counts_only_while_its_writer_runs`, and
-  `the_record_of_a_hub_counts_until_it_ends` now also closes the socket while the
-  record is held. Tests that used made-up addresses now listen for real, or check
-  the reading of the record alone.
-- **Document.** `docs/DESIGN.md`, Daemon: when a record counts, and why the lock
-  alone is not enough (AC14).
-- What is left is the known limit of the spec: the hub ends after the check.
+Each was reproduced by a failing test first, except r2, which is about the tests.
+
+### v1: a record could count after its hub had ended
+
+- **Cause.** The lock, a listener at the address, and a process with the recorded
+  command line were three separate facts. None said that the listener was the hub
+  that wrote the record. A hub of another home has the same command line.
+- **Fix, `src/service.rs`, `src/hub.rs`.** Each hub puts two random words in its
+  record (0600), `ask` and `answer`, new at every start. A reader sends `ask` to
+  the recorded address (`GET /hub`, header `X-Factory-Hub`) and takes the address
+  only when `answer` comes back within 2 seconds. The proof comes over the very
+  connection that the address leads to, so process numbers and command lines no
+  longer matter for it, and the field `command` is gone. A program that has the
+  address now gets `ask` at most, never `answer`. Both ways to find a hub, as the
+  daemon and as one run by hand, and the wait of `daemon start` use this.
+- **Tests.** `open_sends_nothing_when_the_hub_of_another_home_has_the_number_of_the_ended_one`:
+  the review's case, for both ways and both modes, with a silent stand-in and one
+  that repeats what it hears. In `service.rs`:
+  `a_locked_record_counts_only_when_its_writer_answers`,
+  `a_hub_proves_itself_only_to_who_read_its_record`.
+- **Document.** `docs/DESIGN.md`, Daemon, no longer makes the wrong promise.
+
+### r1: what the opener prints could show the key
+
+`factory open` now drops the output of the opener, as the unlock request does.
+`opens` in `tests/machines.rs` checks both streams of both modes, and
+`open_shows_nothing_of_what_the_opener_prints` an opener that prints the file and
+fails. A failure names the stream, not the text.
+
+### r2: the tests signalled old process numbers
+
+The list of numbers seen is gone. After `daemon stop`, a test ends only a hub whose
+record in the test's own home is locked and whose program is the binary of that
+sandbox.
+
+### r3: a space in the path of the program hid the daemon
+
+The path is no longer cut at its first space: `/proc/<pid>/cmdline`, or else the
+program name of `ps`, tells where it ends. Start, status, and stop share this.
+Tests: `daemon_in_a_folder_with_a_space_is_found_and_stopped`, with a copy of the
+binary, and `hub_command_line_is_recognized`.
 
 ## Slices
 
 As first built; the section above replaces what slice 1 says about trust.
-
 
 1. **`daemon start` and `daemon status` show where the hub listens** (AC8, AC9,
    AC12). `service::announce` writes `state/hubs/<pid>.json` under an OS lock
@@ -90,17 +107,20 @@ ends `degraded` and names "Address already in use".
   not whenever a daemon runs. A second start would otherwise report success for a
   hub that is still starting and may yet fail (AC8). Nothing holds the lock when a
   hub of an earlier version runs, so that case returns at once too.
-- A unit test that let go of a record failed once in a full run: a program that
-  another test was just starting still had the lock. The tests wait for the
-  release now. In use this was finding v1, fixed above.
+- A lock is not proof enough that a hub runs (v1), so the hub answers for itself.
 
 ## Not checked
 
-A real browser; Linux. The moment between the start and the loading of a program
-is not hit live: the tests keep the lock themselves.
+A real browser; Linux, so the `/proc` way of r3 has not run; Windows. The moment
+between the start and the loading of a program is not hit live: the tests keep the
+lock themselves. The sections on an earlier version and on `factory up` are from
+the first build and were not repeated.
+
+Known, and as before this ticket: `hub.pid` that names a hub of another home, by a
+reused number, counts as running. `factory open` then sends nothing, but
+`factory daemon stop` would stop that hub.
 
 ## Gate
 
-`factory gate T-19` on the final code of the second build: `lint` pass (exit 0),
-`test` pass (exit 0). At the same time, the `service::` unit tests ran 15 times and
-the new test of `factory open` 3 times: all passed.
+`factory gate T-19` on `386c211`, the final code of the third build: `lint` pass
+(exit 0), `test` pass (exit 0).
