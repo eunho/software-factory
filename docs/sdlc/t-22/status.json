@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "v2 fixed: scripts are followed from every folder they can be run from, and a folder that cannot be told asks.",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "A6, A7 and A14 fail. A changed check reached through a directory symlink merged without approval. Both earlier fixes held.",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "id": "q-0219-r1",
     "agent": "codex",
     "started_at": "2026-12-28T03:41:55Z",
-    "heartbeat_at": "2026-12-28T03:41:55Z"
+    "heartbeat_at": "2026-12-28T03:48:09Z"
   },
   "findings": [
     {
@@ -32,6 +32,13 @@
       "title": "A nested wrapper loses the caller's working directory and lets a changed check merge without approval",
       "evidence": "docs/sdlc/t-22/evidence/verify-cwd.log",
       "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "A check reached through a directory symlink can change without approval",
+      "evidence": "docs/sdlc/t-22/evidence/v3-link.log",
+      "open": true
     }
   ],
   "questions": [],
