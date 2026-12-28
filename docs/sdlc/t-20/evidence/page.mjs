@@ -133,15 +133,22 @@ function seed(home, repo, env) {
   put(path.join(folder, 'queue.json'), {next_id: 2, items: [{id: 'q-0001', ticket: 't-1', summary: 'A question', status: 'queued', destination: 'human@shop', created_at: at, updated_at: at}]});
 }
 
+// A login shell for a hub: it checks this computer, and must not run the
+// host's tools.
+function quietShell(folder) {
+  const file = path.join(folder, 'quiet');
+  fs.writeFileSync(file, `#!/bin/sh\n[ "$2" = 'exec sh -s' ] || exec /bin/sh "$@"\ncat >/dev/null\necho '@factory@ end'\n`, {mode: 0o755});
+  return file;
+}
+
 // ---- a real hub, for each place its own: one opens one page in 30 seconds
 async function realHub(place, n) {
   const root = path.join(temp, 'hub-' + n), home = path.join(root, 'home'), bin = path.join(root, 'bin'), calls = path.join(root, 'calls'), log = path.join(root, 'log');
   for (const dir of [home, bin, path.join(root, 'user')]) fs.mkdirSync(dir, {recursive: true});
   const program = (name, text) => fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n' + text, {mode: 0o755});
   for (const name of ['open', 'xdg-open']) program(name, `echo "$@" >>'${calls}'\ncat "$1"\n`);
-  program('quiet', `[ "$2" = 'exec sh -s' ] || exec /bin/sh "$@"\ncat >/dev/null\necho '@factory@ end'\n`);
   const at = await new Promise(done => { const s = http.createServer().listen(0, '127.0.0.1', () => { const {port} = s.address(); s.close(() => done(port)); }); });
-  const out = fs.openSync(log, 'a'), env = {PATH: bin + ':' + process.env.PATH, HOME: path.join(root, 'user'), FACTORY_HOME: home, FACTORY_CLAUDE_SKILLS_DIR: path.join(root, 's1'), FACTORY_AGENTS_SKILLS_DIR: path.join(root, 's2'), SHELL: path.join(bin, 'quiet'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
+  const out = fs.openSync(log, 'a'), env = {PATH: bin + ':' + process.env.PATH, HOME: path.join(root, 'user'), FACTORY_HOME: home, FACTORY_CLAUDE_SKILLS_DIR: path.join(root, 's1'), FACTORY_AGENTS_SKILLS_DIR: path.join(root, 's2'), SHELL: quietShell(bin), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
   seed(home, path.join(root, 'repo'), env);
   const hub = spawn(binary, ['serve', '--port', String(at)], {env, stdio: ['ignore', out, out]}), base = 'http://127.0.0.1:' + at + '/';
   try {
@@ -343,6 +350,7 @@ async function usedUpTries() {
   put(path.join(folder, 'queue.json'), {next_id: 2, items: []});
   const factory = (as, ...args) => execFileSync(binary, args, {env: as ? {...env, FACTORY_SEAT: as} : env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
   const free = await new Promise(done => { const s = http.createServer().listen(0, '127.0.0.1', () => { const {port} = s.address(); s.close(() => done(port)); }); });
+  env.SHELL = quietShell(root);
   const hub = spawn(binary, ['serve', '--port', String(free)], {env, stdio: 'ignore'}), base = 'http://127.0.0.1:' + free + '/';
   try {
     for (let i = 0; i < 300; i++) { try { await fetch(base + 'healthz'); break; } catch { await sleep(100); } }

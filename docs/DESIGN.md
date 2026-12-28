@@ -777,6 +777,17 @@ record, so an old note never shows on a later question.
   Only the lead seat of the instance may call it: the card shows its name. The
   router runs first, so a question that the branch replaced is refused and the
   open ones are named. It writes one `question-left` event with references only.
+- **Outdated advice.** The record of a router's question keeps a digest of what
+  the pushed status asked then: its questions and summary, the parts that also
+  make the router replace a question. Once the last fetched status asks
+  something else, `queue leave` is refused without a record or an event, and the
+  card holds the note and its recommendation back, before the router has replaced
+  the question and also when it cannot refresh the branch. A question
+  that was not asked because of a status (the ticket was set to wait, the status
+  was set aside, blocked work) is outdated only when the new status asks a person
+  itself. A status that is missing or cannot be read proves no change. When a
+  refresh fails and nothing known has changed, the lead may still leave a note.
+  Answers a person sends are taken offline as before.
 - **A step's questions** belong to the item whose `basis` the pushed status
   gives, and to no other: not to one the factory asked for its own reasons, not
   to one a seat filed, and not to an older one.
@@ -2021,7 +2032,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   earlier version queued beside a result withdrawn, and a proposal's triage
   that only started made due again; and the `card_` tests: the reason of each kind of question, filed
   and handed-over text, whose questions a card shows, who may leave a note and
-  on what, a note that ends with its question, each end of "still looking", and
+  on what, a note that ends with its question or once the branch asks something else,
+  each end of "still looking", and
   a marker word of an agent that is on the card and nowhere else.
 
 `docs/sdlc/t-20/evidence/page.mjs` drives the question cards in headless Chrome;
@@ -2079,6 +2091,11 @@ Questions to a person:
   is busy with other work counts as looking for up to 10 minutes.
 - An item blocked on something that is no ticket shows no text of its block
   reason, only that the factory cannot follow it.
+- In a partial clone, git itself may fetch a missing object when a card or a
+  ticket's page reads the pushed status, so that read can contact the remote.
+- `factory queue leave --note-file` and `--recommend-file` read the whole file
+  before its length is checked, and wait when the file is a pipe that nobody
+  writes to.
 
 The hub's machine checks:
 

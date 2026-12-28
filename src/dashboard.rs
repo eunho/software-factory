@@ -175,7 +175,8 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
     let runs = runs::list(paths, instance);
     let repo = Path::new(&ticket.repo);
     let artifact_dir = sdlc::shown_artifact_dir(ticket);
-    let status = crate::questions::pushed_status(ticket, &artifact_dir);
+    let pushed = crate::questions::pushed(ticket, &artifact_dir);
+    let status = pushed.status.as_ref();
     let head = crate::branch::ticket_head(repo, &ticket.id);
     let own = format!("{}/{}/", artifact_dir.trim_matches('/'), ticket.id);
     let files: Vec<String> = head
@@ -196,7 +197,7 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
         })
         .unwrap_or_default();
     let read_only = |path: std::path::PathBuf| fs::read_to_string(path).unwrap_or_default();
-    let questions = crate::questions::of_ticket(paths, state, &items, &ticket.id, status.as_ref());
+    let questions = crate::questions::of_ticket(paths, state, &items, &ticket.id, &pushed);
     let dir = paths.instance_dir(instance);
     let of = |kind: &str| {
         records(&dir.join(kind).join(&ticket.id))

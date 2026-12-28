@@ -1016,13 +1016,28 @@ fn asks_a_step(status: &Status) -> Option<Route> {
 /// phase asks is part of it: a later block of the same phase asks something
 /// else.
 fn question_basis(label: &str, reason: &str, status: Option<&Status>) -> String {
-    let asks = status.map(|status| {
-        (
-            serde_json::to_string(&status.questions).unwrap_or_default(),
-            status.summary.clone(),
-        )
-    });
+    let asks = status.map(asks_of);
     hash_str(&format!("{label}|{reason}|{asks:?}"))
+}
+
+/// The part of a status that makes a question another one.
+fn asks_of(status: &Status) -> (String, Option<String>) {
+    (
+        serde_json::to_string(&status.questions).unwrap_or_default(),
+        status.summary.clone(),
+    )
+}
+
+/// What the status text of a branch asks, to tell whether it has changed since
+/// a question was asked. `None`: there is no status.
+pub(crate) fn asks_digest(raw: Option<&str>) -> String {
+    let asks = raw.map(|raw| {
+        serde_json::from_str::<Status>(raw)
+            .ok()
+            .as_ref()
+            .map(asks_of)
+    });
+    hash_str(&format!("{asks:?}"))
 }
 
 /// The `basis` of the item this status causes, when it asks a person itself.
@@ -2204,6 +2219,13 @@ fn advance_ticket_locked(
                     asked: Some(Asked {
                         why: why.clone(),
                         finding: Some(reason.clone()),
+                        asks: Some(questions::Asks {
+                            digest: asks_digest(raw_status.as_deref()),
+                            // Else the status did not lead here: it was set
+                            // aside, or there is none.
+                            decisive: matches!(standing, Standing::Routes) && raw_status.is_some()
+                                || ticket.hold.is_some(),
+                        }),
                         ..Asked::default()
                     }),
                     // The branch as it is, which the answer accepts.

@@ -6668,6 +6668,93 @@ fn card_note_does_not_pass_to_the_same_question_asked_again() {
     assert_eq!(second["questions"][0]["question"], "scope?");
 }
 
+/// The lead leaves advice on `id`, and it is on the card.
+fn advise(cycle: &Cycle, id: &str, text: &str) {
+    let leave = ["queue", "leave", id, "--note", text, "--recommend", text];
+    cycle.ok(LEAD, &leave);
+    assert_eq!(the_card(cycle)["note"]["recommendation"], text);
+}
+
+/// The branch asks something else than `id`, which the router has not seen:
+/// neither its card nor the lead may still give advice, with or without the
+/// remote.
+fn advice_is_over(cycle: &Cycle, id: &str) {
+    let card = the_card(cycle);
+    assert_eq!(card["id"], id);
+    assert_eq!(card["note"], Value::Null, "{card}");
+    let repo = cycle.repo();
+    let origin = git(&repo, &["remote", "get-url", "origin"]);
+    let nowhere = cycle.root.join("no-remote").display().to_string();
+    git(&repo, &["remote", "set-url", "origin", &nowhere]);
+    let kept = |name: &str| fs::read_to_string(cycle.home().join(name)).unwrap();
+    let record = format!("instances/demo/questions/{id}.json");
+    let before = (kept("events.jsonl"), kept(&record));
+    let leave = ["queue", "leave", id, "--note", "n", "--recommend", "late"];
+    let output = cycle.run(LEAD, &leave);
+    assert!(!output.status.success(), "advice on a changed question");
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(error.contains("something else"), "{error}");
+    assert_eq!((kept("events.jsonl"), kept(&record)), before);
+    assert_eq!(the_card(cycle)["note"], Value::Null);
+    // Back again, the router replaces the question, and the lead is told.
+    git(&repo, &["remote", "set-url", "origin", &origin]);
+    let output = cycle.run(LEAD, &leave);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(error.contains("open for T-1: "), "{error}");
+}
+
+#[test]
+fn card_drops_advice_once_the_branch_asks_something_else() {
+    let (cycle, id) = to_question("card-stale");
+    advise(&cycle, &id, "about scope");
+    push_status(&cycle, asking("budget?"));
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    advice_is_over(&cycle, &id);
+    let now = the_card(&cycle);
+    assert_ne!(now["id"], id.as_str());
+    assert_eq!(now["note"], Value::Null);
+    let id = now["id"].as_str().unwrap().to_string();
+    advise(&cycle, &id, "about budget");
+    // A result that cannot be read asks something else too.
+    let work = cycle.work();
+    write(&work, "docs/sdlc/t-1/status.json", "{");
+    git(&work, &["commit", "--quiet", "-am", "broken"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    advice_is_over(&cycle, &id);
+}
+
+#[test]
+fn card_drops_advice_on_a_question_of_the_factory_too() {
+    let cycle = Cycle::new("card-stale-tries", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let id = card["id"].as_str().unwrap();
+    advise(&cycle, id, "one more try");
+    push_status(&cycle, asking("budget?"));
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    advice_is_over(&cycle, id);
+}
+
+#[test]
+fn card_keeps_advice_while_the_same_is_asked() {
+    let (cycle, id) = to_question("card-same");
+    advise(&cycle, &id, "about scope");
+    // The router keeps this question: only a finding is new.
+    let mut same = asking("scope?");
+    same["findings"] = json!([{"id": "d1", "severity": "minor", "title": "x", "open": true}]);
+    push_status(&cycle, same);
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let card = the_card(&cycle);
+    assert_eq!(card["findings"][0]["id"], "d1");
+    assert_eq!(card["note"]["recommendation"], "about scope");
+    assert_eq!(asked(&cycle)["id"], id.as_str());
+    // Nothing known here has changed, so the lead may write offline.
+    let nowhere = cycle.root.join("no-remote").display().to_string();
+    git(&cycle.repo(), &["remote", "set-url", "origin", &nowhere]);
+    advise(&cycle, &id, "still about scope");
+}
+
 #[test]
 fn card_of_no_ticket_takes_a_note_too() {
     let cycle = Cycle::new("card-loose", json!({"commands": {"test": "true"}}));
@@ -6867,6 +6954,7 @@ fn card_text_of_agents_is_on_the_card_alone() {
     let log = fs::File::create(cycle.root.join("hub.log")).unwrap();
     let mut hub = cycle
         .command(None, &["serve"])
+        .env("SHELL", quiet_shell(&cycle.root))
         .stdout(log.try_clone().unwrap())
         .stderr(log)
         .spawn()

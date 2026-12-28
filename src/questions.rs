@@ -213,6 +213,15 @@ impl Why {
     }
 }
 
+/// What the branch asked when a question was asked (`sdlc::asks_digest`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Asks {
+    pub digest: String,
+    /// The router asked because of that status, so any other makes another
+    /// question. Otherwise only a status that asks a person itself does.
+    pub decisive: bool,
+}
+
 /// What a new question is asked for (`queue::NewQueueItem::asked`).
 #[derive(Debug, Clone, Default)]
 pub struct Asked {
@@ -223,6 +232,8 @@ pub struct Asked {
     pub body: Option<String>,
     /// The text of the body file, as it was then.
     pub file: Option<String>,
+    /// What the branch asks, for a question of the router.
+    pub asks: Option<Asks>,
 }
 
 /// The longest text a card shows, and the longest note the lead may leave.
@@ -272,6 +283,7 @@ pub fn filed(
         finding: None,
         body: body.map(str::to_string),
         file: file.and_then(read_start),
+        asks: None,
     })
 }
 
@@ -317,6 +329,10 @@ struct Record {
     body: Option<Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<Text>,
+    /// What the branch asked then; for a question that was not kept with it,
+    /// when the lead left its note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asks: Option<Asks>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<Note>,
     /// When the lead was last told of it by a message.
@@ -347,6 +363,7 @@ pub(crate) fn begin(paths: &FactoryPaths, instance: &str, id: &str, asked: Asked
             finding,
             body: asked.body.and_then(Text::new),
             file: asked.file.and_then(Text::new),
+            asks: asked.asks,
             note: None,
             told_at: None,
         },
@@ -368,12 +385,12 @@ fn load(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Record {
 }
 
 /// Change the file of an open question, under the queue lock. `None`: the item
-/// is no question, or not any more.
+/// is no question, or not any more. An error of `change` leaves it as it was.
 fn change(
     paths: &FactoryPaths,
     instance: &str,
     id: &str,
-    change: impl FnOnce(&mut Record),
+    change: impl FnOnce(&QueueItem, &mut Record) -> Result<()>,
 ) -> Result<Option<QueueItem>> {
     let _lock = queue::lock_queue(paths, instance)?;
     let Some(item) = queue::load_all_items(paths, instance)?
@@ -383,7 +400,7 @@ fn change(
         return Ok(None);
     };
     let mut record = load(paths, instance, &item);
-    change(&mut record);
+    change(&item, &mut record)?;
     write_json(&record_path(paths, instance, id)?, &record)?;
     Ok(Some(item))
 }
@@ -429,11 +446,31 @@ pub fn leave(
     };
     let ticket = queue::get_item(paths, instance, id)?.ticket;
     // A question that was replaced on the branch meanwhile is closed first, so
-    // the note cannot land on it. Offline, it is still the one that is open.
-    if let Some(ticket) = &ticket {
-        let _ = sdlc::advance_ticket(paths, instance, ticket, false);
-    }
-    let Some(item) = change(paths, instance, id, |record| record.note = Some(note))? else {
+    // the note cannot land on it. When that fails (offline, for one), it is
+    // still open, and what the branch is known to ask decides.
+    let pushed = match &ticket {
+        Some(ticket) => {
+            let _ = sdlc::advance_ticket(paths, instance, ticket, false);
+            tickets::load_ticket(paths, instance, ticket)
+                .map(|ticket| pushed(&ticket, &sdlc::shown_artifact_dir(&ticket)))
+                .unwrap_or_default()
+        }
+        None => Pushed::default(),
+    };
+    let left = change(paths, instance, id, |item, record| {
+        if outdated(item, record, &pushed) {
+            bail!("the branch asks something else than {id} by now, and the factory has not replaced the question yet; leave the one that replaces it");
+        }
+        if record.asks.is_none() && routed(item, record) {
+            record.asks = Some(Asks {
+                digest: sdlc::asks_digest(pushed.raw.as_deref()),
+                decisive: false,
+            });
+        }
+        record.note = Some(note);
+        Ok(())
+    })?;
+    let Some(item) = left else {
         let open = match &ticket {
             Some(ticket) => queue::open_human_items(paths, instance, ticket)?,
             None => Vec::new(),
@@ -468,8 +505,9 @@ pub fn leave(
 
 /// The lead's session was given the line about this question.
 pub(crate) fn told(paths: &FactoryPaths, instance: &str, id: &str) -> Result<()> {
-    change(paths, instance, id, |record| {
-        record.told_at = Some(now_iso())
+    change(paths, instance, id, |_, record| {
+        record.told_at = Some(now_iso());
+        Ok(())
     })
     .map(|_| ())
 }
@@ -519,16 +557,38 @@ impl Lead {
     }
 }
 
-/// What the card of one question shows. `status` is the ticket's pushed one.
+/// The router asked this, or it is work of the router that came to a person.
+fn routed(item: &QueueItem, record: &Record) -> bool {
+    item.source.as_deref() == Some(sdlc::ROUTER_SOURCE)
+        && !matches!(record.why, Why::HandedOver { .. })
+}
+
+/// Whether the branch is known to ask something else than this question, which
+/// the router will replace: advice on it would answer another one. A status
+/// that is not there or cannot be read now proves nothing.
+fn outdated(item: &QueueItem, record: &Record, pushed: &Pushed) -> bool {
+    let (Some(asks), Some(raw)) = (&record.asks, pushed.raw.as_deref()) else {
+        return false;
+    };
+    routed(item, record)
+        && asks.digest != sdlc::asks_digest(Some(raw))
+        && (asks.decisive
+            || pushed
+                .status
+                .as_ref()
+                .is_some_and(|status| sdlc::question_of(status).is_some()))
+}
+
+/// What the card of one question shows. `pushed` is its ticket's status.
 fn card(
     instance: &str,
     item: &QueueItem,
     record: &Record,
-    status: Option<&Status>,
+    pushed: &Pushed,
     looking: bool,
 ) -> Value {
-    let routed = item.source.as_deref() == Some(sdlc::ROUTER_SOURCE)
-        && !matches!(record.why, Why::HandedOver { .. });
+    let status = pushed.status.as_ref();
+    let routed = routed(item, record);
     let about = status.filter(|_| routed);
     // Only the question this very status caused is the step's own.
     let asking = status
@@ -563,18 +623,32 @@ fn card(
         // The step that asks, when it has a name.
         "step": asking.map(|status| step(&status.phase)).filter(|step| !step.is_empty()),
         "questions": asking.map(|status| status.questions.as_slice()).unwrap_or_default(),
-        "note": record.note,
+        "note": record.note.as_ref().filter(|_| !outdated(item, record, pushed)),
         "looking": looking,
     })
 }
 
+/// The status on a ticket's branch.
+#[derive(Default)]
+pub(crate) struct Pushed {
+    /// Its text. `None`: there is none, or it could not be read.
+    raw: Option<String>,
+    /// `None` also when the text is no status.
+    pub(crate) status: Option<Status>,
+}
+
 /// The status the ticket's branch had when the dispatcher last fetched it:
 /// nobody who looks at a question waits for a remote.
-pub(crate) fn pushed_status(ticket: &Ticket, artifact_dir: &str) -> Option<Status> {
-    crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false)
-        .raw
-        .as_deref()
-        .and_then(|raw| serde_json::from_str(raw).ok())
+pub(crate) fn pushed(ticket: &Ticket, artifact_dir: &str) -> Pushed {
+    let raw =
+        crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false)
+            .raw;
+    Pushed {
+        status: raw
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok()),
+        raw,
+    }
 }
 
 fn is_question(item: &QueueItem) -> bool {
@@ -587,13 +661,13 @@ pub(crate) fn of_ticket(
     state: &InstanceState,
     items: &[QueueItem],
     ticket: &str,
-    status: Option<&Status>,
+    pushed: &Pushed,
 ) -> Vec<Value> {
     let own: Vec<&QueueItem> = items
         .iter()
         .filter(|item| is_question(item) && item.ticket.as_deref() == Some(ticket))
         .collect();
-    cards(paths, state, &own, |_| status)
+    cards(paths, state, &own, |_| Some(pushed))
 }
 
 /// The cards of these questions of one instance.
@@ -601,13 +675,14 @@ fn cards<'a>(
     paths: &FactoryPaths,
     state: &InstanceState,
     items: &[&QueueItem],
-    status: impl Fn(&QueueItem) -> Option<&'a Status>,
+    pushed: impl Fn(&QueueItem) -> Option<&'a Pushed>,
 ) -> Vec<Value> {
     if items.is_empty() {
         return Vec::new();
     }
     let instance = state.name.as_str();
     let lead = Lead::of(state);
+    let none = Pushed::default();
     let now = chrono::Utc::now().timestamp();
     items
         .iter()
@@ -616,7 +691,13 @@ fn cards<'a>(
             let looking = lead
                 .as_ref()
                 .is_some_and(|lead| looking(&record, &lead.address, lead.session, now));
-            card(instance, item, &record, status(item), looking)
+            card(
+                instance,
+                item,
+                &record,
+                pushed(item).unwrap_or(&none),
+                looking,
+            )
         })
         .collect()
 }
@@ -629,15 +710,16 @@ pub fn open(paths: &FactoryPaths) -> Result<Vec<Value>> {
         let items = queue::load_all_items(paths, instance)?;
         let items: Vec<&QueueItem> = items.iter().filter(|item| is_question(item)).collect();
         // One read per ticket, however many questions it has.
-        let mut read: BTreeMap<&str, Option<Status>> = BTreeMap::new();
+        let mut read: BTreeMap<&str, Pushed> = BTreeMap::new();
         for ticket in items.iter().filter_map(|item| item.ticket.as_deref()) {
             read.entry(ticket).or_insert_with(|| {
-                let ticket = tickets::load_ticket(paths, instance, ticket).ok()?;
-                pushed_status(&ticket, &sdlc::shown_artifact_dir(&ticket))
+                tickets::load_ticket(paths, instance, ticket)
+                    .map(|ticket| pushed(&ticket, &sdlc::shown_artifact_dir(&ticket)))
+                    .unwrap_or_default()
             });
         }
         all.extend(cards(paths, &state, &items, |item| {
-            read.get(item.ticket.as_deref()?)?.as_ref()
+            read.get(item.ticket.as_deref()?)
         }));
     }
     Ok(all)
