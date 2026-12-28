@@ -1,23 +1,22 @@
 {
   "ticket": "t-22",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "v3 is fixed: checks are followed through symbolic links, and a path that cannot be resolved asks a person",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "summary": "Rechecking 12acc8d after answer 3",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 3
+    "verify": 1
   },
   "run": {
-    "id": "q-0224-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-28T06:34:03Z",
-    "heartbeat_at": "2026-12-28T06:49:34Z"
+    "id": "q-0245-r1",
+    "agent": "codex",
+    "started_at": "2026-12-28T18:58:18Z",
+    "heartbeat_at": "2026-12-28T18:58:18Z"
   },
   "findings": [
     {
@@ -43,6 +42,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1,
+  "answers_consumed": 3,
   "risk": "high"
 }
