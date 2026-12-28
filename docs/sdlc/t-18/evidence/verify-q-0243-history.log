@@ -1,0 +1,19 @@
+$ bash docs/sdlc/t-18/evidence/verify-q-0243-history.sh
+
+running 2 tests
+q-0004-r1 mode 000: three ticks, one question, zero review starts
+q-0004-r3 codex after two failed launches, missing=true, pre-review ["human:answer"]
+q-0004-r3 codex after two failed launches, missing=false, pre-review ["human:answer"]
+test alternate_builder has been running for over 60 seconds
+test permission_and_legacy has been running for over 60 seconds
+legacy record: review pass refused, no receipt
+restored claude-code build: codex verdict counts, ship queued
+test permission_and_legacy ... ok
+q-0004-r3 missing=true, post-review ["human:answer"]
+q-0004-r3 missing=false, post-review ["human:answer"]
+restored codex builder, claude-code review counts, ship queued
+test alternate_builder ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out; finished in 79.92s
+
+exit=0

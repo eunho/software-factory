@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying 173ff73 under answer 3",
+  "status": "pass",
+  "next": "review",
+  "summary": "AC1 through AC16 passed under answers 1\u20133. Confirmed r1, r2, r5 and r6 repairs. Four accepted minor limits remain.",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0243-r1",
     "agent": "codex",
     "started_at": "2026-12-28T18:43:10Z",
-    "heartbeat_at": "2026-12-28T18:43:10Z"
+    "heartbeat_at": "2026-12-28T18:48:10Z"
   },
   "findings": [
     {

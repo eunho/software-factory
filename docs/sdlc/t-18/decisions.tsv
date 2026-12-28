@@ -39,3 +39,4 @@ date	phase	decision	why	authority
 2026-12-28	build	Compare the build claims in the queue and its archive with the run records; a claim without one means the builder is not known	A lost record let the builder judge its own work	answer 2; review r5
 2026-12-28	build	Ignore missing records of failed starts and of claims before the latest build on record	Neither can be the latest builder	review r5; reversible
 2026-12-28	build	Accept only the exact names of supported harnesses, for the builder and the judge	An empty or unknown name compared as a different harness	answer 2; review r6
+2026-12-28	verify	Pass 173ff73 to Review and retain four minor limits	Independent fallback build probes held Review and refused verdicts until record repair. All 307 tests passed.	answers 1-3, verify.md
