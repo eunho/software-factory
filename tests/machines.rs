@@ -599,6 +599,16 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Stop listening at `address`. A child of another test can still have the
+/// socket for a moment, as `free_port` says.
+#[cfg(unix)]
+fn release(listener: impl Sized, address: std::net::SocketAddr) {
+    drop(listener);
+    eventually("nothing listens there", || {
+        std::net::TcpStream::connect(address).is_err()
+    });
+}
+
 #[cfg(unix)]
 fn stored(sandbox: &Sandbox) -> Value {
     fs::read_to_string(sandbox.home().join("machine-checks.json"))
@@ -1246,7 +1256,7 @@ fn daemon_start_fails_when_another_program_has_the_port() {
     let (code, status) = daemon.status();
     assert_eq!(code, Some(1), "{status}");
     assert_eq!(status["address"], Value::Null, "{status}");
-    drop(other);
+    release(other, address);
     assert_eq!(daemon.start()["address"], address.to_string());
 }
 
@@ -1519,7 +1529,7 @@ fn open_sends_nothing_to_a_program_that_has_the_port() {
         let said = daemon.sends_nothing(args);
         assert!(said.contains("in use"), "{said}");
     }
-    drop(other);
+    release(other, address);
     daemon.opens(&address.to_string());
 
     // The hub is killed, and another program takes its address.
@@ -1548,7 +1558,7 @@ fn open_sends_nothing_to_a_program_that_has_the_port() {
     assert!(said.contains("in use"), "{said}");
     // With the port free again, it leads to a new hub.
     fs::write(daemon.pid_file(), stranger.id().to_string()).unwrap();
-    drop(other);
+    release(other, address);
     daemon.opens(&address.to_string());
     assert_ne!(
         daemon.status().1["pid"].to_string(),
@@ -1610,7 +1620,7 @@ fn open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locke
         let _ = stranger.kill();
         let _ = stranger.wait();
         // With the port free again, it leads to a new hub.
-        drop(other);
+        release(other, address);
         daemon.opens(&address.to_string());
         assert_eq!(daemon.status().0, Some(0));
         drop(lock);
