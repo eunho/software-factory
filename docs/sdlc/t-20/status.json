@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking v1 and all 24 criteria",
+  "status": "pass",
+  "next": "review",
+  "summary": "24 criteria passed. Verified v1 closed. Machine suite passed on repeat after a connection reset.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-28T03:06:19Z",
-    "heartbeat_at": "2026-12-28T03:06:19Z"
+    "heartbeat_at": "2026-12-28T03:13:48Z"
   },
   "findings": [
     {

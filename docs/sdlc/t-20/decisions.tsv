@@ -19,3 +19,4 @@ date	phase	decision	why	authority
 2026-12-27	build	The lead's recommended answer enables both buttons even when some questions of the step have none	It is one answer for all of them	spec.md AC9
 2026-12-27	build	A filed body stays on its queue item as before	AC20 does not list it, and factory queue show is how the lead reads it	spec.md AC20, code
 2026-12-27	build	/api/artifact finds its directory without a remote too	Same call and same cause as v1; one function for all three pages	verify.md v1, code
+2026-12-27	verify	Accept AC24 after repeating the machine suite	One connection reset did not recur in the full suite of 18 machine tests and the candidate gate passed	evidence/r2-receipt.log and evidence/r2-repeat.log
