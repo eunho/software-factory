@@ -33,3 +33,4 @@ date	phase	decision	why	authority
 2026-12-28	build	Count this run as build attempt 2, not 4	Answer 3 is newer than the build run before q-0261, so the counter restarts there; q-0261 had not reset it. The factory counts two build runs since that answer too	factory-sdlc-contract, answers.md 3
 2026-12-28	build	Take the connection fix of T-18 (ee39b81) as it is	The gate failed on a fault that is also on the base, and one shared fix merges cleanly	gate log at a47596d, build.md
 2026-12-29	verify	Record v2 as minor and advance to Review	Only a wrong ticket with unchanged question and basis reproduced it. Recording required offline refresh failure. Reset Verify attempts after Answer 3.	AGENTS.md, AC12, answers.md 3, factory-sdlc-contract
+2026-12-29	review	Take over q-0274-r1 with q-0277-r1 as Review attempt 3	The interrupted run left only a claim. Repeat all five axes from 4b712bc.	T-20 takeover packet, factory-sdlc-contract

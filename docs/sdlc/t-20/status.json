@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Reviewing the verified build across all five axes.",
+  "summary": "Taking over the interrupted review and repeating all five axes on the verified build.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 2,
     "verify": 1,
-    "review": 2
+    "review": 3
   },
   "run": {
-    "id": "q-0274-r1",
+    "id": "q-0277-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-29T10:03:27Z",
-    "heartbeat_at": "2026-12-29T10:04:30Z"
+    "started_at": "2026-12-29T14:51:35Z",
+    "heartbeat_at": "2026-12-29T14:52:56Z"
   },
   "findings": [
     {
