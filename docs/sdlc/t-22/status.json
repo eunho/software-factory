@@ -1,22 +1,23 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 24 criteria passed under answer 5. No open findings.",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "summary": "Independent review in progress",
+  "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0292-r1",
+    "id": "q-0293-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T20:16:00Z",
-    "heartbeat_at": "2026-12-29T20:21:29Z"
+    "started_at": "2026-12-29T20:22:42Z",
+    "heartbeat_at": "2026-12-29T20:22:42Z"
   },
   "findings": [
     {
