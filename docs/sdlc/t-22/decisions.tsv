@@ -22,3 +22,4 @@ date	phase	decision	why	authority
 2026-12-28	verify	Takeover of q-0245-r1 by q-0254-r1	Interrupted before verdict push, repeat all checks	q-0254 packet and answer 3
 2026-12-29	verify	takeover q-0254-r1 by q-0264-r1	Interrupted verification, repeat all proofs	q-0264 packet
 2026-12-29	verify	Takeover q-0264-r1 by q-0273-r1, reset verify then count attempt 1	Interrupted without verdict	Answer 4 and takeover packet
+2026-12-29	verify	takeover q-0273-r1 by q-0278-r1	Interrupted verification, repeat proofs	Packet and answer 4
