@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing the red factory gate at a47596d (test unlock_over_a_connection).",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed the red factory gate: the hub no longer resets a refused request before its answer is read. r3 and r4 stay open as documented minor limits.",
   "artifact": "docs/sdlc/t-20/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-29T00:17:05Z",
-    "heartbeat_at": "2026-12-29T00:17:05Z"
+    "heartbeat_at": "2026-12-29T00:31:50Z"
   },
   "findings": [
     {

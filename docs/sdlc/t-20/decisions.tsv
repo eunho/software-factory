@@ -31,3 +31,4 @@ date	phase	decision	why	authority
 2026-12-28	build	Tie advice on a question that rests on checks to the status, branch head, and base head the router saw	A list of status fields missed what proof reads, and a page must not contact a remote to repeat it	review.md r2, AC8, AC18
 2026-12-28	build	Hold advice back when the status cannot be read	It cannot be shown to be about the same question, and the next look brings it back	review.md r2, factory default
 2026-12-28	build	Count this run as build attempt 2, not 4	Answer 3 is newer than the build run before q-0261, so the counter restarts there; q-0261 had not reset it. The factory counts two build runs since that answer too	factory-sdlc-contract, answers.md 3
+2026-12-28	build	Take the connection fix of T-18 (ee39b81) as it is	The gate failed on a fault that is also on the base, and one shared fix merges cleanly	gate log at a47596d, build.md

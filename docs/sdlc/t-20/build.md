@@ -3,6 +3,44 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Sixth run: the red factory gate at `a47596d`, fixed
+
+The gate failed in `unlock_over_a_connection` (`tests/machines.rs`) with
+"Connection reset by peer". This ticket's changes do not touch that path; the
+fault is also on the base.
+
+- **Cause.** The hub answers a refused request without reading its body, then
+  closes. If body bytes are unread or still arrive, the system resets the
+  connection and the client can lose the answer.
+- **Fix.** The hub ends its side after the answer, then reads and drops what the
+  client still sends, for at most 2 s. A pause within the limits no longer ends a
+  request. T-18 already has this fix as `ee39b81`, not yet on the base. It is taken
+  from there with its two tests and its lines in `docs/DESIGN.md`, so that the
+  branches merge cleanly. No assertion of the failed test changed; its helper
+  now says more when a read fails.
+- **Before and after.** `an_answer_arrives_when_the_rest_of_the_request_was_not_read`
+  fails with the old way to close. `evidence/build6-reset.py` sends 1500 refused
+  requests to a real hub: the old one lost 9 answers to a reset, and 181 to 195 with
+  the computer under load; the new one lost none in either case
+  (`evidence/build6-reset.log` has the runs without load).
+- **Not reproduced.** The probe lost answers only when head and body were sent
+  apart. The failed test sends them in one write, which never failed in the probe,
+  so that the gate failed for this cause is inferred from the same error.
+
+Checks on the final code (`evidence/build6-checks.log`): `cargo fmt --check` and
+Clippy pass. 140 unit, 146 cycle (in three parts), 12 CLI, and 18 machine tests
+passed, 0 failed, and the three `unlock` tests passed 10 more times.
+`specs preview sdlc-factory`: exit 0.
+
+An earlier run of the cycle suite had one failure,
+`card_of_used_up_tries_has_the_reason_and_the_findings`: "No such file" when it
+started `factory`. Other cargo commands ran beside it, and each one replaces
+`target/debug/factory`; a watch saw the file missing for moments while they
+ran. Without them the whole suite passed. The gate runs one cargo command at a time.
+
+`page.mjs` and `factory gate` were not run; the factory runs its gate on the pushed
+head. r3 and r4 stay open as minor known limits (answer 1).
+
 ## Fifth run: r2 (major) reopened, fixed
 
 Commit `5ef2544`. r3 and r4 stay open as minor known limits (answer 1).
