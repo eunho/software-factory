@@ -1,0 +1,11 @@
++zsh:1> python3 docs/sdlc/t-20/evidence/build6-reset.py target/debug/factory
+Traceback (most recent call last):
+  File "docs/sdlc/t-20/evidence/build6-reset.py", line 31, in <module>
+    with socket.create_connection(("127.0.0.1", port)) as client:
+         ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "socket.py", line 883, in create_connection
+    raise exceptions[0]
+  File "socket.py", line 868, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+ConnectionRefusedError: [Errno 61] Connection refused

@@ -1,0 +1,82 @@
++zsh:1> python3 docs/sdlc/t-20/evidence/build6-reset.py target/debug/factory
+Traceback (most recent call last):
+  File "docs/sdlc/t-20/evidence/build6-reset.py", line 31, in <module>
+    with socket.create_connection(("127.0.0.1", port)) as client:
+         ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "socket.py", line 883, in create_connection
+    raise exceptions[0]
+  File "socket.py", line 868, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+ConnectionRefusedError: [Errno 61] Connection refused
++zsh:1> echo 'exit=1'
+exit=1
++zsh:1> sh docs/sdlc/t-20/evidence/r2-base.sh
+Traceback (most recent call last):
+  File "<fixture>", line 115, in <module>
+    first = file_question("shop", "First ticket question", "T-1")
+  File "<fixture>", line 113, in file_question
+    return factory(instance, *args, seat="delivery-build")["id"]
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<fixture>", line 103, in factory
+    output = subprocess.run(
+        [str(binary), *arguments],
+        env=scoped, check=True, capture_output=True, text=True, timeout=15,
+    )
+  File "subprocess.py", line 671, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "subprocess.py", line 1395, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "subprocess.py", line 2424, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        skip_check_and_raise=True)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "subprocess.py", line 1434, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['target/debug/factory', '--json', 'queue', 'create', '--destination', 'human', '--summary', 'First ticket question', '--ticket', 'T-1']' timed out after 15 seconds
++zsh:1> echo 'exit=1'
+exit=1
++zsh:1> sh docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-29T09:54:00Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. None
+rejected
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
++zsh:1> echo 'exit=0'
+exit=0
++zsh:1> SEND=1 sh docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-29T09:54:56Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. None
+rejected
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
++zsh:1> echo 'exit=0'
+exit=0
++zsh:1> sh docs/sdlc/t-20/evidence/q244-legacy.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+Removed record, retained queue item q-0001
+q-0001 The factory needs your decision on this ticket. None
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The factory needs your decision on this ticket. None
+rejected
+offline leave accepted: False
+q-0001 The factory needs your decision on this ticket. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
++zsh:1> echo 'exit=0'
+exit=0

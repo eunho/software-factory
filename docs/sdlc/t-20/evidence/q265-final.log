@@ -1,0 +1,27 @@
++zsh:1> sh docs/sdlc/t-20/evidence/r3-isolate.sh cycle
+Recorder control passed
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 1 test
+test card_text_of_agents_is_on_the_card_alone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 145 filtered out; finished in 23.07s
+
+Zero recorded calls
++zsh:1> echo 'exit=0'
+exit=0
++zsh:1> python3 docs/sdlc/t-20/evidence/build6-reset.py target/debug/factory
+one piece {'HTTP/1.1 403 Forbidden': 500}
+two writes {'HTTP/1.1 403 Forbidden': 500}
+late body {'HTTP/1.1 403 Forbidden': 500}
+lost answers: 0
++zsh:1> echo 'exit=0'
+exit=0
++zsh:1> sh docs/sdlc/t-20/evidence/r2-base.sh
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS: origin/HEAD -> trunk -> stable -> records. Read the expected status and file list, unchanged cards, zero fetch or ls-remote calls.
++zsh:1> echo 'exit=0'
+exit=0

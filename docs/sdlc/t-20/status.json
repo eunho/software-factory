@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1 through AC24 on 317c6f5",
+  "status": "pass",
+  "next": "review",
+  "summary": "23 criteria passed. AC12 has minor v2. r2 fixed. r3 and r4 remain minor. 316 Rust tests and 58 browser checks passed.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0265-r1",
     "agent": "codex",
     "started_at": "2026-12-29T09:49:46Z",
-    "heartbeat_at": "2026-12-29T09:49:46Z"
+    "heartbeat_at": "2026-12-29T10:02:32Z"
   },
   "findings": [
     {
@@ -53,6 +53,13 @@
       "severity": "minor",
       "title": "File options can wait on a pipe or read an entire oversized file",
       "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "minor",
+      "title": "Step recommendation remains visible before routing when only the status ticket ID changes",
+      "evidence": "docs/sdlc/t-20/evidence/q265-ticket.log",
       "open": true
     }
   ],

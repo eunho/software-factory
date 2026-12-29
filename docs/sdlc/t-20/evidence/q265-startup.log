@@ -1,0 +1,17 @@
++zsh:1> sed 's/range(200)/range(1800)/;s/stderr=subprocess.DEVNULL/stderr=None/' docs/sdlc/t-20/evidence/build6-reset.py
++zsh:1> python3 - target/debug/factory
+skills: installed 39 bundled skills for Claude Code and Codex
+one piece {'HTTP/1.1 403 Forbidden': 500}
+two writes {'HTTP/1.1 403 Forbidden': 500}
+late body {'HTTP/1.1 403 Forbidden': 500}
+lost answers: 0
++zsh:1> echo 'exit=0'
+exit=0
++zsh:1> sed $'/^python3 /i\\\nsed -i "" "s/timeout=15/timeout=90/g" "$fixture"\n' docs/sdlc/t-20/evidence/r2-base.sh
++zsh:3> sh
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS: origin/HEAD -> trunk -> stable -> records. Read the expected status and file list, unchanged cards, zero fetch or ls-remote calls.
++zsh:3> echo 'exit=0'
+exit=0
