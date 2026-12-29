@@ -434,6 +434,24 @@ pub(crate) fn kept(
     .map(|_| ())
 }
 
+/// The router read the branch and asks a person nothing itself: work of a step
+/// that is with a person stays there, and advice on it holds for this branch.
+/// It is not called when the router asks something, which is never the same as
+/// what that work was handed over for.
+pub(crate) fn work_stays(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    asks: &Asks,
+) -> Result<()> {
+    for item in queue::load_all_items(paths, instance)? {
+        if is_question(&item) && item.ticket.as_deref() == Some(ticket) && step_work(&item) {
+            kept(paths, instance, &item, asks.clone())?;
+        }
+    }
+    Ok(())
+}
+
 /// The lead's text as it is kept, or why it is refused.
 fn checked(what: &str, text: &str) -> Result<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -490,7 +508,7 @@ pub fn leave(
         if outdated(item, record, &pushed) {
             bail!("the branch may ask something else than {id} by now, and the factory has not looked at it yet; read what is asked once it has");
         }
-        if record.asks.is_none() && routed(item, record) {
+        if record.asks.is_none() && by_router(item) {
             record.asks = Some(pushed.asks.clone());
         }
         record.note = Some(note);
@@ -583,10 +601,21 @@ impl Lead {
     }
 }
 
-/// The router asked this, or it is work of the router that came to a person.
-fn routed(item: &QueueItem, record: &Record) -> bool {
+/// The router made this item. It replaces it when it asks something else, also
+/// when a seat handed it over.
+fn by_router(item: &QueueItem) -> bool {
     item.source.as_deref() == Some(sdlc::ROUTER_SOURCE)
-        && !matches!(record.why, Why::HandedOver { .. })
+}
+
+/// Work of a step, triage included, not a question the router asked.
+fn step_work(item: &QueueItem) -> bool {
+    by_router(item) && item.phase.as_deref() != Some("answer")
+}
+
+/// Whether the words of the ticket's status may be on this card: the router
+/// asked this, or it is work that no seat handed over with words of its own.
+fn shows_status(item: &QueueItem, record: &Record) -> bool {
+    by_router(item) && !matches!(record.why, Why::HandedOver { .. })
 }
 
 /// Whether advice on this question may be about another one by now. What a
@@ -595,20 +624,15 @@ fn routed(item: &QueueItem, record: &Record) -> bool {
 /// is proven), so advice on it holds only for what the router saw, until the
 /// router looks again and keeps the question (`kept`).
 fn outdated(item: &QueueItem, record: &Record, pushed: &Pushed) -> bool {
-    if !routed(item, record) || item.basis.is_none() {
+    // Whatever the router asks now, a step's work is not that question: only
+    // the router can tell that it asks nothing (`work_stays`).
+    if step_work(item) {
+        return record.asks.as_ref() != Some(&pushed.asks);
+    }
+    if !by_router(item) || item.basis.is_none() {
         return false;
     }
-    let asked = pushed.status.as_ref().and_then(sdlc::question_of);
-    // Work taken back from its agents is about them, not about the branch:
-    // only a status that asks a person itself replaces it.
-    if item.phase.as_deref() != Some("answer") {
-        return asked.is_some()
-            && record
-                .asks
-                .as_ref()
-                .is_none_or(|asks| asks.digest != pushed.asks.digest);
-    }
-    let same = asked == item.basis;
+    let same = pushed.status.as_ref().and_then(sdlc::question_of) == item.basis;
     match &record.asks {
         Some(asks) if *asks == pushed.asks => false,
         Some(asks) if same => asks.digest != pushed.asks.digest || pushed.history_replaced(),
@@ -627,11 +651,12 @@ fn card(
     looking: bool,
 ) -> Value {
     let status = pushed.status.as_ref();
-    let routed = routed(item, record);
-    let about = status.filter(|_| routed);
+    let outdated = outdated(item, record, pushed);
+    let about = status.filter(|_| shows_status(item, record));
     // Only the question this very status caused is the step's own.
-    let asking = status
-        .filter(|status| item.basis.is_some() && sdlc::question_of(status) == item.basis && routed);
+    let asking = about.filter(|status| {
+        !outdated && item.basis.is_some() && sdlc::question_of(status) == item.basis
+    });
     let rank = |severity: &str| match severity.trim().to_ascii_lowercase().as_str() {
         "blocker" => 0,
         "major" => 1,
@@ -662,7 +687,7 @@ fn card(
         // The step that asks, when it has a name.
         "step": asking.map(|status| step(&status.phase)).filter(|step| !step.is_empty()),
         "questions": asking.map(|status| status.questions.as_slice()).unwrap_or_default(),
-        "note": record.note.as_ref().filter(|_| !outdated(item, record, pushed)),
+        "note": record.note.as_ref().filter(|_| !outdated),
         "looking": looking,
     })
 }

@@ -6476,6 +6476,112 @@ fn card_of_a_handoff_names_the_seat_and_its_note() {
     // The status on the branch did not cause this question.
     assert_eq!(card["questions"], json!([]));
     assert_eq!(card["status_summary"], Value::Null);
+    // The branch asks a question of its own by now: no advice on this one.
+    advice_is_over(&cycle, &id);
+    let card = the_card(&cycle);
+    assert_ne!(card["id"], id.as_str());
+    assert_eq!(card["note"], Value::Null);
+    assert_eq!(card["questions"][0]["question"], "old?");
+}
+
+/// Define's work, handed over to a person while it was running.
+fn to_handoff(tag: &str) -> (Cycle, String) {
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Handoff");
+    let seat = "delivery-define@demo";
+    let (_, id, run) = cycle.claim(seat);
+    let mut started = result("define", "running", "define");
+    started["run"] = json!({"id": run});
+    cycle.push_ticket("starts", |work| status(work, started));
+    let note = "Continue with this scope?";
+    let to = ["--to", "human", "--note", note, "--run", &run];
+    let mut args = vec!["queue", "handoff", &id];
+    args.extend_from_slice(&to);
+    cycle.ok(Some(seat), &args);
+    assert_eq!(the_card(&cycle)["body"]["text"], note);
+    (cycle, id)
+}
+
+#[test]
+fn card_drops_advice_on_a_handoff_once_the_branch_asks() {
+    let (cycle, id) = to_handoff("card-stale-handoff");
+    advise(&cycle, &id, "keep this scope");
+    // Nothing has changed: offline, the lead may write again.
+    let repo = cycle.repo();
+    let origin = git(&repo, &["remote", "get-url", "origin"]);
+    let nowhere = cycle.root.join("no-remote").display().to_string();
+    git(&repo, &["remote", "set-url", "origin", &nowhere]);
+    advise(&cycle, &id, "still keep this scope");
+    git(&repo, &["remote", "set-url", "origin", &origin]);
+    push_status(&cycle, asking("format?"));
+    fetch(&cycle);
+    advice_is_over(&cycle, &id);
+    let card = the_card(&cycle);
+    assert_ne!(card["id"], id.as_str());
+    assert_eq!(card["note"], Value::Null);
+    assert_eq!(card["questions"][0]["question"], "format?");
+}
+
+#[test]
+fn card_drops_advice_on_a_handoff_once_the_factory_asks() {
+    let (cycle, id) = to_handoff("card-stale-handoff-lane");
+    advise(&cycle, &id, "keep this scope");
+    // The status asks nobody: only the factory's own check does.
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "nowhere"}),
+    );
+    fetch(&cycle);
+    advice_is_over(&cycle, &id);
+    assert_ne!(the_card(&cycle)["id"], id.as_str());
+}
+
+#[test]
+fn card_drops_advice_on_triage_work_once_the_branch_asks() {
+    let cycle = Cycle::new("card-stale-triage", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Triage", "--repo", &repo]);
+    let seat = "intake-triage@demo";
+    let ask = |question: &str, answers: u32| {
+        let mut value = asking(question);
+        value["phase"] = json!("triage");
+        value["answers_consumed"] = json!(answers);
+        value
+    };
+    cycle.seat_run(seat, |work| status(work, ask("whose?", 0)));
+    asked(&cycle);
+    cycle.ok(None, &["answer", "T-1", "mine"]);
+    // Now the router made the triage item.
+    let (_, id, run) = cycle.claim(seat);
+    assert_eq!(
+        cycle.json(None, &["queue", "show", &id])["source"],
+        "sdlc-router"
+    );
+    let to = ["queue", "handoff", &id, "--to", "human", "--run", &run];
+    cycle.ok(Some(seat), &to);
+    advise(&cycle, &id, "keep it");
+    push_status(&cycle, ask("which one?", 1));
+    fetch(&cycle);
+    assert_eq!(the_card(&cycle)["note"], Value::Null);
+    // The router keeps this item, so the lead is refused online as well.
+    let leave = ["queue", "leave", &id, "--note", "n", "--recommend", "late"];
+    assert!(!cycle.run(LEAD, &leave).status.success());
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id.as_str());
+    assert_eq!(card["note"], Value::Null);
+}
+
+#[test]
+fn card_keeps_advice_on_a_handoff_that_the_router_keeps() {
+    let (cycle, id) = to_handoff("card-kept-handoff");
+    advise(&cycle, &id, "keep this scope");
+    let running =
+        json!({"ticket": "t-1", "phase": "define", "status": "running", "next": "define"});
+    push_status(&cycle, running);
+    cycle.tick();
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id.as_str());
+    assert_eq!(card["note"]["recommendation"], "keep this scope");
 }
 
 const LEAD: Option<&str> = Some("control-lead@demo");
@@ -6896,12 +7002,31 @@ fn card_drops_advice_once_the_history_was_replaced() {
     git(&work, &["commit", "--quiet", "-m", "anew"]);
     git(&work, &["push", "--quiet", "--force", "origin", "HEAD:t-1"]);
     fetch(&cycle);
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id.as_str());
+    assert_eq!(card["questions"], json!([]));
+    assert_eq!(card["step"], Value::Null);
     advice_is_over(&cycle, &id);
     says(
         &the_card(&cycle),
         "The history of the ticket's branch was replaced.",
         Some("no history"),
     );
+}
+
+#[test]
+fn card_drops_a_steps_words_once_the_status_names_another_ticket() {
+    let (cycle, id) = to_question("card-stale-ticket");
+    advise(&cycle, &id, "about scope");
+    let mut other = asking("scope?");
+    other["ticket"] = json!("t-9");
+    push_status(&cycle, other);
+    fetch(&cycle);
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id.as_str());
+    assert_eq!(card["questions"], json!([]));
+    assert_eq!(card["step"], Value::Null);
+    advice_is_over(&cycle, &id);
 }
 
 #[test]

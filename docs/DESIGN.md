@@ -790,14 +790,19 @@ record, so an old note never shows on a later question.
   `basis` and names the same ticket and answers, and the branch still shares
   history with its base. So a new finding or a moved base does not hide it. A
   router's question without such a record takes advice only when the status
-  gives its `basis`, or once the router has kept it. Work taken back from its
-  agents is outdated only when a new status asks a person itself. When nothing
-  that was seen has changed, the lead may leave a note offline. The branch is
-  read as the router reads it, also after it was deleted at its merge. Answers a
-  person sends are taken offline as before.
+  gives its `basis`, or once the router has kept it. Work of a step
+  that came to a person, handed over by a seat or taken back from its agents, is
+  never what the router itself asks. Advice on it holds for the branch the
+  router last read without asking a person anything, and waits on any other. So
+  a handoff takes no advice before the router has looked, nor once the branch
+  asks a question of its own. When nothing that was seen has changed, the lead
+  may leave a note offline. The branch is read as the router reads it, also
+  after it was deleted at its merge. Answers a person sends are taken offline as
+  before.
 - **A step's questions** belong to the item whose `basis` the pushed status
   gives, and to no other: not to one the factory asked for its own reasons, not
-  to one a seat filed, and not to an older one.
+  to one a seat filed, and not to an older one. They are held back when advice
+  on that item is outdated.
 - **Still looking.** The lead is looking while it left no note, its session
   exists, and it was told less than 10 minutes ago: by the nudge, or because its
   session started after the question came. A question the lead filed or handed
@@ -2104,6 +2109,9 @@ Questions to a person:
 - Advice is tied to the branch and its base, not to the factory's own records.
   When only those change the router's reason (a ticket named by a split is filed,
   for one), the note stays on the card until the router looks again.
+- The router does not replace triage work that is with a person when the branch
+  asks something else. That card then takes and shows no advice; the person
+  answers it without.
 - In a partial clone, git itself may fetch a missing object when a card or a
   ticket's page reads the pushed status, so that read can contact the remote.
 - `factory queue leave --note-file` and `--recommend-file` read the whole file

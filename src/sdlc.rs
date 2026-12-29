@@ -1947,6 +1947,16 @@ fn advance_ticket_locked(
     // already recorded.
     let mut outdated = false;
 
+    let asks = questions::Asks::of(
+        raw_status.as_deref(),
+        ticket_status.head.as_deref(),
+        base_seen.as_deref(),
+    );
+    // A ticket that only waits keeps whatever question is open.
+    if !matches!(route.kind, RouteKind::Human { .. }) || route.reason == "ticket is blocked" {
+        questions::work_stays(paths, instance, &ticket.id, &asks)?;
+    }
+
     // Queued work the route no longer wants is withdrawn before anything new
     // is queued: an unclaimed item never runs on a decision that moved on.
     match &route.kind {
@@ -2118,11 +2128,6 @@ fn advance_ticket_locked(
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
             let question = question_basis(&route.reason, reason, status.as_ref());
-            let asks = questions::Asks::of(
-                raw_status.as_deref(),
-                ticket_status.head.as_deref(),
-                base_seen.as_deref(),
-            );
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
