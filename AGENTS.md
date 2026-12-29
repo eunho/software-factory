@@ -43,6 +43,8 @@ triage → define → plan → build → gate → verify → review → ship →
 - A finding that needs an unusual setup is minor, and is recorded as a known
   limit. It is major only when it can lose data, weaken security or privacy,
   make a step wait on a prompt, or break normal use.
+- A finding that needs two independent failures at once is minor, also for
+  security, unless someone without access to this computer account can cause it.
 - Do not use the old platform name anywhere in the product, docs, skills, or
   tests. The product name is **SDLC Software Factory**.
 
