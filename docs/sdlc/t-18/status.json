@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "r10 major. Recovery counted a released launch as Build and accepted both judge passes from the actual builder’s harness.",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "summary": "Build runs again for review finding r10",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,10 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0267-r1",
-    "agent": "codex",
-    "started_at": "2026-12-29T04:46:59Z",
-    "heartbeat_at": "2026-12-29T04:56:07Z"
+    "id": "q-0269-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-29T04:57:06Z",
+    "heartbeat_at": "2026-12-29T04:57:06Z"
   },
   "findings": [
     {
