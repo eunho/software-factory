@@ -25,3 +25,12 @@ Source: factory answer inbox `003.md`.
 <!-- factory:human-answer -->
 
 Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing. This also covers the review that follows.
+
+Source: factory answer inbox `004.md`.
+
+<!-- factory:question q-0272 -->
+## Answer 4: The factory, for the operator at 2026-12-29T09:50:47Z
+
+<!-- factory:answered -->
+
+Run verify again on the pushed build, and the review after it. Authority: the person's answer 3 to q-0239 (2026-12-28T18:42:31Z): 'Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit... they judged nothing. This also covers the review that follows.' The tries since then (q-0245, q-0254, q-0264) also stopped without a verdict while Codex was out of credits; Codex runs are completing again. This covers no further build.
