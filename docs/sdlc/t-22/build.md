@@ -1,6 +1,41 @@
 # Build: T-22
 
-All eight slices of `plan.md` are built, one commit each. Finding v4 is open.
+All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
+removed on a person's word. No finding is open.
+
+## Sixth run: the tracing of check files is removed
+
+A person allowed this run and named its scope (`answers.md`, answer 5). Commit `7e50209`:
+
+- `src/checkfiles.rs`, the setting `check_files`, the case "what the checks run", and the
+  page's note about programs the factory does not know are gone. A program that is not
+  known is no "cannot tell" any more. No other case changed.
+- `docs/DESIGN.md` says under Known limits that a changed test or check script does not ask
+  a person unless its path is protected. `README.md`, the contract skill, and the words
+  on the page follow.
+- `spec.md` has the changed A6 and A7. The words of A14 stay; its cases are those of A6.
+- **v4** no longer applies, by the same answer: no script is looked up by name any more. It
+  is closed for that reason, not by a fix. The code that fixed v1, v2, and v3 is gone too:
+  what they describe is now the known limit. Verify's probes for v1 to v4 change
+  check scripts at paths that are not protected, so such a change now merges, as wanted.
+- `check_files` in a project's file is ignored, like any field the factory does not know.
+
+Test, seen red before the change:
+`merging_asks_about_a_check_script_only_when_its_path_is_protected`. It replaces
+`merging_asks_when_a_change_could_loosen_the_checks`, whose criterion the person changed.
+The 16 `checkfiles_` tests went with their module.
+
+Run on the code of `7e50209`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`: exit 0.
+- `cargo test --locked`: library 143 passed, `cli_flow` 12, `cycle` 128, `machines` 18; none
+  failed or ignored.
+- `cargo run --locked -- specs preview sdlc-factory`: exit 0. All in
+  `evidence/build-answer5-gate.log`.
+- `node docs/sdlc/t-22/evidence/page.mjs src/web <built factory>`: 66 checks `ok`, none
+  failed (`evidence/build-page.txt`). Its made-up data no longer has the removed case and note.
+
+What follows is the record of the earlier runs. What it says about check files is history.
 
 ## Fifth run: blocked, no product code changed
 
@@ -173,9 +208,9 @@ No choice, approval, or merge was made in the running factory.
 
 ## Known limits
 
-They are in `docs/DESIGN.md` under Known limits: scripts in other languages are not
-followed, a folder or pattern in a command names no file, and a merge that lands after
-the step gave up is marked as outside the factory. The plan's limit about a squash merge
+They are in `docs/DESIGN.md` under Known limits: a changed test or check script does not
+ask unless its path is protected, and a merge that lands after the step gave up is marked
+as outside the factory. The plan's limit about a squash merge
 by hand while the question waits no longer holds: it is noticed.
 
 ## For verify

@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Rework: remove the tracing of check files, per answer 5.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "The tracing of check files is removed, as answer 5 asks. v4 no longer applies. All checks pass.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-29T19:53:40Z",
-    "heartbeat_at": "2026-12-29T19:53:40Z"
+    "heartbeat_at": "2026-12-29T20:04:15Z"
   },
   "findings": [
     {
@@ -46,17 +46,10 @@
       "severity": "major",
       "title": "A case difference in a wrapper name lets a changed check merge without approval",
       "evidence": "docs/sdlc/t-22/evidence/q278-case.log",
-      "open": true
+      "open": false
     }
   ],
-  "questions": [
-    {
-      "id": "b1",
-      "question": "May T-22 have one more build to fix v4, with the verify and review that follow? v4: when a check command spells a script name in other capitals than the repository does, the factory misses the scripts it runs, and a change to them can merge without asking you.",
-      "recommendation": "Yes. Allow one more build: match base paths whatever their capitals, count every match as a check file, and ask a person when more than one matches. Keep the failing pair from verify as a regression test. The other choice is to accept v4 as a known limit, which leaves A6, A7 and A14 unmet on case-insensitive file systems.",
-      "why_human": "The ticket is high risk. Your answer 1 allowed one more build, for v3, and answer 4 says it covers no further build. No other written authority covers a build for v4."
-    }
-  ],
-  "answers_consumed": 4,
+  "questions": [],
+  "answers_consumed": 5,
   "risk": "high"
 }

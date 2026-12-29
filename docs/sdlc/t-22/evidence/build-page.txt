@@ -7,11 +7,11 @@ ok    AC13 AC14 all are switched off, no command, #/work/shop/T-1
 ok    unlocked cards can be used, #/work/shop/T-9
 ok    AC13 AC14 locked cards have the same controls, #/work/shop/T-9
 ok    AC13 AC14 all are switched off, no command, #/work/shop/T-9
-ok    AC1 one click on a real hub, #/needs
 ok    Edge: a question without a ticket keeps its command
+ok    AC1 one click on a real hub, #/needs
 ok    AC2 notice, #/needs
-ok    AC1 one click on a real hub, #/new/shop
 ok    AC2 notice, #/new/shop
+ok    AC1 one click on a real hub, #/new/shop
 ok    AC2 notice, #/add
 ok    AC2 notice, #/machines
 ok    AC1 one click on a real hub, #/settings/shop
@@ -49,7 +49,7 @@ ok    AC5 text selected on the page does not hold back the unlock, only other ne
 ok    A2 the setting: three choices, what is in effect and by whom
 ok    A2 a choice is sent, shown with its time, and pressed
 ok    A2 A15 while a merge is waited for it says so, then names the ticket
-ok    A2 why it asks, and the program that is not known
+ok    A2 why it asks
 ok    A2 locked: all of it shown, nothing to change
 ok    A9 the card shows cases, commit, pull request, proof, #/needs
 ok    A10 Merge it is the main button and sends what is drawn, #/needs
