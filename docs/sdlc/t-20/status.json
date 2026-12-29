@@ -1,23 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "23 criteria passed. AC12 has minor v2. r2 fixed. r3 and r4 remain minor. 316 Rust tests and 58 browser checks passed.",
-  "artifact": "docs/sdlc/t-20/verify.md",
+  "summary": "Reviewing the verified build across all five axes.",
+  "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0265-r1",
+    "id": "q-0274-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T09:49:46Z",
-    "heartbeat_at": "2026-12-29T10:02:32Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-29T10:03:27Z",
+    "heartbeat_at": "2026-12-29T10:04:30Z"
   },
   "findings": [
     {
