@@ -1,23 +1,24 @@
 {
   "ticket": "t-18",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "The builder’s harness approved its own work after a forced shutdown and a failed event append (r11, r12). Recovery allowed a seventh ticketed start (r13, minor). The r10 fix holds.",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "summary": "Fixing r11, r12, and r13",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 1,
     "review": 2
   },
   "run": {
-    "id": "q-0279-r1",
-    "agent": "codex",
-    "started_at": "2026-12-29T15:04:47Z",
-    "heartbeat_at": "2026-12-29T15:15:56Z"
+    "id": "q-0282-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-29T15:25:08Z",
+    "heartbeat_at": "2026-12-29T15:25:08Z"
   },
   "findings": [
     {
