@@ -2112,6 +2112,9 @@ Questions to a person:
 - The router does not replace triage work that is with a person when the branch
   asks something else. That card then takes and shows no advice; the person
   answers it without.
+- The first triage item of a ticket is filed by intake, not by the router. When
+  its seat hands it to a person, its card is a question of its own, and advice on
+  it stays when the branch asks something else.
 - In a partial clone, git itself may fetch a missing object when a card or a
   ticket's page reads the pushed status, so that read can contact the remote.
 - `factory queue leave --note-file` and `--recommend-file` read the whole file

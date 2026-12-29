@@ -3,6 +3,52 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Seventh run: r2 (major) reopened, and v2 (minor), fixed
+
+Commit `9b419a5`. r3 and r4 stay open as minor known limits (answer 1).
+
+- **Cause of r2.** One predicate, `routed`, decided both whether a card shows the
+  status's words and whether its advice can be outdated. A handoff must not show
+  those words, so its advice was never compared with the branch.
+- **Fix of r2.** Two rules now: `shows_status` for the words, and `outdated` for
+  advice. Work of a step that is with a person, handed over or taken back, is never
+  what the router itself asks. When the router looks at the branch and asks a person
+  nothing, it records what it saw on that work (`questions::work_stays`). Advice
+  holds for exactly that branch and waits on any other, in both APIs and in
+  `queue leave`. This also covers questions that the router asks for its own
+  reasons, which the status alone does not show.
+- **Fix of v2.** A step's name, questions, and recommendations are held back with
+  the advice when the item is known to be outdated.
+- **Changed for a handoff.** The lead cannot leave advice on one offline before the
+  router has looked at it once. After a push, advice waits until the router looks.
+- **Unchanged.** The router's replacement rule, the seat's handoff text, answers sent
+  offline, reads without a remote, and questions filed with `queue create`.
+- **New known limits** in `docs/DESIGN.md`. The router does not replace triage work
+  that is with a person, so that card takes no advice while the branch asks something
+  else. A ticket's first triage item comes from intake, not from the router; handed
+  over, it is treated like a filed question and keeps its advice.
+
+Tests, with both APIs. These failed before the fix:
+`card_of_a_handoff_names_the_seat_and_its_note` (extended with the stale write),
+`card_drops_advice_on_a_handoff_once_the_branch_asks`,
+`card_drops_advice_on_a_handoff_once_the_factory_asks`,
+`card_drops_a_steps_words_once_the_status_names_another_ticket`, and
+`card_drops_advice_once_the_history_was_replaced` (extended with the step's words).
+`card_keeps_advice_on_a_handoff_that_the_router_keeps` passed before too.
+`card_drops_advice_on_triage_work_once_the_branch_asks` was written after the fix and
+not run without it.
+
+Checks on `9b419a5` (`evidence/build7-checks.log`); only documents changed after it:
+
+- `evidence/build7-handoff.sh`, the review's reproduction: in all four cases no
+  outdated offer. The three stale writes gave `accepted False events 0 changed False`.
+- `cargo fmt --check` and Clippy pass. The tests, run as parallel parts: 140 unit,
+  151 cycle, 12 CLI, and 18 machine tests passed, 0 failed.
+- `page.mjs`: 48 kept and 10 new checks passed. `verify-question-api.py`,
+  `r3-route.sh`, `q244-legacy.sh`, `build5-split.sh`, `q265-ticket.sh`, and
+  `specs preview sdlc-factory`: exit 0.
+- `factory gate` was not run by hand; the factory runs it on the pushed head.
+
 ## Sixth run: the red factory gate at `a47596d`, fixed
 
 The gate failed in `unlock_over_a_connection` (`tests/machines.rs`) with

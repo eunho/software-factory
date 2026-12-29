@@ -35,3 +35,5 @@ date	phase	decision	why	authority
 2026-12-29	verify	Record v2 as minor and advance to Review	Only a wrong ticket with unchanged question and basis reproduced it. Recording required offline refresh failure. Reset Verify attempts after Answer 3.	AGENTS.md, AC12, answers.md 3, factory-sdlc-contract
 2026-12-29	review	Take over q-0274-r1 with q-0277-r1 as Review attempt 3	The interrupted run left only a claim. Repeat all five axes from 4b712bc.	T-20 takeover packet, factory-sdlc-contract
 2026-12-29	review	Reopen r2 as major and route to Build, then Verify and Review	A router item handed to a person still offered advice for a different decision. A failed refresh let the lead write it and the page answer reached Define.	spec.md AC8, answers.md 1, review.md
+2026-12-29	build	Advice on a step's work that is with a person holds only for the branch the router last read without asking anything	The status alone misses questions the router asks for its own reasons, and a page must not contact a remote	review.md r2, AC8, AC18
+2026-12-29	build	Fix v2 in the same change	It is the same comparison, and the review names the repair	review.md v2, AC12

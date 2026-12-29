@@ -1,0 +1,80 @@
+# Code at 9b419a5
+fmt --check: 0; clippy -D warnings: 0; specs preview: Validation: ok
+cycle0: test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 130 filtered out; finished in 252.01s
+cycle1: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 207.47s
+cycle2: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 212.80s
+cycle3: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 283.97s
+cycle4: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 247.62s
+cycle5: test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 130 filtered out; finished in 269.92s
+cycle6: test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 130 filtered out; finished in 202.91s
+cli: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.01s
+machines: test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 54.90s
+lib: test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 42.24s
+main: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== build7-handoff.sh, MODE=online
+q-0001 The delivery-define seat handed this work over to you. None
+online Which export format?
+rejected 
+accepted False events 0 changed False
+q-0002 The define step is blocked and waits for your answer. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'define is blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+== build7-handoff.sh, MODE=replace
+q-0001 The delivery-define seat handed this work over to you. None
+replace Which export format?
+rejected 
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+== build7-handoff.sh, MODE=send
+q-0001 The delivery-define seat handed this work over to you. None
+send Which export format?
+rejected 
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+== build7-handoff.sh, MODE=prior
+q-0001 The delivery-define seat handed this work over to you. None
+q-0001 The delivery-define seat handed this work over to you. {'at': '2026-12-29T15:22:30Z', 'recommendation': 'Keep this scope.', 'seat': 'control-lead@shop', 'text': 'Scope'}
+prior Which export format?
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+== split
+q-0002 The factory cannot prove that the ticket is finished. None
+q-0002 The factory cannot prove that the ticket is finished. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0003', 'reason': 'closure', 'ticket_state': 'ready-for-human'}
+q-0003 The factory cannot prove that the ticket is finished. None
+closure unproven: split_into names 'T-3', which is not another ticket
+== ticket
+q-0001 The define step is blocked and waits for your answer. None
+only ticket changed, before routing []
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'wrong ticket', 'ticket_state': 'ready-for-human'}
+q-0002 The define step pushed a result that the factory cannot follow. None
+status.json names ticket 't-2', not T-1 []
+== route
+rejected 
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+== legacy
+rejected 
+offline leave accepted: False
+q-0001 The factory needs your decision on this ticket. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+== api
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS for a legacy ticket: /api/questions called [].
+AC18 PASS for a legacy ticket: /api/ticket?instance=shop&ticket=T-1 called [].
+Edge case PASS: an unreadable pushed status leaves the filed question cards intact.
+== page.mjs
+kept 48, new 10

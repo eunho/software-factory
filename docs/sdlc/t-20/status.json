@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build fixes r2 and v2.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "r2 and v2 are fixed: advice and step text are held back once the branch may ask something else, also on handed-over work.",
   "artifact": "docs/sdlc/t-20/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-29T15:06:03Z",
-    "heartbeat_at": "2026-12-29T15:06:03Z"
+    "heartbeat_at": "2026-12-29T15:23:22Z"
   },
   "findings": [
     {
@@ -40,7 +40,7 @@
       "severity": "major",
       "title": "The lead can leave actionable advice for a superseded question",
       "evidence": "docs/sdlc/t-20/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r3",
@@ -61,7 +61,7 @@
       "severity": "minor",
       "title": "Step advice remains visible before routing after a ticket ID change or unrelated history replacement",
       "evidence": "docs/sdlc/t-20/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
