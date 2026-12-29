@@ -21,3 +21,10 @@ Source: factory answer inbox, `004.md`, q-0266.
 <!-- factory:human-answer -->
 
 Run review again on the verified build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing.
+
+## Answer 5, human, 2026-12-29T16:39:26Z
+Source: factory answer inbox, `005.md`.
+
+<!-- factory:human-answer -->
+
+A rule was added to AGENTS.md on main: a finding that needs two independent failures at once is minor, also for security, unless someone without access to this computer account can cause it. Judge open and new findings by it. By it r11 and r12 are minor: keep a fix that is already pushed and passes, otherwise record them under Known limits in docs/DESIGN.md. Add no further handling for such cases.

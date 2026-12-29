@@ -1,10 +1,10 @@
 {
   "ticket": "t-18",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed r11, r12, and r13. A start that failed or was never made is given back, and a build that may not have started is not taken for the builder.",
-  "artifact": "docs/sdlc/t-18/build.md",
+  "summary": "Verifying cb88615 under answer 5",
+  "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,10 @@
     "review": 2
   },
   "run": {
-    "id": "q-0282-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-29T15:25:08Z",
-    "heartbeat_at": "2026-12-29T15:33:53Z"
+    "id": "q-0287-r1",
+    "agent": "codex",
+    "started_at": "2026-12-29T19:54:04Z",
+    "heartbeat_at": "2026-12-29T19:54:04Z"
   },
   "findings": [
     {
@@ -107,14 +106,14 @@
     },
     {
       "id": "r11",
-      "severity": "major",
+      "severity": "minor",
       "title": "Forced shutdown credits a failed start as Build",
       "evidence": "docs/sdlc/t-18/review.md:57",
       "open": false
     },
     {
       "id": "r12",
-      "severity": "major",
+      "severity": "minor",
       "title": "An event write failure credits an unlaunched reservation",
       "evidence": "docs/sdlc/t-18/review.md:74",
       "open": false
@@ -128,5 +127,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 4
+  "answers_consumed": 5
 }
