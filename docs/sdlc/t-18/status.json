@@ -1,23 +1,23 @@
 {
   "ticket": "t-18",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "16 criteria passed under answers 1\u20135. Confirmed r11\u2013r13 fixed. Four accepted minor limits remain.",
-  "artifact": "docs/sdlc/t-18/verify.md",
+  "summary": "Reviewing 6826703 under answers 1\u20135.",
+  "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 1,
-    "review": 2
+    "review": 1
   },
   "run": {
-    "id": "q-0287-r1",
+    "id": "q-0289-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T19:54:04Z",
-    "heartbeat_at": "2026-12-29T20:01:55Z"
+    "started_at": "2026-12-29T20:03:13Z",
+    "heartbeat_at": "2026-12-29T20:03:13Z"
   },
   "findings": [
     {
