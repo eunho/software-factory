@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Taking over the interrupted review and repeating all five axes on the verified build.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Reopened r2 under AC8. A stale handoff recommendation reached Define as the answer to a different question when refresh failed.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-29T14:51:35Z",
-    "heartbeat_at": "2026-12-29T14:52:56Z"
+    "heartbeat_at": "2026-12-29T15:03:45Z"
   },
   "findings": [
     {
@@ -40,7 +40,7 @@
       "severity": "major",
       "title": "The lead can leave actionable advice for a superseded question",
       "evidence": "docs/sdlc/t-20/review.md",
-      "open": false
+      "open": true
     },
     {
       "id": "r3",
@@ -59,8 +59,8 @@
     {
       "id": "v2",
       "severity": "minor",
-      "title": "Step recommendation remains visible before routing when only the status ticket ID changes",
-      "evidence": "docs/sdlc/t-20/evidence/q265-ticket.log",
+      "title": "Step advice remains visible before routing after a ticket ID change or unrelated history replacement",
+      "evidence": "docs/sdlc/t-20/review.md",
       "open": true
     }
   ],
