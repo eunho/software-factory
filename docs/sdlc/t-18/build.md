@@ -377,3 +377,64 @@ Commands run on the code of e667850:
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Ninth run: review finding r10
+
+| Finding | What was done |
+| --- | --- |
+| r10, major | Fixed (320b8d1). A start the factory gave back is never the latest build, whatever its record says, and recovery ends it `launch-failed`. |
+
+Cause: `release_launch` saves the queue before the run record. When the second
+write is lost, the record stays open. `close_orphan_runs` then named it after
+what its item had become (`stalled` or `done`), and `runs::builder` took it for
+the latest build.
+
+- `runs::builder` leaves out every run whose claim the queue shows as given back
+  before it picks the latest build. This also covers records that an older
+  version already closed with the wrong word, and a released start no longer
+  hides an earlier build whose record is missing.
+- `queue::close_orphan_runs` asks `queue::is_release` first, also for an item
+  that was withdrawn or archived since.
+
+**What remains:** a tick routes before it recovers records. Until the end of
+that tick, the open record still counts as an attempt. An older wrong record
+keeps counting as one. Neither decides who may judge.
+
+Tests:
+
+- `a_released_start_is_no_build_while_its_record_does_not_say_so` (`src/runs.rs`):
+  the readable, still open record; recovery with the item queued, withdrawn, and
+  archived; one attempt; records closed as `done` and `stalled`.
+- `fallback_build_keeps_its_judges_when_released_rework_is_recovered` and
+  `..._is_withdrawn` (`tests/cycle.rs`): the review's cycle, with recovery before
+  and after the withdrawal. Both judges run on Claude Code, checked by record and
+  by the program that started, and Ship is queued. The lost write is simulated by
+  putting back the bytes of the open record.
+
+Before the fix, the unit test failed because the released start was the builder,
+and the cycle test because recovery said `stalled`. With only the change in
+`builder`, the unit test failed on the recovery. The cycles do not submit a pass
+from Codex: no judge starts there any more, and the refusal of such a pass uses
+the same `builder`.
+
+v1, v2, r3, and r4 stay open as minor known limits (answers 1 and 2).
+
+Commands run (code of 320b8d1; b48027d then changed two assertions of the new
+unit test for clippy, after which lint and the unit tests were run again):
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean on b48027d |
+| unit tests | 159 passed on b48027d |
+| `cycle`, in two halves side by side | 122 of 123 passed; see below |
+| `cli_flow` and `machines` | 12 and 18 passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0, all passed |
+| `factory specs preview sdlc-factory`, built from this code | `Validation: ok` |
+
+**One failure, not explained:** `a_run_reports_only_its_own_phase` failed once,
+when the test's own `git push` to its local remote exited with an error and no
+message (`tests/cycle.rs:47`). The machine was running the whole suite in
+parallel. The test then passed in four of four reruns, side by side, on
+b48027d. This run did not change that step; the cause was not found.
+
+`cargo test --locked` as one command was left to the factory gate.

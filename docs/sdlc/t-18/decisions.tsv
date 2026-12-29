@@ -48,3 +48,5 @@ date	phase	decision	why	authority
 2026-12-28	verify	Pass 2fc7410 to Review with four accepted minor limits	Confirmed r7 through r9 in disposable cycles and Chrome. All 309 tests passed.	answers 1-3, verify.md
 2026-12-29	review	Takeover of q-0260-r1 by q-0267-r1, reset Review and count attempt one	Answer 4 authorizes a fresh review of the verified build after the interruption	human, answer 4, q-0266 and factory-sdlc-contract
 2026-12-29	review	Return to Build for r10 and retain the four accepted minor limits	A released launch displaced the actual builder after a write failure. Both passes from the actual builder’s harness counted.	AC6, AC7, S3, S7, AGENTS.md, answers 1-4, review.md
+2026-12-29	build	Count this as Build attempt one since answer 4	The last Build ran before that answer	factory-sdlc-contract, answer 4
+2026-12-29	build	Let the queue's release decide over the run record, in recovery and in the builder lookup	A lost record write made a start that never ran the latest build	review r10, AC6, S3

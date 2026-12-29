@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build runs again for review finding r10",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Fixed r10: a start the factory gave back is never the latest build, and recovery records it as a failed start. One unrelated cycle test failed once on its own git push and passed four reruns.",
   "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-29T04:57:06Z",
-    "heartbeat_at": "2026-12-29T04:57:06Z"
+    "heartbeat_at": "2026-12-29T05:12:06Z"
   },
   "findings": [
     {
@@ -103,7 +103,7 @@
       "severity": "major",
       "title": "A released launch can let the builder approve its own work",
       "evidence": "docs/sdlc/t-18/review.md:21",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
