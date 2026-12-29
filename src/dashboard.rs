@@ -174,8 +174,9 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
     let items = queue::load_all_items(paths, instance).unwrap_or_default();
     let runs = runs::list(paths, instance);
     let repo = Path::new(&ticket.repo);
-    let artifact_dir = sdlc::shown_artifact_dir(ticket);
-    let pushed = crate::questions::pushed(ticket, &artifact_dir);
+    let config = sdlc::shown_config(ticket);
+    let pushed = crate::questions::pushed(paths, instance, ticket, &config);
+    let artifact_dir = config.artifact_dir;
     let status = pushed.status.as_ref();
     let head = crate::branch::ticket_head(repo, &ticket.id);
     let own = format!("{}/{}/", artifact_dir.trim_matches('/'), ticket.id);

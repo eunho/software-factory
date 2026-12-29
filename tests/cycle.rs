@@ -6686,7 +6686,8 @@ fn advice_is_over(cycle: &Cycle, id: &str) {
     let origin = git(&repo, &["remote", "get-url", "origin"]);
     let nowhere = cycle.root.join("no-remote").display().to_string();
     git(&repo, &["remote", "set-url", "origin", &nowhere]);
-    let kept = |name: &str| fs::read_to_string(cycle.home().join(name)).unwrap();
+    // A question from before there were records has none, and gets none.
+    let kept = |name: &str| fs::read_to_string(cycle.home().join(name)).ok();
     let record = format!("instances/demo/questions/{id}.json");
     let before = (kept("events.jsonl"), kept(&record));
     let leave = ["queue", "leave", id, "--note", "n", "--recommend", "late"];
@@ -6765,6 +6766,164 @@ fn card_drops_advice_once_another_step_asks() {
         assert_eq!(now["note"], Value::Null);
         id = now["id"].as_str().unwrap().to_string();
     }
+}
+
+fn fetch(cycle: &Cycle) {
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+}
+
+/// Define says that it split the ticket into `child`, which is no ticket.
+fn split_into(child: &str) -> Value {
+    let mut split = result("define", "pass", "done");
+    split["summary"] = json!("Split.");
+    split["split_into"] = json!([child]);
+    split
+}
+
+#[test]
+fn card_drops_advice_once_the_split_names_another_ticket() {
+    let cycle = Cycle::new("card-stale-split", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Split");
+    cycle.seat_run("delivery-define@demo", |work| {
+        status(work, split_into("T-2"))
+    });
+    let card = asked(&cycle);
+    assert!(card["finding"].as_str().unwrap().contains("T-2"), "{card}");
+    let id = card["id"].as_str().unwrap();
+    advise(&cycle, id, "Use T-2");
+    push_status(&cycle, split_into("T-3"));
+    fetch(&cycle);
+    advice_is_over(&cycle, id);
+    let card = the_card(&cycle);
+    assert_ne!(card["id"], id);
+    assert_eq!(card["note"], Value::Null);
+    assert!(card["finding"].as_str().unwrap().contains("T-3"), "{card}");
+}
+
+#[test]
+fn card_drops_advice_once_other_files_are_outside_the_lane() {
+    let cycle = Cycle::new("card-stale-lane", json!({"commands": {"test": "true"}}));
+    triaged(&cycle, "Lane");
+    cycle.seat_run("delivery-define@demo", |work| {
+        write(work, "a.txt", "a\n");
+        status(work, result("define", "pass", "plan"));
+    });
+    let card = asked(&cycle);
+    assert!(
+        card["finding"].as_str().unwrap().contains("a.txt"),
+        "{card}"
+    );
+    let id = card["id"].as_str().unwrap();
+    advise(&cycle, id, "keep a.txt");
+    // The status stays as it is.
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "t-1", "origin/t-1"]);
+    git(&work, &["mv", "a.txt", "b.txt"]);
+    git(&work, &["commit", "--quiet", "-m", "another file"]);
+    git(&work, &["push", "--quiet", "origin", "t-1"]);
+    fetch(&cycle);
+    advice_is_over(&cycle, id);
+    let card = the_card(&cycle);
+    assert_ne!(card["id"], id);
+    assert!(
+        card["finding"].as_str().unwrap().contains("b.txt"),
+        "{card}"
+    );
+}
+
+#[test]
+fn card_takes_no_advice_on_a_question_without_a_record_that_cannot_be_matched() {
+    let cycle = Cycle::new("card-stale-old", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let id = card["id"].as_str().unwrap();
+    let record = cycle
+        .home()
+        .join(format!("instances/demo/questions/{id}.json"));
+    fs::remove_file(&record).unwrap();
+    let mut other = result("plan", "fail", "define");
+    other["attempts"] = json!({"define": 3});
+    push_status(&cycle, other);
+    fetch(&cycle);
+    advice_is_over(&cycle, id);
+    assert!(!record.exists());
+    let card = the_card(&cycle);
+    assert_ne!(card["id"], id);
+    says(
+        &card,
+        "The define step has used up its tries: it had 3.",
+        None,
+    );
+    // Once the router has looked, one without a record takes advice as well.
+    let id = card["id"].as_str().unwrap();
+    let record = cycle
+        .home()
+        .join(format!("instances/demo/questions/{id}.json"));
+    fs::remove_file(&record).unwrap();
+    advise(&cycle, id, "stop");
+}
+
+#[test]
+fn card_advice_waits_for_the_router_when_the_base_moved() {
+    let cycle = Cycle::new("card-base", json!({"commands": {"test": "true"}}));
+    let card = to_used_up_tries(&cycle);
+    let id = card["id"].as_str().unwrap();
+    advise(&cycle, id, "one more try");
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    write(&work, "other.txt", "x\n");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "other work"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    fetch(&cycle);
+    assert_eq!(the_card(&cycle)["note"], Value::Null);
+    cycle.tick();
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id);
+    assert_eq!(card["note"]["recommendation"], "one more try");
+}
+
+#[test]
+fn card_drops_advice_once_the_history_was_replaced() {
+    let (cycle, id) = to_question("card-stale-history");
+    advise(&cycle, &id, "about scope");
+    // The same status, on a branch that shares nothing with the base.
+    let work = cycle.work();
+    git(&work, &["checkout", "--quiet", "--orphan", "anew"]);
+    status(&work, asking("scope?"));
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "--quiet", "-m", "anew"]);
+    git(&work, &["push", "--quiet", "--force", "origin", "HEAD:t-1"]);
+    fetch(&cycle);
+    advice_is_over(&cycle, &id);
+    says(
+        &the_card(&cycle),
+        "The history of the ticket's branch was replaced.",
+        Some("no history"),
+    );
+}
+
+#[test]
+fn card_keeps_advice_when_the_branch_was_deleted_after_its_merge() {
+    let cycle = Cycle::new("card-deleted", json!({"commands": {"test": "true"}}));
+    to_ship(&cycle, "Deleted", |work| {
+        write(work, "src/a.rs", "pub fn a() {}\n")
+    });
+    let seed = git(&cycle.work(), &["rev-parse", "origin/main"]);
+    ship(&cycle, shipping(), |_| {}, |_| seed.clone(), shipped);
+    let card = asked(&cycle);
+    let id = card["id"].as_str().unwrap();
+    advise(&cycle, id, "merge it again");
+    git(
+        &cycle.work(),
+        &["push", "--quiet", "origin", "--delete", "t-1"],
+    );
+    cycle.tick();
+    let card = the_card(&cycle);
+    assert_eq!(card["id"], id);
+    assert_eq!(card["note"]["recommendation"], "merge it again");
+    advise(&cycle, id, "still merge it again");
 }
 
 #[test]

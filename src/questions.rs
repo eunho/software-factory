@@ -13,7 +13,7 @@
 //! which may quote it, are apart from it and shown as text.
 
 use crate::queue::{self, QueueItem};
-use crate::sdlc::{self, Status, PHASES};
+use crate::sdlc::{self, ProjectConfig, Status, PHASES};
 use crate::state::{self, FactoryPaths, InstanceState};
 use crate::tickets::{self, Ticket};
 use crate::util::{is_safe_name, now_iso, read_json, write_json};
@@ -213,14 +213,24 @@ impl Why {
     }
 }
 
-/// What the branch asked when the router last asked or kept a question
-/// (`sdlc::asks_digest`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What the router saw when it last asked or kept a question.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Asks {
-    pub digest: String,
-    /// The router asked because of that status, so any other makes another
-    /// question. Otherwise only a status that asks a person itself does.
-    pub decisive: bool,
+    /// What the status asked a person itself (`sdlc::asks_digest`).
+    digest: String,
+    /// All that a remote can change: the status, the head of the branch, and
+    /// the head of its base.
+    seen: String,
+}
+
+impl Asks {
+    pub(crate) fn of(raw: Option<&str>, head: Option<&str>, base: Option<&str>) -> Self {
+        Self {
+            digest: sdlc::asks_digest(raw),
+            seen: crate::util::hash_str(&format!("{raw:?}|{head:?}|{base:?}")),
+        }
+    }
 }
 
 /// What a new question is asked for (`queue::NewQueueItem::asked`).
@@ -466,25 +476,22 @@ pub fn leave(
     let ticket = queue::get_item(paths, instance, id)?.ticket;
     // A question that was replaced on the branch meanwhile is closed first, so
     // the note cannot land on it. When that fails (offline, for one), it is
-    // still open, and what the branch is known to ask decides.
+    // still open, and what was last fetched decides.
     let pushed = match &ticket {
         Some(ticket) => {
             let _ = sdlc::advance_ticket(paths, instance, ticket, false);
             tickets::load_ticket(paths, instance, ticket)
-                .map(|ticket| pushed(&ticket, &sdlc::shown_artifact_dir(&ticket)))
+                .map(|ticket| pushed(paths, instance, &ticket, &sdlc::shown_config(&ticket)))
                 .unwrap_or_default()
         }
         None => Pushed::default(),
     };
     let left = change(paths, instance, id, |item, record| {
         if outdated(item, record, &pushed) {
-            bail!("the branch asks something else than {id} by now, and the factory has not replaced the question yet; leave the one that replaces it");
+            bail!("the branch may ask something else than {id} by now, and the factory has not looked at it yet; read what is asked once it has");
         }
         if record.asks.is_none() && routed(item, record) {
-            record.asks = Some(Asks {
-                digest: sdlc::asks_digest(pushed.raw.as_deref()),
-                decisive: false,
-            });
+            record.asks = Some(pushed.asks.clone());
         }
         record.note = Some(note);
         Ok(())
@@ -582,27 +589,32 @@ fn routed(item: &QueueItem, record: &Record) -> bool {
         && !matches!(record.why, Why::HandedOver { .. })
 }
 
-/// Whether the branch is known to ask something else than this question, which
-/// the router will replace: advice on it would answer another one. A status
-/// that is not there or cannot be read now proves nothing.
+/// Whether advice on this question may be about another one by now. What a
+/// status asks itself can be compared here. Any other question of the router
+/// rests on checks that may need a remote (what a step changed, whether an end
+/// is proven), so advice on it holds only for what the router saw, until the
+/// router looks again and keeps the question (`kept`).
 fn outdated(item: &QueueItem, record: &Record, pushed: &Pushed) -> bool {
-    if !routed(item, record) {
+    if !routed(item, record) || item.basis.is_none() {
         return false;
     }
-    // A question about the branch as it was at one commit names that commit.
-    if item.head.is_some() && pushed.head.is_some() && item.head != pushed.head {
-        return true;
-    }
-    let Some(raw) = pushed.raw.as_deref() else {
-        return false;
-    };
     let asked = pushed.status.as_ref().and_then(sdlc::question_of);
+    // Work taken back from its agents is about them, not about the branch:
+    // only a status that asks a person itself replaces it.
+    if item.phase.as_deref() != Some("answer") {
+        return asked.is_some()
+            && record
+                .asks
+                .as_ref()
+                .is_none_or(|asks| asks.digest != pushed.asks.digest);
+    }
+    let same = asked == item.basis;
     match &record.asks {
-        Some(asks) => {
-            asks.digest != sdlc::asks_digest(Some(raw)) && (asks.decisive || asked.is_some())
-        }
+        Some(asks) if *asks == pushed.asks => false,
+        Some(asks) if same => asks.digest != pushed.asks.digest || pushed.history_replaced(),
+        Some(_) => true,
         // From before this was kept: only what a step itself asks can tell.
-        None => item.basis.is_some() && asked.is_some() && asked != item.basis,
+        None => !same,
     }
 }
 
@@ -655,29 +667,50 @@ fn card(
     })
 }
 
-/// The status on a ticket's branch.
+/// A ticket's branch, as last fetched.
 #[derive(Default)]
 pub(crate) struct Pushed {
-    /// Its text. `None`: there is none, or it could not be read.
-    raw: Option<String>,
-    /// `None` also when the text is no status.
+    /// `None`: there is no status, or it cannot be read.
     pub(crate) status: Option<Status>,
-    /// The commit it was read at.
+    asks: Asks,
+    repo: PathBuf,
     head: Option<String>,
+    base: Option<String>,
 }
 
-/// The status the ticket's branch had when the dispatcher last fetched it:
-/// nobody who looks at a question waits for a remote.
-pub(crate) fn pushed(ticket: &Ticket, artifact_dir: &str) -> Pushed {
-    let read =
-        crate::branch::read_ticket_status(Path::new(&ticket.repo), artifact_dir, &ticket.id, false);
-    let raw = read.raw;
+impl Pushed {
+    /// The branch shares no history with its base, which the router asks
+    /// about whatever the status says.
+    fn history_replaced(&self) -> bool {
+        matches!((&self.base, &self.head), (Some(base), Some(head))
+            if crate::branch::related(&self.repo, base, head) == Ok(false))
+    }
+}
+
+/// The head of a ticket's base as last fetched. The router and the cards take
+/// it from here, so they name the same branch.
+pub(crate) fn shown_base(ticket: &Ticket, config: &ProjectConfig) -> Option<String> {
+    crate::branch::base_head(Path::new(&ticket.repo), &config.base_branch)
+}
+
+/// The ticket's branch as it was when the dispatcher last fetched it: nobody
+/// who looks at a question waits for a remote. It is read as the router reads
+/// it, also when the branch was deleted after its merge.
+pub(crate) fn pushed(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    config: &ProjectConfig,
+) -> Pushed {
+    let read = sdlc::read_status_kept(paths, instance, ticket, config, false, false);
+    let base = shown_base(ticket, config);
+    let raw = read.raw.as_deref();
     Pushed {
-        status: raw
-            .as_deref()
-            .and_then(|raw| serde_json::from_str(raw).ok()),
-        raw,
+        status: raw.and_then(|raw| serde_json::from_str(raw).ok()),
+        asks: Asks::of(raw, read.head.as_deref(), base.as_deref()),
+        repo: PathBuf::from(&ticket.repo),
         head: read.head,
+        base,
     }
 }
 
@@ -744,7 +777,7 @@ pub fn open(paths: &FactoryPaths) -> Result<Vec<Value>> {
         for ticket in items.iter().filter_map(|item| item.ticket.as_deref()) {
             read.entry(ticket).or_insert_with(|| {
                 tickets::load_ticket(paths, instance, ticket)
-                    .map(|ticket| pushed(&ticket, &sdlc::shown_artifact_dir(&ticket)))
+                    .map(|ticket| pushed(paths, instance, &ticket, &sdlc::shown_config(&ticket)))
                     .unwrap_or_default()
             });
         }

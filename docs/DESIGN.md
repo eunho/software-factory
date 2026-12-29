@@ -777,24 +777,24 @@ record, so an old note never shows on a later question.
   Only the lead seat of the instance may call it: the card shows its name. The
   router runs first, so a question that the branch replaced is refused and the
   open ones are named. It writes one `question-left` event with references only.
-- **Outdated advice.** The record of a router's question keeps a digest of what
-  the pushed status asked when the router last asked or kept it: every part of a
-  status that can make the router replace a question. These are its questions
-  and summary, the reason of a step that asks itself (which step, and whether it
-  is blocked or leaves what comes next), and for any other status its phase,
-  status, next, and attempts; also its ticket and the answers it consumed, and
-  its open blockers and majors when it goes to ship or the end. A question about
-  a changed lane is tied to its commit as well. Other changes, such as a new
-  finding, leave the note. When the digest differs and the router still keeps
-  the question, it records the new one, and the note is back on the card. Once
-  the last fetched status asks something else, `queue leave` is refused without
-  a record or an event, and the card holds the note and its recommendation back,
-  before the router has replaced the question and also when it cannot refresh
-  the branch. A question that was not asked because of a status (the ticket was
-  set to wait, the status was set aside, blocked work) is outdated only when the
-  new status asks a person itself. A status that is missing or cannot be read
-  proves no change. When a refresh fails and nothing known has changed, the lead
-  may still leave a note. Answers a person sends are taken offline as before.
+- **Outdated advice.** The record of a router's question keeps what the router
+  saw when it last asked or kept it: the pushed status, the head of the branch,
+  and the head of its base. Most questions rest on checks that a page cannot
+  repeat without a remote (what a step changed, whether a merge or split is
+  proven), so when any of the three differs from what was last fetched, advice
+  waits: `queue leave` is refused without a record or an event, and the card
+  holds the note and its recommendation back, also when a refresh fails. Once
+  the router looks again it replaces the question, or keeps it and records what
+  it saw, and the note is back on the card. A question that the status asks
+  itself can be compared at once: its note stays while the status gives the same
+  `basis` and names the same ticket and answers, and the branch still shares
+  history with its base. So a new finding or a moved base does not hide it. A
+  router's question without such a record takes advice only when the status
+  gives its `basis`, or once the router has kept it. Work taken back from its
+  agents is outdated only when a new status asks a person itself. When nothing
+  that was seen has changed, the lead may leave a note offline. The branch is
+  read as the router reads it, also after it was deleted at its merge. Answers a
+  person sends are taken offline as before.
 - **A step's questions** belong to the item whose `basis` the pushed status
   gives, and to no other: not to one the factory asked for its own reasons, not
   to one a seat filed, and not to an older one.
@@ -2098,6 +2098,9 @@ Questions to a person:
   is busy with other work counts as looking for up to 10 minutes.
 - An item blocked on something that is no ticket shows no text of its block
   reason, only that the factory cannot follow it.
+- Advice is tied to the branch and its base, not to the factory's own records.
+  When only those change the router's reason (a ticket named by a split is filed,
+  for one), the note stays on the card until the router looks again.
 - In a partial clone, git itself may fetch a missing object when a card or a
   ticket's page reads the pushed status, so that read can contact the remote.
 - `factory queue leave --note-file` and `--recommend-file` read the whole file

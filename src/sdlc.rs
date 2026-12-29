@@ -149,11 +149,10 @@ pub(crate) fn ticket_base(ticket: &Ticket) -> Result<String> {
     }
 }
 
-/// Where a ticket's artifacts are, for a page that shows them: from what was
-/// last fetched, so nobody who looks waits for a remote. A ticket without a
-/// pinned base gets the base its clone knows. Never for a decision: those use
-/// `ticket_config`.
-pub(crate) fn shown_artifact_dir(ticket: &Ticket) -> String {
+/// A ticket's config, for a page that shows it: from what was last fetched, so
+/// nobody who looks waits for a remote. A ticket without a pinned base gets
+/// the base its clone knows. Never for a decision: those use `ticket_config`.
+pub(crate) fn shown_config(ticket: &Ticket) -> ProjectConfig {
     let repo = Path::new(&ticket.repo);
     let config = if ticket.base_branch.is_none() && branch::has_origin(repo) {
         let default =
@@ -168,7 +167,12 @@ pub(crate) fn shown_artifact_dir(ticket: &Ticket) -> String {
         // Pinned, or with no remote to ask.
         ticket_config(ticket)
     };
-    config.unwrap_or_default().artifact_dir
+    config.unwrap_or_default()
+}
+
+/// Where a ticket's artifacts are, for a page (`shown_config`).
+pub(crate) fn shown_artifact_dir(ticket: &Ticket) -> String {
+    shown_config(ticket).artifact_dir
 }
 
 /// The base branch that the config on `default`, as last fetched, names; else
@@ -317,7 +321,7 @@ pub fn ticket_head(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Opt
 /// `read_ticket_status`, with the head of a cleared ticket kept: merging may
 /// delete the branch before the router has seen the ticket finish, and that
 /// must not read as a ticket nobody started.
-fn read_status_kept(
+pub(crate) fn read_status_kept(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &Ticket,
@@ -1028,31 +1032,16 @@ fn asks_of(status: &Status) -> (String, Option<String>) {
     )
 }
 
-/// What the status text of a branch asks, to tell whether it has changed since
-/// a question was asked. `None`: there is no status. It covers every part of a
-/// status that can be in the router's reason, so it can differ where the router
-/// then keeps the question (`questions::kept`), but not the other way round.
+/// What the status text of a branch asks a person itself, to tell whether that
+/// has changed since: its question as the router tells it apart, and the
+/// ticket and the answers it names, for which the router can refuse it.
 pub(crate) fn asks_digest(raw: Option<&str>) -> String {
     let asks = raw.map(|raw| {
         let status = serde_json::from_str::<Status>(raw).ok()?;
-        let next = normalized(&status.next);
-        // A step that asks itself is told apart exactly as the router does.
-        let route = question_of(&status).ok_or_else(|| {
-            (
-                normalized(&status.phase),
-                normalized(&status.status),
-                next.clone(),
-                status.attempts.clone(),
-            )
-        });
-        // Only ship and the end are refused for the findings that are open.
-        let open = matches!(next.as_str(), "ship" | "done")
-            .then(|| crate::proof::open_blocking(&status).map(|open| open.join(",")));
-        Some(format!(
-            "{}|{}|{route:?}|{open:?}|{:?}",
+        Some((
             normalized(&status.ticket),
             status.answers_consumed,
-            asks_of(&status)
+            question_of(&status),
         ))
     });
     hash_str(&format!("{asks:?}"))
@@ -1753,6 +1742,9 @@ fn advance_ticket_locked(
         });
     }
     let config = ticket_config(&ticket)?;
+    // Before anything is decided from it: when another fetch moves the base
+    // meanwhile, advice waits for the next look, and is never too old.
+    let base_seen = questions::shown_base(&ticket, &shown_config(&ticket));
     let ticket_status = read_status_kept(paths, instance, &ticket, &config, fetch, true);
     if ticket_status.unavailable {
         // A failed read is not "no status yet": change nothing and let the
@@ -2126,13 +2118,11 @@ fn advance_ticket_locked(
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
             let question = question_basis(&route.reason, reason, status.as_ref());
-            let asks = questions::Asks {
-                digest: asks_digest(raw_status.as_deref()),
-                // Else the status did not lead here: it was set aside, or
-                // there is none.
-                decisive: matches!(standing, Standing::Routes) && raw_status.is_some()
-                    || ticket.hold.is_some(),
-            };
+            let asks = questions::Asks::of(
+                raw_status.as_deref(),
+                ticket_status.head.as_deref(),
+                base_seen.as_deref(),
+            );
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
