@@ -1,158 +1,136 @@
 # T-18 independent review
 
-**Fail and return to Build for r7.** In two disposable cycles, a failed-start
-record contradicted a completed fallback build. The builder's harness ran
-Review, and the router accepted its pass and queued Ship. Neither cycle
-requested clearance or merged anything.
+**Fail and return to Build for r10.** After a write failure, the dispatcher
+mistook a released Claude Code launch for a new build. Codex had built the
+unchanged ticket. The dispatcher ran both judges on Codex, accepted both
+passes and queued Ship in a disposable factory.
 
 ## Candidate and authority
 
-Run `q-0249-r1` reviewed the full change from `979e77388a87b084df16f4a14e604d2e780f6416`
-to `439384e2afa7224021d785eca7c1887dab09895c` under [answers 1–3](answers.md).
-The previous review is in `bdb9e78`. Answer 3 resets Review to attempt one.
+Run `q-0267-r1` took over from `q-0260-r1` under [answer 4](answers.md).
+I read the full diff from `979e77388a87b084df16f4a14e604d2e780f6416`
+to the routed head `6a30b9bce6869bef39469a9d9314ed163c428cb2`.
+The previous completed review is in `cfddb29`.
 
-`factory api '/api/ticket?instance=software-factory&ticket=T-18'` showed
-Build `q-0228-r1` on Claude Code, a green lint and test gate on `173ff73`
-under that base policy, and Verify `q-0243-r1` on Codex from `173ff73`
-through its receipt at `439384e`. At the Review claim `9a3d165`,
-`git diff --exit-code 173ff73 HEAD -- . ':!docs/sdlc/t-18'` exited 0.
-The [Verify evidence](verify.md) covers the candidate.
+Build `q-0251-r1` ran on Claude Code. The factory recorded a green lint and
+test gate on `2fc741095fddf4a446fbd6ea610a72dc1d2a8e3a` under that base
+policy and a Codex [Verify pass](verify.md) from `q-0253-r1` at `4935dce`.
+At my claim `554e1fd`, `git diff --exit-code 2fc7410 HEAD -- . ':(exclude)docs/sdlc/t-18'`
+exited 0. Those checks cover the reviewed code.
 
-## Findings
+## r10 — Major, open — A released launch can let the builder approve its own work
 
-### r7 — Major, open — A stale failed start can hide a completed build
+The queue proves the rework session never started. The failed start still
+displaces the actual builder and consumes a second attempt. This violates
+AC6, AC7, S3 and S7. The write failure is unusual, but accepting both
+verdicts from the author's model family weakens authorization for Ship.
+The queue and both relevant Build records remained readable during recovery.
 
-The queue shows two failed launches, then a third claim that went from
-`claimed` to `done`. The third run used Codex. A stale file with that same
-run ID and `outcome = launch-failed` makes the factory treat the ticket as
-having no builder. The recovery is unusual, but accepting the builder's own
-pass weakens authorization for Ship. This violates AC6, S3 and answer 2.
+### Reproduction and controls
 
-**Cause.** `src/runs.rs:375-400` correctly includes the third claim.
-At `src/runs.rs:438-456`, the lookup excludes failed starts when choosing
-the builder, yet accepts any matching ID when checking for missing evidence.
-The stale file satisfies the latter check and the function returns
-`Ok(None)`. The dispatcher allows the main harness
-(`src/runs.rs:313-325,477-482`), the verdict check accepts the pass
-(`src/proof.rs:1062-1069`), and the settings check skips this ticket
-(`src/team.rs:347-349`).
+I compiled temporary extensions of `tests/cycle.rs` outside the worktree
+using [Verify's compilation method](evidence/verify-q-0243-history.sh).
+Each cycle used the candidate CLI, a local bare remote, isolated factory
+state, a private tmux server and stand-in programs. A tick is
+`factory serve --once --json`.
 
-**Reproduction.** I compiled temporary tests outside the worktree using
-the [Verify compilation method](evidence/verify-q-0243-history.sh), the
-candidate CLI, local bare remotes, isolated homes, private tmux servers
-and stand-in harness programs.
+1. Give Build a Codex fallback and both Codex judges a Claude Code fallback.
+   Use `Cycle::new` with the fixture base test `test -f src/b.rs`. As in
+   `tests/cycle.rs:2350-2364`, move `fake-harness` aside, skip the delays
+   after two failed starts, and finish Build on `fake-codex` (`q-0004-r3`).
+   The fixture writes `src/a.rs`. Leave Claude Code unavailable.
+2. Tick. The red gate queues rework. The Claude Code record `q-0005-r1`
+   says `failed: tmux session exited during startup`, has no end time and
+   has no program start marker.
+3. For the next tick only, set the disposable instance's `runs` directory
+   mode to `0555`, then restore its original permissions. The CLI reports
+   errors creating run files for `q-0005-r1` and `q-0005-r2`. The first record stays unchanged.
+   `factory queue show q-0005 --json` shows a factory transition from
+   `claimed` to `queued` with note `run q-0005-r1 did not start`.
+4. Restore the program. In the disposable base only, use `push_main` to
+   correct the test to `test -f src/a.rs`. Assert that `origin/t-1` is
+   unchanged. Tick to recheck the gate and withdraw obsolete rework. Read
+   `runs::attempts` for Build, check each judge with `started_with`, submit
+   passes via `finish_run` and tick after each. Inspect both verdict files.
 
-1. In `tests/cycle.rs:2350-2361`, let Claude Code fail to start twice.
-   Before the tick that starts the third Build run, save the current queue bytes.
-   Call `queue::reserve_for_run(&paths, "demo", &id, seat, 1)`, then restore
-   those queue bytes. This simulates interruption between writing the run
-   and saving the claim at `src/queue.rs:826-827`.
-2. Call `queue::close_orphan_runs` and save the resulting run file unchanged.
-   The factory closed `q-0004-r3` as `launch-failed` at this point
-   (`src/queue.rs:1389-1402`). The queue still had two claims, so
-   `next_run_id` returned the same ID on retry (`src/runs.rs:125-131`).
-3. Use `skip_backoff` on the working copy of the orphan, tick, and finish
-   Build. Restore the Claude Code program and finish Verify. Actual program
-   names were `fake-codex` for Build and `fake-harness` for Verify. The
-   orphan started at 18:55:31 UTC. The real third claim started at 18:55:33
-   and the Build seat completed it at 18:55:45.
-4. Remove the completed third run file, then restore the saved orphan byte
-   for byte. Keep the queue intact. Check `factory route T-1` at each step.
-   Tick with `factory serve --once --json`, then call
-   `finish_run(REVIEW, "review", "pass", "ship")`. Compare routes with the
-   two versions of the Build record and tick with the stale copy.
+| Release of q-0005-r1 | Recovered outcome | Build attempts | Verify and Review programs | Verdicts and route |
+| --- | --- | ---: | --- | --- |
+| Normal write | `launch-failed` | 1 | Both `fake-harness` | Verify `f352ddd`, Review `9ffd159`, `queued:ship` |
+| Write error in step 3 | `done` | 2 | Both `fake-codex` | Verify `84a7060`, Review `d4bc672`, `queued:ship` |
+| Simulated interruption before the run write | `stalled` | 2 | Both `fake-codex` | Verify `589887c`, Review `ed5dafb`, `queued:ship` |
 
-| Evidence at decision time | Observed result |
-| --- | --- |
-| Completed record absent | Human route naming the missing `q-0004-r3` |
-| Earlier record restored | `queued:review` and `fake-codex` for `q-0006-r1` |
-| Completed record restored after Review | `human: the review pass of q-0006-r1 does not count: it ran on the same model family as the build (codex)` |
-| Earlier record restored again | `queued:ship` and a Review receipt for `q-0006-r1` at `b58c95d` |
+The clean control named `codex built the code (run q-0004-r3)` as both
+judges' fallback reason. The write error needed no substitution of the
+rework record. In the interruption control I restored its pre-release bytes
+after the queue write and called `queue::close_orphan_runs` while the item
+was still queued. After each Codex pass I temporarily restored only the
+completed release record. `factory route T-1 --json` then rejected
+`q-0006-r1` (Verify) and `q-0007-r1` (Review) with
+`it ran on the same model family as the build (codex)`. Restoring the
+recovered record let each pass count. The commit IDs in the table come
+from local verdict receipts. No probe requested clearance or merged.
 
-A separate, simpler reproduction changed only the completed run's `outcome`
-to `launch-failed` after Verify. The router again accepted a Codex Review
-and wrote a receipt at `05d839f`. Both commit IDs are local to the probes.
+### Cause and recommended regression
 
-**Correction.** Require evidence consistent with each potentially latest
-Build claim. A failed-start file for a claim the queue shows completed must
-produce the existing unknown-builder hold. Identify genuine failed starts
-by the factory's release of that specific claim (`src/queue.rs:870-878`).
-A note alone can also come from a caller's completion outcome
-(`src/queue.rs:1049-1055`). Cover the disagreement before launch and
-before counting a pass, including recovery and a genuine failed-start control.
-
-### r8 — Minor, open — An unreadable failed start holds a known later build
-
-In the simpler probe, the queue recorded `run q-0004-r1 did not start` and a
-successful third claim. Removing only the first file still routed to Review.
-Putting a single `{` in that file instead yielded
-`human: the verify pass of q-0005-r1 does not count`, naming the unreadable
-first run. The third record remained intact.
-
-`src/runs.rs:424-434` treats every unreadable run of that Build item as a
-possible builder before comparing claim order and releases. Apply the same
-exclusions to missing and unreadable files when the queue conclusively
-rules out that claim (`docs/DESIGN.md:840-846`). This requires a damaged
-older record and causes an unnecessary hold.
-
-### r9 — Minor, open — The agent page can link a fallback run to the wrong ticket
-
-In a temporary copy of [the Chrome fixture](evidence/page.mjs), I gave
-one Build seat two simultaneous ticket runs. The newer ticket T-2 was
-on Claude Code with Opus. The older ticket T-1 started a later retry on
-Codex. The terminal response identified that retry, `q-0009-r2`. Chrome
-showed `codex · gpt-6-mini · max · fallback · shop` beside
-`Working on T-2 Ticket 2` and linked to `#/work/shop/T-2`. Reversing
-only the work array changed that link to T-1.
-
-`src/dashboard.rs:131-138,243-249` orders work by ticket creation and
-chooses the terminal by run start. `src/web/app.js:93-98,568-575` gets
-the harness from the terminal but the ticket from the first seat match.
-When the terminal names a run, match its instance and run ID for the title
-and link too. This AC10 issue requires concurrent ticket work and leaves
-the ticket run records intact. Both runs had tickets, outside v2's scope.
+- `src/queue.rs:879-887` persists the release before ending the run.
+  `close_orphan_runs` at `src/queue.rs:1397-1411` misses the recorded
+  release. It uses the item's current state, including `done` after
+  withdrawal (`src/queue.rs:1451-1459`). `src/runs.rs:681-690` counts the
+  result as an attempt.
+- `src/runs.rs:428-443,457-475` selects the last record whose outcome
+  differs from `launch-failed`. It consults the release when checking for
+  conflicting evidence, but the released run is already the selected
+  builder. This contradicts `docs/DESIGN.md:840-849`. Launch selection
+  (`src/runs.rs:313-319,503`) and verdict authorization
+  (`src/proof.rs:1061-1069`) both trust that selection. Settings also use
+  the lookup at `src/team.rs:347`.
+- Exclude proven releases before choosing the latest builder or comparing
+  older claims. Recover that run as `launch-failed` using the exact
+  `queue::is_release` match (`src/queue.rs:849-856`), even after withdrawal.
+  Extend `src/runs.rs:1619-1627` with a readable, still-open record and
+  exercise recovery on either side of withdrawal. Assert one attempt,
+  Claude Code for both judges and no receipt for either Codex pass.
 
 ## Earlier findings
 
-- **r1, major, closed.** Unreadable JSON for the latest Build stopped the
-  route. [Verify's permission probe](evidence/verify-q-0243-history.log)
-  also recorded one question over three ticks and zero Review starts.
-- **r2, minor, closed.** Removing the latest builder's runtime produced
-  `names no harness` and a human route.
-- **r3, minor, open.** Hand-edited model names still bypass the settings
-  action's check (`src/team.rs:71-76,392-400,511-521`).
-- **r4, minor, open.** The update test still waits without an independent
-  deadline (`tests/cycle.rs:4460-4467`).
-- **r5, major, closed for the missing file.** Both probes refused the pass
-  while the completed third claim had no record. The stale file in r7
-  is a separate case.
-- **r6, major, closed.** Empty and unsupported builder names both produced
-  `names an unknown harness`. The four history cycles also exercise the
-  judge's own record.
-- **v1 and v2, minor, open.** [Verify's live hub log](evidence/verify-q-0243-browser.log)
-  shows the seventh non-ticket start and the list/detail discrepancy.
+[Verify's history log](evidence/verify-q-0253-history.log) and the candidate
+tests at `tests/cycle.rs:2497-2618` cover the builder holds and repairs.
+
+- **r1, major, closed.** An unreadable latest build held Review. Three ticks
+  produced one question and zero Review starts.
+- **r2, minor, closed.** A legacy record without a harness prevented a receipt.
+- **r3, minor, open.** Hand edits bypass the settings action's model check
+  (`src/team.rs:71-76,127-139,392-400,511-521`).
+- **r4, minor, open.** The update test still relies on the updater's deadline
+  (`tests/cycle.rs:4474-4481`).
+- **r5, major, closed.** A missing completed Build record held launch and verdict.
+- **r6, major, closed.** Blank and unsupported harnesses fail the lookup.
+- **r7, major, closed.** A completed claim paired with a failed-start record
+  now holds both launch and verdict. In r10 the queue proves a release.
+- **r8, minor, closed.** Two unreadable released records left the subsequent
+  Codex build identifiable. Verify used Claude Code.
+- **r9, minor, closed.** Chrome linked the terminal's run to the right ticket
+  in both work orders (`src/web/app.js:571-576`).
+- **v1 and v2, minor, open.** [Verify's live hub log](evidence/verify-q-0253-browser.log)
+  records a seventh non-ticket launch and the list/detail discrepancy.
   Answers 1 and 2 retain these and r3 and r4 as documented limits
-  (`docs/DESIGN.md:2101-2118`).
+  (`docs/DESIGN.md:2104-2122`).
 
 ## Review axes
 
-- **Correctness fails.** Retry selection spans replacement items, resets
-  for rework and uses the reserved values at launch. The builder lookup
-  mishandles conflicting evidence in r7 and an earlier failure in r8.
-  Concurrent work can also produce the wrong ticket link in r9.
-- **Scope passes.** Answer 1 covers the base merge and the hub and update
-  fixes. The port helper is test-only. `git diff --exit-code origin/main...439384e -- Cargo.toml Cargo.lock specs skills` exited 0.
-- **Security fails.** The same harness built and approved the change in
-  r7. The reservation still uses the existing launch policy, wrapper and
-  argument quoting. The page renders the new run fields as text.
-- **Tests have gaps.** The new cycles check actual programs, hold and
-  recovery, and refusal of ineligible passes. They miss conflicting
-  outcomes for one claim. Add the r7 regression with assertions on both
-  the program launched and whether a receipt exists. The browser fixture
-  should also check the ticket link with two concurrent ticket runs.
-- **Simplicity passes.** Recording the choice once keeps the command
-  aligned with the run. Keep the claim checks together in the shared
-  builder lookup used by scheduling, settings and verdicts.
+- **Correctness fails.** Retry and rework selection work in the ordinary
+  cycles. Recovery in r10 changes the builder and the attempt count.
+- **Scope passes.** Answer 1 covers the base merge and hub and update fixes.
+  The port helper is test-only. The diff from `979e773` to `6a30b9b` leaves
+  `Cargo.toml`, `Cargo.lock`, `specs` and `skills` unchanged.
+- **Security fails.** Both same-family passes counted in r10. The fallback
+  retains the launch policy, wrapper and argument quoting. The dashboard
+  renders the new run fields as text.
+- **Tests have a gap.** The cycles check actual commands and verdicts. The
+  released-record test covers a completed write and malformed JSON. Add
+  the interrupted write with the program and receipt assertions above.
+- **Simplicity passes.** Reserving the choice once keeps launch and record
+  aligned. Keep the release decision shared across recovery and lookup.
 
 ## Independent checks and limits
 
@@ -160,14 +138,13 @@ the ticket run records intact. Both runs had tickets, outside v2's scope.
 | --- | --- |
 | `cargo fmt --check` | Exit 0 |
 | `cargo clippy --all-targets --locked -- -D warnings` | Exit 0 |
-| `cargo test --locked` | 307 passed, 0 failed, 0 ignored. 157 library, 12 CLI, 120 cycle, 18 machines. The test names matched Verify's log. |
+| `cargo test --locked` | 309 passed, 0 failed, 0 ignored. 158 library, 12 CLI, 121 cycle and 18 machines. All test names matched Verify’s log. |
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
-| `node docs/sdlc/t-18/evidence/page.mjs src/web` | 33 checks, `all passed` |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | 35 checks, `all passed` |
 
-The two history probes and the two-ticket browser fixture ran separately
-from these checks. The interruption and restore were simulated. Chrome
-used fixtures for my checks. I reviewed Verify's live hub evidence. No
-live provider, credit exhaustion or interactive provider dialog was tested.
+The three additional cycles observed routing separately from Cargo. Chrome
+used fixtures for my checks. I reviewed Verify's live hub evidence. No live
+provider outage, credit exhaustion or interactive dialog was tested.
 
-Return to Build for r7, then run the factory gate and Verify again before
-Review. The six open minors do not block handoff.
+Return to Build for r10, then run the factory gate and Verify again before
+Review. The four accepted minors do not block handoff.

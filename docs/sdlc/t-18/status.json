@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review takeover of q-0260-r1 on 6a30b9b under answers 1–4.",
+  "status": "fail",
+  "next": "build",
+  "summary": "r10 major. Recovery counted a released launch as Build and accepted both judge passes from the actual builder’s harness.",
   "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
@@ -17,85 +17,92 @@
     "id": "q-0267-r1",
     "agent": "codex",
     "started_at": "2026-12-29T04:46:59Z",
-    "heartbeat_at": "2026-12-29T04:48:03Z"
+    "heartbeat_at": "2026-12-29T04:56:07Z"
   },
   "findings": [
     {
       "id": "v1",
       "severity": "minor",
       "title": "Six failed starts leave non-ticket fallback work queued",
-      "evidence": "docs/sdlc/t-18/evidence/verify-q-0205-browser.log",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0253-browser.log",
       "open": true
     },
     {
       "id": "v2",
       "severity": "minor",
       "title": "Agents list omits non-ticket fallback run",
-      "evidence": "docs/sdlc/t-18/evidence/verify-q-0205-browser.log",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0253-browser.log",
       "open": true
     },
     {
       "id": "r1",
       "severity": "major",
       "title": "Unreadable build history can authorize a same-harness Review pass",
-      "evidence": "docs/sdlc/t-18/review.md:117",
+      "evidence": "docs/sdlc/t-18/review.md:99",
       "open": false
     },
     {
       "id": "r2",
       "severity": "minor",
       "title": "Legacy build records allow a barred judge launch",
-      "evidence": "docs/sdlc/t-18/review.md:120",
+      "evidence": "docs/sdlc/t-18/review.md:101",
       "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "Hand-edited settings bypass fallback model validation",
-      "evidence": "docs/sdlc/t-18/review.md:122",
+      "evidence": "docs/sdlc/t-18/review.md:102",
       "open": true
     },
     {
       "id": "r4",
       "severity": "minor",
       "title": "The update test lost its independent timeout",
-      "evidence": "docs/sdlc/t-18/review.md:124",
+      "evidence": "docs/sdlc/t-18/review.md:104",
       "open": true
     },
     {
       "id": "r5",
       "severity": "major",
       "title": "A missing build file lets the builder judge its work",
-      "evidence": "docs/sdlc/t-18/review.md:126",
+      "evidence": "docs/sdlc/t-18/review.md:106",
       "open": false
     },
     {
       "id": "r6",
       "severity": "major",
       "title": "An empty harness name counts as a different harness",
-      "evidence": "docs/sdlc/t-18/review.md:129",
+      "evidence": "docs/sdlc/t-18/review.md:107",
       "open": false
     },
     {
       "id": "r7",
       "severity": "major",
       "title": "A stale failed start can hide a completed build",
-      "evidence": "docs/sdlc/t-18/review.md:23",
+      "evidence": "docs/sdlc/t-18/review.md:108",
       "open": false
     },
     {
       "id": "r8",
       "severity": "minor",
       "title": "An unreadable failed start holds a known later build",
-      "evidence": "docs/sdlc/t-18/review.md:84",
+      "evidence": "docs/sdlc/t-18/review.md:110",
       "open": false
     },
     {
       "id": "r9",
       "severity": "minor",
       "title": "The agent page can link a fallback run to the wrong ticket",
-      "evidence": "docs/sdlc/t-18/review.md:98",
+      "evidence": "docs/sdlc/t-18/review.md:112",
       "open": false
+    },
+    {
+      "id": "r10",
+      "severity": "major",
+      "title": "A released launch can let the builder approve its own work",
+      "evidence": "docs/sdlc/t-18/review.md:21",
+      "open": true
     }
   ],
   "questions": [],
