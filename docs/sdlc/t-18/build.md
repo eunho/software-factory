@@ -438,3 +438,31 @@ parallel. The test then passed in four of four reruns, side by side, on
 b48027d. This run did not change that step; the cause was not found.
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Tenth run: the factory gate was red (test) at 4d3853c
+
+`a_released_start_is_no_build_while_its_record_does_not_say_so` failed with three
+attempts in place of one. The fault was in the test, not in the product:
+`fixture` in the tests of `src/runs.rs` named its home by process and whole
+second, and this test asks for three homes in a loop. When two rounds fell into
+one second, they shared a home, and the later round saw the runs of the earlier.
+
+Fixed in f7ab85d: every call of that `fixture` gets a number of its own in the
+name. No assertion and no product code changed.
+
+The test alone, 25 times before the fix: 25 failures. 40 times after it: 40
+passes.
+
+Commands run on f7ab85d, the suite in parts side by side:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| unit tests | 159 passed |
+| `cycle`, in two halves | 62 and 61 passed |
+| `cli_flow`, `machines`, doc tests | 12, 18, and 0 passed; none failed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | all passed |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate. v1, v2, r3,
+and r4 stay open as minor known limits (answers 1 and 2).

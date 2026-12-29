@@ -50,3 +50,4 @@ date	phase	decision	why	authority
 2026-12-29	review	Return to Build for r10 and retain the four accepted minor limits	A released launch displaced the actual builder after a write failure. Both passes from the actual builder’s harness counted.	AC6, AC7, S3, S7, AGENTS.md, answers 1-4, review.md
 2026-12-29	build	Count this as Build attempt one since answer 4	The last Build ran before that answer	factory-sdlc-contract, answer 4
 2026-12-29	build	Let the queue's release decide over the run record, in recovery and in the builder lookup	A lost record write made a start that never ran the latest build	review r10, AC6, S3
+2026-12-29	build	Make the test homes unique and change no product code	Three rounds of one test shared a home within one second	factory gate log at 4d3853c
