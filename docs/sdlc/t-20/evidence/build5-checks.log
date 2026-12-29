@@ -1,0 +1,46 @@
+$ sh docs/sdlc/t-20/evidence/build5-split.sh (its two modes, side by side)
+## replace
+q-0002 The factory cannot prove that the ticket is finished. None
+q-0002 The factory cannot prove that the ticket is finished. None
+rejected 
+accepted False new events 0
+q-0002 The factory cannot prove that the ticket is finished. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0003', 'reason': 'closure', 'ticket_state': 'ready-for-human'}
+q-0003 The factory cannot prove that the ticket is finished. None
+closure unproven: split_into names 'T-3', which is not another ticket
+exit 0
+## send
+q-0002 The factory cannot prove that the ticket is finished. None
+q-0002 The factory cannot prove that the ticket is finished. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0003', 'reason': 'closure', 'ticket_state': 'ready-for-human'}
+q-0003 The factory cannot prove that the ticket is finished. None
+closure unproven: split_into names 'T-3', which is not another ticket
+exit 0
+
+## tests: cycle in three parts, unit, machines, cli_flow
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 98 filtered out; finished in 277.57s
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 97 filtered out; finished in 252.55s
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 97 filtered out; finished in 311.09s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.92s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 67.97s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.35s
+
+## new card_ tests
+test card_advice_waits_for_the_router_when_the_base_moved has been running for over 60 seconds
+test card_drops_advice_on_a_question_of_the_factory_too has been running for over 60 seconds
+test card_drops_advice_once_the_branch_asks_something_else ... ok
+test card_keeps_advice_while_the_same_is_asked ... ok
+test card_advice_waits_for_the_router_when_the_base_moved ... ok
+test card_drops_advice_on_a_question_of_the_factory_too ... ok
+test card_has_a_steps_questions_only_when_that_status_asked ... ok
+test card_drops_advice_once_another_step_asks has been running for over 60 seconds
+test card_drops_advice_once_the_history_was_replaced ... ok
+test card_drops_advice_once_another_step_asks ... ok
+test card_has_advice_again_when_the_router_keeps_the_question ... ok
+test card_drops_advice_once_other_files_are_outside_the_lane ... ok
+test card_drops_advice_once_the_split_names_another_ticket ... ok
+test card_keeps_advice_when_the_branch_was_deleted_after_its_merge has been running for over 60 seconds
+test card_keeps_advice_when_the_branch_was_deleted_after_its_merge ... ok
+test card_takes_no_advice_on_a_question_without_a_record_that_cannot_be_matched has been running for over 60 seconds
+test card_takes_no_advice_on_a_question_without_a_record_that_cannot_be_matched ... ok

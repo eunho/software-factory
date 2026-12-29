@@ -3,6 +3,48 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Fifth run: r2 (major) reopened, fixed
+
+Commit `5ef2544`. r3 and r4 stay open as minor known limits (answer 1).
+
+- **Cause.** The digest listed the parts of a status that can be in the router's
+  reason. The router's reason also rests on proof: `split_into`, `merged_sha`, the
+  files a step changed, the base. No list of status fields covers that.
+- **Fix.** The question's record keeps what the router saw (`questions::Asks`): the
+  whole status, the branch's head, and the base's head. For a question that rests
+  on checks, any difference holds advice back in both APIs and refuses
+  `queue leave`, until the router replaces the question or keeps it
+  (`questions::kept`). What makes the router reuse a question is unchanged.
+- A question the status asks itself is still compared by its `basis`, ticket, and
+  answers, so a new finding leaves its note. New: a replaced history ends it too.
+- A router's question without a record takes advice only when the status gives its
+  `basis`, or once the router has kept it.
+- The cards read the branch as the router does (`sdlc::read_status_kept`), so a
+  branch deleted at its merge does not hide advice for good. Side effect:
+  `/api/ticket` also shows the status of such a ticket, where it showed none.
+- An unreadable status now holds advice back; the reason and field stay.
+- New known limit in `docs/DESIGN.md`: when only the factory's own records change
+  the reason, the note stays until the router looks again.
+
+Tests, all with both APIs. These five failed on the code before the fix:
+`card_drops_advice_once_the_split_names_another_ticket`,
+`..._once_other_files_are_outside_the_lane` (identical status),
+`..._once_the_history_was_replaced`,
+`card_takes_no_advice_on_a_question_without_a_record_that_cannot_be_matched`, and
+`card_advice_waits_for_the_router_when_the_base_moved`.
+`card_keeps_advice_when_the_branch_was_deleted_after_its_merge` guards the deleted
+branch and passed before too. A stale leave changes neither the record nor events.
+
+Checks on the final code (`evidence/build5-checks.log`):
+
+- The review's reproduction, saved as `evidence/build5-split.sh`: no offer in either
+  mode, the write refused, 0 new events, and the replacement names T-3.
+- `cargo fmt --check` and Clippy pass. The parts of `cargo test --locked`: 138 unit,
+  146 cycle (in three parts), 12 CLI, and 18 machine tests passed, 0 failed.
+- `page.mjs`: 48 kept and 10 new checks passed. `verify-question-api.py`,
+  `r3-route.sh`, `q244-legacy.sh`, and `specs preview sdlc-factory`: exit 0.
+- `factory gate` was not run by hand; the factory runs it on the pushed head.
+
 ## Fourth run: r2 (major), fixed
 
 Commit `1d1afbd`. No other finding was touched; r3 and r4 stay open as minor
