@@ -37,3 +37,4 @@ date	phase	decision	why	authority
 2026-12-29	review	Reopen r2 as major and route to Build, then Verify and Review	A router item handed to a person still offered advice for a different decision. A failed refresh let the lead write it and the page answer reached Define.	spec.md AC8, answers.md 1, review.md
 2026-12-29	build	Advice on a step's work that is with a person holds only for the branch the router last read without asking anything	The status alone misses questions the router asks for its own reasons, and a page must not contact a remote	review.md r2, AC8, AC18
 2026-12-29	build	Fix v2 in the same change	It is the same comparison, and the review names the repair	review.md v2, AC12
+2026-12-29	verify	Reset Verify to attempt 1 and route to Review with v2 reopened only for legacy questions	Current records passed. The legacy write required both a wrong ticket and an unavailable remote. No further handling requested.	Answer 4, verify.md AC8 and AC12

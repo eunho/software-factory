@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying 24 criteria after answer 4",
+  "status": "pass",
+  "next": "review",
+  "summary": "24 criteria checked, 321 Rust tests and 58 browser checks passed. Three minor limits remain including v2 on legacy questions.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0288-r1",
     "agent": "codex",
     "started_at": "2026-12-29T20:02:50Z",
-    "heartbeat_at": "2026-12-29T20:02:50Z"
+    "heartbeat_at": "2026-12-29T20:14:45Z"
   },
   "findings": [
     {
@@ -58,9 +58,9 @@
     {
       "id": "v2",
       "severity": "minor",
-      "title": "Step advice remains visible before routing after a ticket ID change or unrelated history replacement",
-      "evidence": "docs/sdlc/t-20/review.md",
-      "open": false
+      "title": "Legacy question retains step advice and accepts offline lead advice after a ticket ID change",
+      "evidence": "docs/sdlc/t-20/evidence/q288-legacy-write.log",
+      "open": true
     }
   ],
   "questions": [],
