@@ -1,23 +1,24 @@
 {
   "ticket": "t-18",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "r14 major. One failed queue save let the builder\u2019s harness claim Verify and Review and receive both verdicts before recovery. Confirmed r11\u2013r13 closed.",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "summary": "Recording r14 as a known limit",
+  "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 1,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0289-r1",
-    "agent": "codex",
-    "started_at": "2026-12-29T20:03:13Z",
-    "heartbeat_at": "2026-12-29T20:14:54Z"
+    "id": "q-0294-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-29T22:53:36Z",
+    "heartbeat_at": "2026-12-29T22:53:36Z"
   },
   "findings": [
     {
@@ -128,11 +129,11 @@
     {
       "id": "r14",
       "severity": "major",
-      "title": "An unsaved Build claim lets the builder\u2019s harness approve its own work before recovery",
+      "title": "An unsaved Build claim lets the builder’s harness approve its own work before recovery",
       "evidence": "docs/sdlc/t-18/review.md:19",
       "open": true
     }
   ],
   "questions": [],
-  "answers_consumed": 5
+  "answers_consumed": 6
 }
