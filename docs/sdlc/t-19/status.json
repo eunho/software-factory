@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Independent review of the verified candidate and four prior findings.",
+  "summary": "Review takeover. Redo all five axes on the pushed candidate and recheck the four prior findings.",
   "artifact": "docs/sdlc/t-19/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,15 @@
     "plan": 1,
     "build": 3,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0268-r1",
+    "id": "q-0271-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-29T04:56:41Z",
-    "heartbeat_at": "2026-12-29T04:57:37Z"
+    "started_at": "2026-12-29T09:49:36Z",
+    "heartbeat_at": "2026-12-29T09:50:48Z",
+    "takeover": true
   },
   "findings": [
     {
