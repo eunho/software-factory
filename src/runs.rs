@@ -1602,13 +1602,13 @@ mod tests {
                 let gone =
                     queue::withdraw_stale_for_ticket(&paths, "demo", "t-1", None, None, "obsolete")
                         .unwrap();
-                assert_eq!(gone, [rework.id.clone()]);
+                assert_eq!(gone, std::slice::from_ref(&rework.id));
             }
             if archived {
                 queue::archive_closed(&paths, "demo", -1).unwrap();
             }
             let closed = queue::close_orphan_runs(&paths, "demo").unwrap();
-            assert_eq!(closed, [failed.id.clone()]);
+            assert_eq!(closed, std::slice::from_ref(&failed.id));
             let record = load(&paths, "demo", &failed.id).unwrap();
             assert_eq!(record.outcome.as_deref(), Some("launch-failed"));
             assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
