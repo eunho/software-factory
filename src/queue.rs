@@ -1385,7 +1385,8 @@ pub fn unblock(
 
 /// End open runs that hold no claim: the factory died between saving the
 /// queue and ending (or starting) the run. Left open, such a run looks alive
-/// to the router forever.
+/// to the router forever. A run the factory gave back never started, whatever
+/// became of its item since.
 pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<Vec<String>> {
     let _lock = acquire_lock(paths, instance)?;
     let queue = load_queue_unlocked(paths, instance)?;
@@ -1394,8 +1395,18 @@ pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<
         .into_iter()
         .filter(crate::runs::Run::is_open)
     {
-        let item = queue.items.iter().find(|item| item.id == run.item);
+        let archived;
+        let item = match queue.items.iter().find(|item| item.id == run.item) {
+            None => {
+                archived = archived_items(paths, instance);
+                archived.iter().find(|item| item.id == run.item)
+            }
+            queued => queued,
+        };
+        let released =
+            |item: &QueueItem| item.history.iter().any(|event| is_release(event, &run.id));
         let outcome = match item {
+            Some(item) if released(item) => "launch-failed",
             Some(item) if item.run.as_deref() == Some(run.id.as_str()) => continue,
             // Its claim was never saved: no session was started for it.
             Some(item) if crate::runs::next_run_id(item) == run.id => "launch-failed",

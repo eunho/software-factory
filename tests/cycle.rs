@@ -2378,6 +2378,82 @@ fn fallback_build_is_judged_on_the_other_harness_up_to_ship() {
 }
 
 #[test]
+fn fallback_build_keeps_its_judges_when_released_rework_is_recovered() {
+    fallback_build_keeps_its_judges_after_a_released_rework(true);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_released_rework_is_withdrawn() {
+    fallback_build_keeps_its_judges_after_a_released_rework(false);
+}
+
+/// Rework that never started is given back, and the factory cannot write that
+/// on its record. The build before it still decides who may judge, whether the
+/// record is recovered before or after the rework is withdrawn.
+fn fallback_build_keeps_its_judges_after_a_released_rework(recovered_first: bool) {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let policy = json!({"commands": {"test": "test -f src/b.rs"}});
+    let cycle = Cycle::new("fb-released", policy)
+        .with_per_run_seat(seat)
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW)
+        .with_fallback(seat, "codex")
+        .with_fallback(VERIFY, "claude-code")
+        .with_fallback(REVIEW, "claude-code");
+    let claude = cycle.tmux.clone().unwrap().join("fake-harness");
+    let away = claude.with_extension("away");
+    fs::rename(&claude, &away).unwrap();
+    to_build(&cycle, "Released rework");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    cycle.fails_to_start(&format!("{id}-r2"));
+    cycle.tick();
+    let built = cycle.finish_run(seat, "build", "pass", "verify");
+    assert_eq!(built["runtime"], "codex", "{built}");
+
+    // The gate is red: rework is queued, and its session never starts.
+    cycle.tick();
+    let rework = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    assert_ne!(rework, id);
+    let failed = format!("{rework}-r1");
+    let open = cycle.run_record(&failed);
+    assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
+    cycle.tick();
+    assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+    fs::write(cycle.run_file(&failed), open.to_string()).unwrap();
+    fs::rename(&away, &claude).unwrap();
+    if recovered_first {
+        cycle.tick();
+        assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+        assert_eq!(cycle.item_status(&rework), "queued");
+    }
+    // The base's check was wrong: the same code passes now. The next tick
+    // withdraws the rework before it recovers records.
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        &json!({"commands": {"test": "test -f src/a.rs"}}).to_string(),
+    );
+    for (judge, phase, next) in [(VERIFY, "verify", "review"), (REVIEW, "review", "ship")] {
+        cycle.tick();
+        assert_eq!(cycle.item_status(&rework), "done");
+        let run = cycle.finish_run(judge, phase, "pass", next);
+        assert_eq!(run["runtime"], "claude-code", "{run}");
+        let started = cycle.started_with(run["id"].as_str().unwrap());
+        assert!(started.starts_with("fake-harness"), "{started}");
+        let why = format!("codex built the code (run {id}-r3)");
+        assert_eq!(run["fallback"], why.as_str(), "{run}");
+    }
+    assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
 fn fallback_judge_is_not_used_again_after_rework_on_the_main() {
     if !tmux_present() {
         eprintln!("skipped: tmux is not installed");

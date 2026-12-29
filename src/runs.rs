@@ -429,7 +429,15 @@ pub(crate) fn builder(
         run.ticket.as_deref() == Some(ticket) && run.phase.as_deref() == Some("build")
     });
     let did_not_start = |run: &Run| run.outcome.as_deref() == Some("launch-failed");
-    let built = runs.iter().rfind(|run| !did_not_start(run));
+    // Given back, it built nothing, also when its record does not say so.
+    let released = |run: &Run| {
+        claims
+            .iter()
+            .any(|claim| claim.released && claim.run == run.id)
+    };
+    let built = runs
+        .iter()
+        .rfind(|run| !did_not_start(run) && !released(run));
     // The queue rules a claim out as the latest build when its session never
     // started, or when the build on record came after it.
     let ruled_out = |claim: &BuildClaim| {
@@ -1560,6 +1568,59 @@ mod tests {
         fs::remove_file(file(&first)).unwrap();
         assert_eq!(known(), by(&second));
         assert!(judge().unwrap());
+    }
+
+    /// The factory gave a start back, and could not write that on its record.
+    #[test]
+    fn a_released_start_is_no_build_while_its_record_does_not_say_so() {
+        for (withdrawn, archived) in [(false, false), (true, false), (true, true)] {
+            let paths = fixture("released-builder");
+            let known = || builder(&paths, "demo", "t-1");
+            let build = item(&paths, "delivery-build", "build");
+            let first = reserve(&paths, &build.id);
+            queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+            let by_first = Ok(Some(("claude-code".to_string(), first.id.clone())));
+            let rework = item(&paths, "delivery-build", "build");
+            let failed = reserve(&paths, &rework.id);
+            let mut open = load(&paths, "demo", &failed.id).unwrap();
+            open.started_at = "2999-01-01T00:00:00Z".to_string();
+            queue::release_launch(&paths, "demo", &rework.id, &failed.id).unwrap();
+            save(&paths, "demo", &open).unwrap();
+            assert_eq!(known(), by_first);
+            // Nor does it hide an earlier build whose record is missing.
+            let file = run_path(&paths, "demo", &first.id).unwrap();
+            let intact = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let why = known().unwrap_err();
+            assert!(
+                why.contains(&format!("run {} is missing", first.id)),
+                "{why}"
+            );
+            fs::write(&file, intact).unwrap();
+
+            if withdrawn {
+                let gone =
+                    queue::withdraw_stale_for_ticket(&paths, "demo", "t-1", None, None, "obsolete")
+                        .unwrap();
+                assert_eq!(gone, [rework.id.clone()]);
+            }
+            if archived {
+                queue::archive_closed(&paths, "demo", -1).unwrap();
+            }
+            let closed = queue::close_orphan_runs(&paths, "demo").unwrap();
+            assert_eq!(closed, [failed.id.clone()]);
+            let record = load(&paths, "demo", &failed.id).unwrap();
+            assert_eq!(record.outcome.as_deref(), Some("launch-failed"));
+            assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
+            assert_eq!(known(), by_first);
+            // An older version closed it with another word.
+            for word in ["done", "stalled"] {
+                let mut record = record.clone();
+                record.outcome = Some(word.to_string());
+                save(&paths, "demo", &record).unwrap();
+                assert_eq!(known(), by_first);
+            }
+        }
     }
 
     /// The queue decides whether a start failed: the record alone may be stale.

@@ -739,7 +739,8 @@ Rules:
   person, only while it is still blocked.
 - `close_orphan_runs` (the watchdog) ends open runs that hold no claim: the
   factory died between a queue save and the run record. A run whose claim was
-  never saved ends `launch-failed`.
+  never saved, or that the factory gave back (`queue::is_release`), ends
+  `launch-failed`, also when its item was withdrawn or archived since.
 - A phase item the router created is handed only to a seat of that role or to
   a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
@@ -845,10 +846,11 @@ known when the ticket's build items, in the queue or its archive, show a claim
 whose record is missing, or whose record says the session never started while the
 queue does not. The queue shows that by the factory giving the item back
 (`queue::is_release`); a record alone may be stale, and a note alone may be a
-caller's. Claims given back that way do not count, whatever is left of their
-records, nor do claims before the latest build on record. The harness the seat
-has now proves nothing. Then no judge may start, on either harness: the ticket is held for a person in the same
-way, and the reason names the record. A judge that ran already does not count
+caller's. Claims given back that way do not count, whatever their records say or
+what is left of them, nor do claims before the latest build on record. The
+harness the seat has now proves nothing. Then no judge may start, on either
+harness: the ticket is held for a person in the same way, and the reason names
+the record. A judge that ran already does not count
 until the record is repaired, nor while its own record names no such harness. A
 ticket with no build on record and no claim of one is not such a case.
 
