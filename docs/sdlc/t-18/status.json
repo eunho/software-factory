@@ -1,23 +1,23 @@
 {
   "ticket": "t-18",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1–16 passed. Verified r10 in both recovery orders. Four accepted minor limits remain.",
-  "artifact": "docs/sdlc/t-18/verify.md",
+  "summary": "Review of verified build 8e020e5 at a403926 under answers 1–4.",
+  "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0276-r1",
+    "id": "q-0279-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T14:51:53Z",
-    "heartbeat_at": "2026-12-29T14:59:16Z"
+    "started_at": "2026-12-29T15:04:47Z",
+    "heartbeat_at": "2026-12-29T15:05:53Z"
   },
   "findings": [
     {
