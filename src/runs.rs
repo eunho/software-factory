@@ -927,11 +927,15 @@ mod tests {
 
     /// An instance `demo` with a per-run build seat and a review seat that has
     /// its own session.
+    /// A home of its own for every call: a test may ask for several with one
+    /// tag within the same second.
     fn fixture(tag: &str) -> FactoryPaths {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let home = std::env::temp_dir().join(format!(
-            "sdlc-factory-runs-{tag}-{}-{}",
+            "sdlc-factory-runs-{tag}-{}-{}-{}",
             std::process::id(),
-            now_iso().replace(':', "-")
+            now_iso().replace(':', "-"),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let paths = FactoryPaths::with_home(&home);
         fs::create_dir_all(paths.instance_dir("demo")).unwrap();
