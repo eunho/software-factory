@@ -17,3 +17,9 @@ Source: the factory's answer inbox, `tickets/t-20.answers/002.md` (human).
 Source is the human answer in the factory inbox, `tickets/t-20.answers/003.md`.
 
 > Run review again on the verified build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing.
+
+## Answer 4, 2026-12-29T16:39:29Z
+
+Source is the human answer in `tickets/t-20.answers/004.md`.
+
+> A rule was added to AGENTS.md on main: a finding that needs two independent failures at once is minor, also for security, unless someone without access to this computer account can cause it. Judge open and new findings by it. Add no further handling for such cases; record them under Known limits in docs/DESIGN.md.

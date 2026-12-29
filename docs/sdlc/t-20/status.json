@@ -1,10 +1,10 @@
 {
   "ticket": "t-20",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "r2 and v2 are fixed: advice and step text are held back once the branch may ask something else, also on handed-over work.",
-  "artifact": "docs/sdlc/t-20/build.md",
+  "summary": "Verifying 24 criteria after answer 4",
+  "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,10 @@
     "review": 3
   },
   "run": {
-    "id": "q-0280-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-29T15:06:03Z",
-    "heartbeat_at": "2026-12-29T15:23:22Z"
+    "id": "q-0288-r1",
+    "agent": "codex",
+    "started_at": "2026-12-29T20:02:50Z",
+    "heartbeat_at": "2026-12-29T20:02:50Z"
   },
   "findings": [
     {
@@ -65,5 +64,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 3
+  "answers_consumed": 4
 }
