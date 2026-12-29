@@ -1,0 +1,110 @@
++zsh:1> git archive 979e773
++zsh:1> tar -xf - -C /tmp/t19old.np5XJwHX
++zsh:1> cd /tmp/t19old.np5XJwHX
++zsh:1> cargo build --locked
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling autocfg v1.5.2
+   Compiling utf8parse v0.2.2
+   Compiling serde v1.0.230
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling zmij v1.0.23
+   Compiling anstyle v1.0.15
+   Compiling equivalent v1.0.3
+   Compiling core-foundation-sys v0.8.7
+   Compiling anyhow v1.0.105
+   Compiling serde_json v1.0.157
+   Compiling hashbrown v0.17.2
+   Compiling itoa v1.0.19
+   Compiling heck v0.5.0
+   Compiling anstyle-parse v1.0.1
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.2
+   Compiling memchr v2.8.4
+   Compiling sdlc-factory v0.1.0 (/private/tmp/t19old.np5XJwHX)
+   Compiling unsafe-libyaml v0.2.11
+   Compiling ryu v1.0.23
+   Compiling anstream v1.0.1
+   Compiling iana-time-zone v0.1.65
+   Compiling num-traits v0.2.19
+   Compiling clap_builder v4.6.10
+   Compiling indexmap v2.15.0
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+   Compiling clap v4.6.10
+   Compiling chrono v0.4.46
+   Compiling serde_yaml v0.9.34+deprecated
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.42s
++zsh:1> python3 -u docs/sdlc/t-19/evidence/recheck.py target/debug/factory /tmp/t19old.np5XJwHX/target/debug/factory
+Offline skill install complete
+  open and open --print exit 0, destination=http://[::]:52194/, key=False, mode=0600
+  open and open --print exit 0, destination=http://0.0.0.0:52206/, key=False, mode=0600
+Traceback (most recent call last):
+  File "docs/sdlc/t-19/evidence/recheck.py", line 32, in <module>
+    with handle, listener("127.0.0.1", port):
+                 ~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "<string>", line 169, in listener
+OSError: [Errno 48] Address already in use
++zsh:1> python3 -u docs/sdlc/t-19/evidence/recheck.py target/debug/factory /tmp/t19old.np5XJwHX/target/debug/factory
+Offline skill install complete
+  open and open --print exit 0, destination=http://[::]:52286/, key=False, mode=0600
+  open and open --print exit 0, destination=http://0.0.0.0:52307/, key=False, mode=0600
+Traceback (most recent call last):
+  File "docs/sdlc/t-19/evidence/recheck.py", line 32, in <module>
+    with handle, listener("127.0.0.1", port):
+                 ~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "<string>", line 169, in listener
+OSError: [Errno 48] Address already in use
++zsh:10> python3 -u docs/sdlc/t-19/evidence/r3.py target/debug/factory /tmp/t19old.np5XJwHX/target/debug/factory
+Offline skill install complete
+  open and open --print exit 0, destination=http://[::]:52402/, key=False, mode=0600
+  open and open --print exit 0, destination=http://0.0.0.0:52432/, key=False, mode=0600
+AC4 ended foreground hub, record locked, replacement reachable, address=null
+  open exit 1 (6.13s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:52466: Address already in use (os error 48)
+  open --print exit 1 (6.09s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:52466: Address already in use (os error 48)
+  open and open --print exit 0, destination=http://127.0.0.1:52466/, key=True, mode=0600
+AC4 new daemon started after port released
+AC1 localhost resolves to 127.0.0.1 and ::1
+  occupied ::1, lsof=['127.0.0.1:52591']
+  open and open --print exit 0, destination=http://127.0.0.1:52591/, key=True, mode=0600
+  occupied 127.0.0.1, lsof=['[::1]:52624']
+  open and open --print exit 0, destination=http://[::1]:52624/, key=True, mode=0600
+AC2/AC9/AC12 port 0, default and IPv6 hosts, settings changed
+  open and open --print exit 0, destination=http://127.0.0.1:52689/, key=True, mode=0600
+  start/status and serve log agree with lsof=127.0.0.1:52689; changed settings stay separate
+  open and open --print exit 0, destination=http://127.0.0.1:52689/, key=True, mode=0600
+  open and open --print exit 0, destination=http://[::1]:52730/, key=True, mode=0600
+  start/status and serve log agree with lsof=[::1]:52730; changed settings stay separate
+  open and open --print exit 0, destination=http://[::1]:52730/, key=True, mode=0600
+AC3/AC8 busy port
+  daemon start exit 1, no URL or pid file
+  open exit 1 (0.09s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:52777: Address already in use (os error 48)
+  open --print exit 1 (0.08s), no opener or private file
+  error: hub exited during start (exit status: 1). Log <sandbox>/factory-home/logs/hub.log:
+  error: bind hub on 127.0.0.1:52777: Address already in use (os error 48)
+AC5/AC9 earlier daemon binary
+  running=true, address=null, reachable=true, fallback IPv6 URL bracketed, source explained
+  open exit 1 (6.07s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open --print exit 1 (6.06s), no opener or private file
+  error: the running hub does not say where it listens, so nothing was opened; restart it: run `factory daemon stop`, then `factory open`
+  open and open --print exit 0, destination=http://[::1]:52804/, key=True, mode=0600
+AC8 older foreground hub on configured port
+  daemon start exit 1 with bind error; no daemon pid file
+AC10 foreground hub is the dispatcher
+  open and open --print exit 0, destination=http://127.0.0.1:52983/, key=True, mode=0600
+  factory up exit 0, status=running, dispatcher=running; one hub record and no daemon PID
+AC11 foreground hub on another port
+  open and open --print exit 0, destination=http://127.0.0.1:53061/, key=True, mode=0600
+Live CLI checks passed
