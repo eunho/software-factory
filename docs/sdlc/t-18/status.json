@@ -1,24 +1,24 @@
 {
   "ticket": "t-18",
   "phase": "build",
-  "status": "pass",
-  "next": "verify",
-  "summary": "Fixed r10: a start the factory gave back is never the latest build, and recovery records it as a failed start. One unrelated cycle test failed once on its own git push and passed four reruns.",
+  "status": "running",
+  "next": "build",
+  "summary": "Fixing the red factory gate at 4d3853c",
   "artifact": "docs/sdlc/t-18/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0269-r1",
+    "id": "q-0270-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-29T04:57:06Z",
-    "heartbeat_at": "2026-12-29T05:12:06Z"
+    "started_at": "2026-12-29T09:49:31Z",
+    "heartbeat_at": "2026-12-29T09:49:31Z"
   },
   "findings": [
     {
