@@ -26,8 +26,8 @@ const PROOF = {commit: 'c'.repeat(40), base: 'b'.repeat(40), checks: ['lint', 't
 let asks, posts, refuse, unlocking, merging, merge, marks, slow, draws = 0;
 function reset() {
   posts = []; refuse = null; unlocking = {opened: 'now'}; slow = 0;
-  merging = {choice: null, now: 'ask', by: 'file', at: null, why: null, unknown: []};
-  merge = {question: 'q-6', commit: 'c'.repeat(40), changed: false, pull_request: 'https://example.invalid/pull/6', cases: [{kind: 'every-merge'}, {kind: 'check-file', about: ['ci/<b>run</b>.sh', 'Cargo.toml']}, {kind: 'human-risk', about: ['high']}, {kind: 'tries', about: ['build']}], proof: PROOF};
+  merging = {choice: null, now: 'ask', by: 'file', at: null, why: null};
+  merge = {question: 'q-6', commit: 'c'.repeat(40), changed: false, pull_request: 'https://example.invalid/pull/6', cases: [{kind: 'every-merge'}, {kind: 'protected-path', about: ['ci/<b>run</b>.sh', 'Cargo.toml']}, {kind: 'human-risk', about: ['high']}, {kind: 'tries', about: ['build']}], proof: PROOF};
   const mark = (name, more) => ({ticket: 't-8', mark: name, step: true, commit: 'c'.repeat(40), merged: 'd'.repeat(40), at: '2026-02-01T00:00:00Z', judged: {now: {merge: 'proven', by: 'person', at: '2026-01-05T00:00:00Z'}, cases: [], approval: null}, proof: PROOF, ...more});
   marks = {8: mark('alone'), 10: mark('outside', {step: false}), 11: mark('approved', {judged: {now: {merge: 'ask', by: 'file'}, cases: [], approval: {by: 'casey', at: '2026-01-06T00:00:00Z', commit: 'c'.repeat(40), question: 'q-9'}}})};
   asks = {1: [{id: 'a', question: 'Which colour?', recommendation: 'Blue, as elsewhere.'}],
@@ -274,18 +274,18 @@ await check('A2 A15 while a merge is waited for it says so, then names the ticke
   slow = 1200; await press(`button('Ask me first')`); const during = await run(`/A merge under way ends first/.test(words()) && button('Ask me first').disabled`);
   const after = await one.until(`/A merge of T-5 was under way and ended first/.test(words())`); return same([during, after], [true, true]);
 });
-await check('A2 why it asks, and the program that is not known', async () => {
-  reset(); merging.why = 'main has no docs/sdlc/config.json'; merging.unknown = ['bazel']; await open('#/projects');
-  return run(`/You are asked first: main has no docs/.test(words()) && [...${setting}.querySelectorAll('code')].some(c => c.textContent === 'bazel') && /Every ticket will ask you/.test(words())`);
+await check('A2 why it asks', async () => {
+  reset(); merging.why = 'main has no docs/sdlc/config.json'; await open('#/projects');
+  return run(`/You are asked first: main has no docs/.test(words())`);
 });
 await check('A2 locked: all of it shown, nothing to change', async () => {
-  await open('#/projects', false); return run(`!${setting}.querySelector('button') && /ready to merge: Ask me first/.test(words()) && /bazel/.test(words()) && /asked in any case/.test(words())`);
+  await open('#/projects', false); return run(`!${setting}.querySelector('button') && /ready to merge: Ask me first/.test(words()) && /asked in any case/.test(words())`);
 });
 for (const hash of ['#/needs', '#/work/shop/T-6']) {
   await check('A9 the card shows cases, commit, pull request, proof, ' + hash, async () => {
     reset(); await open(hash); await shot('merge' + hash.replace(/\W+/g, '-'));
     return same(await run(`(c => [[...c.querySelectorAll('.cases li')].map(l => l.textContent), c.querySelector('code').title, c.querySelector('a.blue').href, /Checks.*lint, test passed/.test(c.textContent), /Verified.*passed by Codex · q-0005-r1/.test(c.textContent), /Minor findings1 open finding/.test(c.textContent), !!c.querySelector('b, i')])(card('T-6'))`),
-      [['You are asked before every merge', 'It changes what the checks run: ci/<b>run</b>.sh, Cargo.toml', 'Its risk is kept for people: high', 'A step used up its tries: build'], 'c'.repeat(40), 'https://example.invalid/pull/6', true, true, true, false]);
+      [['You are asked before every merge', 'It changes a protected path: ci/<b>run</b>.sh, Cargo.toml', 'Its risk is kept for people: high', 'A step used up its tries: build'], 'c'.repeat(40), 'https://example.invalid/pull/6', true, true, true, false]);
   });
   await check('A10 Merge it is the main button and sends what is drawn, ' + hash, async () => {
     const main = await run(`[...card('T-6').querySelectorAll('button.main')].map(b => b.textContent)`), other = await run(`[!!button('Go with the recommendation', card('T-6')), /does not approve the merge/.test(card('T-6').textContent)]`);

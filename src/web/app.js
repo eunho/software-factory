@@ -250,7 +250,7 @@ const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null
 const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text', null, w.title), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
 // ---- merges
-const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', 'check-file': 'It changes what the checks run', tries: 'A step used up its tries', 'cannot-tell': 'Something cannot be told'};
+const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', 'cannot-tell': 'Something cannot be told'};
 const RULE = {ask: 'Ask me first', proven: 'Merge it when it is proven', file: 'As the project\'s file says'};
 const fact = (words, ...rest) => h('div.row', null, h('span.dim.fact', null, words), h('span.text.wrap', null, rest));
 const oid = text => h('code', {title: text}, String(text || '').slice(0, 12));
@@ -292,8 +292,7 @@ function mergingPart(i, m) {
   }, chosen === to ? 'chosen' : '', to === 'proven' ? 'Tickets of ' + i.name + ' that are proven are then merged without asking you, except in the cases listed there. Go on?' : null); el.setAttribute('aria-pressed', chosen === to); return el; };
   return h('div.issues', null, h('div.row', null, h('span.text.wrap', null, h('b', null, 'When a ticket is ready to merge: '), RULE[m.now], h('span.dim', null, m.by === 'person' ? ' · chosen by a person' : ' · the project\'s file says so')), m.at && when(m.at)),
     m.why && h('p.yellow', null, 'You are asked first: ' + m.why + '.'),
-    m.unknown.length ? h('p.yellow', null, 'The checks use ', m.unknown.map((name, n) => [n ? ', ' : '', h('code', null, name)]), ', which the factory does not know. Every ticket will ask you until "check_files" in docs/sdlc/config.json lists what decides about the checks.') : null,
-    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, changes a protected path, the settings file, or what the checks run, used up its tries, or when one of these cannot be told.'),
+    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, changes a protected path or the settings file, used up its tries, or when one of these cannot be told.'),
     locked_ ? null : actions(place, ['ask', 'proven', 'file'].map(pick), busy.has(place) && h('span.dim', null, 'A merge under way ends first.')));
 }
 let allMerged = false;

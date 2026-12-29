@@ -8,7 +8,7 @@ use crate::proof::{self, Clearance, Facts, Landing};
 use crate::state::{self, emit_event, FactoryPaths, InstanceState, NewEvent};
 use crate::tickets::Ticket;
 use crate::util::{now_iso, read_json, write_json, FileLock};
-use crate::{branch, checkfiles, gate, queue, sdlc, supervise, tickets, update};
+use crate::{branch, gate, queue, sdlc, supervise, tickets, update};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -139,21 +139,12 @@ pub fn view(paths: &FactoryPaths, state: &InstanceState) -> Value {
     let base = sdlc::known_base(repo);
     let now = in_effect(paths, &state.name, repo, base.as_deref().unwrap_or("main"));
     let chosen = choice(paths, &state.name).ok().flatten();
-    // Programs of the checks that make every merge ask.
-    let unknown = base
-        .as_deref()
-        .and_then(|base| Some((branch::base_head(repo, base)?, base)))
-        .and_then(|(head, base)| {
-            let (policy, _) = gate::policy_at_base(repo, base).ok()??;
-            Some(checkfiles::of(repo, &head, &policy).ok()?.unknown)
-        });
     json!({
         "choice": chosen.map(|choice| choice.to),
         "now": now.merge,
         "by": now.by,
         "at": now.at,
         "why": now.why,
-        "unknown": unknown.unwrap_or_default(),
     })
 }
 
@@ -295,7 +286,6 @@ pub enum Kind {
     NoRisk,
     ProtectedPath,
     PolicyFile,
-    CheckFile,
     Tries,
     CannotTell,
 }
@@ -308,7 +298,6 @@ impl Kind {
             Kind::NoRisk => "no usable risk recorded",
             Kind::ProtectedPath => "a protected path",
             Kind::PolicyFile => "the policy file",
-            Kind::CheckFile => "what the checks run",
             Kind::Tries => "tries used up",
             Kind::CannotTell => "something that cannot be told",
         }
@@ -612,20 +601,6 @@ fn cases(facts: &Facts<'_>, now: &InEffect, commit: &str) -> Vec<Case> {
             }
             if changed.iter().any(|path| path == sdlc::CONFIG_RELATIVE) {
                 add(Kind::PolicyFile, vec![sdlc::CONFIG_RELATIVE.to_string()]);
-            }
-            let checks = proof::facts_base(facts)
-                .and_then(|base| checkfiles::of(facts.repo, &base, facts.config));
-            match checks {
-                Ok(checks) => {
-                    let touched = checks.among(&changed);
-                    if !touched.is_empty() {
-                        add(Kind::CheckFile, touched);
-                    }
-                    unknown.extend(checks.unknown.iter().map(|program| {
-                        format!("what `{program}` in the checks reads is not known")
-                    }));
-                }
-                Err(why) => unknown.push(why),
             }
         }
         Err(why) => unknown.push(why),
@@ -1411,79 +1386,22 @@ mod tests {
     }
 
     #[test]
-    fn merging_asks_when_a_change_could_loosen_the_checks() {
+    fn merging_asks_about_a_check_script_only_when_its_path_is_protected() {
         let mut scripted = policy();
-        scripted["commands"] = json!({"test": "sh check.sh"});
-        let desk = Desk::new("check-file", scripted);
-        git(&desk.repo, &["checkout", "--quiet", "main"]);
-        desk.write("check.sh", "sh ci/tests.sh\n");
-        desk.write("ci/tests.sh", "true\n");
-        desk.commit("checks");
-        git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
-        desk.risk("define", json!("low"));
-        desk.write("tests/new.rs", "a test\n");
-        desk.commit("change");
-        desk.none();
-        // A branch cannot shorten the list that judges it.
-        desk.write("check.sh", "true\n");
-        desk.write("ci/tests.sh", "");
-        desk.commit("loosen");
-        assert_eq!(desk.only(Kind::CheckFile), ["check.sh", "ci/tests.sh"]);
-
-        // The wrapper's name makes no difference.
-        // Nor does the folder it is run from.
-        let wrappers = [
-            ("sh ci/run.sh", "ci/run.sh", "sh ci/tests.sh\n"),
-            ("sh ci/run", "ci/run", "sh ci/tests.sh\n"),
-            ("cd ci && sh run", "ci/run", "sh tests.sh\n"),
-            ("cd ci && sh scripts/run", "ci/scripts/run", "sh tests.sh\n"),
-        ];
-        for (command, wrapper, text) in wrappers {
-            let mut wrapped = policy();
-            wrapped["commands"] = json!({"test": command});
-            let desk = Desk::new(&format!("wrapper-{}", command.len()), wrapped);
-            git(&desk.repo, &["checkout", "--quiet", "main"]);
-            desk.write(wrapper, text);
-            desk.write("ci/tests.sh", "echo base-check\n");
+        // A program the factory does not know is no reason to ask either.
+        scripted["commands"] = json!({"lint": "bazel test", "test": "sh ci/tests.sh"});
+        let changed = |name: &str, policy: Value| {
+            let desk = ordinary(name, policy);
+            desk.write("ci/tests.sh", "true\n");
+            desk.write("web/clippy.toml", "");
+            desk.write("tests/new.rs", "a test\n");
             desk.commit("checks");
-            git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
-            desk.risk("define", json!("low"));
-            desk.write("ci/tests.sh", "echo changed-check\n");
-            desk.commit("loosen");
-            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{command}");
-        }
-
-        // Nor does a link on the way, which counts as well.
-        for command in ["sh ci/tests.sh", "sh checks/tests.sh"] {
-            let mut linked = policy();
-            linked["commands"] = json!({"test": command});
-            let desk = Desk::new(&format!("linked-{}", command.len()), linked);
-            git(&desk.repo, &["checkout", "--quiet", "main"]);
-            desk.write("ci/tests.sh", "echo base-check\n");
-            std::os::unix::fs::symlink("ci", desk.repo.join("checks")).unwrap();
-            desk.commit("checks");
-            git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
-            desk.risk("define", json!("low"));
-            desk.write("ci/tests.sh", "echo changed-check\n");
-            desk.commit("loosen");
-            assert_eq!(desk.only(Kind::CheckFile), ["ci/tests.sh"], "{command}");
-        }
-
-        let desk = ordinary("cargo-file", policy());
-        desk.write("web/clippy.toml", "");
-        desk.commit("lint");
-        assert_eq!(desk.only(Kind::CheckFile), ["web/clippy.toml"]);
-
-        let mut odd = policy();
-        odd["commands"] = json!({"test": "bazel test"});
-        let desk = Desk::new("odd", odd.clone());
-        desk.risk("define", json!("low"));
-        assert!(desk.only(Kind::CannotTell)[0].contains("bazel"));
-        odd["check_files"] = json!(["*.bazel"]);
-        let desk = ordinary("listed", odd);
-        desk.write("src/BUILD.bazel", "");
-        desk.commit("build");
-        assert_eq!(desk.only(Kind::CheckFile), ["src/BUILD.bazel"]);
+            desk
+        };
+        changed("check-script", scripted.clone()).none();
+        scripted["protected_paths"] = json!(["ci/**"]);
+        let desk = changed("protected-script", scripted);
+        assert_eq!(desk.only(Kind::ProtectedPath), ["ci/tests.sh"]);
     }
 
     #[test]

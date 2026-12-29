@@ -62,7 +62,6 @@ the truth.
 | `src/sdlc.rs` | project config, `status.json`, routing, advance, seat-run gate |
 | `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
 | `src/merging.rs` | who is asked before a merge: the choice, the cases, approvals, the merge step, and the mark of each merge |
-| `src/checkfiles.rs` | which files decide what a project's checks run |
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
 | `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
 | `src/watchdog.rs` | custody recovery: take back silent or dead runs, escalate stalls |
@@ -868,14 +867,9 @@ never sets `done` (only the router closes, with proof); `needs-triage` and
     "max_answers_per_phase": 3
   },
   "verify_skill": null,
-  "protected_paths": [],
-  "check_files": ["ci/**"]
+  "protected_paths": []
 }
 ```
-
-`check_files` is optional and absent by default: patterns, as in
-`protected_paths`, of files that decide what the checks run, beyond those the
-factory finds (see Who approves a merge). An empty list says there are none.
 
 The policy that judges a ticket is this file **as the ticket's base branch
 holds it** (`sdlc::ticket_config`): the base pinned at intake, read at the
@@ -1289,30 +1283,10 @@ phases it is about:
 | `no-risk` | no finished phase recorded one, or one is not `low`, `medium`, or `high` |
 | `protected-path` | the change touches a `protected_paths` entry |
 | `policy-file` | the change touches `docs/sdlc/config.json` |
-| `check-file` | the change touches a file that decides what the checks run |
 | `tries` | a phase had `limits.max_attempts` or more runs since a person last answered or approved; failed starts and the lead's answers do not count |
 | `cannot-tell` | one of these cannot be read or decided |
 
-The policy is always the base branch's. **Check files** (`checkfiles.rs`) are
-found from the `typecheck`, `lint`, and `test` commands: every file they name,
-and what those scripts, the `scripts` of `package.json`, and make and just recipes
-name, until nothing new turns up; in any folder, the files that steer the tools
-used (cargo, the node package managers and their lint and test tools, Python, Go,
-make, just); `.gitattributes` and `.gitmodules`; and `check_files`. A file given to
-a shell, python, or node is a script whatever its name and mode. A script is
-followed from every folder it can be run from: its caller's, those either goes to
-or names, its own, and the root. A program that is not known, a script that cannot
-be told (`sh "$X"`, `... | sh`), or a folder that cannot be told or that the base
-does not have (`cd "$1"`, `cd build`) makes every ticket `cannot-tell` unless
-`check_files` is set, and the project's setting names it. The usual ways to the
-script's own folder and to the root (`cd "$(dirname "$0")/.."`) are understood.
-
-Symbolic links are resolved from the base tree. A link on the way of such a path, and
-what it leads to, are check files; the tools' files and `check_files` also count under
-every name a link gives them. A path that cannot be resolved (a link that is absolute,
-leaves the repository, leads to nothing, or is one of more than four on the way, or a
-path into a submodule) is `cannot-tell` as above. A link, file, or submodule put in the
-place of a folder that holds a check file is a check file.
+The policy is always the base branch's.
 
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
@@ -2041,8 +2015,7 @@ with `check` has no round to start: a running hub covers it in its next one.
   and a restarted gate stopping a crashed owner's check;
 - `proof::tests` — protected path patterns;
 - `merging::tests` — each case alone, risks that stay, what an approval covers,
-  and every case shown beside what cannot be told; `checkfiles::tests` — scripts,
-  package scripts, make and just recipes, unknown programs, cut-off text;
+  and every case shown beside what cannot be told;
 - `watchdog::tests` — take-back of a silent run, escalation past the cap,
   fencing of a taken-back run;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
@@ -2145,15 +2118,10 @@ Who approves a merge:
 
 - An agent that clears its environment or edits the factory's records can choose
   or approve like a person, as with every action.
-- Check files are read from shell, package scripts, make, and just. What a script
-  in another language starts or reads is not found; list it in `check_files`.
-  A folder or a pattern in a command names no file; as the script an interpreter
-  is given, a pattern asks. A file of the same name in any folder a script can
-  be run from counts too, so a person can be asked about one that never runs.
 - A merge that lands after the step gave up waiting for it, or that somebody made
   by hand, is marked as merged outside the factory.
-- The tests and other source files the checks run are read as the base has them;
-  a change to a test is judged by verify and review, not by a case here.
+- A changed test or check script does not ask a person, unless its path is in
+  `protected_paths`. Verify and review judge such a change.
 
 The hub's machine checks:
 

@@ -34,3 +34,12 @@ Source: factory answer inbox `004.md`.
 <!-- factory:answered -->
 
 Run verify again on the pushed build, and the review after it. Authority: the person's answer 3 to q-0239 (2026-12-28T18:42:31Z): 'Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit... they judged nothing. This also covers the review that follows.' The tries since then (q-0245, q-0254, q-0264) also stopped without a verdict while Codex was out of credits; Codex runs are completing again. This covers no further build.
+
+Source: factory answer inbox `005.md`.
+
+<!-- factory:question q-0283 -->
+## Answer 5: a person at 2026-12-29T16:39:24Z
+
+<!-- factory:human-answer -->
+
+Allow one more build, to make this smaller. Remove the tracing of check files: checkfiles.rs, the check_files setting, and what depends on them. With "Merge it when it is proven", a person is asked when the ticket changes the policy file or a path in the project's protected_paths, and in the other cases of the spec. A6, A7 and A14 are changed to that; v4 no longer applies. State under Known limits in docs/DESIGN.md that a changed test or check script does not ask a person unless its path is protected. Everything else stays. This also covers the verify and review that follow.

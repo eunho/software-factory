@@ -216,9 +216,9 @@ over the file. No agent can change it.
 
 A person approves a merge in any case when the ticket has a risk in
 `autonomy.human_risks` or no usable risk, when it changes a `protected_paths`
-entry, `docs/sdlc/config.json`, or a file that decides what the checks run, when a
-phase used up its tries, or when one of these cannot be told. The factory
-asks by itself. Only a person approves, only with **Merge it** on the page (or
+entry or `docs/sdlc/config.json`, when a phase used up its tries, or when one of
+these cannot be told. A changed test or check script asks only when its path is
+protected. The factory asks by itself. Only a person approves, only with **Merge it** on the page (or
 `factory api --do approve-merge`), and only for the commit they saw and clean
 merges of the base into it. An answer in words, or the lead's, approves nothing.
 
@@ -265,15 +265,11 @@ phase from the factory's answer inbox (`factory answer` records them there).
     "human_risks": ["high"],
     "max_answers_per_phase": 3
   },
-  "protected_paths": [],
-  "check_files": ["ci/**"]
+  "protected_paths": []
 }
 ```
 
-`check_files` is optional: paths, written as in `protected_paths`, that decide
-what the checks run. The factory finds most of them from the commands. It is
-needed when a command uses a program the factory does not know; until it is set,
-every ticket asks a person before the merge. Leave out a command the repo does not have. `tracker` is `github`, `gitlab`,
+Leave out a command the repo does not have. `tracker` is `github`, `gitlab`,
 `linear`, `local`, or `none`.
 
 ## Rules that hold in every phase

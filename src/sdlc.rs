@@ -32,10 +32,6 @@ pub struct ProjectConfig {
     pub autonomy: Autonomy,
     pub verify_skill: Option<String>,
     pub protected_paths: Vec<String>,
-    /// More files that decide what the checks run, as patterns. Left out when
-    /// absent: this text is part of what a queued item rests on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check_files: Option<Vec<String>>,
 }
 
 impl Default for ProjectConfig {
@@ -50,7 +46,6 @@ impl Default for ProjectConfig {
             autonomy: Autonomy::default(),
             verify_skill: None,
             protected_paths: Vec::new(),
-            check_files: None,
         }
     }
 }
@@ -606,7 +601,6 @@ pub fn init_project(repo: &Path) -> Result<InitResult> {
         autonomy: Autonomy::default(),
         verify_skill: None,
         protected_paths: Vec::new(),
-        check_files: None,
     };
     write_json(&path, &config)?;
     let mut notes = vec![

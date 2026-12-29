@@ -4,9 +4,11 @@ Risk: **high**. This changes who may let code onto the base branch, and merged
 code runs on this computer with the person's rights.
 
 The criteria A1 to A24 are part A of the spec of T-21, read at `ca41eec`. They were
-settled there and keep their ids and wording. T-21 is the map; T-23 is part B
-(installing versions of the factory that no person approved) and waits for this
-ticket.
+settled there and keep their ids and wording, except for A6, A7, and A14: a person
+changed those later (`answers.md`, answer 5), so the factory does not trace what the
+checks run. The text of A6 and A7 below is the changed one; the words of A14 stay, and
+its cases are those of A6. T-21 is the map; T-23 is part B (installing versions of the
+factory that no person approved) and waits for this ticket.
 
 ## Problem
 
@@ -74,31 +76,14 @@ Who is asked first:
   | No risk recorded | no finished phase recorded one, or a recorded value is not `low`, `medium`, or `high` |
   | Protected path | the change touches one of `protected_paths` |
   | Policy file | the change touches `docs/sdlc/config.json` |
-  | What the checks run | the change touches a check file (A7) |
   | Tries used up | a phase of the ticket had `limits.max_attempts` or more runs since a person last answered or approved. Failed starts do not count. An answer the lead gave for the factory does not reset this |
   | Cannot tell | one of the above cannot be read or decided |
 
   Whatever goes to a person before the merge today still does.
-- A7: check files are
-  - every file of the repository that a `typecheck`, `lint`, or `test` command
-    names, and every file named in such a script, in the `scripts` of
-    `package.json`, or in a make or just file that a command uses, followed until
-    no new file turns up;
-  - in any folder, the files that steer the tools those commands use. At least,
-    for cargo: `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/`, and the
-    toolchain, clippy, and rustfmt files. For npm, pnpm, yarn, and bun:
-    `package.json`, lock files, `.npmrc`, `.yarnrc*`, `tsconfig*.json`, and the
-    configuration files of the lint and test tools. For Python: `pyproject.toml`,
-    `setup.py`, `setup.cfg`, `pytest.ini`, `tox.ini`, `noxfile.py`, `conftest.py`,
-    and `requirements*.txt`. For Go: `go.mod` and `go.sum`. Make and just files;
-  - `.gitattributes` and `.gitmodules`;
-  - what the file lists in the new optional field `check_files`, with the patterns
-    of `protected_paths`.
-
-  Other source and test files are not check files. They are read as the base has
-  them. A command with a program the factory does not know is "Cannot tell",
-  unless `check_files` is set; the project's setting then names that program and
-  says that every ticket will ask.
+- A7: a changed test or check script does not ask a person, unless its path is in
+  `protected_paths` or it is the policy file. The factory does not find out which
+  files the checks run, a check program it does not know is no reason to ask, and
+  there is no setting for check files. `docs/DESIGN.md` says so under Known limits.
 - A8: `status.json` has a field `risk`: `low`, `medium`, or `high`. Define records
   it, and verify and review record what they judge it to be. The factory keeps
   each value that a finished phase pushed. A later lower or missing value removes
@@ -252,8 +237,7 @@ Taken over from T-21:
 | "Merge it when it is proven" means the same from the file as from a person, cases included | One name, one rule; it only asks more often | T-21 spec |
 | Only a button approves, never text | The factory cannot read a commit or a yes out of free text | T-21 spec |
 | An approval covers a clean merge of the base | The same rule as for verify and review; otherwise a busy base asks without end | `docs/DESIGN.md` |
-| Test and source files are not check files | Nearly every ticket changes tests; verify and review judge weakened tests | T-21 spec |
-| An unknown check program asks, `check_files` settles it | When a check cannot be decided a person is asked; the project needs a way out | T-21 spec |
+| A changed test or check script asks only when its path is protected | Nearly every ticket changes tests; verify and review judge weakened checks. Tracing what the checks run is removed to keep this small | answer 5 |
 | Every recorded risk counts for good | A later phase cannot lower it unnoticed | T-21 spec |
 | A merge outside the factory closes with its own mark | The factory cannot tell a person's merge on the forge from an agent's | T-21 spec |
 
@@ -264,7 +248,6 @@ Settled here, where the criteria leave a detail open:
 | Criteria taken over unchanged | Nothing has landed on the base since they were settled | ticket |
 | One ticket, no further split | The criteria need each other to be safe: a choice without the enforced step, or the step without the cases, would merge what should ask. Plan orders the slices | T-21 spec |
 | A5 is about the repository a ticket is for, found as the self-update finds it | A ticket of another project can be for the factory's repository, and its merge is just as risky | factory default |
-| For A7 the commands, scripts, and listed files are read from the base. The names of tool files are matched against the whole change, so a new `clippy.toml` counts | A branch must not shorten the list that judges it, or add a file that steers a check | A7 |
 | `factory merge` may be run by those who may run `ship-check` today: the open ship run the factory queued, or a person at a terminal. A person at a terminal gets no exception from the cases; they approve with the action | One rule for who may approve, and the approval stays on record | A4, A12, A14 |
 | A merge command that is still running after 60 seconds is ended with everything it started. Then the base decides whether the merge happened (A18) | No step may wait without end, and the forge may have merged anyway | A14, A18 |
 | When the base cannot be read after the command, nothing is recorded as merged or as refused, and the next round reads it again. The command is not run a second time before that | A second merge would be worse than a late record | A18 |

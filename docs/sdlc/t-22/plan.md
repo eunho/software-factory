@@ -1,5 +1,8 @@
 # Plan: T-22
 
+Slice 4 (check files) and what other parts say about check files no longer hold: a
+person had them removed after they were built (`answers.md`, answer 5).
+
 ## Approach
 
 Two new modules, one new command, two actions, one API read, and the page. No new
