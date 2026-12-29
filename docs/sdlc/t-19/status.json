@@ -1,9 +1,9 @@
 {
   "ticket": "t-19",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review takeover. Redo all five axes on the pushed candidate and recheck the four prior findings.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review failed with 3 majors and 2 minors. Fix daemon ownership and non-Unix secret handling, then repeat Verify and Review.",
   "artifact": "docs/sdlc/t-19/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-29T09:49:36Z",
-    "heartbeat_at": "2026-12-29T09:50:48Z",
+    "heartbeat_at": "2026-12-29T10:02:39Z",
     "takeover": true
   },
   "findings": [
@@ -26,29 +26,64 @@
       "id": "v1",
       "severity": "major",
       "title": "A hub address record can remain trusted after the hub exits",
-      "evidence": "docs/sdlc/t-19/review.md:14-59",
+      "evidence": "docs/sdlc/t-19/review.md:142",
       "open": false
     },
     {
       "id": "r1",
       "severity": "major",
       "title": "Opener output can carry the page key",
-      "evidence": "docs/sdlc/t-19/review.md:61-78",
+      "evidence": "docs/sdlc/t-19/review.md:143",
       "open": false
     },
     {
       "id": "r2",
       "severity": "major",
       "title": "Cleanup signals historical PIDs",
-      "evidence": "docs/sdlc/t-19/review.md:80-92",
+      "evidence": "docs/sdlc/t-19/review.md:144",
       "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "A space in the executable path hides a live daemon",
-      "evidence": "docs/sdlc/t-19/review.md:94-113",
+      "evidence": "docs/sdlc/t-19/review.md:145",
       "open": false
+    },
+    {
+      "id": "r4",
+      "severity": "major",
+      "title": "A stale PID can hide a missing dispatcher and stop a foreground hub",
+      "evidence": "docs/sdlc/t-19/review.md:15-65",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "Windows file creation can expose the page key and hub proof",
+      "evidence": "docs/sdlc/t-19/review.md:67-85",
+      "open": true
+    },
+    {
+      "id": "r6",
+      "severity": "major",
+      "title": "Non-Unix credentials use a hash table's hasher as a random source",
+      "evidence": "docs/sdlc/t-19/review.md:87-102",
+      "open": true
+    },
+    {
+      "id": "r7",
+      "severity": "minor",
+      "title": "Discovery can accept a result after six seconds",
+      "evidence": "docs/sdlc/t-19/review.md:104-118",
+      "open": true
+    },
+    {
+      "id": "r8",
+      "severity": "minor",
+      "title": "The retained CLI probe can run installed sign-in tools",
+      "evidence": "docs/sdlc/t-19/review.md:120-136",
+      "open": true
     }
   ],
   "questions": [],

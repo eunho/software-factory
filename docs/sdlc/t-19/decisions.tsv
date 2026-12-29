@@ -22,3 +22,4 @@ date	phase	decision	why	authority
 2026-12-27	build	Fix r3 now although it is minor	Small, and start, status, and stop share one check	review.md r3
 2026-12-28	build	Take over T-18's test fix cee2e07 instead of writing another	Same cause of the same red gate; equal text on both branches	factory route; reversible
 2026-12-29	review	Take over q-0268-r1 in q-0271-r1 and count review attempt 2	The earlier run stopped after its claim. Redo the review from pushed head 36c095d.	T-19 review takeover packet, factory-sdlc-contract, answers.md answer 3
+2026-12-29	review	Return r4, r5 and r6 to Build and keep r7 and r8 as minor limits	A stale PID hid a missing dispatcher and stopped another hub. Non-Unix secret creation lacks the required privacy and randomness guarantees.	spec.md AC8 and AC9, docs/DESIGN.md, review.md r4-r8

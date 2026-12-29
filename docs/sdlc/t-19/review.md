@@ -1,156 +1,188 @@
 # T-19 independent review
 
-**Fail.** Three major findings and one minor. I reopened v1 because the
-private file can point at a replacement listener even when the original hub
-ended before validation. Return to Build, then repeat Verify on the fix.
+**Fail. Return to Build, then repeat Verify and Review.** Three majors and
+two minors remain open. The listener proof closes v1. A stale PID can still
+make one home claim another home's dispatcher and stop that hub.
 
-Reviewed `6e3b92ffee9c814133b6317806a6249a0cc77ebd` against
-`main` at `979e77388a87b084df16f4a14e604d2e780f6416`. Run `q-0229-r1`
-used Codex. Build `q-0222-r1` used Claude Code. [Answer 1](answers.md)
-covered that Build and its subsequent Verify and Review.
+Run `q-0271-r1` (Codex) took over `q-0268-r1` at
+`36c095dcba2884430cf4ec91ef609e7f3d2c8a43` and repeated all five axes
+against `main` at `979e77388a87b084df16f4a14e604d2e780f6416`.
+[Answer 3](answers.md) covers this review. Build `q-0237-r1` used
+Claude Code. The prior finished review is at this path in `0c96659`.
 
-## Findings
+## Open findings
 
-### v1 — A hub address record can remain trusted after the hub exits
+### r4 — A stale PID can hide a missing dispatcher and stop a foreground hub
 
-**Major, reopened, `open: true`.** AC4, AC8, AC14 and answer 1. In
-`src/service.rs:202-225`, the TCP connection proves that something accepts
-connections. The PID check proves that a process has the saved command
-line. Two daemons launched from the same binary in different homes both
-run the same command. Neither check ties that socket to that process.
-The inference in `docs/DESIGN.md:1695-1704` fails when the PID is reused.
+**Major, `open: true`.** [AC8, AC9 and the stop rule](spec.md#must-stay-the-same),
+`spec.md:78-91,119-121,132-135`, `docs/DESIGN.md:1709-1714,1725-1733`.
+PID reuse is unusual. It breaks ordinary routing and the recommended
+recovery can shut down another project's hub.
 
-I extended the scenario in `tests/machines.rs:1540-1585` in a disposable
-CLI probe. I used its technique of holding the old record lock and renaming
-the file to model PID reuse. The record bytes stayed intact.
+I ran the following controls on macOS, with isolated homes A and B. I used
+the PID of my own live `factory serve --host 127.0.0.1 --port 0` child to
+model reuse after a crash by writing that PID to A's `state/hub.pid`.
+The hub records were genuine. I checked listeners with
+`lsof -nP -a -iTCP -sTCP:LISTEN -Fn -p PID` and observed the child's exit.
 
-1. Configure A on a free IPv4 loopback port. Start it, open its record,
-   stop A and confirm it is gone. Hold the exclusive lock and put an
-   unrelated listener on A's port, 49257 in this run.
-2. Start B with the same binary in a separate home at port zero.
-   The two recorded command lines matched. For B (PID 1123),
-   `lsof -nP -a -iTCP -sTCP:LISTEN -Fn -p 1123` showed only 127.0.0.1:49282.
-3. In A's home, try the original filename, then the filename for B's PID.
-   Check both foreground discovery and an explicit `hub.pid` for that PID.
+1. I configured A for B's port 53804. In A, I ran `factory --json daemon start`
+   and `factory --json up sdlc-factory --cwd DIR --name NAME` using a
+   fresh local repository and instance per trial. A had zero hub records
+   throughout. B remained up through all three trials.
 
-| Record in A | `daemon status` address | Both open modes in A |
-| --- | --- | --- |
-| Original PID, held | null, reachable true | Status control only |
-| B's PID, held, no PID file | 127.0.0.1:49257, running false | Exit 0, keyed redirect to 49257 |
-| B's PID, held, PID file present | 127.0.0.1:49257, running true | Exit 0, keyed redirect to 49257 |
-| B's PID, lock released, no PID file | null, reachable true | Exit 1, no file |
+   | A's PID file | Start | Up | Dispatcher |
+   | --- | --- | --- | --- |
+   | Absent | 1, port in use | 1, degraded | failed |
+   | B's PID | 0, running, null address, reachable | 0, running | running |
+   | Removed | 1, port in use | 1, degraded | failed |
 
-In both failing rows, `daemon start` also returned 0 with A's old address.
-Only plain `open` called the stand-in. The probe compared each fragment to
-the disposable key in memory. An earlier run with ports 60488 and 60566
-gave the same result for `--print`. No browser navigated. I simulated the
-overlap of lock lifetime and PID reuse. The replacement predated validation,
-outside the timing limit in the spec.
+2. With B's PID recorded, `daemon status` in A exited 0. `open --print`
+   exited 1 without writing or opening anything and advised `factory daemon stop`.
+   With the same PID recorded, that command in A exited 0 and B's child
+   exited on SIGTERM. No cross-home page key transfer was observed.
+3. In a separate trial, I ran a foreground hub in A on 54317 and occupied A's
+   configured port 54321 with an unrelated listener. Without the PID file,
+   status, start and print mode exited 1. With the foreground PID recorded,
+   status and start reported a daemon on 54317. Both open modes wrote a
+   keyed redirect there. Removing the file restored refusal. With 54317
+   configured and no PID file, opening succeeded and stop left the foreground
+   child alive. Restoring 54321 and the stale PID made stop terminate it.
+4. I repeated the cross-home stop with a separate build of `979e773`.
+   Both versions killed the foreground child with an ordinary executable
+   path. With a space in that path the base left the child listening and
+   the candidate killed it. The r3 fix extends an inherited problem.
 
-Both discovery paths return the address to `listening_address`
-(`src/service.rs:273-279,300-303,385-390`). The existing regression
-substitutes `sleep`, whose command differs. The unit test at
-`src/service.rs:552-577` accepts a matching sleep process while the test
-owns the listener.
+`src/service.rs:58-113,336-355` treats a matching PID and command as
+daemon ownership. The new proof authenticates a record's listener but
+cannot distinguish a manual launch from this home's daemon. Start accepts
+`running` alone at `src/service.rs:374-376`, as does the dispatcher at
+`src/supervise.rs:641-648,979-991`. The advice at `src/service.rs:460-463`
+leads to the same command check before signals at lines 483-524.
 
-Require evidence specific to the original hub instance and its listener,
-and withhold the key when that association cannot be established. Add the
-identical-command, different-home case to both discovery paths and correct
-the design guarantee.
+Tie daemon status and signals to this home's specific launch. Retain safe
+upgrade handling for earlier daemons without address records. Exercise
+start, up and stop with the stale PID still present. The test at
+`tests/machines.rs:1670-1683` removes it before checking the other hub.
 
-### r1 — Opener output can carry the page key
+### r5 — Windows file creation can expose the page key and hub proof
 
-**Major, `open: true`.** The confidentiality requirement in `spec.md:128-129`
-applies to both output streams. `src/cli.rs:1151-1154` inherits them when
-starting the opener. With the stand-in from `tests/machines.rs:435-441`
-that echoes the file to both streams, I compared captured bytes to the
-temporary key. On the candidate and on a separate build of `979e773`,
-`open` exited 0 with the key in both streams. `open --print` exited 0
-with the key in neither stream and no opener call. On the candidate, a
-quiet opener kept both streams clean. Having the echoing opener exit 1
-still exposed the key on both streams and triggered the fallback message.
+**Major, `open: true`.** Static review of `spec.md:128-129` and
+`docs/DESIGN.md:1478-1491,1689-1699`. The base failed to generate a fresh
+page key where `/dev/urandom` was absent (`979e773:src/actions.rs:61-66`).
+The candidate now generates secrets there. Only the Unix branches set
+owner-only permissions on the drafts for `page.key`, `open.html` and the
+hub record (`src/actions.rs:38-64,91-110`, `src/service.rs:176-197`).
 
-This is an inherited exposure when an opener prints file contents. It can
-put the key in a captured command transcript. The new test at
-`tests/machines.rs:1399-1413` checks the dashboard line and files but misses
-the captured key. Discard opener output as `src/actions.rs:148-154` does.
-Assert absence on both streams, including the opener failure path, without
-printing their contents in a failure.
+If a Windows state directory grants another account inheritable read access
+to child files, that account can read the new page credential and proof.
+At the project's Rust minimum, [OpenOptions defaults](https://github.com/rust-lang/rust/blob/1.89.0/library/std/src/sys/fs/windows.rs#L175-L193)
+pass null security attributes to [CreateFileW](https://github.com/rust-lang/rust/blob/1.89.0/library/std/src/sys/fs/windows.rs#L285-L297).
+[Windows inherits the parent's permissions at creation](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights#security-descriptors).
+Renaming the draft preserves those permissions.
 
-### r2 — Cleanup signals historical PIDs
+Require private access before writing secrets or refuse to issue them.
+Test under a parent granting inherited read access. The mode assertions
+at `src/actions.rs:856-866` and `src/service.rs:681-686` are Unix-only.
 
-**Major, `open: true`.** `tests/machines.rs:1078-1088,1116-1124` collects
-every PID ever observed in the PID file or record names. After stopping
-the daemon it sends SIGKILL to all of them, including duplicates and PIDs of
-processes already killed and reaped by the test (`tests/machines.rs:1579-1585`).
-A PID reassigned to another process could cost that process unsaved work.
+### r6 — Non-Unix credentials use a hash table's hasher as a random source
 
-A temporary guard observed 36 `kill -s KILL` requests for which `ps`
-returned no command in the focused v1 test. I did not observe a live
-unrelated process being killed.
-Keep child handles where possible. Only stop a remaining daemon after
-checking ownership in the test's own home. Drop the historical kill loop.
+**Major, `open: true`.** Static review. `src/util.rs:12-30,76-78` fills
+each eight-byte chunk with a hash of a seconds-resolution timestamp under
+a new `RandomState`. This supplies both the page key (`src/actions.rs:62`)
+and the hub's two proof values (`src/service.rs:191-195`).
 
-### r3 — A space in the executable path hides a live daemon
+Rust documents [randomized hash table state](https://doc.rust-lang.org/std/hash/struct.RandomState.html)
+and an [unspecified default hash algorithm](https://doc.rust-lang.org/std/hash/struct.DefaultHasher.html).
+These APIs give no guarantee of secure random bytes for authentication.
+Generating 64 hex digits this way does not establish the 32 random bytes
+promised at `docs/DESIGN.md:1478-1479,1691-1693`. I did not test predictability.
 
-**Minor, known limit, `open: true`.** AC2 and AC9. The inherited
-`split_whitespace` in `src/service.rs:81-95` splits the program name.
-After `await_start` accepts the child, `daemon_status` discards its PID and
-searches for a foreground hub by configured port
-(`src/service.rs:237-251,273-279,335-340`). Port zero cannot match the
-assigned port.
+Use an operating system random source for all three values, for example
+[the getrandom API](https://docs.rs/getrandom/latest/getrandom/), and test
+that a source failure prevents publication.
 
-With a copy of the binary under `Two Words/factory` and port 0, `daemon start`
-exited 0 with `running=false`, `pid=null`, `address=null` and a URL ending
-in `:0/`. Both open modes exited 1 reporting that the hub ended. After
-`daemon stop`, socket inspection still showed three live listeners on
-56584, 56599 and 56614. I stopped those test processes. The same binary
-under `OneWord/factory` kept a single PID and stopped it. The base also
-misidentified the spaced path at a fixed port. With the candidate, changing
-the configured port from 59520 to 59531 while the first daemon ran left
-both listeners running after `open --print` and `daemon stop`. Use a process
-identity check that handles spaces consistently across start, status and
-stop. Cover this layout with a real CLI test.
+### r7 — Discovery can accept a result after six seconds
 
-## Axes
+**Minor known limit, `open: true`.** AC5 and `docs/DESIGN.md:1482-1484`.
+I preinstalled the bundled skills offline, started a disposable daemon at port
+zero and verified its executable and socket. I paused that daemon with
+SIGSTOP. Start took 4.032 s to return a null address. Plain open refused at
+10.516 s and print mode at 10.520 s. Neither wrote a file or called the
+opener. In the next print trial I scheduled SIGCONT at 7.25 s. It succeeded
+and wrote the file at 7.336 s. The resumed control took 0.025 s.
 
-| Axis | Assessment |
+`src/service.rs:363-376` can perform two proofs of up to two seconds each
+before `listening_address` starts a fresh six seconds. Lines 450-466
+accept a returned address before checking the deadline and call status
+without passing the remaining time. Use a shared discovery deadline across
+the probes. Test paused and late-answering hubs as well as missing records.
+
+### r8 — The retained CLI probe can run installed sign-in tools
+
+**Minor known limit, `open: true`.** `docs/sdlc/t-19/evidence/live-checks.py:28-53` sets
+harness variables and a disposable home but leaves the machine check's
+login shell unset. Every served hub starts that check at `src/hub.rs:535-541`.
+It resolves tools by name through the shell at
+`src/machines.rs:555-617,1104-1120,1231-1233`. The harness variables do
+not select them.
+
+I ran the retained Sandbox's `serve` helper with a private shell shim
+preserving the sandbox search path and recording stand-ins for all three
+names. They saw `claude auth status`, `codex login status` and
+`gh auth status`, each first with `--help` and then without. With the
+quiet `SHELL` used for the other review probes, they saw no calls. I
+did not establish which tools ran in the original Verify session. Use a
+stand-in login shell as in `tests/machines.rs:413-421,465-472` on future
+replays. Keep the original transcripts intact.
+
+## Earlier findings
+
+| ID | Disposition and fresh evidence |
 | --- | --- |
-| Correctness | Fail. The socket address, IPv6 formatting and ordinary daemon precedence agree with the spec. v1 defeats stale-record rejection. r3 limits port zero and changed settings. |
-| Scope | Pass. The full diff covers six Rust modules, the machine integration tests, README, design and this ticket's artifacts. No policy, dependency, skill or unrelated change. |
-| Security | Fail. The typed address and loopback-only fragment constrain the redirect. v1 can choose the wrong listener and r1 can disclose the key. |
-| Tests | Fail. Real dual-family listeners and the prior v1 control are useful. They miss an identical command and echoed key. r2 makes cleanup unsafe on a shared host. |
-| Simplicity | Pass. The typed doorway and single announcement guard are clear. Consolidate daemon identification as part of v1 and r3. No separate style finding. |
+| v1 | Closed. I stopped a foreground child, locked its original record, renamed it for an identical-command child in B and put an echo listener on the old port in A. With and without the PID file, both open modes exited 1 without a file or opener. All 88 requests observed at the replacement carried the challenge. None carried the expected answer or page key. B stayed live. See `src/service.rs:239-314` and `src/hub.rs:728-736`. |
+| r1 | Closed. A stand-in printed the private file to both streams on success and failure. The captured CLI output contained no key, and failure named the file. Print mode called no opener. See `src/cli.rs:1148-1163`. |
+| r2 | Closed for the historical kill loop. `tests/machines.rs:1087-1116,1143-1153` now filters remaining records by lock and executable command. The production stop call still needs r4. |
+| r3 | Closed. From a path with spaces, a real daemon on port zero kept its PID through open and stopped successfully. With each localhost family occupied in turn, changing the settings preserved the live daemon's address. See `src/service.rs:58-113`. |
+
+## Review axes
+
+| Axis | Verdict | Basis |
+| --- | --- | --- |
+| Correctness | Fail | r4 breaks startup, reporting and shutdown. r7 exceeds the discovery wait. Bound IPv4 and bracketed IPv6 redirects matched the sockets in ordinary use. |
+| Scope | Pass | The full 36-file diff covers seven runtime modules, three test files, README, design and T-19 artifacts. The port helper addresses the earlier red test. No dependency, skill, policy or other ticket changes. |
+| Security | Fail | r5 and r6 affect newly issued non-Unix secrets. On macOS the key, redirect and record had mode 0600. The typed redirect requires a loopback IP for the key. Both seat and run markers blocked open. |
+| Tests | Fail | The Rust suite exercises competing listeners, proof failure, publication, concurrent starts and cleanup. r4 needs an ownership regression, r5 and r6 need platform checks, and r7 and r8 limit timing and replay coverage. |
+| Simplicity | Pass | The shared typed doorway and per-hub record keep destination selection explicit. Reuse one ownership decision and one time budget when fixing r4 and r7. |
 
 ## Evidence and limits
 
-Verify `q-0227-r1` judged `e854a6b183869e90021cf47200c90a1598c9d1ed`.
-The live verdict names `6e3b92f`. The retained [gate](evidence/recheck-gate.txt)
-matches the live lint and test receipt under the base policy.
-`git diff --quiet e854a6b 6e3b92f -- . ':(exclude)docs/sdlc/t-19'` exited 0.
-The review claim changed only status. The [original v1 evidence](evidence/ac4-record-lifetime.txt)
-and [recheck](evidence/recheck-cli.txt) remain intact.
+The factory's [gate receipt](evidence/r3-coverage.log) for
+`2dc8dab049cad2ed6b6cd15a759dcc59200fcab5` matched the live passing
+lint and test record under the base policy. The live Verify verdict names
+`9f694c644ab5cc37d0224ff8fe9ebbebbf8e6794` and run `q-0259-r3`.
+`git diff --quiet 2dc8dab b74a3d5 -- . ':(exclude)docs/sdlc/t-19'`
+and the same comparison from `9f694c6` exited 0. Both review claims kept
+the judged code unchanged.
 
 - `cargo build --locked`, `cargo fmt --check` and
-  `cargo clippy --all-targets --locked -- -D warnings` each exited 0.
-- `cargo test --locked --lib` with filters `service::`,
-  `actions::tests::only_a_loopback_address_gets_the_key` and
-  `supervise::tests::a_hub_run_by_hand_is_the_dispatcher` passed 8, 1 and 1.
-- `cargo test --locked --test machines open_sends_nothing_to_the_address_of_an_ended_hub_whose_record_is_still_locked -- --exact`
-  passed 1. The CLI probes above extend its coverage.
-- `cargo test` exited 0. All 295 tests passed, including the update and
-  rollback case that failed once in Verify. No tests were skipped.
+  `cargo clippy --all-targets --locked -- -D warnings` exited 0.
+- `cargo test` exited 0 with 299 passed, 0 failed and 0 ignored (144 unit,
+  12 CLI flow, 108 cycle and 35 machines). This included the updater,
+  both stale-record tests and the machine action that previously failed.
+- With the other localhost family occupied, `factory open` and
+  `factory open --print` agreed with the hub sockets at `[::1]:56670`
+  and `127.0.0.1:56689`. At each, GET /hub returned 404 without the
+  challenge and 200 with the expected answer and no-store when supplied.
+  GET /healthz returned 200.
+- With a genuine earlier daemon built from `979e773`, status showed no
+  known address and print mode refused in 6.117 s. Stopping it and
+  reopening with the candidate succeeded at the same port. My first
+  cleanup check compared literal executable paths and stopped the probe.
+  I checked the old process was gone, then repeated the full control with
+  file identity and listening socket checks.
 
-For the focused integration test and the full suite, a temporary `kill`
-wrapper forwarded `-s KILL` only for the worktree's test hub command.
-In the full run it forwarded 6 requests and declined 193 with no command,
-16 for zombies and 7 for live targets without a matching command. Those
-are requests, possibly repeated. I did not establish the identity of the
-unmatched processes. No review hub remained after cleanup. The factory's
-own gate is separate and predates this guard.
-
-Fresh checks on macOS used disposable homes, loopback sockets and stand-in
-openers. No operator hub, real browser or other platform was tested.
-
-A hub exiting after validation and before browser navigation remains the
-separate timing limit documented in the spec.
+The CLI probes used disposable homes, local sockets, stand-in openers
+and isolated projects with a private tmux directory. Only my test
+processes were signalled. No real browser, Linux or Windows run was
+performed. PID reuse was simulated. The documented race between
+validation and browser navigation remains.
