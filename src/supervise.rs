@@ -1061,6 +1061,30 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
     let tmux = tmux_available();
     let mut sessions_stopped = Vec::new();
     let mut sessions_missing = Vec::new();
+    let mut released_claims = Vec::new();
+    let mut failures = Vec::new();
+    if tmux && force {
+        // Before any session is stopped: afterwards a start that failed looks
+        // like a run that was at work.
+        for item in queue::load_all_items(paths, &instance)?
+            .into_iter()
+            .filter(|item| item.status == QueueStatus::Claimed)
+        {
+            let Some(run) = item
+                .run
+                .as_deref()
+                .and_then(|run| crate::runs::load(paths, &instance, run).ok())
+                .filter(crate::watchdog::never_started)
+            else {
+                continue;
+            };
+            match queue::release_launch(paths, &instance, &item.id, &run.id) {
+                Ok(true) => released_claims.push(item.id),
+                Ok(false) => {}
+                Err(error) => failures.push(format!("{}: {error}", item.id)),
+            }
+        }
+    }
     if tmux {
         // Per-run sessions belong to the instance too.
         for run in crate::runs::list(paths, &instance)
@@ -1091,7 +1115,6 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
         }
         seat.status = "stopped".to_string();
     }
-    let mut released_claims = Vec::new();
     if force {
         // Re-read after the sessions are gone: every claim still held now is
         // released, including ones made after the first snapshot.
@@ -1099,7 +1122,6 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
             .into_iter()
             .filter(|item| item.status == QueueStatus::Claimed)
             .collect();
-        let mut failures = Vec::new();
         for item in held {
             match queue::handoff_item(
                 paths,

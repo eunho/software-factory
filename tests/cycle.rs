@@ -344,6 +344,15 @@ impl Cycle {
         serde_json::from_str(&fs::read_to_string(self.run_file(run)).unwrap()).unwrap()
     }
 
+    /// A forced `down`, then the instance as it was, as after `up`.
+    fn restart(&self) -> Value {
+        let file = self.home().join("instances/demo/instance.json");
+        let running = fs::read(&file).unwrap();
+        let stopped = self.json(None, &["down", "demo", "--force"]);
+        fs::write(&file, running).unwrap();
+        stopped
+    }
+
     /// The next start need not wait for this failed one.
     fn skip_backoff(&self, run: &str) {
         let mut record = self.run_record(run);
@@ -2379,18 +2388,40 @@ fn fallback_build_is_judged_on_the_other_harness_up_to_ship() {
 
 #[test]
 fn fallback_build_keeps_its_judges_when_released_rework_is_recovered() {
-    fallback_build_keeps_its_judges_after_a_released_rework(true);
+    fallback_build_keeps_its_judges_after(Rework::Recovered);
 }
 
 #[test]
 fn fallback_build_keeps_its_judges_when_released_rework_is_withdrawn() {
-    fallback_build_keeps_its_judges_after_a_released_rework(false);
+    fallback_build_keeps_its_judges_after(Rework::Withdrawn);
 }
 
-/// Rework that never started is given back, and the factory cannot write that
-/// on its record. The build before it still decides who may judge, whether the
-/// record is recovered before or after the rework is withdrawn.
-fn fallback_build_keeps_its_judges_after_a_released_rework(recovered_first: bool) {
+#[test]
+fn fallback_build_keeps_its_judges_when_the_factory_stops_before_the_release() {
+    fallback_build_keeps_its_judges_after(Rework::Stopped);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_a_reservation_cannot_be_logged() {
+    fallback_build_keeps_its_judges_after(Rework::Unlogged);
+}
+
+/// What came of rework that never started.
+#[derive(Clone, Copy, PartialEq)]
+enum Rework {
+    /// Given back, which is not on its record until recovery wrote it.
+    Recovered,
+    /// The same, with the rework withdrawn before recovery.
+    Withdrawn,
+    /// A forced `down` came before the watchdog saw the failed start.
+    Stopped,
+    /// The event of the reservation could not be written.
+    Unlogged,
+}
+
+/// Rework that never started is no build: the build before it still decides
+/// who may judge, and the rework is no attempt.
+fn fallback_build_keeps_its_judges_after(rework_was: Rework) {
     if !tmux_present() {
         eprintln!("skipped: tmux is not installed");
         return;
@@ -2417,18 +2448,45 @@ fn fallback_build_keeps_its_judges_after_a_released_rework(recovered_first: bool
     assert_eq!(built["runtime"], "codex", "{built}");
 
     // The gate is red: rework is queued, and its session never starts.
+    cycle.set_paused(rework_was == Rework::Unlogged);
     cycle.tick();
     let rework = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
     assert_ne!(rework, id);
     let failed = format!("{rework}-r1");
-    let open = cycle.run_record(&failed);
-    assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
-    cycle.tick();
-    assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
-    fs::write(cycle.run_file(&failed), open.to_string()).unwrap();
-    fs::rename(&away, &claude).unwrap();
-    if recovered_first {
-        cycle.tick();
+    match rework_was {
+        Rework::Recovered | Rework::Withdrawn => {
+            let open = cycle.run_record(&failed);
+            assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
+            cycle.tick();
+            assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+            fs::write(cycle.run_file(&failed), open.to_string()).unwrap();
+            fs::rename(&away, &claude).unwrap();
+            if rework_was == Rework::Recovered {
+                cycle.tick();
+            }
+        }
+        Rework::Stopped => {
+            fs::rename(&away, &claude).unwrap();
+            let stopped = cycle.restart();
+            assert_eq!(stopped["released_claims"], json!([rework]), "{stopped}");
+        }
+        Rework::Unlogged => {
+            fs::rename(&away, &claude).unwrap();
+            cycle.set_paused(false);
+            // Nothing can be appended to a directory.
+            let events = cycle.home().join("events.jsonl");
+            let kept = events.with_extension("kept");
+            fs::rename(&events, &kept).unwrap();
+            fs::create_dir(&events).unwrap();
+            let report = cycle.tick();
+            fs::remove_dir(&events).unwrap();
+            fs::rename(&kept, &events).unwrap();
+            let errors = report["errors"].to_string();
+            assert!(errors.contains(&rework), "{report}");
+            assert!(!cycle.has_session(&failed));
+        }
+    }
+    if rework_was != Rework::Withdrawn {
         assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
         assert_eq!(cycle.item_status(&rework), "queued");
     }
@@ -2451,6 +2509,48 @@ fn fallback_build_keeps_its_judges_after_a_released_rework(recovered_first: bool
     }
     assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
     assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
+fn fallback_build_is_not_the_latest_once_rework_ran_until_a_forced_stop() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new(
+        "fb-stopped",
+        json!({"commands": {"test": "test -f src/b.rs"}}),
+    )
+    .with_per_run_seat(seat)
+    .with_per_run_seat(VERIFY)
+    .with_fallback(seat, "codex")
+    .with_fallback(VERIFY, "claude-code");
+    to_build(&cycle, "Stopped rework");
+    cycle.finish_run(seat, "build", "pass", "verify");
+    cycle.built_on("codex");
+    cycle.tick();
+    let rework = cycle.open_item(seat);
+    let run = rework["run"].as_str().unwrap();
+    assert!(cycle.has_session(run));
+    let stopped = cycle.restart();
+    assert_eq!(
+        stopped["released_claims"],
+        json!([rework["id"]]),
+        "{stopped}"
+    );
+    let record = cycle.run_record(run);
+    assert_eq!(record["outcome"], "handoff", "{record}");
+    assert_eq!(record["startup"], "ready", "{record}");
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        &json!({"commands": {"test": "test -f src/a.rs"}}).to_string(),
+    );
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
+    assert!(judged.get("fallback").is_none(), "{judged}");
 }
 
 #[test]
@@ -2819,6 +2919,53 @@ fn fallback_and_main_both_failing_reach_a_person() {
         scope.spawn(broken);
         scope.spawn(dying);
     });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sixth_failed_start_reaches_a_person_after_its_record_was_lost() {
+    use std::os::unix::fs::PermissionsExt;
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new("fb-sixth", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    let codex = cycle.tmux.clone().unwrap().join("fake-codex");
+    let away = codex.with_extension("away");
+    fs::rename(&codex, &away).unwrap();
+    fs::remove_file(codex.with_file_name("fake-harness")).unwrap();
+    to_build(&cycle, "Sixth");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 2..=5 {
+        cycle.fails_to_start(&format!("{id}-r{attempt}"));
+    }
+    cycle.tick();
+    let sixth = format!("{id}-r6");
+    let runs = cycle.home().join("instances/demo/runs");
+    let writable = |mode| fs::set_permissions(&runs, fs::Permissions::from_mode(mode)).unwrap();
+    writable(0o555);
+    let report = cycle.tick();
+    writable(0o755);
+    assert!(report["errors"].to_string().contains(&id), "{report}");
+    let open = cycle.run_record(&sixth);
+    assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
+    assert_eq!(cycle.open_item(seat)["status"], "queued");
+    assert_eq!(human_items(&cycle), 0);
+
+    // One harness could start again, but the limit was reached.
+    fs::rename(&away, &codex).unwrap();
+    cycle.tick();
+    assert_eq!(cycle.run_record(&sixth)["outcome"], "launch-failed");
+    let brief = asked(&cycle);
+    let tried = "Tried: claude-code: 4 failed starts; codex: 2 failed starts";
+    assert!(brief.contains(tried), "{brief}");
+    assert_eq!(human_items(&cycle), 1);
+    assert!(!cycle.run_file(&format!("{id}-r7")).exists());
 }
 
 #[test]

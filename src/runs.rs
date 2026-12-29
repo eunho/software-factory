@@ -404,10 +404,20 @@ fn build_claims(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Ve
     Ok(claims)
 }
 
+/// Whether nothing on record shows that a lost or handed-off per-run session
+/// ever started: its prompt did not come up, and its agent renewed nothing.
+fn may_not_have_started(run: &Run) -> bool {
+    run.per_run
+        && matches!(run.outcome.as_deref(), Some("stalled" | "handoff"))
+        && !matches!(run.startup.as_deref(), Some("ready" | "unconfirmed"))
+        && run.heartbeat_at <= run.started_at
+}
+
 /// Harness and id of the ticket's latest build run: that harness may not judge
 /// the code. `None`: nothing was built. An error, for a person, when the
 /// records do not show it: one that cannot be read, that is missing for a
-/// claim in the queue, or that contradicts the queue may be the latest build.
+/// claim in the queue, or that contradicts the queue may be the latest build,
+/// and one that shows no sign of a session may not be.
 pub(crate) fn builder(
     paths: &FactoryPaths,
     instance: &str,
@@ -435,9 +445,13 @@ pub(crate) fn builder(
             .iter()
             .any(|claim| claim.released && claim.run == run.id)
     };
-    let built = runs
+    let ran: Vec<&Run> = runs
         .iter()
-        .rfind(|run| !did_not_start(run) && !released(run));
+        .filter(|run| !did_not_start(run) && !released(run))
+        .collect();
+    // The latest build that certainly ran; one after it may have built too.
+    let certain = ran.iter().rposition(|run| !may_not_have_started(run));
+    let built = certain.map(|at| ran[at]);
     // The queue rules a claim out as the latest build when its session never
     // started, or when the build on record came after it.
     let ruled_out = |claim: &BuildClaim| {
@@ -475,12 +489,18 @@ pub(crate) fn builder(
             Some(_) => {}
         }
     }
-    let Some(built) = built else {
+    let authors = &ran[certain.unwrap_or(0)..];
+    let Some(latest) = authors.last() else {
         return Ok(None);
     };
-    match built.harness() {
-        Ok(harness) => Ok(Some((harness.to_string(), built.id.clone()))),
-        Err(why) => unknown(format!("the record of run {} {why}", built.id)),
+    match latest.harness() {
+        // Whichever of them built it, the harness must be the same.
+        Ok(_) if authors.iter().any(|run| run.runtime != latest.runtime) => unknown(format!(
+            "the record of run {} does not show that its session started",
+            latest.id
+        )),
+        Ok(harness) => Ok(Some((harness.to_string(), latest.id.clone()))),
+        Err(why) => unknown(format!("the record of run {} {why}", latest.id)),
     }
 }
 
@@ -1624,6 +1644,75 @@ mod tests {
                 save(&paths, "demo", &record).unwrap();
                 assert_eq!(known(), by_first);
             }
+        }
+    }
+
+    /// A session that was lost before it showed any life may never have
+    /// started. Whoever built before it may then be the author.
+    #[test]
+    fn a_build_that_may_not_have_started_is_not_taken_for_the_builder() {
+        let known = |paths: &FactoryPaths| builder(paths, "demo", "t-1");
+        for how in ["stalled", "handoff"] {
+            let paths = fixture("unsure-builder");
+            let change = |id: &str, change: &dyn Fn(&mut Run)| {
+                let mut record = load(&paths, "demo", id).unwrap();
+                change(&mut record);
+                save(&paths, "demo", &record).unwrap();
+            };
+            let by = |harness: &str, run: &Run| Ok(Some((harness.to_string(), run.id.clone())));
+            let build = item(&paths, "delivery-build", "build");
+            let first = reserve(&paths, &build.id);
+            queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+            let rework = item(&paths, "delivery-build", "build");
+            let lost = reserve(&paths, &rework.id);
+            if how == "stalled" {
+                take_back(&paths, &lost);
+            } else {
+                let seat = "delivery-build@demo";
+                queue::handoff_item(&paths, "demo", &rework.id, seat, None, Some("operator"))
+                    .unwrap();
+            }
+            change(&lost.id, &|run| {
+                run.started_at = "2999-01-01T00:00:00Z".to_string();
+                run.heartbeat_at = run.started_at.clone();
+            });
+            assert_eq!(
+                load(&paths, "demo", &lost.id).unwrap().outcome.as_deref(),
+                Some(how)
+            );
+            // Either way the same harness built the code.
+            assert_eq!(known(&paths), by("claude-code", &lost));
+            change(&first.id, &|run| run.runtime = Some("codex".to_string()));
+            let unsure = || {
+                let why = known(&paths).unwrap_err();
+                let expected = format!(
+                    "the record of run {} does not show that its session started",
+                    lost.id
+                );
+                assert!(why.contains(&expected), "{why}");
+            };
+            unsure();
+            change(&lost.id, &|run| {
+                run.startup = Some("failed: tmux session exited during startup".to_string())
+            });
+            unsure();
+            // The run before it is needed now, so its record is missed too.
+            let file = run_path(&paths, "demo", &first.id).unwrap();
+            let intact = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let why = known(&paths).unwrap_err();
+            assert!(why.contains(&first.id) && why.contains("missing"), "{why}");
+            fs::write(&file, intact).unwrap();
+            // A session that came up, or an agent that renewed its run, ran.
+            for startup in ["ready", "unconfirmed"] {
+                change(&lost.id, &|run| run.startup = Some(startup.to_string()));
+                assert_eq!(known(&paths), by("claude-code", &lost));
+            }
+            change(&lost.id, &|run| {
+                run.startup = None;
+                run.heartbeat_at = "2999-01-01T00:05:00Z".to_string();
+            });
+            assert_eq!(known(&paths), by("claude-code", &lost));
         }
     }
 

@@ -699,7 +699,8 @@ Rules:
   (`factory-<instance>-run-<run-id>`, unique per attempt). Two dispatchers
   cannot both reserve one item. `release_launch` gives back an item whose
   session did not start, without a retry and with the run ended
-  `launch-failed`.
+  `launch-failed`. A reservation whose event cannot be written is given back the
+  same way, and nothing is started for it.
 - Custody (`check_custody`), for `complete`, `fail`, `block`, and `handoff`:
   - a per-run process (`FACTORY_RUN` set) acts only while its run is the
     item's `run`: a run the watchdog took back is fenced out (checked first,
@@ -801,7 +802,9 @@ fallback, and `fallback_set` says the seat had one. Older records lack them.
   after it ended, so the stop happens once; a session that did not stop is a
   tick error and is tried again.
 - `startup: failed` with the session gone means the agent never came up: the
-  item is given back like a failed launch, without using an attempt.
+  item is given back like a failed launch, without using an attempt. A forced
+  `down` does the same before it stops any session; it hands off every other
+  claim.
 - `start_sha` scopes the lane check (see Router and advance).
 
 ### Fallback
@@ -847,9 +850,17 @@ whose record is missing, or whose record says the session never started while th
 queue does not. The queue shows that by the factory giving the item back
 (`queue::is_release`); a record alone may be stale, and a note alone may be a
 caller's. Claims given back that way do not count, whatever their records say or
-what is left of them, nor do claims before the latest build on record. The
-harness the seat has now proves nothing. Then no judge may start, on either
-harness: the ticket is held for a person in the same way, and the reason names
+what is left of them, nor do claims before the latest build on record.
+
+A per-run build that ended `stalled` or `handoff` may never have started when
+its `startup` is neither `ready` nor `unconfirmed` and its agent sent no
+heartbeat (the factory died before the start, for example). Then the build
+before it may be the author: when the two harnesses differ, the builder is not
+known. A person who knows whose code it is sets `runtime` to that harness and
+`startup` to `ready` in the record the reason names.
+
+The harness the seat has now proves nothing. While the builder is not known, no
+judge may start, on either harness: the ticket is held for a person in the same way, and the reason names
 the record. A judge that ran already does not count
 until the record is repaired, nor while its own record names no such harness. A
 ticket with no build on record and no claim of one is not such a case.
@@ -1745,7 +1756,9 @@ HTTP call and works from the records on disk, with or without a running hub.
    the item without counting an attempt, and the item waits 15 seconds,
    doubling per consecutive failure up to 10 minutes, before the next try.
    Six failed starts in a row, on either harness, hold the ticket for a person;
-   work without a ticket is tried on (see Known limits).
+   work without a ticket is tried on (see Known limits). The limit is checked
+   after a failed start and again before the next one, and an item whose last
+   run is still open on record waits for `close_orphan_runs`.
    First-run dialogs are cleared on a background thread, which records the
    run's `startup` (`ready`, `unconfirmed`, or `failed: <why>`) and emits
    `run-startup` when it is not `ready`; `serve --once` waits for it. A
@@ -2062,7 +2075,10 @@ with `check` has no round to start: a running hub covers it in its next one.
   ship and after rework, a judge whose fallback built the code, a judge
   without a harness asked about once, before it starts, and no judge started
   and no pass counted while the record of the build cannot be read, is missing,
-  or names no known harness, nor while the judge's own names none.
+  or names no known harness, nor while the judge's own names none; the same
+  judges after rework that never started, when its release is not on its record,
+  a forced `down` came first, or its reservation could not be logged; and a
+  person asked at the sixth failed start when its record was written late.
 
 `docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
 page in headless Chrome. It is run by hand.

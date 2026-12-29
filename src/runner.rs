@@ -204,7 +204,15 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             if busy >= template.capacity {
                 break;
             }
-            if launch_backoff(paths, instance, &item.id) {
+            let earlier = item_runs(paths, instance, &item.id);
+            // Its last run ended, but that is not on record yet: recovery
+            // writes it first, so the start counts.
+            if earlier.last().is_some_and(runs::Run::is_open) {
+                continue;
+            }
+            // The limit may have been reached where nobody could ask.
+            let spent = item.ticket.is_some() && launch_failures(&earlier) >= MAX_LAUNCH_FAILURES;
+            if !spent && launch_backoff(&earlier) {
                 continue;
             }
             // The ticket lock is held from the decision to the reservation.
@@ -216,6 +224,13 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     continue;
                 }
             };
+            if spent {
+                drop(_ticket);
+                report
+                    .errors
+                    .extend(hold_if_unstartable(paths, instance, item));
+                continue;
+            }
             match launch(paths, state, seat, template, item) {
                 Ok(Some((session, watcher))) => {
                     busy += 1;
@@ -342,13 +357,13 @@ fn launch_failures(runs: &[runs::Run]) -> u32 {
         .count() as u32
 }
 
-fn launch_backoff(paths: &FactoryPaths, instance: &str, item: &str) -> bool {
-    let failed = item_runs(paths, instance, item);
-    let streak = launch_failures(&failed);
+/// Whether an item with these `earlier` runs still waits after a failed start.
+fn launch_backoff(earlier: &[runs::Run]) -> bool {
+    let streak = launch_failures(earlier);
     if streak == 0 {
         return false;
     }
-    let Some(ended) = failed
+    let Some(ended) = earlier
         .last()
         .and_then(|run| run.ended_at.as_deref())
         .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())

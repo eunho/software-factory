@@ -826,7 +826,7 @@ pub fn reserve_for_run(
     let started = crate::runs::begin(paths, instance, &result, Some(session))?;
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
-    emit_event(
+    let logged = emit_event(
         paths,
         NewEvent {
             event: "queue-claimed",
@@ -837,7 +837,15 @@ pub fn reserve_for_run(
             detail: result.phase.as_deref(),
             message: &format!("{} reserved for run {run}", result.id),
         },
-    )?;
+    );
+    if let Err(error) = logged {
+        // The caller starts nothing on an error, so the claim is given back
+        // here: left alone, it would look like a session that was lost.
+        return Err(match release_launch(paths, instance, id, &run) {
+            Ok(_) => error,
+            Err(kept) => error.context(format!("run {run} was not given back: {kept:#}")),
+        });
+    }
     Ok(Some((result, started)))
 }
 

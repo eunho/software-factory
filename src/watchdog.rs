@@ -192,7 +192,7 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
 }
 
 /// A per-run session that exited before its prompt came up.
-fn never_started(run: &runs::Run) -> bool {
+pub(crate) fn never_started(run: &runs::Run) -> bool {
     run.per_run
         && run
             .startup
