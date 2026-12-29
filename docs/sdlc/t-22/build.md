@@ -1,6 +1,26 @@
 # Build: T-22
 
-All eight slices of `plan.md` are built, one commit each. No finding is open.
+All eight slices of `plan.md` are built, one commit each. Finding v4 is open.
+
+## Fifth run: blocked, no product code changed
+
+v4 needs a build that nobody has allowed. A person allowed one more build, for v3 (`answers.md`,
+answer 1), and `daff1be` used it. Answer 4 covers no further build. The ticket is high risk, so
+the question is in `status.json` (`b1`).
+
+Cause, from reading `src/checkfiles.rs`; the probe and the tests were not run again. `Walk::files`
+and `Walk::folders` are looked up by the exact spelling. In `given_file`, `ci/RUN` is not found
+for `ci/run`: the name is recorded in lower case, but the file is never read, so `ci/tests.sh`
+is missed. Nothing is reported as unknown either. Links are already found in any case.
+
+Proposed fix, if allowed:
+
+- Match each part of a path with the base's files, folders, and submodules whatever its
+  capitals, in the one place where paths are resolved, so that scripts, folders, package
+  scripts, make and just files all get it.
+- Follow and count what matches. Ask a person when more than one path matches.
+- Tests first: verify's pair `ci/run` and `ci/RUN`, a folder in other capitals, and two base
+  paths that differ only in capitals.
 
 ## Findings fixed, fourth run
 

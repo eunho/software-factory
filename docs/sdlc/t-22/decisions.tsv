@@ -23,3 +23,4 @@ date	phase	decision	why	authority
 2026-12-29	verify	takeover q-0254-r1 by q-0264-r1	Interrupted verification, repeat all proofs	q-0264 packet
 2026-12-29	verify	Takeover q-0264-r1 by q-0273-r1, reset verify then count attempt 1	Interrupted without verdict	Answer 4 and takeover packet
 2026-12-29	verify	takeover q-0273-r1 by q-0278-r1	Interrupted verification, repeat proofs	Packet and answer 4
+2026-12-29	build	No build for v4 without a new answer	The one build a person allowed was for v3 and is used; the attempt counter does not widen it	answers 1 and 4
