@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying cb88615 under answer 5",
+  "status": "pass",
+  "next": "review",
+  "summary": "16 criteria passed under answers 1\u20135. Confirmed r11\u2013r13 fixed. Four accepted minor limits remain.",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0287-r1",
     "agent": "codex",
     "started_at": "2026-12-29T19:54:04Z",
-    "heartbeat_at": "2026-12-29T19:54:04Z"
+    "heartbeat_at": "2026-12-29T20:01:55Z"
   },
   "findings": [
     {

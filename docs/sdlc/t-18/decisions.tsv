@@ -55,3 +55,4 @@ date	phase	decision	why	authority
 2026-12-29	review	Return to Build for r11 and r12, record r13 as minor and confirm r10 closed	A forced shutdown and a failed event append each let the actual builder’s harness pass both judges. One failed record write allowed a seventh ticketed start.	AC4, AC6, AC7, S3, S7, AGENTS.md, answers 1–4, review.md
 2026-12-29	build	Hold the judges when a lost or handed-off build shows no sign that its session started and an earlier build ran on another harness	The two fixes cannot reach a factory that died before the start, nor older records	answer 2; review r11, r12
 2026-12-29	build	Fix the minor r13 in the same run	The check is in the same dispatch path and is small	review r13; reversible
+2026-12-29	verify	Classify r11 and r12 as minor and retain both pushed fixes	Both recovery cycles and verdict checks passed	Human answer 5

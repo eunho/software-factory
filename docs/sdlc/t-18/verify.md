@@ -2,30 +2,30 @@
 
 **Pass to Review.** All 16 criteria passed under the recorded answers. Four accepted minor limits remain open.
 
-Run `q-0276-r1` verified `8e020e5f1324ac149f985f79f27db1f01759165e`
-against merge base `979e773` under [answers 1–4](answers.md). The previous
-report is in `4935dce`. The claim changed only status.json.
+Run `q-0287-r1` checked `cb88615c00708d9a75751f22494e4f51f1070828`
+against merge base `979e773` under [answers 1–5](answers.md). The previous
+report is in `cb88615`. The claim recorded answer 5 and reset Verify attempts.
 
 ## Review repairs
 
-The [first r10 probe](evidence/verify-q-0276-history.log) stopped on my
-assertion about the error text. The CLI reported a create error with the
-run file path. I had expected the OS message "permission denied". Temporary
-paths are abbreviated. The [corrected probe](evidence/verify-q-0276.sh)
-checks the create error for that specific record, the queue release and the
-unchanged open record. It compiles a temporary copy of the cycle fixture
-outside the repository. The [recheck](evidence/verify-q-0276-recheck.log)
-also runs the [previous history probe](evidence/verify-q-0253-history.sh).
+Answer 5 classifies r11 and r12 as minor. Their fixes were on the pushed
+candidate. I checked the fixes with four [supplemental CLI cycles](evidence/verify-q-0287-history.log).
+The [probe](evidence/verify-q-0287.sh) compiles a temporary copy of the
+cycle fixture and adds verdict checks. Cases 0–3 cover recovery, withdrawal
+before recovery, forced shutdown, and a failed reservation event write.
 
-- **r10 confirmed fixed (AC6, AC7, S3, S7).** I made the disposable runs
-  directory read-only for the tick releasing Claude Code rework after Codex
-  built the code. Whether recovery came before or after withdrawal, the
-  released launch ended as `launch-failed`. Only one Build attempt counted.
-  Both judges started the Claude Code stand-in and named Codex run
-  `q-0004-r3` as builder. For each pass I temporarily changed the judge’s
-  recorded runtime to Codex. The router refused both same-family verdicts.
-  With the original records restored, both receipts existed and Ship queued.
-  The unit regression also passed for an archived item and a missing builder.
+- **r10, r11 and r12 confirmed fixed.** In all four cases the failed rework
+  ended as `launch-failed`. Only one Build attempt counted. Both judges ran
+  the Claude Code stand-in and identified Codex run `q-0004-r3` as builder.
+  For each pass I changed the disposable judge record to Codex and checked
+  that the router refused the verdict. After restoration both receipts existed
+  and Ship queued. The shutdown fixture runs `down --force` and restores the
+  instance file to simulate restart.
+- **r13 confirmed fixed.** In `a_sixth_failed_start_reaches_a_person_after_its_record_was_lost`
+  the sixth release could not update its run file. After writes resumed,
+  recovery recorded four Claude Code failures and two Codex failures in one
+  question. No seventh run appeared even with Codex available again.
+
 - **r7 confirmed fixed (AC6–8, S3).** After two failed Claude Code starts,
   Codex completed Build on claim three. I changed only that third record's
   outcome to `launch-failed` while the queue still showed completion. The
@@ -37,7 +37,7 @@ also runs the [previous history probe](evidence/verify-q-0253-history.sh).
 - **r8 confirmed fixed (AC6).** I replaced both released launch records with
   malformed JSON before Verify. Verify ran on Claude Code and the final Review
   pass counted with both files still damaged.
-- **r9 confirmed fixed (AC10).** In [Chrome](evidence/verify-q-0276-browser.log),
+- **r9 confirmed fixed (AC10).** In [Chrome](evidence/verify-q-0287-browser.log),
   the terminal's Codex fallback, T-3 title and link to `#/work/shop/T-3`
   stayed together with T-4 listed either first or last.
 - **r1, r2, r5 and r6 remain fixed.** An unreadable completed build caused
@@ -51,9 +51,9 @@ release between the two queue reads.
 
 ## Acceptance criteria
 
-The [Cargo transcript](evidence/verify-q-0276-cargo.log) records the named
+The [Cargo transcript](evidence/verify-q-0287-cargo.log) records the named
 results. The cycle tests drive the built CLI with disposable Git repositories,
-private tmux servers, and stand-in harness executables. The [browser transcript](evidence/verify-q-0276-browser.log)
+private tmux servers, and stand-in harness executables. The [browser transcript](evidence/verify-q-0287-browser.log)
 records both the browser fixtures and the independent loopback-hub probe.
 
 | Criterion | Verdict | Proof |
@@ -73,7 +73,7 @@ records both the browser fixtures and the independent loopback-hub probe.
 | AC13 | Pass | Chrome exercised the fallback control, Other…, main-harness changes, model clearing, the lead row, the locked settings view, and the exact save payload. |
 | AC14 | Pass | `a_change_may_not_take_the_last_judge_from_built_work` checks the last eligible harness. `a_ticket_nobody_could_judge_blocks_no_change` checks that an existing hold allows unrelated changes and repairs. |
 | AC15 | Pass | The reservation tests check legacy retry values on main and fallback-only values on the alternate. Chrome checked that editing another field preserves legacy values, adding a fallback removes them, and switching harness clears the old retry model. |
-| AC16 | Pass | The named tests cover the specified launch, judge, and settings cases. Chrome exercised both dashboard criteria after the T-17 merge. The [design transcript](evidence/verify-q-0276-cargo.log) locates the selection, records, admission, settings, dashboard, and known-limit documentation. The [lint transcript](evidence/verify-q-0276-cargo.log) and Cargo transcript show successful exits. |
+| AC16 | Pass | The named tests cover the specified launch, judge, and settings cases. Chrome exercised both dashboard criteria after the T-17 merge. The [design transcript](evidence/verify-q-0287-cargo.log) locates the selection, records, admission, settings, dashboard, and known-limit documentation. The [lint transcript](evidence/verify-q-0287-cargo.log) and Cargo transcript show successful exits. |
 
 The suite also exercised refusal of a same-harness verdict, capacity and
 reservation, failed starts that use no attempt, and legacy run records. The
@@ -104,6 +104,7 @@ for ticket runs and a disposable loopback hub for the independent non-ticket
 probe. The latter advanced timestamps to check backoff. No live provider
 credit conditions or interactive provider dialogs were tested.
 
-`cargo test --locked` passed all 312 tests (159 library, 12 CLI, 123 cycle,
-18 machines). Formatting, Clippy, the starter preview and all four supplemental
-cycles passed. The Cargo log abbreviates local paths.
+`cargo test --locked` passed 317 tests (160 library, 12 CLI, 127 cycle,
+18 machines). Formatting, Clippy and starter validation passed. All six
+supplemental cycles passed, including the two [history checks](evidence/verify-q-0253-history.sh)
+for r1, r2 and r5–r8.
