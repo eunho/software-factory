@@ -1,10 +1,10 @@
 {
   "ticket": "t-20",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Fixed the red factory gate: the hub no longer resets a refused request before its answer is read. r3 and r4 stay open as documented minor limits.",
-  "artifact": "docs/sdlc/t-20/build.md",
+  "summary": "Checking AC1 through AC24 on 317c6f5",
+  "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,10 @@
     "review": 1
   },
   "run": {
-    "id": "q-0262-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-29T00:17:05Z",
-    "heartbeat_at": "2026-12-29T00:31:50Z"
+    "id": "q-0265-r1",
+    "agent": "codex",
+    "started_at": "2026-12-29T09:49:46Z",
+    "heartbeat_at": "2026-12-29T09:49:46Z"
   },
   "findings": [
     {
