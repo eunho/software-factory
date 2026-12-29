@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "The tracing of check files is removed, as answer 5 asks. v4 no longer applies. All checks pass.",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 24 criteria passed under answer 5. No open findings.",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "id": "q-0292-r1",
     "agent": "codex",
     "started_at": "2026-12-29T20:16:00Z",
-    "heartbeat_at": "2026-12-29T20:16:00Z"
+    "heartbeat_at": "2026-12-29T20:21:29Z"
   },
   "findings": [
     {

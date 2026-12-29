@@ -1,0 +1,4 @@
+python3 docs/sdlc/t-22/evidence/verify-tries.py
+approval HTTP 200
+limit 2, ship runs q-0007-r1 q-0009-r1 merge exit 0 approved cases [ { kind: 'every-merge' } ]
+exit 0

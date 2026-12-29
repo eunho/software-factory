@@ -1,0 +1,18 @@
+python3 docs/sdlc/t-22/evidence/q292-script.py
+regular sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+expected 0 actual 0 {
+  "commit": "cd9829099e717ed6555bd775d1f5274c145989a1",
+  "merged_sha": "6fcc85c477aa60b98f0ae445b023dac6ee689dab",
+  "result": "merged"
+}
+main ci/tests.sh: echo changed-check
+Restricted sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+human queue human@demo T-1 needs a person
+main ci/tests.sh: echo base-check
+exit 0
