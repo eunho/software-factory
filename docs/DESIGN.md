@@ -2138,6 +2138,12 @@ Fallback harness:
 - The test `the_factory_updates_itself_and_goes_back_when_it_must` has no time
   limit of its own while it waits for the update to be ready. An update that
   hangs there stalls the test run.
+- When a claim of a build item cannot be saved to the queue after its run record
+  was written, that open record counts as the latest build until the watchdog's
+  next sweep closes it as `launch-failed`. If it names another harness than the
+  real builder's, a judge claimed by hand before the sweep can run on the
+  builder's harness, and its pass counts until then. After the sweep the router
+  refuses that pass. The dispatcher sweeps before it starts a judge itself.
 
 Checkout update:
 

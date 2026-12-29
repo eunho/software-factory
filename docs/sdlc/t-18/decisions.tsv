@@ -59,3 +59,4 @@ date	phase	decision	why	authority
 2026-12-29	review	Count Review attempt one after answer 5	The last Review at 178825e preceded that answer	factory-sdlc-contract, answer 5
 2026-12-29	review	Retain the pushed r11 and r12 fixes and confirm r13 closed	The forced shutdown, failed event append and sixth-start regression cases passed	human answer 5, review.md
 2026-12-29	review	Fail to Build for r14	A single failed queue save let the builder's harness claim both judges and receive both verdicts before orphan recovery	AC6–AC8, S3, AGENTS.md, answers 2 and 5, review.md
+2026-12-29	build	Record r14 as a minor known limit and change no product code or tests	It needs a failed queue write and hand claims inside one sweep	human answer 6

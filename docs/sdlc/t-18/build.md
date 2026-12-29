@@ -521,3 +521,14 @@ Commands run on the final code, the suite in parts side by side:
 | `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
 
 `cargo test --locked` as one command was left to the factory gate.
+
+## Twelfth run: answer 6
+
+r14 is minor by answer 6 and is not fixed. It is recorded in `docs/DESIGN.md`
+under Known limits, "Fallback harness". No product code and no test changed.
+r14 stays open as a minor finding, like v1, v2, r3, and r4.
+
+By answer 6, the verify and review that follow judge only what changed since
+`56b1e2b`: that entry and this ticket's files.
+
+`factory gate T-18` on the final `docs/DESIGN.md`: lint pass, test pass.
