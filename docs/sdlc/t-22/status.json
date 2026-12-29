@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verify takeover of q-0273-r1 on 12acc8d",
+  "status": "fail",
+  "next": "build",
+  "summary": "A6, A7 and A14 failed. A changed nested check merged without approval on a case-insensitive filesystem (v4).",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0278-r1",
     "agent": "codex",
     "started_at": "2026-12-29T15:00:18Z",
-    "heartbeat_at": "2026-12-29T15:00:18Z"
+    "heartbeat_at": "2026-12-29T15:06:11Z"
   },
   "findings": [
     {
@@ -39,6 +39,13 @@
       "title": "A check reached through a directory symlink can change without approval",
       "evidence": "docs/sdlc/t-22/evidence/v3-link.log",
       "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "major",
+      "title": "A case difference in a wrapper name lets a changed check merge without approval",
+      "evidence": "docs/sdlc/t-22/evidence/q278-case.log",
+      "open": true
     }
   ],
   "questions": [],

@@ -1,0 +1,32 @@
+python3 docs/sdlc/t-22/evidence/verify-cwd.py
+test: cd ci && sh run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "0a13065ef0d1dde7c2a37174746e91d2f82671bc",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: cd ci && sh scripts/run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "a69d0f7a83c3a42fa59f5cb652912f4b6e32a820",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
