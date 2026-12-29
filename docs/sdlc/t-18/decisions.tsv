@@ -56,3 +56,6 @@ date	phase	decision	why	authority
 2026-12-29	build	Hold the judges when a lost or handed-off build shows no sign that its session started and an earlier build ran on another harness	The two fixes cannot reach a factory that died before the start, nor older records	answer 2; review r11, r12
 2026-12-29	build	Fix the minor r13 in the same run	The check is in the same dispatch path and is small	review r13; reversible
 2026-12-29	verify	Classify r11 and r12 as minor and retain both pushed fixes	Both recovery cycles and verdict checks passed	Human answer 5
+2026-12-29	review	Count Review attempt one after answer 5	The last Review at 178825e preceded that answer	factory-sdlc-contract, answer 5
+2026-12-29	review	Retain the pushed r11 and r12 fixes and confirm r13 closed	The forced shutdown, failed event append and sixth-start regression cases passed	human answer 5, review.md
+2026-12-29	review	Fail to Build for r14	A single failed queue save let the builder's harness claim both judges and receive both verdicts before orphan recovery	AC6–AC8, S3, AGENTS.md, answers 2 and 5, review.md
