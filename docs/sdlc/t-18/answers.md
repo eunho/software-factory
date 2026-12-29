@@ -14,3 +14,10 @@ Allow one more build: fix r1 and r2 (when the latest builder cannot be determine
 Source: factory answer inbox, `003.md`, q-0240.
 
 Run verify again on the pushed build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing. This also covers the review that follows.
+
+## Answer 4: human, 2026-12-29T04:46:30Z
+Source: factory answer inbox, `004.md`, q-0266.
+
+<!-- factory:human-answer -->
+
+Run review again on the verified build. The earlier tries stopped because of the Codex usage limit, which has reset; they judged nothing.

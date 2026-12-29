@@ -46,3 +46,4 @@ date	phase	decision	why	authority
 2026-12-28	build	Believe a failed start only when the queue shows the factory gave the claim back	A stale record hid a completed build	answer 2; review r7
 2026-12-28	build	Fix the minors r8 and r9 in the same run	r8 is in the same lookup and r9 is one line of the page	review r8, r9; reversible
 2026-12-28	verify	Pass 2fc7410 to Review with four accepted minor limits	Confirmed r7 through r9 in disposable cycles and Chrome. All 309 tests passed.	answers 1-3, verify.md
+2026-12-29	review	Takeover of q-0260-r1 by q-0267-r1, reset Review and count attempt one	Answer 4 authorizes a fresh review of the verified build after the interruption	human, answer 4, q-0266 and factory-sdlc-contract
