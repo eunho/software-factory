@@ -53,3 +53,5 @@ date	phase	decision	why	authority
 2026-12-29	build	Make the test homes unique and change no product code	Three rounds of one test shared a home within one second	factory gate log at 4d3853c
 2026-12-29	verify	Pass 8e020e5 to Review on the first Verify attempt since answer 4	Both recovery orders preserved judge independence and one Build attempt. All 312 tests passed.	answers 1–4, factory-sdlc-contract, verify.md
 2026-12-29	review	Return to Build for r11 and r12, record r13 as minor and confirm r10 closed	A forced shutdown and a failed event append each let the actual builder’s harness pass both judges. One failed record write allowed a seventh ticketed start.	AC4, AC6, AC7, S3, S7, AGENTS.md, answers 1–4, review.md
+2026-12-29	build	Hold the judges when a lost or handed-off build shows no sign that its session started and an earlier build ran on another harness	The two fixes cannot reach a factory that died before the start, nor older records	answer 2; review r11, r12
+2026-12-29	build	Fix the minor r13 in the same run	The check is in the same dispatch path and is small	review r13; reversible

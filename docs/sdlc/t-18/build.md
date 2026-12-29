@@ -466,3 +466,58 @@ Commands run on f7ab85d, the suite in parts side by side:
 
 `cargo test --locked` as one command was left to the factory gate. v1, v2, r3,
 and r4 stay open as minor known limits (answers 1 and 2).
+
+## Eleventh run: review findings r11, r12, and r13
+
+| Finding | What was done |
+| --- | --- |
+| r11, major | Fixed. A forced `down` gives back starts that failed (`watchdog::never_started`, `queue::release_launch`) before it stops any session. Every other claim is handed off as before. |
+| r12, major | Fixed. When the event of a reservation cannot be written, `reserve_for_run` gives the claim back before it returns the error. |
+| r13, minor | Fixed. The dispatcher checks the limit of six again before a launch. An item whose last run is still open on record waits until recovery has closed it, so a seventh start is not made in the same tick either. |
+
+**Added for both majors:** `runs::builder` no longer trusts a run that shows no
+sign of a session. That is a per-run build that ended `stalled` or `handoff`,
+whose prompt did not come up and whose agent sent no heartbeat. It covers what
+the two fixes cannot reach: a factory that died between the reservation and the
+start, a release that failed too, and records an older version closed that way.
+When the build before it ran on another harness, the judges are held for a person
+(answer 2). When both ran on the same harness, nothing changes.
+
+**What remains:** such a run still counts as an attempt. An agent that was
+stopped or handed its item off within seconds of its start, before its prompt
+settled, is held as well when the harnesses differ. `docs/DESIGN.md` says how a
+person repairs the record.
+
+Tests:
+
+- `fallback_build_keeps_its_judges_when_the_factory_stops_before_the_release` and
+  `..._when_a_reservation_cannot_be_logged` (`tests/cycle.rs`): the review's two
+  cycles. The rework ends `launch-failed`, both judges run on Claude Code, checked
+  by record and by the program that started, and Ship is queued. The other
+  restart order, release first, is covered by the two tests of r10, without a
+  real `down`.
+- `fallback_build_is_not_the_latest_once_rework_ran_until_a_forced_stop`: a live
+  session is still handed off, and its harness is the builder.
+- `a_sixth_failed_start_reaches_a_person_after_its_record_was_lost`: one question
+  with both counts, and no seventh run.
+- `a_build_that_may_not_have_started_is_not_taken_for_the_builder` (`src/runs.rs`).
+
+Before the fix, the tests of r11, r12, r13, and the unit test failed; the one for
+the live handoff passed, as it should. After a `down` the tests put the instance
+record back in place of running `up`. They do not submit a pass from Codex: no
+judge starts there, and the refusal of such a pass uses the same `builder`.
+
+v1, v2, r3, and r4 stay open as minor known limits (answers 1 and 2).
+
+Commands run on the final code, the suite in parts side by side:
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | clean |
+| unit tests | 160 passed |
+| `cycle`, in three parts | 42, 43, and 42 passed |
+| `cli_flow` and `machines` | 12 and 18 passed |
+| `node docs/sdlc/t-18/evidence/page.mjs src/web` | exit 0, all passed |
+| `cargo run --locked -- specs preview sdlc-factory` | `Validation: ok` |
+
+`cargo test --locked` as one command was left to the factory gate.
