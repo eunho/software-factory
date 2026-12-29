@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1-16 and r10 on 8e020e5.",
+  "status": "pass",
+  "next": "review",
+  "summary": "AC1–16 passed. Verified r10 in both recovery orders. Four accepted minor limits remain.",
   "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0276-r1",
     "agent": "codex",
     "started_at": "2026-12-29T14:51:53Z",
-    "heartbeat_at": "2026-12-29T14:51:53Z"
+    "heartbeat_at": "2026-12-29T14:59:16Z"
   },
   "findings": [
     {

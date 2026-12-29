@@ -51,3 +51,4 @@ date	phase	decision	why	authority
 2026-12-29	build	Count this as Build attempt one since answer 4	The last Build ran before that answer	factory-sdlc-contract, answer 4
 2026-12-29	build	Let the queue's release decide over the run record, in recovery and in the builder lookup	A lost record write made a start that never ran the latest build	review r10, AC6, S3
 2026-12-29	build	Make the test homes unique and change no product code	Three rounds of one test shared a home within one second	factory gate log at 4d3853c
+2026-12-29	verify	Pass 8e020e5 to Review on the first Verify attempt since answer 4	Both recovery orders preserved judge independence and one Build attempt. All 312 tests passed.	answers 1–4, factory-sdlc-contract, verify.md
