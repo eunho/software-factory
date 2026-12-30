@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "PR #29 cleared at 5cbc03b. Awaiting human merge authorization.",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 7 authorizes PR #29. Fresh clearance pending.",
   "artifact": "docs/sdlc/t-18/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0302-r1",
+    "id": "q-0304-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-30T23:36:49Z",
-    "heartbeat_at": "2026-12-30T23:42:22Z"
+    "started_at": "2026-12-30T23:45:20Z",
+    "heartbeat_at": "2026-12-30T23:45:20Z"
   },
   "findings": [
     {
@@ -143,5 +143,5 @@
       "why_human": "The base configuration sets gates.merge to human."
     }
   ],
-  "answers_consumed": 6
+  "answers_consumed": 7
 }

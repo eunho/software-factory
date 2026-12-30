@@ -35,3 +35,10 @@ Source: factory answer inbox, `006.md`, q-0291.
 <!-- factory:human-answer -->
 
 Treat r14 as minor: it needs a failed queue write and hand claims inside one sweep. Allow one build that only records it under Known limits in docs/DESIGN.md; change no product code and no tests. The verify and review that follow judge only what changed since 56b1e2b, the head of the last review, and rely on the earlier verdicts for the rest. Judge findings by the AGENTS.md rules.
+
+## Answer 7: human, 2026-12-30T23:44:21Z
+Source: factory answer inbox, `007.md`, q-0303.
+
+<!-- factory:human-answer -->
+
+Go with the recommendation: approved. Merge pull request 29.

@@ -39,14 +39,8 @@ Remove configured fallbacks before downgrading so the old binary can load
 agent settings. Revert the merge through a new PR, run the base gate and
 check that agents start with the previous settings.
 
-## Merge held for operator approval
+## Merge approval
 
-[PR #29](https://github.com/eunho/software-factory/pull/29) is open against
-`main`. After the clean sync, `factory ship-check T-18` cleared
-`5cbc03b9e7d5b1252c9b727409bd29b6e0b20f53`. The base gate ran
-`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`
-and `cargo test --locked` successfully.
-
-The base sets `gates.merge` to `human`. No merge was performed. Authorize
-Ship to resume, obtain fresh clearance for the updated head and merge that
-exact commit. Keep the remote ticket branch for closeout.
+[Answer 7](answers.md) authorizes Ship to merge [PR #29](https://github.com/eunho/software-factory/pull/29)
+into `main` under the human merge gate. The previous clearance at `5cbc03b`
+covered the same code. Ship must obtain fresh clearance before merging.
