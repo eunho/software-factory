@@ -1,15 +1,15 @@
 {
   "ticket": "t-20",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Checking the merge with main under Answer 6.",
+  "status": "fail",
+  "next": "build",
+  "summary": "r5 blocks integration with main. Resolve the two merge conflicts before Verify and Review.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 3,
+    "build": 0,
     "verify": 1,
     "review": 1
   },
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6.3-astra",
     "started_at": "2026-12-30T23:52:01Z",
-    "heartbeat_at": "2026-12-30T23:52:52Z"
+    "heartbeat_at": "2026-12-30T23:53:20Z"
   },
   "findings": [
     {
@@ -61,6 +61,13 @@
       "severity": "minor",
       "title": "Legacy question retains step advice and accepts offline lead advice after a ticket ID change",
       "evidence": "docs/sdlc/t-20/evidence/q288-legacy-write.log",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "blocker",
+      "title": "T-20 conflicts with main in docs/DESIGN.md and src/runner.rs",
+      "evidence": "docs/sdlc/t-20/review.md",
       "open": true
     }
   ],

@@ -1,5 +1,36 @@
 # T-20 independent review
 
+**Fail → Build.** Answer 6 defers product review until Build merges main.
+Run `q-0305-r1` checked mergeability only. The five review axes and
+confirmation of earlier fixes remain for the post-merge review.
+
+## r5 · Blocker · Open · T-20 conflicts with main
+
+The pushed T-20 head `911e06f` cannot merge cleanly with `f47765e`, which
+merged T-18. The following command exited 1 and reported two content conflicts.
+
+```sh
+git merge-tree --write-tree --name-only 911e06f15b0828621bb7d18fef33ff8d9315b4ab f47765e57e1f5b55c4e5e564072ebeafe7e32bc2
+```
+
+```text
+CONFLICT (content): Merge conflict in docs/DESIGN.md
+CONFLICT (content): Merge conflict in src/runner.rs
+```
+
+Build should merge `origin/main` into `t-20`, resolve all conflicts, preserve
+both branches' behavior and tests, and make no unrelated changes. Verify
+and Review should then check the merge and the changes since the last
+substantive review at `480d33e`, including closure of its findings. Rely on
+earlier verdicts for unchanged work and apply the AGENTS.md severity rules.
+
+This run made no product changes and ran no product tests. The prior Verify
+pass covers the pre-merge code only. Earlier finding states carry forward.
+
+---
+
+## Previous review at `480d33e` (historical)
+
 **Fail. Reopen r2 as major and return to Build, then Verify and Review.**
 A recommendation about scope reached Define as the answer to a question
 about export format. Both card APIs offered obsolete advice on a handoff
