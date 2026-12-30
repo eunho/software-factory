@@ -1,24 +1,24 @@
 {
   "ticket": "t-18",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Recorded r14 as a minor known limit in docs/DESIGN.md (answer 6). No product code or test changed since 56b1e2b.",
-  "artifact": "docs/sdlc/t-18/build.md",
+  "summary": "Checking the documentation delta under answer 6.",
+  "artifact": "docs/sdlc/t-18/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1,
+    "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0294-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-29T22:53:36Z",
-    "heartbeat_at": "2026-12-29T22:59:29Z"
+    "id": "q-0299-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-30T23:33:15Z",
+    "heartbeat_at": "2026-12-30T23:33:15Z"
   },
   "findings": [
     {
@@ -129,7 +129,7 @@
     {
       "id": "r14",
       "severity": "minor",
-      "title": "An unsaved Build claim lets the builder’s harness approve its own work before recovery",
+      "title": "An unsaved Build claim lets the builder\u2019s harness approve its own work before recovery",
       "evidence": "docs/sdlc/t-18/review.md:19",
       "open": true
     }
