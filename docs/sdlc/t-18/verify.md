@@ -1,10 +1,19 @@
 # T-18 verification
 
-**Pass to Review.** All 16 criteria passed under the recorded answers. Four accepted minor limits remain open.
+**Pass to Review.** Run `q-0299-r1` checked `19cbef930bae050e8d05bca0c6999a199c70bc8c` against `56b1e2b` under [answer 6](answers.md). Five accepted minor findings remain open.
 
-Run `q-0287-r1` checked `cb88615c00708d9a75751f22494e4f51f1070828`
-against merge base `979e773` under [answers 1–5](answers.md). The previous
-report is in `cb88615`. The claim recorded answer 5 and reset Verify attempts.
+| Scope | Verdict | Evidence |
+| --- | --- | --- |
+| AC16 documentation | Pass | [Commands and output](evidence/verify-q-0299.log) show the six new lines under [Known limits](../../DESIGN.md#known-limits) and the prior Review observations. |
+| AC1–15, S1–8 and remaining AC16 checks | Prior verdicts retained under answer 6 | The same log confirms no product or test changes since verified Build `cb88615`. The packet reports a green gate at `19cbef9`. |
+
+**r14 remains open, minor by answer 6.** The entry at `docs/DESIGN.md:2141–2146` matches the [previous Review](review.md) at `56b1e2b`. A failed queue save can leave an open Build record naming the wrong harness. Before recovery, manual claims can let the actual builder's harness judge its work and receive credit. Successful orphan recovery invalidates that verdict. The dispatcher calls the watchdog before dispatch. This documents the exception to AC6–8 and S3. No fix was requested or demonstrated.
+
+Only ticket records changed alongside that entry. The status retains the earlier findings and changes r14 to minor. No new findings. I did not repeat the runtime probes, browser checks or Cargo suite under the explicit scope restriction.
+
+## Retained evidence from q-0287-r1
+
+The following results apply to `cb88615` under answers 1–5, subject to the r14 exception above.
 
 ## Review repairs
 

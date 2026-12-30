@@ -60,3 +60,4 @@ date	phase	decision	why	authority
 2026-12-29	review	Retain the pushed r11 and r12 fixes and confirm r13 closed	The forced shutdown, failed event append and sixth-start regression cases passed	human answer 5, review.md
 2026-12-29	review	Fail to Build for r14	A single failed queue save let the builder's harness claim both judges and receive both verdicts before orphan recovery	AC6–AC8, S3, AGENTS.md, answers 2 and 5, review.md
 2026-12-29	build	Record r14 as a minor known limit and change no product code or tests	It needs a failed queue write and hand claims inside one sweep	human answer 6
+2026-12-30	verify	Accept r14 documentation and retain previous verdicts	Only Known limits and ticket records changed since 56b1e2b	human answer 6, evidence/verify-q-0299.log
