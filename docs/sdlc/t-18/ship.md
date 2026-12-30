@@ -39,8 +39,20 @@ Remove configured fallbacks before downgrading so the old binary can load
 agent settings. Revert the merge through a new PR, run the base gate and
 check that agents start with the previous settings.
 
-## Merge approval
+## Merge result
 
-[Answer 7](answers.md) authorizes Ship to merge [PR #29](https://github.com/eunho/software-factory/pull/29)
-into `main` under the human merge gate. The previous clearance at `5cbc03b`
-covered the same code. Ship must obtain fresh clearance before merging.
+[Answer 7](answers.md) authorized [PR #29](https://github.com/eunho/software-factory/pull/29)
+under the human merge gate. The factory retained the green lint and test
+result at `5cbc03b` for `main@837232b`. Only T-18 records changed since then.
+The gate covers `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`
+and `cargo test --locked`.
+
+`factory ship-check T-18` cleared `3d5c4bf85551dce12c00d8dd2d262a1877d28cdd`.
+GitHub merged that exact head into `main` as
+[`f47765e`](https://github.com/eunho/software-factory/commit/f47765e57e1f5b55c4e5e564072ebeafe7e32bc2).
+The fetched merge has parents `837232b` and `3d5c4bf`.
+`git diff --exit-code 3d5c4bf f47765e` returned 0.
+No operator action remains for T-18.
+
+A separate post-merge `cargo test` on the cleared code passed all 317 tests
+(160 + 12 + 127 + 18), with zero failures or ignored tests.

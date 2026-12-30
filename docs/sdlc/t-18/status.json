@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 7 authorizes PR #29. Fresh clearance pending.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #29 merged at f47765e after approval and fresh clearance. 317 tests passed.",
   "artifact": "docs/sdlc/t-18/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-30T23:45:20Z",
-    "heartbeat_at": "2026-12-30T23:45:20Z"
+    "heartbeat_at": "2026-12-30T23:51:03Z"
   },
   "findings": [
     {
@@ -135,13 +135,7 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "merge",
-      "question": "Do you authorize Ship to merge PR #29 after fresh clearance?",
-      "recommendation": "Authorize Ship to obtain fresh clearance and merge the exact cleared head, retaining t-18 for closeout.",
-      "why_human": "The base configuration sets gates.merge to human."
-    }
-  ],
-  "answers_consumed": 7
+  "questions": [],
+  "answers_consumed": 7,
+  "merged_sha": "f47765e57e1f5b55c4e5e564072ebeafe7e32bc2"
 }
