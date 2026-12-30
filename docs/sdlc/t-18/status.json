@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Checking the reviewed branch against main for the human merge gate.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "PR #29 cleared at 5cbc03b. Awaiting human merge authorization.",
   "artifact": "docs/sdlc/t-18/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-30T23:36:49Z",
-    "heartbeat_at": "2026-12-30T23:36:49Z"
+    "heartbeat_at": "2026-12-30T23:42:22Z"
   },
   "findings": [
     {
@@ -135,6 +135,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Do you authorize Ship to merge PR #29 after fresh clearance?",
+      "recommendation": "Authorize Ship to obtain fresh clearance and merge the exact cleared head, retaining t-18 for closeout.",
+      "why_human": "The base configuration sets gates.merge to human."
+    }
+  ],
   "answers_consumed": 6
 }

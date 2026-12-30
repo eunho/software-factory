@@ -62,3 +62,4 @@ date	phase	decision	why	authority
 2026-12-29	build	Record r14 as a minor known limit and change no product code or tests	It needs a failed queue write and hand claims inside one sweep	human answer 6
 2026-12-30	verify	Accept r14 documentation and retain previous verdicts	Only Known limits and ticket records changed since 56b1e2b	human answer 6, evidence/verify-q-0299.log
 2026-12-30	review	Pass to Ship on the first Review since answer 6 and retain r14 as minor	The six added lines match the retained observations and only ticket records changed alongside them	human answer 6, factory-sdlc-contract, review.md
+2026-12-30	ship	Hold PR #29 for operator authorization	The synced head cleared but the merge requires a person	docs/sdlc/config.json on main, gates.merge
