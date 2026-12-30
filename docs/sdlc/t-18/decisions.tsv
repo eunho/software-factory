@@ -1,0 +1,65 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	No fallback exists in the code; the ticket gives checkable outcomes	factory default
+2026-12-27	triage	Not blocked by T-17	Both touch the dashboard script and DESIGN.md, but neither needs the other's behavior	factory default
+2026-12-27	triage	Old retry values without a fallback keep today's behavior, rework included	The ticket says they keep their meaning	factory default
+2026-12-27	define	Take-backs count for the same work, not the same queue item	The router replaces the item when the dead run had pushed its claim	ticket case 1; base test a_retry_gets_a_packet_for_what_the_dead_run_left
+2026-12-27	define	After the fallback also fails, the main is tried again	A fallback that is not set up must not make a role worse than without one	factory default
+2026-12-27	define	Failures send a ticket to a person only at the limits, also when the other harness is barred	The limits count over both harnesses; one dead session is no reason to ask	ticket; AGENTS.md
+2026-12-27	define	The latest build run decides which harness may not judge	The ticket names the latest build; two authors are a known limit	ticket
+2026-12-27	define	A judge with no harness left goes to a person before it starts	Its verdict could never count	ticket
+2026-12-27	define	Saving settings is refused only when the change takes away the last harness that may judge	Otherwise one stuck ticket blocks every change	triage brief; factory default
+2026-12-27	define	Old retry values keep working beside a fallback in a file; a fallback set on the page replaces them	They speak of different runs, and the ticket keeps their meaning	ticket
+2026-12-27	define	Pass without questions	Every open point is reversible or settled by the ticket	factory-decide
+2026-12-27	plan	One function under the queue lock chooses the harness and records it; the launch uses the record	The dispatcher's copy of a seat can be older than its record	spec AC9, finding 3
+2026-12-27	plan	A judge without a harness becomes a ticket hold	Holds already ask once, ask again after an answer, and refuse claims	spec AC8
+2026-12-27	plan	A claim by hand on a per-run judge whose main is barred is refused, also when it has a fallback	The factory cannot know which harness a hand claim uses; its verdict would not count	spec AC6 and AC8; S3
+2026-12-27	plan	Runs from before a ticket was cancelled do not count as the same work	Cancelling ends a run stalled, but its harness did not fail	factory default
+2026-12-27	plan	The same-harness part of only_the_assigned_judge_can_pass_a_ticket is rewritten, keeping its assertion	AC8 now refuses the claim it starts with	spec AC8 and S3
+2026-12-27	plan	Plan passes without questions	The spec is buildable as written	factory-decide
+2026-12-27	build	A run records that its seat had a fallback (fallback_set)	What a person is told must not change with the settings, or they would be asked again	spec AC4 and S1
+2026-12-27	build	Taking the harness lines out of an older startup file is best effort	A missing file must not stop a change of the settings	factory default
+2026-12-27	build	Old second-try values go only when a role without a fallback gets one on the page	Changing a fallback that stands beside them is another change, which keeps them	spec AC15
+2026-12-27	build	An item filed by hand for a judge without a harness holds the ticket too	The router never saw it, and it would fail on every tick	spec AC8
+2026-12-27	build	Runs without a ticket are not added to the agent list	The list shows tickets today; the agent's own page shows the run	factory default
+2026-12-27	build	Give the trial start of a new version's hub two minutes instead of 20 seconds, though the code is not part of this ticket	The factory gate was red on it; a busy machine refused a good version	factory route; reversible
+2026-12-27	build	Fix how the hub reads and closes a connection, though the code is not part of this ticket	The factory gate was red with a reset connection; this defect gives the same error and loses answers in normal use	factory route; reversible
+2026-12-27	verify	Apply the six-start cap to fallback-enabled non-ticket work	The work definition explicitly includes non-ticket items and AC4 gives the cap for the item	spec AC4
+2026-12-27	build	The limit of six failed starts in AC4 counts for a ticket's work only	Work without a ticket keeps today's behaviour; the spec now says so	human, answer 1
+2026-12-27	build	Record v1 and v2 as known limits, without code for either	The answer makes v1 minor, and v2 is minor	human, answer 1
+2026-12-27	build	Merge origin/main (T-17) and keep both sides of each conflict	The base moved in the same places	human, answer 1
+2026-12-27	verify	Apply the ticket-only six-start cap and retain v1 and v2 as minor limits	Ticket work reaches a hold and non-ticket work continues. The dashboard still has the documented list limit.	human, answer 1; current Cargo and browser evidence
+2026-12-27	verify	Count this as the first Verify attempt after the answer	The preceding Verify result was recorded with zero answers consumed.	factory-sdlc-contract; 1ea8bcb; answer 1
+2026-12-27	review	Fail and return to Build for r1. Keep v1 and v2 minor.	An unreadable build record allowed a same-harness Review pass to authorize Ship in a disposable cycle.	spec AC7 and S3, AGENTS.md, answer 1, review.md r1
+2026-12-28	build	Hold for a person when the latest builder is not known; the seat's present harness is no proof	An unreadable or old record let the builder's harness judge	human, answer 2
+2026-12-28	build	Record r3 and r4 as known limits, without code for either	Both are minor	human, answer 2
+2026-12-28	build	While the builder is not known, refuse only settings changes that could take a judge's last harness	Refusing all would block unrelated changes	factory default; AC14
+2026-12-28	verify	Pass to Review with v1, v2, r3 and r4 open as minor	Independent history probe and regression suite confirm r1 and r2 repairs	Answers 1 and 2, verify.md
+2026-12-28	review	Count the first Review since answer 2 as attempt one	The preceding Review in 8c62774 had consumed one answer	factory-sdlc-contract, answer 2
+2026-12-28	review	Fail to Build for r5 and r6, confirm the original r1 and r2 repairs and keep the four minor limits	Two independent cycles accepted a Review pass from the builder and queued Ship with incomplete evidence	answers 1 and 2, spec AC6 and S3, AGENTS.md, review.md
+2026-12-28	build	Compare the build claims in the queue and its archive with the run records; a claim without one means the builder is not known	A lost record let the builder judge its own work	answer 2; review r5
+2026-12-28	build	Ignore missing records of failed starts and of claims before the latest build on record	Neither can be the latest builder	review r5; reversible
+2026-12-28	build	Accept only the exact names of supported harnesses, for the builder and the judge	An empty or unknown name compared as a different harness	answer 2; review r6
+2026-12-28	verify	Pass 173ff73 to Review and retain four minor limits	Independent fallback build probes held Review and refused verdicts until record repair. All 307 tests passed.	answers 1-3, verify.md
+2026-12-28	review	Count this as Review attempt one since answer 3	The last Review at bdb9e78 consumed two answers	factory-sdlc-contract, answer 3
+2026-12-28	review	Return to Build for r7 and record r8 and r9 as minor	A restored record contradicted a completed claim and allowed a same-harness Review receipt	AC6, S3, answer 2, AGENTS.md, review.md
+2026-12-28	build	Count this as Build attempt one since answer 3	The last Build ran before that answer	factory-sdlc-contract, answer 3
+2026-12-28	build	Believe a failed start only when the queue shows the factory gave the claim back	A stale record hid a completed build	answer 2; review r7
+2026-12-28	build	Fix the minors r8 and r9 in the same run	r8 is in the same lookup and r9 is one line of the page	review r8, r9; reversible
+2026-12-28	verify	Pass 2fc7410 to Review with four accepted minor limits	Confirmed r7 through r9 in disposable cycles and Chrome. All 309 tests passed.	answers 1-3, verify.md
+2026-12-29	review	Takeover of q-0260-r1 by q-0267-r1, reset Review and count attempt one	Answer 4 authorizes a fresh review of the verified build after the interruption	human, answer 4, q-0266 and factory-sdlc-contract
+2026-12-29	review	Return to Build for r10 and retain the four accepted minor limits	A released launch displaced the actual builder after a write failure. Both passes from the actual builder’s harness counted.	AC6, AC7, S3, S7, AGENTS.md, answers 1-4, review.md
+2026-12-29	build	Count this as Build attempt one since answer 4	The last Build ran before that answer	factory-sdlc-contract, answer 4
+2026-12-29	build	Let the queue's release decide over the run record, in recovery and in the builder lookup	A lost record write made a start that never ran the latest build	review r10, AC6, S3
+2026-12-29	build	Make the test homes unique and change no product code	Three rounds of one test shared a home within one second	factory gate log at 4d3853c
+2026-12-29	verify	Pass 8e020e5 to Review on the first Verify attempt since answer 4	Both recovery orders preserved judge independence and one Build attempt. All 312 tests passed.	answers 1–4, factory-sdlc-contract, verify.md
+2026-12-29	review	Return to Build for r11 and r12, record r13 as minor and confirm r10 closed	A forced shutdown and a failed event append each let the actual builder’s harness pass both judges. One failed record write allowed a seventh ticketed start.	AC4, AC6, AC7, S3, S7, AGENTS.md, answers 1–4, review.md
+2026-12-29	build	Hold the judges when a lost or handed-off build shows no sign that its session started and an earlier build ran on another harness	The two fixes cannot reach a factory that died before the start, nor older records	answer 2; review r11, r12
+2026-12-29	build	Fix the minor r13 in the same run	The check is in the same dispatch path and is small	review r13; reversible
+2026-12-29	verify	Classify r11 and r12 as minor and retain both pushed fixes	Both recovery cycles and verdict checks passed	Human answer 5
+2026-12-29	review	Count Review attempt one after answer 5	The last Review at 178825e preceded that answer	factory-sdlc-contract, answer 5
+2026-12-29	review	Retain the pushed r11 and r12 fixes and confirm r13 closed	The forced shutdown, failed event append and sixth-start regression cases passed	human answer 5, review.md
+2026-12-29	review	Fail to Build for r14	A single failed queue save let the builder's harness claim both judges and receive both verdicts before orphan recovery	AC6–AC8, S3, AGENTS.md, answers 2 and 5, review.md
+2026-12-29	build	Record r14 as a minor known limit and change no product code or tests	It needs a failed queue write and hand claims inside one sweep	human answer 6
+2026-12-30	verify	Accept r14 documentation and retain previous verdicts	Only Known limits and ticket records changed since 56b1e2b	human answer 6, evidence/verify-q-0299.log
+2026-12-30	review	Pass to Ship on the first Review since answer 6 and retain r14 as minor	The six added lines match the retained observations and only ticket records changed alongside them	human answer 6, factory-sdlc-contract, review.md
+2026-12-30	ship	Hold PR #29 for operator authorization	The synced head cleared but the merge requires a person	docs/sdlc/config.json on main, gates.merge

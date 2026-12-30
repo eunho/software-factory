@@ -1,0 +1,147 @@
+{
+  "ticket": "t-18",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 7 authorizes PR #29. Fresh clearance pending.",
+  "artifact": "docs/sdlc/t-18/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 2,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0304-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-30T23:45:20Z",
+    "heartbeat_at": "2026-12-30T23:45:20Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "minor",
+      "title": "Six failed starts leave non-ticket fallback work queued",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0253-browser.log",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "minor",
+      "title": "Agents list omits non-ticket fallback run",
+      "evidence": "docs/sdlc/t-18/evidence/verify-q-0253-browser.log",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Unreadable build history can authorize a same-harness Review pass",
+      "evidence": "docs/sdlc/t-18/review.md:135",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Legacy build records allow a barred judge launch",
+      "evidence": "docs/sdlc/t-18/review.md:135",
+      "open": false
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "Hand-edited settings bypass fallback model validation",
+      "evidence": "docs/sdlc/t-18/review.md:137",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "The update test lost its independent timeout",
+      "evidence": "docs/sdlc/t-18/review.md:139",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "A missing build file lets the builder judge its work",
+      "evidence": "docs/sdlc/t-18/review.md:135",
+      "open": false
+    },
+    {
+      "id": "r6",
+      "severity": "major",
+      "title": "An empty harness name counts as a different harness",
+      "evidence": "docs/sdlc/t-18/review.md:135",
+      "open": false
+    },
+    {
+      "id": "r7",
+      "severity": "major",
+      "title": "A stale failed start can hide a completed build",
+      "evidence": "docs/sdlc/t-18/review.md:141",
+      "open": false
+    },
+    {
+      "id": "r8",
+      "severity": "minor",
+      "title": "An unreadable failed start holds a known later build",
+      "evidence": "docs/sdlc/t-18/review.md:141",
+      "open": false
+    },
+    {
+      "id": "r9",
+      "severity": "minor",
+      "title": "The agent page can link a fallback run to the wrong ticket",
+      "evidence": "docs/sdlc/t-18/review.md:144",
+      "open": false
+    },
+    {
+      "id": "r10",
+      "severity": "major",
+      "title": "A released launch can let the builder approve its own work",
+      "evidence": "docs/sdlc/t-18/review.md:146",
+      "open": false
+    },
+    {
+      "id": "r11",
+      "severity": "minor",
+      "title": "Forced shutdown credits a failed start as Build",
+      "evidence": "docs/sdlc/t-18/review.md:148",
+      "open": false
+    },
+    {
+      "id": "r12",
+      "severity": "minor",
+      "title": "An event write failure credits an unlaunched reservation",
+      "evidence": "docs/sdlc/t-18/review.md:148",
+      "open": false
+    },
+    {
+      "id": "r13",
+      "severity": "minor",
+      "title": "Recovery misses the sixth failed start on a ticket",
+      "evidence": "docs/sdlc/t-18/review.md:151",
+      "open": false
+    },
+    {
+      "id": "r14",
+      "severity": "minor",
+      "title": "An unsaved Build claim lets the builder’s harness approve its own work before recovery",
+      "evidence": "docs/sdlc/t-18/review.md:19",
+      "open": true
+    }
+  ],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Do you authorize Ship to merge PR #29 after fresh clearance?",
+      "recommendation": "Authorize Ship to obtain fresh clearance and merge the exact cleared head, retaining t-18 for closeout.",
+      "why_human": "The base configuration sets gates.merge to human."
+    }
+  ],
+  "answers_consumed": 7
+}

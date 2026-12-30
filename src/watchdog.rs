@@ -192,7 +192,7 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
 }
 
 /// A per-run session that exited before its prompt came up.
-fn never_started(run: &runs::Run) -> bool {
+pub(crate) fn never_started(run: &runs::Run) -> bool {
     run.per_run
         && run
             .startup
@@ -450,6 +450,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "factory-demo-watchdog-test-no-such-session".to_string(),

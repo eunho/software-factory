@@ -1,0 +1,20 @@
++zsh:47> bash docs/sdlc/t-18/evidence/verify-q-0276.sh
+
+running 2 tests
+test fallback_build_keeps_its_judges_when_released_rework_is_recovered ...
+thread 'fallback_build_keeps_its_judges_when_released_rework_is_recovered' (530459723) panicked at <scratch>/probe.rs:2436:5:
+{"errors":["q-0005: create <scratch>/factory-home/instances/demo/runs/.q-0005-r1.json.tmp-44871-1798556013456438000","q-0005: create <scratch>/factory-home/instances/demo/runs/.q-0005-r2.json.tmp-44871-1798556014422874000"],"escalated":[],"gates":[],"instances":1,"queued":[],"runs_started":[],"taken_back":[],"tickets":1}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test fallback_build_keeps_its_judges_when_released_rework_is_withdrawn ...
+thread 'fallback_build_keeps_its_judges_when_released_rework_is_withdrawn' (530741621) panicked at <scratch>/probe.rs:2436:5:
+{"errors":["q-0005: create <scratch>/factory-home/instances/demo/runs/.q-0005-r1.json.tmp-98608-1798556066128713000","q-0005: create <scratch>/factory-home/instances/demo/runs/.q-0005-r2.json.tmp-98608-1798556067225360000"],"escalated":[],"gates":[],"instances":1,"queued":[],"runs_started":[],"taken_back":[],"tickets":1}
+FAILED
+
+failures:
+
+failures:
+    fallback_build_keeps_its_judges_when_released_rework_is_recovered
+    fallback_build_keeps_its_judges_when_released_rework_is_withdrawn
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 121 filtered out; finished in 94.37s

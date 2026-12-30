@@ -632,6 +632,34 @@ fn parse_request_head(bytes: &[u8]) -> Option<RequestHead> {
     Some(head)
 }
 
+/// Read more of a request. `None` when the client is done or `deadline` has
+/// passed. A pause before it is not the end of a request.
+fn read_more(stream: &mut TcpStream, chunk: &mut [u8], deadline: Instant) -> Option<usize> {
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let _ = stream.set_read_timeout(Some(left.max(Duration::from_millis(1))));
+        match stream.read(chunk) {
+            Ok(0) => return None,
+            Ok(count) => return Some(count),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Send the answer and close. What the client still sends is read for a
+/// moment and dropped: closing with unread bytes resets the connection, and
+/// the client then loses the answer.
+fn finish(mut stream: TcpStream, answer: &[u8]) {
+    let sent = stream.write_all(answer).and_then(|()| stream.flush());
+    if sent.is_err() || stream.shutdown(std::net::Shutdown::Write).is_err() {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut chunk = [0u8; 8192];
+    while read_more(&mut stream, &mut chunk, deadline).is_some() {}
+}
+
 /// Read until the request head is complete, within a size and time bound. A
 /// single read can return part of the head, which would hide later headers
 /// such as `Host` from the checks.
@@ -645,16 +673,12 @@ fn read_request_head(stream: &mut TcpStream) -> Option<(RequestHead, Vec<u8>)> {
     let mut buffer = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     loop {
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => {
-                return parse_request_head(&buffer).map(|head| with_body(head, &buffer))
-            }
-            Ok(count) => buffer.extend_from_slice(&chunk[..count]),
-        }
+        let count = read_more(stream, &mut chunk, deadline)?;
+        buffer.extend_from_slice(&chunk[..count]);
         if let Some(head) = parse_request_head(&buffer) {
             return Some(with_body(head, &buffer));
         }
-        if buffer.len() > MAX_REQUEST_HEAD || Instant::now() > deadline {
+        if buffer.len() > MAX_REQUEST_HEAD {
             return None;
         }
     }
@@ -671,11 +695,11 @@ fn read_body(
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut chunk = [0u8; 8192];
-    while body.len() < length && Instant::now() < deadline {
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(count) => body.extend_from_slice(&chunk[..count]),
-        }
+    while body.len() < length {
+        let Some(count) = read_more(stream, &mut chunk, deadline) else {
+            break;
+        };
+        body.extend_from_slice(&chunk[..count]);
     }
     if body.len() < length {
         return Err(HttpResponse::json(400, &json!({"error": "bad request"})));
@@ -685,11 +709,10 @@ fn read_body(
 }
 
 fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Some((head, body)) = read_request_head(&mut stream) else {
         let response = HttpResponse::json(400, &json!({"error": "bad request"}));
-        let _ = stream.write_all(&render_http("GET", &base_response("/", response)));
+        finish(stream, &render_http("GET", &base_response("/", response)));
         return;
     };
     let path = head
@@ -728,9 +751,7 @@ fn handle_connection(mut stream: TcpStream, context: Arc<HubContext>) {
             HttpResponse::json(403, &json!({"error": "host not allowed"})),
         )
     };
-    let bytes = render_http(&head.method, &response);
-    let _ = stream.write_all(&bytes);
-    let _ = stream.flush();
+    finish(stream, &render_http(&head.method, &response));
 }
 
 #[derive(Debug, Clone)]
@@ -1491,6 +1512,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "s".to_string(),
@@ -1632,6 +1654,72 @@ mod tests {
         assert_eq!(head.hosts, ["localhost:4790", "evil"]);
     }
 
+    /// Send `parts` to a served connection, each after its pause in
+    /// milliseconds, and return the whole answer.
+    fn converse(tag: &str, parts: &[(u64, &[u8])]) -> std::io::Result<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let ctx = Arc::new(context(tag, false, None));
+        let server = thread::spawn(move || handle_connection(stream, ctx));
+        for (pause, part) in parts {
+            thread::sleep(Duration::from_millis(*pause));
+            client.write_all(part)?;
+        }
+        let mut said = String::new();
+        client.read_to_string(&mut said)?;
+        drop(client);
+        server.join().unwrap();
+        Ok(said)
+    }
+
+    const ACTION: &[u8] = b"POST /api/do/machine HTTP/1.1\r\nHost: 127.0.0.1:4790\r\n\
+        Content-Type: application/json\r\n";
+
+    #[test]
+    fn a_request_that_pauses_is_still_answered() {
+        // Within the limits of a head and of a body.
+        let slow_head = thread::spawn(|| {
+            converse(
+                "slow-head",
+                &[(0, ACTION), (3500, b"Content-Length: 2\r\n\r\n{}")],
+            )
+        });
+        let slow_body = converse(
+            "slow-body",
+            &[
+                (0, ACTION),
+                (0, b"Content-Length: 2\r\n\r\n"),
+                (3500, b"{}"),
+            ],
+        );
+        for said in [slow_head.join().unwrap(), slow_body] {
+            let said = said.unwrap();
+            assert!(said.starts_with("HTTP/1.1 403 "), "{said}");
+            assert!(said.contains("locked"), "{said}");
+        }
+    }
+
+    #[test]
+    fn an_answer_arrives_when_the_rest_of_the_request_was_not_read() {
+        let body = vec![b'x'; crate::actions::MAX_BODY + 1];
+        let length = format!("Content-Length: {}\r\n\r\n", body.len());
+        // Read late, so that a reset would have thrown the answer away.
+        let said = converse(
+            "unread",
+            &[
+                (0, ACTION),
+                (0, length.as_bytes()),
+                (100, &body[..10]),
+                (100, &body[10..]),
+                (100, b""),
+            ],
+        )
+        .unwrap();
+        assert!(said.starts_with("HTTP/1.1 413 "), "{said}");
+        assert!(said.contains("too long"), "{said}");
+    }
+
     #[test]
     fn head_has_headers_but_no_body() {
         let ctx = context("head", false, None);
@@ -1667,6 +1755,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "s".to_string(),
