@@ -1,24 +1,25 @@
 {
   "ticket": "t-18",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Documentation matches the retained r14 evidence under answer 6. Five minor limits remain open. No new findings.",
-  "artifact": "docs/sdlc/t-18/review.md",
+  "summary": "Checking the reviewed branch against main for the human merge gate.",
+  "artifact": "docs/sdlc/t-18/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 2,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0301-r1",
+    "id": "q-0302-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-30T23:34:52Z",
-    "heartbeat_at": "2026-12-30T23:35:38Z"
+    "started_at": "2026-12-30T23:36:49Z",
+    "heartbeat_at": "2026-12-30T23:36:49Z"
   },
   "findings": [
     {
@@ -129,7 +130,7 @@
     {
       "id": "r14",
       "severity": "minor",
-      "title": "An unsaved Build claim lets the builder\u2019s harness approve its own work before recovery",
+      "title": "An unsaved Build claim lets the builder’s harness approve its own work before recovery",
       "evidence": "docs/sdlc/t-18/review.md:19",
       "open": true
     }
