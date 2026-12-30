@@ -1,24 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "r5 blocks integration with main. Resolve the two merge conflicts before Verify and Review.",
-  "artifact": "docs/sdlc/t-20/review.md",
+  "summary": "Merging origin/main into the branch (r5)",
+  "artifact": "docs/sdlc/t-20/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 0,
+    "build": 1,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0305-r1",
-    "agent": "codex",
-    "model": "gpt-6.3-astra",
-    "started_at": "2026-12-30T23:52:01Z",
-    "heartbeat_at": "2026-12-30T23:53:20Z"
+    "id": "q-0306-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-30T23:53:55Z",
+    "heartbeat_at": "2026-12-30T23:53:55Z"
   },
   "findings": [
     {
