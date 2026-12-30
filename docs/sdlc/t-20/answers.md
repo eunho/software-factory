@@ -23,3 +23,15 @@ Source is the human answer in the factory inbox, `tickets/t-20.answers/003.md`.
 Source is the human answer in `tickets/t-20.answers/004.md`.
 
 > A rule was added to AGENTS.md on main: a finding that needs two independent failures at once is minor, also for security, unless someone without access to this computer account can cause it. Judge open and new findings by it. Add no further handling for such cases; record them under Known limits in docs/DESIGN.md.
+
+## Answer 5, 2026-12-29T21:38:00Z, question q-0290
+
+Source is the human answer in `tickets/t-20.answers/005.md`.
+
+> Run one more review on the verified build. Judge only what changed since the last review that gave a verdict, and whether its findings are closed. Judge findings by the AGENTS.md rule named in answer 4.
+
+## Answer 6, 2026-12-30T23:51:46Z, question q-0300
+
+Source is the human answer in `tickets/t-20.answers/006.md`.
+
+> T-18 is merged and conflicts with this branch, so do not review yet: end this run as fail with next build and one finding, that the branch conflicts with main. Build then merges origin/main into the branch and resolves the conflicts (docs/DESIGN.md, src/runner.rs, and any other), keeping what both sides do and test, and adds nothing else. The verify and review that follow judge the merge and what changed since the last review that gave a verdict, and rely on the earlier verdicts for the rest. Judge findings by the AGENTS.md rules. This answer covers one build, one verify, and one review.

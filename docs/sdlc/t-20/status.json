@@ -1,23 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "24 criteria checked, 321 Rust tests and 58 browser checks passed. Three minor limits remain including v2 on legacy questions.",
-  "artifact": "docs/sdlc/t-20/verify.md",
+  "summary": "Checking the merge with main under Answer 6.",
+  "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 1,
-    "review": 3
+    "review": 1
   },
   "run": {
-    "id": "q-0288-r1",
+    "id": "q-0305-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T20:02:50Z",
-    "heartbeat_at": "2026-12-29T20:14:45Z"
+    "model": "gpt-6.3-astra",
+    "started_at": "2026-12-30T23:52:01Z",
+    "heartbeat_at": "2026-12-30T23:52:52Z"
   },
   "findings": [
     {
@@ -64,5 +65,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 4
+  "answers_consumed": 6
 }
