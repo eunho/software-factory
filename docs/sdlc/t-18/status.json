@@ -1,9 +1,9 @@
 {
   "ticket": "t-18",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the change since 56b1e2b under answer 6.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Documentation matches the retained r14 evidence under answer 6. Five minor limits remain open. No new findings.",
   "artifact": "docs/sdlc/t-18/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-30T23:34:52Z",
-    "heartbeat_at": "2026-12-30T23:34:52Z"
+    "heartbeat_at": "2026-12-30T23:35:38Z"
   },
   "findings": [
     {

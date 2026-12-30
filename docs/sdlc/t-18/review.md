@@ -1,22 +1,22 @@
 # T-18 independent review
 
-**Fail. Return to Build for r14.** A single failed queue write left an
-unclaimed Build record. Before recovery, the factory accepted both passes
-from the harness that actually built the code and queued Ship. Recovery
-restored the correct decision. No clearance or merge was attempted.
+**Pass to Ship.** [Answer 6](answers.md) accepts r14 as a minor known limit.
+The design now describes when the builder’s harness can judge its own work
+and when the router stops counting that pass. The behavior remains unchanged.
+No new findings. Five minor findings remain open (v1, v2, r3, r4, r14).
 
-## Candidate
+## Candidate and coverage
 
-Run `q-0289-r1` (Codex) reviewed the diff from merge base `979e773` to
-`6826703e0c1cc42dbc50601d89eb172ec9a24627`. Build `q-0282-r1` ran on
-Claude Code. The factory's lint and test receipt covers `cb88615` under
-`main@979e773`. [Verify](verify.md) checked that Build in `q-0287-r1`.
-At the Review claim `40ae80c`, `git diff --exit-code cb88615 HEAD -- .
-':(exclude)docs/sdlc/t-18'` exited 0. Base `837232b` adds the severity rule
-in [answer 5](answers.md) and leaves the gate policy unchanged.
-The previous review is in `178825e`.
+Review `q-0301-r1` (Codex) examined all seven changed files from `56b1e2b`
+through `c9b8231ac4933195142c40269b6a7d5f8e137cd8`. Build `q-0294-r1`
+(Claude Code) pushed `19cbef9`. The factory recorded green lint and test
+checks there under `main@837232b`. The [Verify](verify.md) receipt names
+`q-0299-r1` at `c9b8231`. The checks below confirm coverage through Review.
+Answer 6 limits this judgment to the documentation and ticket records.
+The earlier verdicts stand for unchanged work, subject to that answer.
+The reproduction below is retained from Review `q-0289-r1` at `56b1e2b`.
 
-## r14 — Major, open — An unsaved Build claim changes who may judge
+## r14 — Minor, open under answer 6 — An unsaved Build claim changes who may judge
 
 The factory counts an open run record as a Build even when the queue still
 shows the item has never been claimed. This weakens the author and judge
@@ -70,7 +70,7 @@ same directory mode for one `queue::reserve_for_run` on rework. The item
 had only its creation event and no session or program marker. A paused
 gate tick withdrew it after the base correction. After resume, both
 Codex hand claims and passes counted until recovery closed `q-0005-r1`.
-The first row alone establishes severity.
+Answer 6 supersedes the earlier severity judgment for these cases.
 
 ### What a normal sweep prevents
 
@@ -88,7 +88,7 @@ disk. The dispatcher checks admission again after the sweep
 (`src/hub.rs:290–297,358–368`, `src/runner.rs:218–228`). This limits the
 window. Both Ship queues above required manual claims before recovery.
 
-### Cause and correction
+### Earlier diagnosis and proposed fix, outside the scope of answer 6
 
 - `src/queue.rs:740–746,826–827` writes the run before the queue. If the
   queue save fails, neither path reaches event logging or the r12 recovery.
@@ -105,26 +105,26 @@ window. Both Ship queues above required manual claims before recovery.
   recovery, after recovery and on reuse of the ID. Require refusal of the
   barred claim and pass, no receipt and no Ship from it.
 
-## Review axes
+## Review axes for the change since 56b1e2b
 
-- **Correctness fails.** The fallback, reset after rework, retry settings,
-  failed-start cap and actual launch arguments matched the spec in the
-  regression cases. The interval between a failed claim and orphan recovery
-  still selects the wrong builder.
-- **Scope passes.** Answer 1 covers the T-17 integration and the hub and
-  updater fixes. The port helper is confined to tests. Dependencies, bundled
-  specs, skills and gate policy are unchanged.
-- **Security fails.** r14 authorizes the author's own harness. The launch
-  still uses the isolation wrapper, policy and argument quoting. The new
-  dashboard fields render as text. Run-start messages use fixed reasons,
-  harness names and run IDs.
-- **Tests have a gap.** The tests assert both launch arguments and decisions.
-  `src/runs.rs:1721` recovers the orphan before checking the builder.
-  `tests/cycle.rs:2390–2506` covers releases and event failure after the
-  queue save. Add a check for the open record before the first sweep.
-- **Simplicity passes.** One selection feeds both the run record and command.
-  Keep the fix in the shared builder lookup so the router, settings,
-  admission and verdict checks agree.
+- **Correctness passes.** `docs/DESIGN.md:2141–2146` matches both cases
+  above. A failed queue save leaves a misleading open record. Successful
+  recovery marks it `launch-failed` and the router rejects the pass even
+  when the receipt remains on disk. See `src/queue.rs:1416–1430`.
+- **Scope passes.** The only change outside this ticket is one bullet in
+  [Known limits](../../DESIGN.md#known-limits), as answer 6 directs.
+  The answer, Build and Verify reports, decision rows, log and status agree.
+- **Security passes with r14 open.** The text identifies the manual claim
+  window and its impact on AC6–8 and S3. It describes sweep order accurately
+  (`src/hub.rs:358–368`). Calling the sweep alone cannot guarantee recovery.
+  The change introduces no permissions, executable paths or secrets.
+- **Tests pass for this scope.** The [Verify log](evidence/verify-q-0299.log)
+  matches the diff and previous observations. No test changed or weakened.
+  The earlier gap before recovery remains accepted under answer 6.
+- **Simplicity passes.** One entry places the exception with the other
+  fallback limits and explains both the trigger and the consequence.
+
+The following dispositions and runtime evidence come from the prior review.
 
 ## Earlier findings
 
@@ -154,7 +154,7 @@ the following dispositions. The closed cases remain distinct from r14.
   and its fallback is absent from the agent list. Answers 1 and 2 retain
   these and r3–r4 in `docs/DESIGN.md:2122–2140`.
 
-## Independent checks and limits
+## Retained checks from q-0289-r1
 
 | Command | Observed result |
 | --- | --- |
@@ -169,5 +169,15 @@ loopback hub results and did not test live provider credit or dialogs.
 `git diff --check` against the merge base flagged six quoted blank lines
 in the original ticket. The product diff and this review's edits were clean.
 
-Return to Build for r14, then gate, Verify and Review again. The recorded
-Build count remains 3 of 3. The router decides when another run may start.
+## Independent checks in q-0301-r1
+
+| Command | Observed result |
+| --- | --- |
+| `git diff --check 56b1e2b c9b8231` | Exit 0 |
+| `git log --name-status --format=%h 56b1e2b..c9b8231` | Four commits. Only Build changed a file outside this ticket. |
+| `git diff -U0 56b1e2b c9b8231 -- docs/DESIGN.md` | Six lines added under Fallback harness, none removed |
+| `git diff --exit-code 56b1e2b b213325 -- . ':(exclude)docs/sdlc/t-18' ':(exclude)docs/DESIGN.md'` | Exit 0 |
+| `git diff --exit-code 19cbef9 b213325 -- . ':(exclude)docs/sdlc/t-18'` | Exit 0, including the design document |
+
+I used the factory gate receipt and prior verdicts under answer 6. I did
+not rerun Cargo, browser checks or the failure probes in this review.
