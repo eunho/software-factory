@@ -10,3 +10,10 @@ T-20 is merged and conflicts with this branch, so do not verify yet: end the ver
 <!-- factory:answered -->
 
 Run the build that human answer 1 already authorizes. All three counted build runs started before that answer, so its one build has not been used. Scope is exactly answer 1: merge origin/main into the branch, resolve the conflicts recorded as v4 keeping what both sides do and test, and add nothing else. Then the one verify and the one review follow as answer 1 describes. This answer adds no further tries or scope beyond answer 1; if those runs do not settle the ticket, it goes back to the person.
+
+<!-- factory:question q-0330 -->
+## Answer 3: operator at 2026-12-31T05:24:12Z
+
+<!-- factory:human-answer -->
+
+Approved. Merge pull request 32 after fresh clearance, with r4 and r5 open as minor findings. Propose no ticket for them: T-28 is declined.
