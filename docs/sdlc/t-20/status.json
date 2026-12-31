@@ -1,24 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "Answer 6 merge and handoff checks passed. Confirmed r5 and r2 closed. 363 tests passed. Three minor limits remain.",
-  "artifact": "docs/sdlc/t-20/verify.md",
+  "summary": "Reviewing the merge and changes since 480d33e under Answer 6.",
+  "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0308-r1",
+    "id": "q-0309-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T00:16:13Z",
-    "heartbeat_at": "2026-12-31T00:23:22Z"
+    "started_at": "2026-12-31T00:24:30Z",
+    "heartbeat_at": "2026-12-31T00:24:30Z"
   },
   "findings": [
     {
