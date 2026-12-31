@@ -7056,3 +7056,82 @@ fn limits_codex_time_comes_from_another_run_when_its_own_file_has_none() {
     assert_eq!(until.timestamp(), reset.timestamp());
     assert!(cycle.has_session(&format!("{first}-r1")));
 }
+
+#[test]
+fn limits_wrap_up_ends_the_run_only_while_its_item_is_open() {
+    let Some((cycle, id)) = limits_cycle("lim-wrap") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let note = json!({"type": "user", "isMeta": true, "usageLimitNote": "wrap_up"});
+    let end = || json!({"type": "system", "subtype": "turn_duration", "timestamp": from_now(0).to_rfc3339()});
+    cycle.session_adds(&run, std::slice::from_ref(&note));
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    cycle.session_adds(&run, &[end()]);
+    assert_eq!(cycle.tick()["limited"], json!([id]));
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("five-hour"), &json!(false)),
+        "{pause}"
+    );
+
+    // The next one completes its item first.
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    let run = format!("{id}-r2");
+    cycle.session_adds(&run, &[note]);
+    cycle.ok(Some(BUILD), &["queue", "complete", &id, "--run", &run]);
+    let before = cycle.pauses();
+    cycle.session_adds(&run, &[end()]);
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    assert_eq!(cycle.run_record(&run)["outcome"], "done");
+    assert_eq!(cycle.pauses(), before);
+}
+
+/// Minutes from the stop to the end of the pause.
+fn minutes_of(pause: &Value) -> i64 {
+    let time = |key: &str| -> chrono::DateTime<chrono::Utc> {
+        pause[key].as_str().unwrap().parse().unwrap()
+    };
+    (time("until") - time("since")).num_minutes()
+}
+
+#[test]
+fn limits_unknown_wait_longer_each_time_until_a_run_ends_otherwise() {
+    let Some((cycle, id)) = limits_cycle("lim-unknown") else {
+        return;
+    };
+    // No time on record. Each command is a new process.
+    let stop = || claude_refusal("five_hour", from_now(-1));
+    cycle.session_adds(&format!("{id}-r1"), &[stop()]);
+    cycle.tick();
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(
+        (minutes_of(&pause), &pause["known"]),
+        (5, &json!(false)),
+        "{pause}"
+    );
+    let over = || {
+        let mut pauses = cycle.pauses();
+        let harness = &mut pauses["harnesses"]["claude-code"];
+        harness["pause"]["until"] = json!(from_now(-1));
+        harness["unknown"]["until"] = json!(from_now(-1));
+        fs::write(cycle.home().join("state/pauses.json"), pauses.to_string()).unwrap();
+    };
+    over();
+    cycle.tick();
+    cycle.session_adds(&format!("{id}-r2"), &[stop()]);
+    cycle.tick();
+    assert_eq!(minutes_of(&cycle.pause_of("claude-code")), 10);
+
+    over();
+    cycle.tick();
+    let run = format!("{id}-r3");
+    cycle.ok(Some(BUILD), &["queue", "complete", &id, "--run", &run]);
+    let next = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    cycle.session_adds(&format!("{next}-r1"), &[stop()]);
+    cycle.tick();
+    assert_eq!(minutes_of(&cycle.pause_of("claude-code")), 5);
+}

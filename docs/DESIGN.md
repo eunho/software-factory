@@ -890,8 +890,12 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   is an `assistant` record with `isApiErrorMessage`, `error: "rate_limit"`,
   `apiError: "usage_limit_reached"`, and a `quotaLimits.rateLimitType` of
   `five_hour`, `seven_day`, or `overage` (a spend limit); `resetsAt` is the
-  reset. A later `assistant` record means the session worked on. Records of a
-  subagent (`isSidechain`) are skipped.
+  reset. A later `assistant` record means the session worked on. When the 5-hour
+  limit is reached in the middle of a turn, a record with `isMeta` and
+  `usageLimitNote: "wrap_up"` tells the agent to finish soon. The end of that turn
+  (`system`, `turn_duration`) is a stop too, without a reset time, unless
+  `usageLimitNote: "release"` came or the item is closed. Records of a subagent
+  (`isSidechain`) are skipped.
 - *Codex*: `sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` in `CODEX_HOME`
   or `~/.codex`. It cannot be given an id, so its file is the newest one, not
   older than the run, in which the user's messages before the agent's first own
@@ -924,8 +928,12 @@ on, never the old session, also when the program would go on by itself.
 an update. It has its own lock, always taken after a queue lock. A pause is over
 once `until` has passed; nobody has to end it. The reset time counts when it is
 later than the stop and at most 32 days after it; otherwise it is not known, and
-the pause lasts 5 minutes. Both count from the stop, so one that is noticed late
-holds nothing up. Into a pause that holds, a known time replaces an unknown one
+the pause lasts 5 minutes, and then waiting work is the next try. When a run that
+started after such a pause stops again without a time, the next one is twice as
+long, up to 2 hours; runs stopped by the same limit lengthen it once. It is 5
+minutes again after a run on the harness ended in any other way (not
+`launch-failed`) since the last such pause began. All of it counts from the stop,
+so one that is noticed late holds nothing up. Into a pause that holds, a known time replaces an unknown one
 and a later one an earlier one. A record that cannot be read is a tick error and
 counts as no pause; the next stop writes it anew.
 

@@ -618,8 +618,10 @@ pub(crate) fn stop_of_run(
 
 /// The longest time ahead that a reset can be.
 const LONGEST_DAYS: i64 = 32;
-/// How long to wait when the reset time is not known.
+/// How long to wait when the reset time is not known: at first, and at most
+/// after doubling it.
 const FIRST_DELAY_MINUTES: i64 = 5;
+const LONGEST_DELAY_MINUTES: i64 = 120;
 
 /// No run starts on the harness until `until`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -637,6 +639,15 @@ pub struct Pause {
 #[serde(default)]
 struct Harness {
     pause: Option<Pause>,
+    /// The last pause whose reset time was not known.
+    unknown: Option<Unknown>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Unknown {
+    since: DateTime<Utc>,
+    until: DateTime<Utc>,
+    minutes: i64,
 }
 
 /// `state/pauses.json`: what holds for every project of this factory home.
@@ -724,30 +735,78 @@ fn can_be_reset(at: DateTime<Utc>, reset: DateTime<Utc>) -> bool {
 
 /// What a limit stop makes of a harness's record. Everything counts from the
 /// stop, not from when it was noticed, so doing it again changes nothing.
-fn after_stop(mut harness: Harness, stop: &Stop, by: &str) -> Harness {
+/// `started` is when the stopped session began; `worked_since` says whether a
+/// run on the harness ended in another way since a time.
+fn after_stop(
+    mut harness: Harness,
+    stop: &Stop,
+    by: &str,
+    started: DateTime<Utc>,
+    worked_since: impl FnOnce(DateTime<Utc>) -> bool,
+) -> Harness {
     let reset = stop.until.filter(|reset| can_be_reset(stop.at, *reset));
-    let new = Pause {
+    // One that still held when the session stopped.
+    let holding = harness.pause.take().filter(|pause| pause.until > stop.at);
+    let until = match (reset, &holding) {
+        (Some(reset), Some(pause)) if pause.known && pause.until >= reset => {
+            harness.pause = holding;
+            return harness;
+        }
+        (Some(reset), _) => reset,
+        (None, Some(_)) => {
+            harness.pause = holding;
+            return harness;
+        }
+        (None, None) => {
+            let minutes = match &harness.unknown {
+                Some(last) if !worked_since(last.since) => {
+                    if started >= last.until {
+                        (last.minutes * 2).min(LONGEST_DELAY_MINUTES)
+                    } else {
+                        // Stopped by the same limit as the run before.
+                        last.minutes
+                    }
+                }
+                _ => FIRST_DELAY_MINUTES,
+            };
+            let until = stop.at + Duration::minutes(minutes);
+            harness.unknown = Some(Unknown {
+                since: stop.at,
+                until,
+                minutes,
+            });
+            until
+        }
+    };
+    harness.pause = Some(Pause {
         kind: stop.kind,
-        since: stop.at,
-        until: reset.unwrap_or(stop.at + Duration::minutes(FIRST_DELAY_MINUTES)),
+        since: holding.map_or(stop.at, |pause| pause.since),
+        until,
         known: reset.is_some(),
         by: by.to_string(),
-    };
-    harness.pause = Some(match harness.pause.take() {
-        // Into a pause that still holds.
-        Some(pause) if pause.until > stop.at => {
-            if new.known && (!pause.known || new.until > pause.until) {
-                Pause {
-                    since: pause.since,
-                    ..new
-                }
-            } else {
-                pause
-            }
-        }
-        _ => new,
     });
     harness
+}
+
+/// Whether a run on the harness, in any project, ended since `time` in another
+/// way than by a limit or a failed start.
+fn worked_since(paths: &FactoryPaths, name: &str, time: DateTime<Utc>) -> bool {
+    let ended = |run: &Run| {
+        let ended = DateTime::parse_from_rfc3339(run.ended_at.as_deref()?).ok()?;
+        Some(ended >= time)
+    };
+    crate::state::list_instances_lenient(paths)
+        .0
+        .iter()
+        .flat_map(|state| runs::list(paths, &state.name))
+        .any(|run| {
+            run.runtime.as_deref() == Some(name)
+                && !matches!(
+                    run.outcome.as_deref(),
+                    Some("usage-limit" | "launch-failed")
+                )
+                && ended(&run) == Some(true)
+        })
 }
 
 /// Pause the harness of a run that stopped at a usage limit.
@@ -755,14 +814,23 @@ pub(crate) fn pause_for_run(paths: &FactoryPaths, run: &Run, stop: &Stop) -> Res
     let Some(name) = run.runtime.as_deref() else {
         bail!("no harness is on record for run {}", run.id);
     };
-    pause(paths, name, stop, &run.id)
+    let started = start_of(run).unwrap_or(stop.at);
+    pause(paths, name, stop, &run.id, started)
 }
 
-fn pause(paths: &FactoryPaths, name: &str, stop: &Stop, by: &str) -> Result<()> {
+fn pause(
+    paths: &FactoryPaths,
+    name: &str,
+    stop: &Stop,
+    by: &str,
+    started: DateTime<Utc>,
+) -> Result<()> {
     let changed = change(paths, |record| {
         let harness = record.harnesses.entry(name.to_string()).or_default();
         let before = harness.pause.clone();
-        *harness = after_stop(std::mem::take(harness), stop, by);
+        *harness = after_stop(std::mem::take(harness), stop, by, started, |time| {
+            worked_since(paths, name, time)
+        });
         harness.pause.clone().filter(|pause| {
             pause.until > Utc::now() && before.is_none_or(|before| before.until != pause.until)
         })
@@ -1136,9 +1204,89 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_ends_after_the_wrap_up_note_is_a_stop() {
+        let note = |note: &str| json!({"type": "user", "isMeta": true, "usageLimitNote": note, "message": {"content": "x"}});
+        let end = |at: &str| json!({"type": "system", "subtype": "turn_duration", "timestamp": at});
+        let next = "2026-03-01T10:09:00Z";
+        let stop = stands(&[works(AT), note("wrap_up"), works(AT), end(next)]).unwrap();
+        assert_eq!(
+            (stop.kind, stop.at, stop.until),
+            (Kind::FiveHour, time(next), None)
+        );
+        // The turn goes on, the note was taken back, or it goes on by itself.
+        for records in [
+            vec![note("wrap_up"), works(AT)],
+            vec![end(AT), note("wrap_up"), works(AT)],
+            vec![note("wrap_up"), note("release"), end(AT)],
+            vec![note("wrap_up"), end(AT), note("release")],
+            vec![note("wrap_up"), end(AT), works(next), end(next)],
+            vec![
+                json!({"type": "user", "usageLimitNote": "wrap_up"}),
+                end(AT),
+            ],
+        ] {
+            assert_eq!(stands(&records), None, "{records:?}");
+        }
+        // Refused after it: that one names the time.
+        let reset = "2026-03-01T12:00:00Z";
+        let stop = stands(&[
+            note("wrap_up"),
+            refused(AT, "five_hour", Some(reset)),
+            end(AT),
+        ]);
+        assert_eq!(stop.unwrap().until, Some(time(reset)));
+    }
+
+    #[test]
+    fn the_wait_for_an_unknown_time_doubles_up_to_two_hours() {
+        let minutes = |harness: &Harness| {
+            let pause = harness.pause.as_ref().unwrap();
+            (pause.until - pause.since).num_minutes()
+        };
+        let mut harness = Harness::default();
+        for wait in [5, 10, 20, 40, 80, 120, 120] {
+            // Each try starts when the pause before is over, and stops at once.
+            let started = harness.pause.as_ref().map_or(time(AT), |pause| pause.until);
+            let at = started + Duration::seconds(20);
+            let stop = Stop {
+                kind: Kind::Unknown,
+                at,
+                until: None,
+            };
+            harness = after_stop(harness, &stop, "r", started, |_| false);
+            assert_eq!(minutes(&harness), wait);
+            // Doing it again changes nothing.
+            let again = after_stop(harness.clone(), &stop, "r", started, |_| false);
+            assert_eq!(again, harness);
+            // Another run that worked before the pause, stopped in it or later.
+            for late in [1, wait * 60 + 5] {
+                let stop = Stop {
+                    at: at + Duration::seconds(late),
+                    ..stop.clone()
+                };
+                let other = after_stop(harness.clone(), &stop, "s", time(AT), |_| false);
+                assert_eq!(minutes(&other), wait);
+            }
+        }
+        // A run ended in another way since.
+        let started = harness.pause.as_ref().unwrap().until;
+        let stop = Stop {
+            kind: Kind::Unknown,
+            at: started,
+            until: None,
+        };
+        assert_eq!(
+            minutes(&after_stop(harness, &stop, "r", started, |_| true)),
+            5
+        );
+    }
+
+    #[test]
     fn a_reset_time_counts_only_when_it_can_be_one() {
         let until = |reset| {
-            let pause = after_stop(Harness::default(), &stop(AT, reset), "r1");
+            let pause = after_stop(Harness::default(), &stop(AT, reset), "r1", time(AT), |_| {
+                false
+            });
             let pause = pause.pause.unwrap();
             assert_eq!(pause.since, time(AT));
             (pause.known, iso(pause.until))
@@ -1155,7 +1303,8 @@ mod tests {
 
     #[test]
     fn a_stop_into_a_pause_that_holds_never_shortens_it() {
-        let after = |harness, at, until| after_stop(harness, &stop(at, until), "r");
+        let after =
+            |harness, at, until| after_stop(harness, &stop(at, until), "r", time(AT), |_| false);
         let noon = Some("2026-03-01T12:00:00Z");
         let known = after(Harness::default(), AT, noon);
         for same in [noon, None, Some("2026-03-01T11:00:00Z")] {

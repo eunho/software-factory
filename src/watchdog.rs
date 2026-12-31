@@ -129,7 +129,11 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
         };
         let run = runs::load(paths, instance, run_id).ok();
         if let Some(run) = run.as_ref().filter(|run| run.per_run && run.is_open()) {
-            if let Some(stop) = limits::stop_of_run(paths, state, item, run) {
+            // One that closed its item meanwhile is done, whatever its last
+            // turn says.
+            let open = || runs::load(paths, instance, run_id).is_ok_and(|run| run.is_open());
+            let stop = limits::stop_of_run(paths, state, item, run);
+            if let Some(stop) = stop.filter(|_| open()) {
                 match give_back_limited(paths, instance, item, run, &stop) {
                     Ok(()) => {
                         if let Some(error) = stop_session(paths, instance, run, tmux) {
