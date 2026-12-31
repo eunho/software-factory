@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Review failed on r9. An altered rebase closed with unchecked code. r8 is closed. A further repair requires authorization.",
+  "status": "running",
+  "next": "review",
+  "summary": "Recording the disposition of r9 under answer 12.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 2
+    "review": 1
   },
   "run": {
-    "id": "q-0364-r1",
+    "id": "q-0366-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-31T23:27:08Z",
-    "heartbeat_at": "2026-12-31T23:36:00Z"
+    "started_at": "2026-12-31T23:55:03Z",
+    "heartbeat_at": "2026-12-31T23:55:03Z"
   },
   "findings": [
     {
@@ -142,6 +142,6 @@
       "why_human": "The factory closed a ticket with unchecked code on the base. Answer 11 authorized one repair build, now used. Further permission covers only integration if main moves."
     }
   ],
-  "answers_consumed": 11,
+  "answers_consumed": 12,
   "risk": "high"
 }

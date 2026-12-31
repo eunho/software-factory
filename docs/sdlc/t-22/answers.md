@@ -98,3 +98,12 @@ Source: factory answer inbox `011.md`.
 
 Yes. Allow one more build that fixes only r8 and r9, each with a regression test, by simpler rules instead of more cases. r8: a push to the base is started only as a direct `git push` in the form that is allowed now. Any other command whose text contains a push, for example through `sh -c`, `env` or an alias, is refused before it starts, whatever its options or line breaks. What a script file does inside stays a known limit, and tests may use script files. r9: after a rebase, the end of the replay counts, not the first commit that matches. The merge is recorded and the ticket closed only when the base then holds the checked content on every path the ticket's commits touched. When the factory cannot tell, it asks a person. Nothing else is added. If main moves before T-22 is merged, one further build may do only that merge.
 The verify and the review that follow each of these builds judge only these two fixes and what they changed, and rely on the earlier verdicts for the rest. The stopping rule of answer 10 stays, with one addition: a finding that needs ship itself to write an unusual merge command is minor and becomes one line under Known limits in docs/DESIGN.md.
+
+Source: factory answer inbox `012.md`.
+
+<!-- factory:question q-0365 -->
+## Answer 12: eunho at 2026-12-31T23:54:11Z
+
+<!-- factory:human-answer -->
+
+Go with the recommendation: No further build. Treat r9 as minor: what is left of it needs someone outside the factory to rebase the ticket branch by hand, drop a commit and push it to main, and the same closing check is in main today. It stays open as a minor finding in the ticket's record. Run review once more only to record this: set r9 to minor, judge nothing again, rely on the earlier verdicts, and end as pass with next ship. Ship then goes on as usual, lists r9 in the pull request as a known limit, and asks me before the merge. If main moves before T-22 is merged and that needs a build, one further build may do only that merge, with the verify and review of that merge.
