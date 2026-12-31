@@ -60,3 +60,12 @@ Source: factory answer inbox `007.md`.
 <!-- factory:human-answer -->
 
 Yes. Allow one more build that fixes only v5, v6 and v7, each with a regression test. The merge step reads the saved answers again before it decides, checks for open questions once more right before the merge command starts, and does not accept an approval given before the ticket was cancelled. If main has moved by then, for example because T-24 was merged, the build first merges origin/main and resolves the conflicts, keeping what both sides do and test. If main moves again before T-22 is merged, one further build may do only that merge. Nothing else is added. This also covers the verify and review that follow each of these builds. Judge findings by the AGENTS.md rules.
+
+Source: factory answer inbox `008.md`.
+
+<!-- factory:question q-0337 -->
+## Answer 8: a person at 2026-12-31T12:01:33Z
+
+<!-- factory:human-answer -->
+
+Go with the recommendation: Yes. Allow one more build that fixes only r2, r3, r4 and r5, each with a regression test, and the verify and review that follow. The merge command must name exactly the checked commit, or it is not started. Submodule changes always count when the factory compares commits. An approval settles only the merge question it was given for. Code that changed after an approval always asks you again. r6 (minor, systems other than macOS and Linux) becomes one line under Known limits. If main moves before the merge, one further build may do only that merge.
