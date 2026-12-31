@@ -1,24 +1,24 @@
 {
   "ticket": "t-26",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Five axes reviewed. All 412 tests and lint passed. One open minor finding on the tmux lookup deadline.",
-  "artifact": "docs/sdlc/t-26/review.md",
+  "summary": "Preparing the reviewed change for the human merge gate.",
+  "artifact": "docs/sdlc/t-26/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0349-r1",
+    "id": "q-0351-r1",
     "agent": "codex",
-    "model": "gpt-6.3-astra",
-    "started_at": "2026-12-31T15:06:59Z",
-    "heartbeat_at": "2026-12-31T15:14:51Z"
+    "started_at": "2026-12-31T15:15:47Z",
+    "heartbeat_at": "2026-12-31T15:15:47Z"
   },
   "findings": [
     {
