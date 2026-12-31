@@ -30,3 +30,4 @@ date	phase	decision	why	authority
 2026-12-31	review	Fail to Build with r1 only and defer full review	Git reports 10 content conflicts with main after T-18 and T-20	Answer 6 and git merge-tree e932bc2 8ab47d1
 2026-12-31	build	The question whether to merge is a question card of T-20: own reason, in /api/questions, with the lead's note as text only	Needs you reads only /api/questions now, and only Merge it may approve	answer 6, spec follow-ups, A10
 2026-12-31	verify	takeover q-0323-r1 by q-0325-r1, attempt 2	Interrupted before verdict, repeat full proof	q-0325 packet and answer 6
+2026-12-31	verify	Fail to Build, v5-v7 major, high risk	All three probes put code on the base despite an outstanding hold or revoked approval	Answer 6, A11, A14, A17, spec cancellation rule and AGENTS.md

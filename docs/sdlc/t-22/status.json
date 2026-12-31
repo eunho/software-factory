@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking A1-A24 after base integration",
+  "status": "fail",
+  "next": "build",
+  "summary": "A11, A14 and A17 failed. Three major findings v5-v7.",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0325-r1",
     "agent": "codex",
     "started_at": "2026-12-31T04:43:29Z",
-    "heartbeat_at": "2026-12-31T04:43:29Z"
+    "heartbeat_at": "2026-12-31T04:54:49Z"
   },
   "findings": [
     {
@@ -54,6 +54,27 @@
       "title": "T-22 conflicts with main",
       "evidence": "docs/sdlc/t-22/review.md",
       "open": false
+    },
+    {
+      "id": "v5",
+      "severity": "major",
+      "title": "Ship merges before recovering an unread answer from disk",
+      "evidence": "docs/sdlc/t-22/evidence/q325-answer.log",
+      "open": true
+    },
+    {
+      "id": "v6",
+      "severity": "major",
+      "title": "A human question opened during proof does not stop the merge",
+      "evidence": "docs/sdlc/t-22/evidence/q325-question.log",
+      "open": true
+    },
+    {
+      "id": "v7",
+      "severity": "major",
+      "title": "Reopening a cancelled ticket reuses its old merge approval",
+      "evidence": "docs/sdlc/t-22/evidence/q325-cancel.log",
+      "open": true
     }
   ],
   "questions": [],

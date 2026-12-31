@@ -1,0 +1,8 @@
+$ python3 docs/sdlc/t-22/evidence/q325-cancel.py
+approval HTTP 200
+cancelled
+after reopening, merge exit 0 {
+  "commit": "5cebac5cefc575c7d4502ea6793ac28ca0048701",
+  "merged_sha": "4c329828a4325d2e3c7477e7c317e3b0b8ab465d",
+  "result": "merged"
+}
