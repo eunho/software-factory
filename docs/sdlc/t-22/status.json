@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Repeating the full integrated review after takeover.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Four major findings on merge authority and routing, plus one minor portability finding. See review.md.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T09:35:57Z",
-    "heartbeat_at": "2026-12-31T09:35:57Z"
+    "heartbeat_at": "2026-12-31T09:43:53Z"
   },
   "findings": [
     {
@@ -76,6 +76,41 @@
       "title": "Reopening a cancelled ticket reuses its old merge approval",
       "evidence": "docs/sdlc/t-22/evidence/q325-cancel.log",
       "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "A stale push argument writes unproven code to the base",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "major",
+      "title": "A protected submodule update merges when Git hides the path",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "major",
+      "title": "A prior merge approval suppresses a later independent Ship question",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "Rework merges without renewed approval after tries reset",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r6",
+      "severity": "minor",
+      "title": "Non-Unix builds reference unavailable process helpers",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
     }
   ],
   "questions": [],

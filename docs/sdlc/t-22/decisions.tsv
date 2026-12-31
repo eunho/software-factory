@@ -35,3 +35,4 @@ date	phase	decision	why	authority
 2026-12-31	build	Merge main at f42352a first, then fix v5, v6 and v7	T-24 is merged and conflicted in four files	answer 7
 2026-12-31	build	An approval counts only while the ticket's number of cancellations is the one it was given at	Times have whole seconds and cannot order the two safely; the old approval stays on record	answer 7, spec non-goals
 2026-12-31	review	takeover q-0334-r1 by q-0335-r1, attempt 1	The usage limit interrupted review before a verdict. Repeat all axes.	q-0335 packet and answer 7
+2026-12-31	review	Fail to Build with r2-r5 major and r6 minor, risk high	Disposable remotes accepted unproven, protected or changed code. A separate Ship question disappeared. Non-Unix support was checked statically.	A6, A11, A14, A16, answer 7 and AGENTS.md
