@@ -1,7 +1,49 @@
 # Build: T-22
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
-removed on a person's word. `origin/main` with T-18 and T-20 is merged in. v5, v6 and v7 are open.
+removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed.
+
+## Ninth run: main with T-24 is merged in, and v5, v6 and v7 are fixed
+
+A person allowed this run and named its scope (`answers.md`, answer 7).
+
+**The merge**, commit `0dc25f0`, contains main at `f42352a`. Four files conflicted, and all keep both
+sides: `docs/DESIGN.md`, `src/actions.rs`, `src/runner.rs`, `tests/cycle.rs`. In `src/runner.rs` the lead
+is started and told after a pause as T-24 does it, and still not for a question whether to merge.
+All tests passed on the merged tree before the fixes (library 185, `cli_flow` 12, `cycle` 212, `machines` 18).
+
+**The fixes**, commit `df7cd75`. Each test was seen red first: the merge command ran.
+
+- **v5**: `sdlc::with_ship_facts` counts the answer files with `tickets::reconcile_answers`, under the
+  ticket lock, before the merge step decides. Saved answers that cannot be read are now an error,
+  not "none"; this also holds for `advance` and for writing an answer.
+  Test: `merging_step_counts_an_answer_a_crash_left_uncounted`.
+- **v6**: the step looks for open questions again under the queue lock, which it now holds until the
+  command is released. A question opened before that stops the merge; none can be opened in between.
+  Test: `merging_step_sees_a_question_opened_during_the_proof`.
+- **v7**: an approval keeps how often the ticket had been cancelled (`declines`) and counts only while
+  that number is the same. The old one stays on record. The card does not say that the code changed.
+  Test: `merging_approval_ends_when_the_ticket_is_cancelled`.
+
+`docs/DESIGN.md` says all three. Nothing else was added.
+
+Run on the tree of `df7cd75`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+  `specs preview sdlc-factory`: exit 0.
+- All test programs, side by side, `cycle` in three parts: library 185 passed, `cli_flow` 12,
+  `cycle` 215, `machines` 18; none failed or ignored (`evidence/q332-gate.log`).
+- Verify's three probes (`evidence/q332-probes.log`): the answer and the question probe get exit code 1
+  and main is unchanged; the cancel probe gets exit code 3. The cancel probe's first try,
+  beside the test suite, ended with `fetch failed` and showed nothing; the log holds the second, run alone.
+- In headless Chrome: `page.mjs` of this ticket 68 checks, of T-20 58, of T-18 35, none failed
+  (`evidence/q332-pages.log`).
+
+Not run: T-24's live drivers (`live.sh`, `browser.js`). Its page changes merged without a conflict, and
+its tests in `cycle` passed. That the queue lock is held until the command starts is read from the code;
+the test covers a question opened during the proof.
+
+What follows is the record of the earlier runs.
 
 ## Eighth run: blocked, no product code changed
 

@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build runs: merge main with T-24, then fix v5, v6 and v7.",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Main with T-24 is merged in. v5, v6 and v7 are fixed, each with a regression test. All tests pass.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T05:33:06Z",
-    "heartbeat_at": "2026-12-31T05:33:06Z"
+    "heartbeat_at": "2026-12-31T05:53:53Z"
   },
   "findings": [
     {
@@ -61,31 +61,24 @@
       "severity": "major",
       "title": "Ship merges before recovering an unread answer from disk",
       "evidence": "docs/sdlc/t-22/evidence/q325-answer.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v6",
       "severity": "major",
       "title": "A human question opened during proof does not stop the merge",
       "evidence": "docs/sdlc/t-22/evidence/q325-question.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v7",
       "severity": "major",
       "title": "Reopening a cancelled ticket reuses its old merge approval",
       "evidence": "docs/sdlc/t-22/evidence/q325-cancel.log",
-      "open": true
+      "open": false
     }
   ],
-  "questions": [
-    {
-      "id": "b2",
-      "question": "May T-22 have one more build to fix v5, v6 and v7, with the verify and review that follow? Each lets a merge happen that should wait for you. v5: an answer saved just before a crash is not seen by the merge step. v6: a question opened while the proof runs does not stop the merge. v7: a ticket that was cancelled and reopened can still be merged with its old approval.",
-      "recommendation": "Yes. Allow one more build that fixes only v5, v6 and v7, each with a regression test, and the verify and review that follow. Before it merges, the merge step reads the saved answers again, checks for open questions once more right before the command starts, and does not accept an approval given before the ticket was cancelled.",
-      "why_human": "The ticket is high risk. Answer 6 covers one build, one verify, and one review; that build merged main, and verify then found these three. No other written authority covers a build for them."
-    }
-  ],
+  "questions": [],
   "answers_consumed": 7,
   "risk": "high"
 }
