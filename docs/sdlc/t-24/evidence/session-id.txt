@@ -1,0 +1,3 @@
+# --session-id is accepted after the prompt (start_seat appends it there); refused before any request
+$ claude x --session-id not-a-uuid
+Error: Invalid session ID. Must be a valid UUID.

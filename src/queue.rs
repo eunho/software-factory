@@ -606,7 +606,7 @@ pub fn claim_item(
             if let Some(why) = crate::sdlc::not_admitted(paths, instance, &item)? {
                 bail!("{why}; run `factory advance {ticket}` and claim what it queues");
             }
-            if let Some(run) = crate::runs::still_running(paths, instance, ticket) {
+            if let Some(run) = crate::runs::still_running(paths, instance, &item) {
                 bail!(
                     "the session of {run} is still running on {ticket}; try again once it stopped"
                 );
@@ -783,8 +783,8 @@ pub(crate) fn lock_queue(paths: &state::FactoryPaths, instance: &str) -> Result<
 /// it is still `queued` for `seat`, the seat holds fewer than `capacity`
 /// claims, and the instance admits work. The run and its session name are
 /// written under the queue lock; the session is started from that record.
-/// `None`: another dispatcher got it first or
-/// there is no room; the caller must not start anything.
+/// `None`: another dispatcher got it first, there is no room, or the harness
+/// is paused at a usage limit; the caller must not start anything.
 pub fn reserve_for_run(
     paths: &state::FactoryPaths,
     instance: &str,
@@ -836,7 +836,9 @@ pub fn reserve_for_run(
         note: Some(format!("reserved for run {run}")),
     });
     let result = item.clone();
-    let started = crate::runs::begin(paths, instance, &result, Some(session))?;
+    let Some(started) = crate::runs::begin(paths, instance, &result, Some(session))? else {
+        return Ok(None);
+    };
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
     let logged = emit_event(
@@ -867,13 +869,23 @@ pub(crate) fn did_not_start(run: &str) -> String {
     format!("run {run} did not start")
 }
 
-/// Whether `event` is the factory giving `run` back (`release_launch`). The
-/// note alone proves nothing: a caller may close an item with the same words.
-pub(crate) fn is_release(event: &QueueEvent, run: &str) -> bool {
+/// The note for a run that stopped at a usage limit of its harness.
+fn reached_a_limit(run: &str) -> String {
+    format!("run {run} stopped at a usage limit")
+}
+
+/// Whether `event` is the factory giving an item back with this note. The note
+/// alone proves nothing: a caller may close an item with the same words.
+fn gives_back(event: &QueueEvent, note: &str) -> bool {
     event.actor == "factory"
         && event.from == "claimed"
         && event.to == "queued"
-        && event.note.as_deref() == Some(did_not_start(run).as_str())
+        && event.note.as_deref() == Some(note)
+}
+
+/// Whether `event` is the factory giving `run` back (`release_launch`).
+pub(crate) fn is_release(event: &QueueEvent, run: &str) -> bool {
+    gives_back(event, &did_not_start(run))
 }
 
 /// Give back an item whose per-run session could not start. Only while
@@ -884,13 +896,68 @@ pub fn release_launch(
     id: &str,
     run: &str,
 ) -> Result<bool> {
-    let lock = acquire_lock(paths, instance)?;
-    let mut queue = load_queue_unlocked(paths, instance)?;
-    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+    let given = give_back(
+        paths,
+        instance,
+        id,
+        run,
+        did_not_start(run),
+        "launch-failed",
+    )?;
+    Ok(given.is_some())
+}
+
+/// Give back an item whose run stopped at a usage limit of its harness. Only
+/// while `run` still holds it; no take-back and no failed start.
+pub fn release_limited(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    run: &str,
+) -> Result<bool> {
+    let given = give_back(
+        paths,
+        instance,
+        id,
+        run,
+        reached_a_limit(run),
+        "usage-limit",
+    )?;
+    let Some(item) = given else {
         return Ok(false);
     };
+    let _ = emit_event(
+        paths,
+        NewEvent {
+            event: "run-limited",
+            instance: Some(instance),
+            seat: Some(&item.destination),
+            ticket: item.ticket.as_deref(),
+            queue_item: Some(&item.id),
+            detail: item.phase.as_deref(),
+            message: &format!("{} waits again: {}", item.id, reached_a_limit(run)),
+        },
+    );
+    Ok(true)
+}
+
+/// Queue a claimed item again, only while `run` still holds it, and end the
+/// run with `outcome`.
+fn give_back(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    run: &str,
+    note: String,
+    outcome: &str,
+) -> Result<Option<QueueItem>> {
+    let _lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+        return Ok(None);
+    };
     if item.status != QueueStatus::Claimed || item.run.as_deref() != Some(run) {
-        return Ok(false);
+        return Ok(None);
     }
     let now = now_iso();
     item.status = QueueStatus::Queued;
@@ -902,12 +969,12 @@ pub fn release_launch(
         actor: "factory".to_string(),
         from: "claimed".to_string(),
         to: "queued".to_string(),
-        note: Some(did_not_start(run)),
+        note: Some(note),
     });
+    let result = item.clone();
     save_queue_unlocked(paths, instance, &queue)?;
-    crate::runs::end(paths, instance, run, "launch-failed")?;
-    drop(lock);
-    Ok(true)
+    crate::runs::end(paths, instance, run, outcome)?;
+    Ok(Some(result))
 }
 
 pub fn complete_item(
@@ -1463,8 +1530,13 @@ pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<
         };
         let released =
             |item: &QueueItem| item.history.iter().any(|event| is_release(event, &run.id));
+        let limited = |item: &QueueItem| {
+            let note = reached_a_limit(&run.id);
+            item.history.iter().any(|event| gives_back(event, &note))
+        };
         let outcome = match item {
             Some(item) if released(item) => "launch-failed",
+            Some(item) if limited(item) => "usage-limit",
             Some(item) if item.run.as_deref() == Some(run.id.as_str()) => continue,
             // Its claim was never saved: no session was started for it.
             Some(item) if crate::runs::next_run_id(item) == run.id => "launch-failed",
@@ -1768,6 +1840,7 @@ mod tests {
             run_template: None,
             launch: None,
             started_for: None,
+            agent: None,
         }
     }
 

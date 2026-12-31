@@ -1,0 +1,11 @@
+# r1 after the fix, code at 5305ba1. A test in a scratch copy, on a copy of this factory's run records.
+# Real session files were only read. Counts are all that was printed or kept.
+
+past Codex runs on record     131
+session file found            131   (review: 0 of 130 before the fix)
+usage-limit stops noticed      29   (review counted 29 stop records on its own)
+  with a reset time            21
+
+# The new checks for v3 fail when the code leaves limit-stopped runs out (scratch copy)
+proof.rs, run_series and misreported:  limits_never_hide_what_the_stopped_run_pushed   FAILED: review was queued, not a person
+sdlc.rs, settle_acknowledged:          reserving_a_retry_reads_nothing                 FAILED: 1 answer read, right 2

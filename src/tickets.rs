@@ -1157,6 +1157,7 @@ mod tests {
                 run_template: None,
                 launch: None,
                 started_for: None,
+                agent: None,
             }],
         };
         write_json(&paths.instance_file(&name), &state).unwrap();

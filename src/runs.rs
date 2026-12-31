@@ -43,12 +43,20 @@ pub struct Run {
     /// The seat had a fallback when the run started, used or not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fallback_set: bool,
+    /// The harness this run would have used, had it not been paused at a usage
+    /// limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<String>,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default)]
     pub per_run: bool,
+    /// The harness's own id of that session, which names its session file
+    /// (see `limits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
     pub started_at: String,
     pub heartbeat_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,14 +227,19 @@ pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -
 
 /// The earlier runs of the work that `item` continues, newest first: those of
 /// the ticket's phase, or of the item itself when it is no ticket's phase. The
-/// work goes on only after a start that failed or a run that was taken back;
-/// another phase, an answer, or any other end begins new work.
+/// work goes on only after a start that failed, a run that was taken back, or a
+/// usage limit; another phase, an answer, or any other end begins new work.
 fn same_work(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Vec<Run> {
     let earlier = list(paths, instance)
         .into_iter()
         .rev()
         .filter(|run| item.run.as_ref() != Some(&run.id));
-    let goes_on = |run: &Run| matches!(run.outcome.as_deref(), Some("launch-failed" | "stalled"));
+    let goes_on = |run: &Run| {
+        matches!(
+            run.outcome.as_deref(),
+            Some("launch-failed" | "stalled" | "usage-limit")
+        )
+    };
     let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
         return earlier
             .filter(|run| run.item == item.id)
@@ -292,18 +305,27 @@ struct Setup {
     effort: Option<String>,
     fallback: Option<String>,
     fallback_set: bool,
+    paused: Option<String>,
+}
+
+/// What becomes of an item that is about to start.
+enum Decision {
+    Start(Setup),
+    /// Every harness it may run on is paused at a usage limit: these.
+    Wait(Vec<String>),
 }
 
 /// The setup of the run that `item` starts on `seat`. A claim by hand on a
 /// per-run seat started no session of the factory's, so only the harness is
-/// known. An error when the run could not judge what it is to judge.
+/// known, and no pause holds it. An error when the run could not judge what it
+/// is to judge.
 fn setup(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     seat: &SeatState,
     per_run: bool,
-) -> Result<Setup> {
+) -> Result<Decision> {
     let work = item.ticket.as_deref().zip(item.phase.as_deref());
     let author = match work {
         Some((ticket, phase)) => {
@@ -311,7 +333,7 @@ fn setup(
         }
         None => None,
     };
-    let main = |runtime: &String, model, effort| Setup {
+    let on = |runtime: &String, model, effort| Setup {
         runtime: Some(runtime.clone()),
         model,
         effort,
@@ -320,42 +342,88 @@ fn setup(
             .run_template
             .as_ref()
             .is_some_and(|template| template.fallback.is_some()),
+        paused: None,
     };
     let chosen = match (&seat.run_template, per_run) {
         (Some(template), true) => {
+            let on_main = || {
+                let retry = is_retry(paths, instance, item);
+                let or_main = |retried: &Option<String>, main: &Option<String>| {
+                    retried.clone().filter(|_| retry).or_else(|| main.clone())
+                };
+                on(
+                    &template.runtime,
+                    or_main(&template.retry_model, &template.model),
+                    or_main(&template.retry_effort, &template.effort),
+                )
+            };
+            let on_fallback = |fallback: &crate::specs::Fallback, why| Setup {
+                fallback: Some(why),
+                ..on(
+                    &fallback.runtime,
+                    fallback.model.clone(),
+                    fallback.effort.clone(),
+                )
+            };
+            // A harness that reached a usage limit can still run the work, and
+            // a run that only avoided one says nothing about either harness.
+            let mut earlier = same_work(paths, instance, item);
+            earlier.retain(|run| {
+                run.outcome.as_deref() != Some("usage-limit") && run.paused.is_none()
+            });
             let reason = template.fallback.as_ref().and_then(|fallback| {
                 let why = match &author {
                     Some((built, run)) if *built == template.runtime => {
                         Some(format!("{built} built the code (run {run})"))
                     }
                     Some((built, _)) if *built == fallback.runtime => None,
-                    _ => fallback_reason(
-                        &template.runtime,
-                        &fallback.runtime,
-                        &same_work(paths, instance, item),
-                    ),
+                    _ => fallback_reason(&template.runtime, &fallback.runtime, &earlier),
                 };
                 why.map(|why| (fallback, why))
             });
-            if let Some((fallback, why)) = reason {
-                Setup {
-                    fallback: Some(why),
-                    ..main(
-                        &fallback.runtime,
-                        fallback.model.clone(),
-                        fallback.effort.clone(),
-                    )
+            let chosen = match &reason {
+                Some((fallback, _)) => &fallback.runtime,
+                None => &template.runtime,
+            };
+            let paused = crate::limits::held(paths);
+            let is_paused = |harness: &str| paused.iter().any(|held| held.harness == harness);
+            if is_paused(chosen) {
+                // The role's other harness, when it may do this work.
+                let other = template
+                    .fallback
+                    .as_ref()
+                    .map(|fallback| match reason {
+                        Some(_) => &template.runtime,
+                        None => &fallback.runtime,
+                    })
+                    .filter(|other| *other != chosen)
+                    .filter(|other| author.as_ref().is_none_or(|(built, _)| built != *other))
+                    .filter(|other| {
+                        item.phase.as_deref() != Some("build")
+                            || leaves_judges(paths, instance, other)
+                    });
+                match other {
+                    Some(other) if !is_paused(other) => {
+                        let why = format!("{chosen} is paused at a usage limit");
+                        let instead = match (&template.fallback, &reason) {
+                            (Some(fallback), None) => on_fallback(fallback, why),
+                            _ => on_main(),
+                        };
+                        Setup {
+                            paused: Some(chosen.clone()),
+                            ..instead
+                        }
+                    }
+                    other => {
+                        let waits = std::iter::once(chosen).chain(other);
+                        return Ok(Decision::Wait(waits.cloned().collect()));
+                    }
                 }
             } else {
-                let retry = is_retry(paths, instance, item);
-                let or_main = |retried: &Option<String>, main: &Option<String>| {
-                    retried.clone().filter(|_| retry).or_else(|| main.clone())
-                };
-                main(
-                    &template.runtime,
-                    or_main(&template.retry_model, &template.model),
-                    or_main(&template.retry_effort, &template.effort),
-                )
+                match reason {
+                    Some((fallback, why)) => on_fallback(fallback, why),
+                    None => on_main(),
+                }
             }
         }
         (Some(_), false) => {
@@ -365,9 +433,16 @@ fn setup(
                     seat.address
                 );
             }
-            main(&seat.runtime, None, None)
+            on(&seat.runtime, None, None)
         }
-        (None, _) => main(&seat.runtime, seat.model.clone(), seat.effort.clone()),
+        (None, _) => {
+            // A session of the dispatcher's on a seat that has no template.
+            let paused = crate::limits::held(paths);
+            if per_run && paused.iter().any(|held| held.harness == seat.runtime) {
+                return Ok(Decision::Wait(vec![seat.runtime.clone()]));
+            }
+            on(&seat.runtime, seat.model.clone(), seat.effort.clone())
+        }
     };
     // As `agent::harness` reads them: blank is left to the harness.
     let given = |value: Option<String>| {
@@ -375,11 +450,36 @@ fn setup(
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
     };
-    Ok(Setup {
+    Ok(Decision::Start(Setup {
         model: given(chosen.model),
         effort: given(chosen.effort),
         ..chosen
-    })
+    }))
+}
+
+/// The pauses that keep `item` from starting on its per-run or on-demand
+/// `seat`. None: it may start, or something else decides.
+pub(crate) fn waits_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    seat: &SeatState,
+) -> Vec<crate::limits::Held> {
+    let mut paused = crate::limits::held(paths);
+    if seat.launch.is_some() {
+        paused.retain(|held| held.harness == seat.runtime);
+        return paused;
+    }
+    if paused.is_empty() || seat.run_template.is_none() {
+        return Vec::new();
+    }
+    match setup(paths, instance, item, seat, true) {
+        Ok(Decision::Wait(names)) => {
+            paused.retain(|held| names.contains(&held.harness));
+            paused
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A claim of a ticket's build item, as the queue tells it.
@@ -528,6 +628,32 @@ fn released_since(paths: &FactoryPaths, instance: &str, run: &str) -> bool {
         })
 }
 
+fn judges(seat: &SeatState, phase: &str) -> bool {
+    matches!(phase, "verify" | "review") && (seat.role == phase || seat.member == phase)
+}
+
+/// Whether the seat's runs have a harness other than `harness`.
+fn has_other(seat: &SeatState, harness: &str) -> bool {
+    match &seat.run_template {
+        Some(template) => {
+            let fallback = template.fallback.as_ref();
+            template.runtime != harness
+                || fallback.is_some_and(|fallback| fallback.runtime != harness)
+        }
+        None => seat.runtime != harness,
+    }
+}
+
+/// Whether each judge of the project could judge code that `harness` built,
+/// now or once a pause is over.
+fn leaves_judges(paths: &FactoryPaths, instance: &str, harness: &str) -> bool {
+    crate::state::load_instance(paths, instance).is_ok_and(|state| {
+        let judge = |seat: &&SeatState| judges(seat, "verify") || judges(seat, "review");
+        let mut seats = state.seats.iter().filter(judge);
+        seats.all(|seat| has_other(seat, harness))
+    })
+}
+
 /// Harness and id of the build run that `phase` judges, when `seat` is a judge.
 /// An error, for a person, when `seat` cannot judge it: every harness it has is
 /// the one that built the code, or it is not known which one did.
@@ -538,7 +664,7 @@ fn barred(
     ticket: &str,
     phase: &str,
 ) -> std::result::Result<Option<(String, String)>, String> {
-    if !matches!(phase, "verify" | "review") || (seat.role != phase && seat.member != phase) {
+    if !judges(seat, phase) {
         return Ok(None);
     }
     let built = builder(paths, instance, ticket).map_err(|why| {
@@ -547,18 +673,11 @@ fn barred(
     let Some((harness, run)) = built else {
         return Ok(None);
     };
-    let (has_other, way_out) = match &seat.run_template {
-        Some(template) => (
-            template.runtime != harness
-                || template
-                    .fallback
-                    .as_ref()
-                    .is_some_and(|fallback| fallback.runtime != harness),
-            "another harness, or a fallback on another one,",
-        ),
-        None => (seat.runtime != harness, "another harness"),
-    };
-    if !has_other {
+    if !has_other(seat, &harness) {
+        let way_out = match &seat.run_template {
+            Some(_) => "another harness, or a fallback on another one,",
+            None => "another harness",
+        };
         return Err(format!(
             "{phase} has no harness that may judge the code: {harness} built it (run {run}), and {phase} runs on {harness} only. Give {phase} {way_out} in the agent settings, then answer"
         ));
@@ -580,14 +699,15 @@ pub(crate) fn no_judge(
 
 /// Record the start of the run a claim just created (`item.run`). Called under
 /// the queue lock, as is every change of the seat's settings: what is recorded
-/// here is what the session is started with. An error, with nothing written,
-/// when the seat may not judge this code.
+/// here is what the session is started with. `None`, with nothing written: a
+/// session of the dispatcher's would have to wait for a paused harness. An
+/// error, with nothing written, when the seat may not judge this code.
 pub fn begin(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     session: Option<String>,
-) -> Result<Run> {
+) -> Result<Option<Run>> {
     let Some(id) = item.run.clone() else {
         bail!("queue item '{}' has no run", item.id);
     };
@@ -616,10 +736,17 @@ pub fn begin(
     let known = crate::state::load_instance(paths, instance)
         .ok()
         .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
-    let setup = known
-        .map(|known| setup(paths, instance, item, &known, per_run))
-        .transpose()?
-        .unwrap_or_default();
+    let setup = match known {
+        None => Setup::default(),
+        Some(known) => match setup(paths, instance, item, &known, per_run)? {
+            Decision::Start(setup) => setup,
+            Decision::Wait(_) => return Ok(None),
+        },
+    };
+    // Codex cannot be given one: `limits` finds its file.
+    let agent_session = (per_run && setup.runtime.as_deref() == Some("claude-code"))
+        .then(|| crate::util::new_uuid().ok())
+        .flatten();
     let run = Run {
         id,
         item: item.id.clone(),
@@ -631,8 +758,10 @@ pub fn begin(
         effort: setup.effort,
         fallback: setup.fallback,
         fallback_set: setup.fallback_set,
+        paused: setup.paused,
         session,
         per_run,
+        agent_session,
         started_at: now.clone(),
         heartbeat_at: now,
         ended_at: None,
@@ -647,7 +776,7 @@ pub fn begin(
         startup: None,
     };
     save(paths, instance, &run)?;
-    Ok(run)
+    Ok(Some(run))
 }
 
 /// Change one run record under the queue lock, which every run end and
@@ -681,7 +810,7 @@ pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> 
 }
 
 /// Close a run with an outcome word (`done`, `failed`, `blocked`, `handoff`,
-/// `stalled`). The branch head at the end is recorded for scope checks.
+/// `stalled`, `launch-failed`, `usage-limit`). The branch head at the end is recorded for scope checks.
 pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Result<()> {
     end_with(paths, instance, id, outcome, None)
 }
@@ -727,7 +856,27 @@ pub fn attempts(
 }
 
 fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
-    is_of(run, ticket, phase, answers_recorded) && run.outcome.as_deref() != Some("launch-failed")
+    is_of(run, ticket, phase, answers_recorded)
+        && !matches!(
+            run.outcome.as_deref(),
+            Some("launch-failed" | "usage-limit")
+        )
+}
+
+/// How many runs of the ticket's phase a usage limit stopped since the latest
+/// answer. They are no attempts.
+pub(crate) fn limit_stops(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers: u32,
+) -> u32 {
+    list(paths, instance)
+        .iter()
+        .filter(|run| is_of(run, ticket, phase, answers))
+        .filter(|run| run.outcome.as_deref() == Some("usage-limit"))
+        .count() as u32
 }
 
 /// A run of the ticket's phase that saw so many answers.
@@ -819,6 +968,7 @@ fn in_words(runs: &[Run], built: Option<(String, String)>) -> Option<String> {
                 .map(|(outcome, count)| match *outcome {
                     "launch-failed" if *count == 1 => "1 failed start".to_string(),
                     "launch-failed" => format!("{count} failed starts"),
+                    "usage-limit" => format!("{count} stopped by a usage limit"),
                     "stalled" => format!("{count} taken back"),
                     "done" => format!("{count} finished"),
                     "handoff" => format!("{count} handed off"),
@@ -839,13 +989,13 @@ pub(crate) fn with_tried(reason: String, tried: Option<String>) -> String {
     }
 }
 
-/// The session of an ended run of the ticket that is still there. Its agent
-/// can still push, so no other run of the ticket starts beside it.
-pub fn still_running(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<String> {
+/// The session of an ended run of the item, or of its ticket, that is still
+/// there. Its agent can still work, so no other run starts beside it.
+pub fn still_running(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Option<String> {
     list(paths, instance)
         .into_iter()
         .filter(|run| {
-            run.ticket.as_deref() == Some(ticket)
+            (run.item == item.id || (run.ticket.is_some() && run.ticket == item.ticket))
                 && run.per_run
                 && !run.is_open()
                 && !run.session_closed
@@ -1407,6 +1557,132 @@ mod tests {
         );
     }
 
+    /// Pause these harnesses for an hour, and no others.
+    fn pause_only(paths: &FactoryPaths, harnesses: &[&str]) {
+        let now = chrono::Utc::now();
+        let pause = json!({"kind": "weekly", "since": now, "until": now + chrono::Duration::hours(1), "known": true, "by": "x"});
+        let paused: serde_json::Map<_, _> = harnesses
+            .iter()
+            .map(|harness| (harness.to_string(), json!({"pause": pause})))
+            .collect();
+        let file = paths.state_dir().join("pauses.json");
+        crate::util::write_json(&file, &json!({"harnesses": paused})).unwrap();
+    }
+
+    fn codex() -> Option<crate::specs::Fallback> {
+        serde_json::from_value(json!({"runtime": "codex", "model": "other"})).unwrap()
+    }
+
+    const CLAUDE_PAUSED: &str = "claude-code is paused at a usage limit";
+
+    #[test]
+    fn limits_fallback_runs_the_work_while_the_other_harness_is_paused() {
+        let paths = fixture("limits-other");
+        template(&paths, |template| template.fallback = codex());
+        change_review(&paths, |review| {
+            review.run_template = serde_json::from_value(json!({
+                "runtime": "codex", "yolo": true, "capacity": 1,
+                "fallback": {"runtime": "claude-code"},
+            }))
+            .unwrap();
+        });
+        let start = |id: &str| reserve(&paths, id);
+        let dies = |item: &QueueItem, run: &Run| {
+            queue::take_back(&paths, "demo", &item.id, &run.id, "gone", 9, None).unwrap()
+        };
+        pause_only(&paths, &["claude-code"]);
+        let build = item(&paths, "delivery-build", "build");
+        let first = start(&build.id);
+        assert_eq!(used(&first), [Some("codex"), Some("other"), None]);
+        assert_eq!(first.fallback.as_deref(), Some(CLAUDE_PAUSED));
+        assert_eq!(first.paused.as_deref(), Some("claude-code"));
+        // Taken back there: that says nothing about Claude Code, which is next
+        // once the pause is over.
+        dies(&build, &first);
+        assert_eq!(
+            start_and_drop(&paths, &build).runtime.as_deref(),
+            Some("codex")
+        );
+        pause_only(&paths, &[]);
+        let third = start(&build.id);
+        assert_eq!(third.runtime.as_deref(), Some("claude-code"));
+        assert_eq!((&third.fallback, &third.paused), (&None, &None));
+        // Now the fallback is due, and paused: the main goes on.
+        dies(&build, &third);
+        pause_only(&paths, &["codex"]);
+        let fourth = start(&build.id);
+        assert_eq!(fourth.runtime.as_deref(), Some("claude-code"));
+        assert_eq!(fourth.paused.as_deref(), Some("codex"));
+        dies(&build, &fourth);
+        pause_only(&paths, &[]);
+        let fifth = start(&build.id);
+        let why = format!("run {} on claude-code was taken back", third.id);
+        assert_eq!(fifth.fallback.as_deref(), Some(why.as_str()));
+        // A limit stop on the fallback leaves it the one to use.
+        queue::release_limited(&paths, "demo", &build.id, &fifth.id).unwrap();
+        assert_eq!(start(&build.id).fallback.as_deref(), Some(why.as_str()));
+    }
+
+    /// The next run of the item, taken back at once.
+    fn start_and_drop(paths: &FactoryPaths, item: &QueueItem) -> Run {
+        let run = reserve(paths, &item.id);
+        queue::take_back(paths, "demo", &item.id, &run.id, "gone", 9, None).unwrap();
+        run
+    }
+
+    fn change_review(paths: &FactoryPaths, change: impl FnOnce(&mut SeatState)) {
+        let mut state = load_instance(paths, "demo").unwrap();
+        change(&mut state.seats[1]);
+        save_instance(paths, &state).unwrap();
+    }
+
+    #[test]
+    fn limits_fallback_waits_when_no_other_harness_may_do_the_work() {
+        let paths = fixture("limits-wait");
+        let build = item(&paths, "delivery-build", "build");
+        let waits = |item: &QueueItem| -> Vec<String> {
+            let state = load_instance(&paths, "demo").unwrap();
+            let seat = state
+                .seats
+                .iter()
+                .find(|seat| seat.address == item.destination);
+            let seat = seat.unwrap();
+            let waits = waits_for(&paths, "demo", item, seat);
+            let started = queue::reserve_for_run(&paths, "demo", &item.id, &seat.address, 9);
+            assert_eq!(started.unwrap().is_none(), !waits.is_empty());
+            waits.into_iter().map(|held| held.harness).collect()
+        };
+        pause_only(&paths, &["claude-code"]);
+        // No fallback.
+        assert_eq!(waits(&build), ["claude-code"]);
+        // One that would leave the review without a judge: it is on Codex only.
+        template(&paths, |template| template.fallback = codex());
+        assert_eq!(waits(&build), ["claude-code"]);
+        let both = |runtime: &str, fallback: serde_json::Value| json!({"runtime": runtime, "yolo": true, "capacity": 9, "fallback": fallback});
+        let judge = both("codex", json!({"runtime": "claude-code"}));
+        change_review(&paths, |review| {
+            review.run_template = serde_json::from_value(judge).unwrap();
+        });
+        // Both are paused: it waits for either, and writes nothing.
+        pause_only(&paths, &["claude-code", "codex"]);
+        assert_eq!(waits(&build), ["claude-code", "codex"]);
+        assert!(list(&paths, "demo").is_empty());
+        let queued = queue::get_item(&paths, "demo", &build.id).unwrap();
+        assert_eq!(
+            (queued.status, queued.history.len()),
+            (QueueStatus::Queued, 1)
+        );
+
+        // Claude Code builds. Its judge may only be Codex, and waits for it.
+        pause_only(&paths, &["codex"]);
+        assert!(waits(&build).is_empty());
+        queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+        let review = item(&paths, "assurance-review", "review");
+        assert_eq!(waits(&review), ["codex"]);
+        pause_only(&paths, &["claude-code"]);
+        assert!(waits(&review).is_empty());
+    }
+
     #[test]
     fn a_judge_gets_the_harness_that_did_not_build() {
         let paths = fixture("judge");
@@ -1486,6 +1762,12 @@ mod tests {
         failed.started_at = "2026-01-02T00:00:00Z".to_string();
         save(&paths, "demo", &failed).unwrap();
         assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r1");
+        // One that a usage limit stopped may have pushed code.
+        failed.outcome = Some("usage-limit".to_string());
+        save(&paths, "demo", &failed).unwrap();
+        assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r2");
+        assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
+        assert_eq!(limit_stops(&paths, "demo", "t-1", "build", 0), 1);
     }
 
     #[test]

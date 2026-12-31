@@ -1,0 +1,10 @@
+# Claude Code on real session files. Code at 4d95911. Read for structure only; counts are all that was kept.
+# `stop_of_run` for each past Claude Code run of this factory, on a copy of its run records. Each copied
+# record was given the id of its session, which the change passes at launch and these older runs lacked.
+
+past runs 148, session file found 148
+limit stops noticed 5:
+  4 runs that ended `stalled`, each with its reset time
+  1 run that completed its item while it wrapped up; the watchdog reads open runs only, so it stays done
+the other runs that ended `stalled` or `blocked`: 6, none with a limit record in its file
+finished turns that end with a `turn_duration` record: 374 of 374

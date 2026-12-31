@@ -1,0 +1,7 @@
+$ sh docs/sdlc/t-24/evidence/persistence.sh
+running 2 tests
+test project_stays_paused ... ok
+after update Array [Object {"harness": String("codex"), "kind": String("weekly"), "known": Bool(false), "since": String("2026-12-31T04:37:59Z"), "until": String("2026-12-31T04:57:59Z")}]
+test the_factory_updates_itself_and_goes_back_when_it_must ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 190 filtered out; finished in 45.91s

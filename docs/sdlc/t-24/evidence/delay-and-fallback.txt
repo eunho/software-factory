@@ -1,0 +1,18 @@
+# AC5 growing delay (pause end shifted into the past between tries)
+two runs stopped together: ['q-0001', 'q-0002'] (5.0, False)
+2 (10.0, False) errors []
+3 (20.0, False) errors []
+4 (40.0, False) errors []
+5 (80.0, False) errors []
+6 (120.0, False) errors []
+7 (120.0, False) errors []
+after a run ended done: (5.0, False)
+retries [None, None] human []
+
+# AC12-AC15, ticket through build and verify; pauses written to state/pauses.json
+AC12 build, claude paused -> codex | claude-code is paused at a usage limit | paused field claude-code
+AC13 codex built; verify main=codex barred, fallback claude paused -> verify item queued started [] errors []
+claude free, codex paused -> verify on claude-code | codex built the code (run q-0004-r1)
+AC12 new work, claude not paused -> claude-code None
+AC15 both paused: started [] errors [] item ['queued'] human []
+AC14 judges only on codex, claude paused -> build queued started [] errors [] human []

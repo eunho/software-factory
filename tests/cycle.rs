@@ -59,6 +59,34 @@ struct Cycle {
     tmux: Option<PathBuf>,
 }
 
+/// Stands in for both programs. As Claude Code it begins the session file of
+/// the id it was given, as Codex one that begins with the program's own records
+/// (its tools, then a message) and then the prompt.
+const FAKE_HARNESS: &str = r#"#!/bin/sh
+before=
+for arg; do
+  if [ "$before" = --session-id ]; then
+    mkdir -p "$HOME/.claude/projects/x"
+    echo '{"type":"user","message":{"role":"user","content":"start"}}' > "$HOME/.claude/projects/x/$arg.jsonl"
+  fi
+  before=$arg
+done
+if [ "$(basename "$0")" = fake-codex ]; then
+  day="$HOME/.codex/sessions/$(date +%Y/%m/%d)"
+  mkdir -p "$day"
+  {
+    echo '{"type":"session_meta","payload":{"id":"id-'$FACTORY_RUN'"}}'
+    echo '{"type":"response_item","payload":{"type":"additional_tools","role":"developer","tools":[]}}'
+    for text in rules "$arg"; do
+      echo '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"'"$text"'"}]}}'
+    done
+  } > "$day/rollout-x-id-$FACTORY_RUN.jsonl"
+fi
+echo "$(basename "$0") $*" > "$(dirname "$0")/started-$FACTORY_RUN"
+echo 'bypass permissions on'
+exec sleep 300
+"#;
+
 const SEATS: &[(&str, &str, &str)] = &[
     ("control", "lead", "claude-code"),
     ("intake", "triage", "claude-code"),
@@ -238,11 +266,7 @@ impl Cycle {
         fs::create_dir_all(&tmux).unwrap();
         for name in ["fake-harness", "fake-codex"] {
             let fake = tmux.join(name);
-            fs::write(
-                &fake,
-                "#!/bin/sh\necho \"$(basename \"$0\") $*\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
-            )
-            .unwrap();
+            fs::write(&fake, FAKE_HARNESS).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -7583,6 +7607,1012 @@ fn merging_leaves_tickets_of_the_earlier_version_unmarked() {
     closes(&cycle, &held, &merged);
     assert!(on_record(&cycle, "merged").is_none());
     assert!(events_of(&cycle, "merged").is_empty());
+}
+
+// ---- usage limits
+
+const BUILD: &str = "delivery-build@demo";
+
+fn from_now(minutes: i64) -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now() + chrono::Duration::minutes(minutes)
+}
+
+/// Claude Code's record of a request it was refused at a usage limit.
+fn claude_refusal(kind: &str, resets: chrono::DateTime<chrono::Utc>) -> Value {
+    json!({
+        "type": "assistant", "isSidechain": false, "timestamp": from_now(0).to_rfc3339(),
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "SECRET-TEXT"}]},
+        "isApiErrorMessage": true, "error": "rate_limit", "apiError": "usage_limit_reached",
+        "quotaLimits": {"rateLimitType": kind, "resetsAt": resets.timestamp()},
+    })
+}
+
+/// Codex's record of a turn that ended at a usage limit.
+fn codex_stop() -> Value {
+    json!({"timestamp": from_now(0).to_rfc3339(), "type": "event_msg", "payload": {
+        "type": "task_complete",
+        "error": {"message": "SECRET-TEXT", "codex_error_info": "usage_limit_exceeded"},
+    }})
+}
+
+/// Codex's record of its usage: how much of the 5 hours and of the week is
+/// used up, and when each resets. `None`: it names no windows.
+fn codex_usage(windows: Option<[(f64, chrono::DateTime<chrono::Utc>); 2]>) -> Value {
+    let window = |at: usize, minutes: i64| {
+        windows.map(|windows| {
+            let (used, resets) = windows[at];
+            json!({"used_percent": used, "window_minutes": minutes, "resets_at": resets.timestamp()})
+        })
+    };
+    json!({"timestamp": from_now(0).to_rfc3339(), "type": "event_msg", "payload": {
+        "type": "token_count",
+        "rate_limits": {"limit_name": null, "primary": window(0, 300), "secondary": window(1, 10080),
+            "rate_limit_reached_type": "workspace_owner_credits_depleted"},
+    }})
+}
+
+/// The file of the fake Codex session of a run.
+fn codex_file(home: &Path, run: &str) -> PathBuf {
+    let mut folders = vec![home.join(".codex/sessions")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.ends_with(format!("rollout-x-id-{run}.jsonl")) {
+                return path;
+            }
+        }
+    }
+    panic!("no session file of {run}");
+}
+
+impl Cycle {
+    /// Add records to the session file of a run.
+    fn session_adds(&self, run: &str, records: &[Value]) {
+        use std::io::Write as _;
+        self.started_with(run);
+        let record = self.run_record(run);
+        let home = self.root.join("user-home");
+        let file = if record["runtime"] == "codex" {
+            codex_file(&home, run)
+        } else {
+            let id = record["agent_session"].as_str().unwrap();
+            home.join(format!(".claude/projects/x/{id}.jsonl"))
+        };
+        let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
+        for record in records {
+            writeln!(file, "{record}").unwrap();
+        }
+    }
+
+    /// File work without a ticket for a seat, and return the item's id.
+    fn plain_work(&self, instance: &str, seat: &str) -> String {
+        let args = [
+            "--instance",
+            instance,
+            "queue",
+            "create",
+            "--destination",
+            seat,
+        ];
+        let made = self.json(None, &[&args[..], &["--summary", "work"]].concat());
+        made["id"].as_str().unwrap().to_string()
+    }
+
+    /// Another project of this factory home, with the same seats.
+    fn second_project(&self) {
+        let dir = self.home().join("instances");
+        let text = fs::read_to_string(dir.join("demo/instance.json")).unwrap();
+        fs::create_dir_all(dir.join("other")).unwrap();
+        let text = text
+            .replace("@demo", "@other")
+            .replace("factory-demo-", "factory-other-");
+        let mut other: Value = serde_json::from_str(&text).unwrap();
+        other["name"] = json!("other");
+        for seat in other["seats"].as_array_mut().unwrap() {
+            if seat.get("run_template").is_some() {
+                seat["run_template"]["capacity"] = json!(2);
+            }
+        }
+        fs::write(dir.join("other/instance.json"), other.to_string()).unwrap();
+    }
+
+    fn pauses(&self) -> Value {
+        let file = self.home().join("state/pauses.json");
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    }
+
+    fn pause_of(&self, harness: &str) -> Value {
+        self.pauses()["harnesses"][harness]["pause"].clone()
+    }
+
+    /// The limit has reset meanwhile.
+    fn pause_is_over(&self, harness: &str) {
+        let mut pauses = self.pauses();
+        pauses["harnesses"][harness]["pause"]["until"] = json!(from_now(-1));
+        fs::write(self.home().join("state/pauses.json"), pauses.to_string()).unwrap();
+    }
+
+    fn started(&self, report: &Value) -> usize {
+        report["runs_started"].as_array().unwrap().len()
+    }
+}
+
+/// A per-run build seat on Claude Code with one item, whose run has started.
+fn limits_cycle(tag: &str) -> Option<(Cycle, String)> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    Some((cycle, id))
+}
+
+#[test]
+fn limits_of_five_hours_pause_the_harness_until_the_reset() {
+    a_limit_pauses_the_harness_until_the_reset("five_hour", "five-hour");
+}
+
+#[test]
+fn limits_of_a_week_pause_the_harness_until_the_reset() {
+    a_limit_pauses_the_harness_until_the_reset("seven_day", "weekly");
+}
+
+fn a_limit_pauses_the_harness_until_the_reset(kind: &str, word: &str) {
+    let Some((cycle, id)) = limits_cycle(&format!("lim-{word}")) else {
+        return;
+    };
+    cycle.second_project();
+    let busy = cycle.plain_work("other", "delivery-build@other");
+    cycle.tick();
+    let at_work = format!("=factory-other-run-{busy}-r1");
+    assert!(cycle.tmux(&["has-session", "-t", &at_work]));
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["retry_model"] = json!("large")
+    });
+
+    let run = format!("{id}-r1");
+    let reset = from_now(60);
+    cycle.session_adds(&run, &[claude_refusal(kind, reset)]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    let record = cycle.run_record(&run);
+    assert_eq!(record["outcome"], "usage-limit", "{record}");
+    assert_eq!(record["session_closed"], true, "{record}");
+    assert!(!cycle.has_session(&run));
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["status"], "queued", "{item}");
+    assert!(item.get("retries").is_none(), "{item}");
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(pause["kind"], word, "{pause}");
+    assert_eq!(pause["known"], true, "{pause}");
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+
+    // Nothing starts in either project, and the session at work stays.
+    cycle.plain_work("other", "delivery-build@other");
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert!(cycle.tmux(&["has-session", "-t", &at_work]));
+
+    cycle.pause_is_over("claude-code");
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 2, "{report}");
+    let next = cycle.run_record(&format!("{id}-r2"));
+    // Another session, and no retry.
+    assert_ne!(next["agent_session"], record["agent_session"]);
+    assert!(next.get("model").is_none(), "{next}");
+    let events = cycle.events();
+    assert!(events.contains("harness-paused") && events.contains("run-limited"));
+    assert!(!events.contains("SECRET-TEXT") && !events.contains("run-taken-back"));
+    assert!(!cycle.pauses().to_string().contains("SECRET-TEXT"));
+}
+
+#[test]
+fn limits_noticed_after_the_reset_lead_to_a_new_run_at_once() {
+    let Some((cycle, id)) = limits_cycle("lim-late") else {
+        return;
+    };
+    let mut stop = claude_refusal("five_hour", from_now(-1));
+    stop["timestamp"] = json!(from_now(-9));
+    cycle.session_adds(&format!("{id}-r1"), &[stop]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(!cycle.has_session(&format!("{id}-r1")));
+    assert!(cycle.has_session(&format!("{id}-r2")));
+    assert!(!cycle.events().contains("harness-paused"));
+}
+
+#[test]
+fn limits_that_are_only_quoted_or_over_pause_nothing() {
+    let Some((cycle, id)) = limits_cycle("lim-quoted") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let stop = claude_refusal("five_hour", from_now(60));
+    let quoted = stop.to_string();
+    let mut subagent = stop.clone();
+    subagent["isSidechain"] = json!(true);
+    cycle.session_adds(
+        &run,
+        &[
+            json!({"type": "user", "message": {"content": quoted}}),
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": quoted}]}}),
+            json!({"type": "user", "toolUseResult": stop, "message": {"content": quoted}}),
+            claude_refusal("seven_day_opus", from_now(60)),
+            stop.clone(),
+            json!({"type": "assistant", "message": {"content": "on it"}}),
+            subagent,
+        ],
+    );
+    // Another session's file says nothing about this run.
+    let other = cycle.root.join("user-home/.claude/projects/x/other.jsonl");
+    fs::write(other, format!("{stop}\n")).unwrap();
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([]), "{report}");
+    assert_eq!(cycle.item_status(&id), "claimed");
+    assert!(!cycle.home().join("state/pauses.json").exists());
+}
+
+#[test]
+fn limits_that_cannot_be_read_are_handled_as_before() {
+    let Some((cycle, id)) = limits_cycle("lim-unread") else {
+        return;
+    };
+    let goes_silent = |run: &str| {
+        cycle.started_with(run);
+        let mut record = cycle.run_record(run);
+        record["started_at"] = json!(from_now(-40));
+        record["heartbeat_at"] = json!(from_now(-40));
+        fs::write(cycle.run_file(run), record.to_string()).unwrap();
+        let session = record["agent_session"].as_str().unwrap().to_string();
+        cycle
+            .root
+            .join(format!("user-home/.claude/projects/x/{session}.jsonl"))
+    };
+    let missing = goes_silent(&format!("{id}-r1"));
+    fs::remove_file(missing).unwrap();
+    assert_eq!(cycle.tick()["taken_back"], json!([id]));
+    let broken = goes_silent(&format!("{id}-r2"));
+    fs::write(broken, b"{\"type\": \xff\n{\n").unwrap();
+    assert_eq!(cycle.tick()["taken_back"], json!([id]));
+    assert_eq!(cycle.open_item(BUILD)["retries"], 2);
+}
+
+#[test]
+fn limits_go_on_after_a_record_of_pauses_that_cannot_be_read() {
+    let Some((cycle, id)) = limits_cycle("lim-broken") else {
+        return;
+    };
+    // A record of the pauses that cannot be read is reported and holds
+    // nothing; the next stop writes it anew.
+    fs::write(cycle.home().join("state/pauses.json"), "{\"harnesses\": 3").unwrap();
+    let run = format!("{id}-r1");
+    let stop = claude_refusal("five_hour", from_now(60));
+    let again = cycle.plain_work("demo", BUILD);
+    cycle.edit_seat(BUILD, |seat| seat["run_template"]["capacity"] = json!(2));
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(cycle.has_session(&format!("{again}-r1")));
+    let errors = report["errors"].to_string();
+    assert_eq!(errors.matches("counts as no pause").count(), 1, "{errors}");
+    cycle.session_adds(&run, &[stop]);
+    cycle.tick();
+    assert_eq!(cycle.pause_of("claude-code")["kind"], "five-hour");
+    assert_eq!(cycle.tick()["errors"], json!([]));
+}
+
+/// `limits_cycle` with the build seat on Codex.
+fn limits_codex_cycle(tag: &str) -> Option<(Cycle, String)> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["runtime"] = json!("codex");
+        seat["run_template"]["capacity"] = json!(2);
+    });
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    Some((cycle, id))
+}
+
+#[test]
+fn limits_codex_pause_until_the_later_full_window_resets() {
+    let Some((cycle, id)) = limits_codex_cycle("lim-codex") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    // A full window alone is no stop.
+    let (hours, week) = (from_now(60), from_now(3000));
+    cycle.session_adds(&run, &[codex_usage(Some([(100.0, hours), (100.0, week)]))]);
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    // The session was found by its prompt, and is known from now on.
+    assert_eq!(cycle.run_record(&run)["agent_session"], format!("id-{run}"));
+
+    cycle.session_adds(&run, &[codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(cycle.run_record(&run)["outcome"], "usage-limit");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(pause["kind"], "weekly", "{pause}");
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), week.timestamp());
+    // Claude Code is not paused.
+    assert_eq!(cycle.pause_of("claude-code"), Value::Null);
+    assert!(!cycle.events().contains("SECRET-TEXT"));
+
+    cycle.pause_is_over("codex");
+    assert_eq!(cycle.started(&cycle.tick()), 1);
+}
+
+#[test]
+fn limits_codex_does_not_borrow_a_later_runs_window() {
+    let Some((cycle, first)) = limits_codex_cycle("lim-codex-later") else {
+        return;
+    };
+    let run = format!("{first}-r1");
+    let mut record = cycle.run_record(&run);
+    record["started_at"] = json!(from_now(-30));
+    fs::write(cycle.run_file(&run), record.to_string()).unwrap();
+    let later = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let windows = Some([(100.0, from_now(600)), (4.0, from_now(3000))]);
+    cycle.session_adds(&format!("{later}-r1"), &[codex_usage(windows)]);
+    cycle.session_adds(&run, &[codex_usage(None), codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([first]), "{report}");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(pause["known"], false, "{pause}");
+}
+
+#[test]
+fn limits_codex_time_comes_from_another_run_when_its_own_file_has_none() {
+    let Some((cycle, first)) = limits_codex_cycle("lim-codex-other") else {
+        return;
+    };
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let reset = from_now(60);
+    let windows = Some([(100.0, reset), (4.0, from_now(3000))]);
+    cycle.session_adds(&format!("{first}-r1"), &[codex_usage(windows)]);
+    // A session that is not the factory's says nothing, however new.
+    let home = cycle.root.join("user-home");
+    let mine = codex_file(&home, &format!("{first}-r1"));
+    let own = codex_usage(Some([(100.0, from_now(200)), (100.0, from_now(4000))]));
+    fs::write(
+        mine.with_file_name("rollout-x-person.jsonl"),
+        format!("{own}\n"),
+    )
+    .unwrap();
+
+    cycle.session_adds(&format!("{id}-r1"), &[codex_usage(None), codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("five-hour"), &json!(true)),
+        "{pause}"
+    );
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+    assert!(cycle.has_session(&format!("{first}-r1")));
+}
+
+#[test]
+fn limits_wrap_up_ends_the_run_only_while_its_item_is_open() {
+    let Some((cycle, id)) = limits_cycle("lim-wrap") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let note = json!({"type": "user", "isMeta": true, "usageLimitNote": "wrap_up"});
+    let end = || json!({"type": "system", "subtype": "turn_duration", "timestamp": from_now(0).to_rfc3339()});
+    cycle.session_adds(&run, std::slice::from_ref(&note));
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    cycle.session_adds(&run, &[end()]);
+    assert_eq!(cycle.tick()["limited"], json!([id]));
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("five-hour"), &json!(false)),
+        "{pause}"
+    );
+
+    // The next one completes its item first.
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    let run = format!("{id}-r2");
+    cycle.session_adds(&run, &[note]);
+    cycle.ok(Some(BUILD), &["queue", "complete", &id, "--run", &run]);
+    let before = cycle.pauses();
+    cycle.session_adds(&run, &[end()]);
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    assert_eq!(cycle.run_record(&run)["outcome"], "done");
+    assert_eq!(cycle.pauses(), before);
+}
+
+/// Minutes from the stop to the end of the pause.
+fn minutes_of(pause: &Value) -> i64 {
+    let time = |key: &str| -> chrono::DateTime<chrono::Utc> {
+        pause[key].as_str().unwrap().parse().unwrap()
+    };
+    (time("until") - time("since")).num_minutes()
+}
+
+#[test]
+fn limits_unknown_wait_longer_each_time_until_a_run_ends_otherwise() {
+    let Some((cycle, id)) = limits_cycle("lim-unknown") else {
+        return;
+    };
+    // No time on record. Each command is a new process.
+    let stop = || claude_refusal("five_hour", from_now(-1));
+    cycle.session_adds(&format!("{id}-r1"), &[stop()]);
+    cycle.tick();
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(
+        (minutes_of(&pause), &pause["known"]),
+        (5, &json!(false)),
+        "{pause}"
+    );
+    let over = || {
+        let mut pauses = cycle.pauses();
+        let harness = &mut pauses["harnesses"]["claude-code"];
+        harness["pause"]["until"] = json!(from_now(-1));
+        harness["unknown"]["until"] = json!(from_now(-1));
+        fs::write(cycle.home().join("state/pauses.json"), pauses.to_string()).unwrap();
+    };
+    over();
+    cycle.tick();
+    cycle.session_adds(&format!("{id}-r2"), &[stop()]);
+    cycle.tick();
+    assert_eq!(minutes_of(&cycle.pause_of("claude-code")), 10);
+
+    over();
+    cycle.tick();
+    let run = format!("{id}-r3");
+    cycle.ok(Some(BUILD), &["queue", "complete", &id, "--run", &run]);
+    let next = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    cycle.session_adds(&format!("{next}-r1"), &[stop()]);
+    cycle.tick();
+    assert_eq!(minutes_of(&cycle.pause_of("claude-code")), 5);
+}
+
+/// A ticket whose build run has started, with two attempts for each phase.
+fn limits_tries_cycle(tag: &str) -> Option<Cycle> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let config = json!({"commands": {"test": "true"}, "limits": {"max_attempts": 2}});
+    let cycle = Cycle::new(tag, config).with_per_run_seat(BUILD);
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["retry_model"] = json!("large")
+    });
+    to_build(&cycle, "Build on");
+    cycle.tick();
+    Some(cycle)
+}
+
+/// The run at work on the build. Its agent claims the phase, as attempt
+/// `attempt`, and pushes some work.
+fn claims_build(cycle: &Cycle, attempt: u32) -> String {
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["status"], "claimed", "{item}");
+    cycle.push_ticket("start build", |work| {
+        write(work, "src/a.rs", &format!("pub fn a{attempt}() {{}}\n"));
+        let mut value = result("build", "running", "verify");
+        value["attempts"] = json!({"build": attempt});
+        status(work, value);
+    });
+    item["run"].as_str().unwrap().to_string()
+}
+
+/// The run stops at a limit that has reset by now, and the next one starts.
+fn stops_and_goes_on(cycle: &Cycle, run: &str) {
+    let mut stop = claude_refusal("five_hour", from_now(-1));
+    stop["timestamp"] = json!(from_now(-9));
+    cycle.session_adds(run, &[stop]);
+    cycle.tick();
+    assert_eq!(cycle.run_record(run)["outcome"], "usage-limit");
+    if cycle.open_item(BUILD)["status"] == "queued" {
+        cycle.tick();
+    }
+}
+
+#[test]
+fn limits_tries_are_not_used_up_by_limit_stops() {
+    let Some(cycle) = limits_tries_cycle("lim-tries") else {
+        return;
+    };
+    for stops in 1..=3 {
+        let run = claims_build(&cycle, stops);
+        assert!(cycle.run_record(&run).get("model").is_none());
+        stops_and_goes_on(&cycle, &run);
+        let item = cycle.open_item(BUILD);
+        assert_eq!(item["status"], "claimed", "{item}");
+        assert_eq!(human_items(&cycle), 0);
+        let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+        for part in [
+            &format!("runs of this phase ({stops})"),
+            "set `attempts.build` to 1",
+        ] {
+            assert!(packet.contains(part), "{packet}");
+        }
+        assert!(!packet.contains("Count this attempt"), "{packet}");
+    }
+}
+
+#[test]
+fn limits_tries_still_count_runs_that_were_taken_back() {
+    let Some(cycle) = limits_tries_cycle("lim-tries-back") else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    stops_and_goes_on(&cycle, &run);
+    let run = claims_build(&cycle, 1);
+    cycle.dies(&run);
+    cycle.tick();
+    let run = claims_build(&cycle, 2);
+    assert_eq!(cycle.run_record(&run)["model"], "large");
+    cycle.dies(&run);
+    cycle.tick();
+    assert_eq!(open_items(&cycle), ["human@demo"]);
+}
+
+#[test]
+fn limits_fallback_takes_over_until_both_harnesses_are_paused() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("lim-fallback")
+        .with_per_run_seat(BUILD)
+        .with_fallback(BUILD, "codex");
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let first = format!("{id}-r1");
+    cycle.session_adds(&first, &[claude_refusal("five_hour", from_now(60))]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    let second = format!("{id}-r2");
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(cycle.has_session(&second));
+    let run = cycle.run_record(&second);
+    let why = "claude-code is paused at a usage limit";
+    assert_eq!(
+        (&run["runtime"], &run["fallback"]),
+        (&json!("codex"), &json!(why)),
+        "{run}"
+    );
+    assert!(cycle
+        .events()
+        .contains(&format!("on codex (fallback: {why})")));
+
+    let windows = Some([(100.0, from_now(90)), (4.0, from_now(3000))]);
+    cycle.session_adds(&second, &[codex_usage(windows), codex_stop()]);
+    for limited in [json!([id]), json!([])] {
+        let report = cycle.tick();
+        assert_eq!(report["limited"], limited, "{report}");
+        assert_eq!(report["errors"], json!([]), "{report}");
+        assert_eq!(cycle.started(&report), 0, "{report}");
+    }
+    assert_eq!(cycle.open_item(BUILD)["status"], "queued");
+    assert_eq!(human_items(&cycle), 0);
+}
+
+const LEAD_SEAT: &str = "control-lead@demo";
+
+/// A lead that is started when a question comes, and one question.
+fn limits_lead_cycle(tag: &str) -> Option<Cycle> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    let program = cycle.tmux.as_ref().unwrap().join("fake-harness");
+    cycle.edit_seat(LEAD_SEAT, |seat| {
+        seat["launch"] = json!(format!("{} 'You are the lead'", program.display()));
+        seat["status"] = json!("on-demand");
+    });
+    ask(&cycle);
+    cycle.tick();
+    assert!(cycle.lead_is_live());
+    Some(cycle)
+}
+
+/// Put a question to a person; its id.
+fn ask(cycle: &Cycle) -> String {
+    let args = [
+        "queue",
+        "create",
+        "--destination",
+        "human",
+        "--summary",
+        "which one",
+    ];
+    let made = cycle.json(None, &args);
+    made["id"].as_str().unwrap().to_string()
+}
+
+impl Cycle {
+    fn lead(&self) -> Value {
+        let file = self.home().join("instances/demo/instance.json");
+        let state: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        let seats = state["seats"].as_array().unwrap();
+        seats
+            .iter()
+            .find(|seat| seat["address"] == LEAD_SEAT)
+            .unwrap()
+            .clone()
+    }
+
+    fn lead_session(&self) -> String {
+        format!("={}", self.lead()["session"].as_str().unwrap())
+    }
+
+    fn lead_is_live(&self) -> bool {
+        self.tmux(&["has-session", "-t", &self.lead_session()])
+    }
+
+    /// The lead of this project runs on `harness` from its next start on.
+    fn lead_set_to(&self, harness: &str) {
+        let settings = json!({"projects": {"demo": {"lead": {"harness": harness}}}});
+        fs::write(self.home().join("agents.json"), settings.to_string()).unwrap();
+    }
+
+    /// Pause a harness for an hour, as a stop would.
+    fn paused_for_an_hour(&self, harness: &str) {
+        let pause = json!({"kind": "weekly", "since": from_now(-1), "until": from_now(60), "known": true, "by": "x"});
+        fs::write(
+            self.home().join("state/pauses.json"),
+            json!({"harnesses": {harness: {"pause": pause}}}).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn lead_stops(&self, resets: chrono::DateTime<chrono::Utc>) {
+        use std::io::Write as _;
+        let id = self.lead()["agent"]["id"].as_str().unwrap().to_string();
+        let file = self
+            .root
+            .join(format!("user-home/.claude/projects/x/{id}.jsonl"));
+        eventually("the lead's session file", || file.exists());
+        let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
+        writeln!(file, "{}", claude_refusal("five_hour", resets)).unwrap();
+    }
+
+    /// What was typed into the lead's session.
+    fn typed(&self) -> String {
+        let output = Command::new("tmux")
+            .args(["capture-pane", "-p", "-J", "-t"])
+            .arg(format!("{}:", self.lead_session()))
+            .env("TMUX_TMPDIR", self.tmux.as_ref().unwrap())
+            .env_remove("TMUX")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn times_told(&self) -> usize {
+        self.typed().matches("no longer holds work back").count()
+    }
+}
+
+#[test]
+fn limits_lead_keeps_its_session_and_is_told_once() {
+    let Some(cycle) = limits_lead_cycle("lim-lead") else {
+        return;
+    };
+    let work = cycle.plain_work("demo", LEAD_SEAT);
+    cycle.json(
+        Some(LEAD_SEAT),
+        &["queue", "claim", &work, "--by", LEAD_SEAT],
+    );
+    let before = cycle.typed();
+    cycle.lead_stops(from_now(60));
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([work]), "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert_eq!(cycle.item_status(&work), "queued");
+    assert_eq!(cycle.pause_of("claude-code")["by"], LEAD_SEAT);
+    let paused = cycle.pauses();
+
+    // Nothing is typed while it is paused, whoever asks.
+    let question = ask(&cycle);
+    let sent = cycle.run(None, &["send", LEAD_SEAT, "hello"]);
+    assert!(!sent.status.success());
+    let said = String::from_utf8_lossy(&sent.stderr).into_owned();
+    assert!(
+        said.contains("claude-code is paused (5-hour limit): until"),
+        "{said}"
+    );
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    assert_eq!(cycle.typed(), before);
+    assert_eq!(cycle.pauses(), paused);
+    assert!(cycle.lead_is_live());
+
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    eventually("the lead is told", || cycle.times_told() == 1);
+    cycle.tick();
+    assert_eq!(cycle.times_told(), 1);
+
+    // Stopped again, with nothing waiting afterwards: it is left alone.
+    cycle.lead_stops(from_now(60));
+    cycle.tick();
+    assert_ne!(cycle.pauses(), paused);
+    cycle.json(None, &["queue", "complete", &question]);
+    cycle.json(None, &["queue", "complete", &work]);
+    let first = cycle.open_item("human@demo")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    cycle.json(None, &["queue", "complete", &first]);
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    assert_eq!(cycle.times_told(), 1);
+}
+
+#[test]
+fn limits_lead_without_a_session_is_started_after_the_pause() {
+    let Some(cycle) = limits_lead_cycle("lim-lead-gone") else {
+        return;
+    };
+    let first = cycle.lead()["agent"].clone();
+    cycle.lead_stops(from_now(60));
+    cycle.tick();
+    assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+    cycle.tick();
+    assert!(!cycle.lead_is_live());
+    // Also for the question it was started for before, and then once.
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    assert!(cycle.lead_is_live());
+    assert_ne!(cycle.lead()["agent"]["id"], first["id"]);
+    assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+    cycle.tick();
+    assert!(!cycle.lead_is_live());
+}
+
+#[test]
+fn limits_lead_waits_longer_each_time_in_one_session() {
+    let Some(cycle) = limits_lead_cycle("lim-lead-grows") else {
+        return;
+    };
+    for (told, wait) in [5, 10, 20].into_iter().enumerate() {
+        // No time on record.
+        cycle.lead_stops(from_now(-1));
+        cycle.tick();
+        assert_eq!(minutes_of(&cycle.pause_of("claude-code")), wait);
+        // The pause ends now, long after the session began.
+        let mut pauses = cycle.pauses();
+        let harness = &mut pauses["harnesses"]["claude-code"];
+        harness["pause"]["until"] = json!(from_now(0));
+        harness["unknown"]["until"] = json!(from_now(0));
+        fs::write(cycle.home().join("state/pauses.json"), pauses.to_string()).unwrap();
+        cycle.tick();
+        eventually("the lead is told", || cycle.times_told() == told + 1);
+    }
+}
+
+#[test]
+fn limits_lead_follows_the_harness_it_starts_on_next() {
+    let Some(cycle) = limits_lead_cycle("lim-lead-switch") else {
+        return;
+    };
+    let gone = || {
+        assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+        ask(&cycle);
+    };
+    // Its harness on record is paused, the one it is set to now is free.
+    cycle.lead_set_to("codex");
+    cycle.paused_for_an_hour("claude-code");
+    gone();
+    let report = cycle.tick();
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert!(cycle.lead_is_live());
+    assert_eq!(cycle.lead()["agent"]["runtime"], "codex");
+
+    // The other way round it waits, and is started once that pause is over.
+    cycle.lead_set_to("claude-code");
+    gone();
+    let report = cycle.tick();
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert!(!cycle.lead_is_live());
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    assert!(cycle.lead_is_live());
+    assert_eq!(cycle.lead()["agent"]["runtime"], "claude-code");
+}
+
+#[test]
+fn limits_lead_on_codex_learns_the_time_from_a_run_begun_after_it() {
+    let Some(cycle) = limits_lead_cycle("lim-lead-codex") else {
+        return;
+    };
+    assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+    cycle.lead_set_to("codex");
+    ask(&cycle);
+    cycle.tick();
+    assert_eq!(cycle.lead()["agent"]["runtime"], "codex");
+    let home = cycle.root.join("user-home");
+    let sessions = home.join(".codex/sessions");
+    eventually("the lead's session file", || {
+        sessions.exists() && fs::read_dir(&sessions).unwrap().count() > 0
+    });
+    // Runs keep whole seconds: this one began in a later one.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["runtime"] = json!("codex")
+    });
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let reset = from_now(60);
+    let windows = Some([(100.0, reset), (4.0, from_now(3000))]);
+    cycle.session_adds(&format!("{id}-r1"), &[codex_usage(windows)]);
+
+    let mut text = fs::read_to_string(codex_file(&home, "")).unwrap();
+    text.push_str(&format!("{}\n{}\n", codex_usage(None), codex_stop()));
+    fs::write(codex_file(&home, ""), text).unwrap();
+    cycle.tick();
+    let pause = cycle.pause_of("codex");
+    assert_eq!(
+        (&pause["by"], &pause["known"]),
+        (&json!(LEAD_SEAT), &json!(true)),
+        "{pause}"
+    );
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+}
+
+#[test]
+fn limits_never_hide_what_the_stopped_run_pushed() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("lim-scope", json!({"commands": {"test": "true"}}));
+    let cycle = cycle.with_per_run_seat(VERIFY);
+    to_build(&cycle, "Scope");
+    build(&cycle, |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    cycle.tick();
+    let at_work = || {
+        let item = cycle.open_item(VERIFY);
+        assert_eq!(item["status"], "claimed", "{item}");
+        item["run"].as_str().unwrap().to_string()
+    };
+    // Verify edits product code, and stops at a limit that has reset by now.
+    let run = at_work();
+    cycle.push_ticket("verify", |work| {
+        write(work, "src/feature.rs", "pub fn patched() {}\n")
+    });
+    let mut records = [
+        codex_usage(Some([(100.0, from_now(-1)), (4.0, from_now(3000))])),
+        codex_stop(),
+    ];
+    for record in &mut records {
+        record["timestamp"] = json!(from_now(-9));
+    }
+    cycle.session_adds(&run, &records);
+    cycle.tick();
+    assert_eq!(cycle.run_record(&run)["outcome"], "usage-limit");
+    if cycle.open_item(VERIFY)["status"] == "queued" {
+        cycle.tick();
+    }
+    // The next one is clean on its own, but the edit is still verify's.
+    let run = at_work();
+    cycle.push_ticket("verify again", |work| {
+        write(work, "docs/sdlc/t-1/verify.md", "verified\n");
+        status(work, result("verify", "pass", "review"));
+    });
+    let item = cycle.open_item(VERIFY)["id"].as_str().unwrap().to_string();
+    cycle.ok(Some(VERIFY), &["queue", "complete", &item, "--run", &run]);
+    cycle.tick();
+    assert_eq!(open_items(&cycle), ["human@demo"]);
+    assert!(
+        routed(&cycle).contains("changed src/feature.rs"),
+        "{}",
+        routed(&cycle)
+    );
+}
+
+#[test]
+fn limits_page_shows_the_pause_and_a_person_can_end_it() {
+    let Some(cycle) = limits_tries_cycle("lim-page") else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    let reset = from_now(60);
+    let stop = claude_refusal("seven_day", reset);
+    let hub = Hub::start(&cycle);
+    cycle.session_adds(&run, std::slice::from_ref(&stop));
+    let read = |target: &str| -> Value {
+        let (status, body) = hub.get(target);
+        assert_eq!(status, 200, "{target}");
+        serde_json::from_slice(&body).unwrap()
+    };
+    let started_again = |cycle: &Cycle| {
+        eventually("the build starts again", || {
+            let items = cycle.json(None, &["queue", "list", "--status", "claimed"]);
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["destination"] == BUILD)
+        })
+    };
+    eventually("the pause is on the board", || {
+        read("/api/board")["pauses"][0]["harness"] == "claude-code"
+    });
+    let waits = || read("/api/ticket?instance=demo&ticket=t-1")["work"]["waits_for"].clone();
+    eventually("the ticket says what it waits for", || {
+        waits().as_array().is_some_and(|waits| waits.len() == 1)
+    });
+    let pauses = read("/api/board")["pauses"].clone();
+    assert_eq!(waits(), pauses);
+    let pause = &pauses[0];
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("weekly"), &json!(true))
+    );
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+    assert!(pause["since"].is_string(), "{pause}");
+    let ticket = read("/api/ticket?instance=demo&ticket=t-1");
+    assert_eq!(ticket["work"]["attempts"], 0, "{ticket}");
+    let runs = ticket["runs"].as_array().unwrap();
+    assert!(
+        runs.iter().any(|one| one["outcome"] == "usage-limit"),
+        "{ticket}"
+    );
+    assert!(!ticket.to_string().contains("SECRET-TEXT"));
+
+    // Only a person with the page's key ends it, and only one that holds.
+    let resume = |harness: &str| json!({"harness": harness, "to": "resume"});
+    let (code, refused) = cycle.act(Some(BUILD), "harness", &resume("claude-code"));
+    assert_ne!(code, 0, "{refused}");
+    let stranger = Hub {
+        child: Command::new("true").spawn().unwrap(),
+        port: hub.port,
+        key: String::new(),
+    };
+    assert_eq!(stranger.post("harness", resume("claude-code")).0, 403);
+    assert_eq!(hub.post("harness", resume("codex")).0, 400);
+    assert_eq!(read("/api/board")["pauses"], pauses);
+    hub.done("harness", resume("claude-code"));
+    assert_eq!(read("/api/board")["pauses"], json!([]));
+    started_again(&cycle);
+    assert!(cycle.events().contains("harness-resumed"));
+
+    // A stop from before that moment does not pause again; a new one does.
+    let run = claims_build(&cycle, 2);
+    cycle.session_adds(&run, &[stop]);
+    eventually("the old stop is dealt with", || {
+        cycle.run_record(&run)["outcome"] == "usage-limit"
+    });
+    started_again(&cycle);
+    assert_eq!(read("/api/board")["pauses"], json!([]));
+    let run = claims_build(&cycle, 3);
+    cycle.session_adds(&run, &[claude_refusal("seven_day", reset)]);
+    eventually("the new stop pauses", || {
+        read("/api/board")["pauses"][0]["harness"] == "claude-code"
+    });
+    eventually("without using up a try", || {
+        read("/api/ticket?instance=demo&ticket=t-1")["work"]["attempts"] == 0
+    });
 }
 
 /// Every open question as the page gets it.
