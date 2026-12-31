@@ -1,24 +1,24 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "Confirmed r8 and r9 closed. Independent CLI probe and all 453 Rust tests passed. r6 remains minor.",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "summary": "Reviewing r8, r9 and their effects under answer 11.",
+  "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0363-r1",
+    "id": "q-0364-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-31T23:17:22Z",
-    "heartbeat_at": "2026-12-31T23:26:00Z"
+    "started_at": "2026-12-31T23:27:08Z",
+    "heartbeat_at": "2026-12-31T23:27:08Z"
   },
   "findings": [
     {
