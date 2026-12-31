@@ -912,7 +912,9 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   or `~/.codex`. It cannot be given an id, so its file is the newest one, not
   older than the run, in which the user's messages before the agent's first own
   record include exactly the prompt of the run (`agent::run_prompt`; at most
-  1 MiB is looked through, and a fork is skipped). The id is then kept in
+  1 MiB is looked through, and a fork is skipped). The program's own records
+  before it, such as `additional_tools` with the role `developer`, are passed
+  over. The id is then kept in
   `agent_session`. A stop is a `task_complete` or `turn_complete` event whose
   `error.codex_error_info` is `usage_limit_exceeded` or one of the four
   `…_spend_limit_exceeded`; a later `task_started` means the session works on. A
@@ -922,6 +924,8 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   one). They are in the newest `token_count` that has windows: in the run's own
   file, else in those of earlier factory runs on Codex in any project over the
   last 32 days. Runs starting in the same recorded second can share windows.
+  For an on-demand seat, whose session stays open, runs that began up to its stop
+  count.
   Other sessions are checked only for their launch prompt. Without a full
   window the kind comes from
   `rate_limit_reached_type`, and the time is not known.
@@ -943,7 +947,8 @@ once `until` has passed; nobody has to end it. The reset time counts when it is
 later than the stop and at most 32 days after it; otherwise it is not known, and
 the pause lasts 5 minutes, and then waiting work is the next try. When a run that
 started after such a pause stops again without a time, the next one is twice as
-long, up to 2 hours; runs stopped by the same limit lengthen it once. It is 5
+long, up to 2 hours; runs stopped by the same limit lengthen it once. For an
+on-demand seat the try starts when it is told to go on (`told_at`). It is 5
 minutes again after a run on the harness ended in any other way (not
 `launch-failed`) since the last such pause began. All of it counts from the stop,
 so one that is noticed late holds nothing up. Into a pause that holds, a known time replaces an unknown one
@@ -965,6 +970,8 @@ about a new item is typed into its session, and `send` is refused with the
 reason. What was held back is made good once after the pause, when an item waits
 for the seat (for the lead also one for a person): it is started, also for the
 item it was started for before, or one fixed line is typed into its session.
+A seat without a session follows the harness its settings name now: `start_seat`
+takes them over before it asks about a pause.
 
 The page shows each pause on Home, says so when both harnesses are paused, and
 says on Home and on the ticket's page what a queued ticket waits for
@@ -2210,8 +2217,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   person asked at the sixth failed start when its record was written late; and
   (`limits_…`), with stand-ins that write session files, usage limits: both
   kinds on both harnesses, another project, quoted records, unreadable files,
-  wrap-up, unknown times, tries, the fallback and the judges, both harnesses
-  paused, the lead, and a person who ends the pause.
+  wrap-up, unknown times, tries, what a stopped run pushed, the fallback and the
+  judges, both harnesses paused, the lead, also after a change of its harness,
+  and a person who ends the pause.
 
 `docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
 page in headless Chrome. It is run by hand.

@@ -118,29 +118,23 @@ fn start_on_demand(paths: &FactoryPaths, state: &InstanceState, report: &mut Lau
         if !to_tell && !due {
             continue;
         }
-        match limits::hold_back(paths, seat) {
-            Ok(None) => {}
-            Ok(Some(_)) => continue,
-            Err(error) => {
+        let Some(newest) = newest.filter(|_| !live) else {
+            let go_on = || -> anyhow::Result<()> {
+                if limits::hold_back(paths, seat)?.is_some() {
+                    return Ok(());
+                }
+                limits::told(paths, seat)?;
+                if newest.is_some() {
+                    supervise::tmux_send(&seat.session, supervise::GO_ON)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = go_on() {
                 report.errors.push(format!("{}: {error:#}", seat.address));
-                continue;
             }
-        }
-        if to_tell {
-            if let Err(error) = limits::told(paths, seat) {
-                report.errors.push(format!("{}: {error:#}", seat.address));
-                continue;
-            }
-        }
-        let Some(newest) = newest else {
             continue;
         };
-        if live {
-            if let Err(error) = supervise::tmux_send(&seat.session, supervise::GO_ON) {
-                report.errors.push(format!("{}: {error:#}", seat.address));
-            }
-            continue;
-        }
+        // It asks about a pause itself, once it knows the harness.
         match supervise::start_seat(paths, instance, &seat.address, &newest.id, to_tell) {
             Ok(Some(watcher)) => {
                 report.watchers.push(watcher);

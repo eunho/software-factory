@@ -929,7 +929,6 @@ pub(crate) fn completion_refusal(
     ))
 }
 
-///
 /// `attempts` is what the agents wrote (see `without_limit_stops`).
 pub fn route_status(
     status: Option<&Status>,
@@ -4312,6 +4311,12 @@ mod tests {
         let head = push(0);
         assert_eq!(settled_at(&paths, &instance, &ticket, Some(&head)), 1);
         let head = push(2);
+        assert_eq!(settled_at(&paths, &instance, &ticket, Some(&head)), 2);
+        // A run that a usage limit stopped had read its packet too.
+        crate::runs::update(&paths, &instance, "q-0009-r2", |run| {
+            run.outcome = Some("usage-limit".to_string())
+        })
+        .unwrap();
         assert_eq!(settled_at(&paths, &instance, &ticket, Some(&head)), 2);
     }
 

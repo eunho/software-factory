@@ -1337,8 +1337,9 @@ pub fn format_ps(report: &PsReport, nodes: bool) -> String {
     out
 }
 
-/// Start an `on-demand` seat's session for the first work it has. `None`: the
-/// instance stopped, or another dispatcher was first.
+/// Start an `on-demand` seat's session for the first work it has, or `again`
+/// for the same work after a pause. `None`: the instance stopped, another
+/// dispatcher was first, or its harness is paused at a usage limit.
 pub(crate) fn start_seat(
     paths: &FactoryPaths,
     instance: &str,
@@ -1353,6 +1354,8 @@ pub(crate) fn start_seat(
     if state.paused || matches!(state.status.as_str(), "stopping" | "stopped") {
         return Ok(None);
     }
+    let seat = state.seats.iter().find(|seat| seat.address == address);
+    let on_record = seat.map(|seat| seat.runtime.clone());
     // Settings changed while its last session was live count from here.
     crate::team::refresh(paths, &crate::team::load(paths)?, &mut state)?;
     let cwd = PathBuf::from(&state.cwd);
@@ -1364,6 +1367,17 @@ pub(crate) fn start_seat(
     };
     if (seat.started_for.as_deref() == Some(item) && !again) || tmux_has_session(&seat.session) {
         return Ok(None);
+    }
+    // Asked only now: the settings say which harness it starts on.
+    if crate::limits::hold_back(paths, seat)?.is_some() {
+        if on_record.as_ref() != Some(&seat.runtime) {
+            // The page says what it waits for.
+            save_instance(paths, &state)?;
+        }
+        return Ok(None);
+    }
+    if again {
+        crate::limits::told(paths, seat)?;
     }
     seat.started_for = Some(item.to_string());
     // Not in the kept command, which says what the settings ask for.

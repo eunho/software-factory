@@ -234,9 +234,9 @@ impl Codex {
     /// The stop in full. The stop itself has no time: that stands in the
     /// newest record with windows, here or else (`earlier`) in the file of
     /// another run.
-    fn stop(&self, earlier: impl FnOnce() -> Option<Windows>) -> Option<Stop> {
+    fn stop(&self, earlier: impl FnOnce(DateTime<Utc>) -> Option<Windows>) -> Option<Stop> {
         let at = self.stopped_at()?;
-        let windows = self.windows.clone().or_else(earlier);
+        let windows = self.windows.clone().or_else(|| earlier(at));
         // Work goes on once every full window has reset.
         let last = windows
             .into_iter()
@@ -296,9 +296,12 @@ fn read_head(file: &Path) -> std::io::Result<(Option<Head>, bool)> {
             }
             Some("response_item") => {
                 let role = payload["role"].as_str().unwrap_or_default();
-                if payload["type"] != "message" || !matches!(role, "user" | "developer" | "system")
-                {
+                if !matches!(role, "user" | "developer" | "system") {
                     return Ok((Some(head), false));
+                }
+                // Such as the list of its tools, before any message.
+                if payload["type"] != "message" {
+                    continue;
                 }
                 if let Some(text) = payload["content"][0]["text"]
                     .as_str()
@@ -561,13 +564,14 @@ pub(crate) fn watch_only(paths: &FactoryPaths, instance: &str, open: &[&str]) {
 }
 
 /// The stop a session stands at. `find` gives its file when it is not known
-/// yet, `earlier` the newest usage windows of other Codex runs. A stop up to
+/// yet, `earlier` the newest usage windows of other Codex runs for a stop at
+/// that time. A stop up to
 /// `handled` is none: nothing more is read for it.
 fn stop_in(
     key: WatchKey,
     handled: Option<DateTime<Utc>>,
     find: impl FnOnce() -> Option<Watched>,
-    earlier: impl FnOnce() -> Option<Windows>,
+    earlier: impl FnOnce(DateTime<Utc>) -> Option<Windows>,
 ) -> Option<Stop> {
     with_watched(|watched| {
         if !watched.contains_key(&key) {
@@ -607,6 +611,8 @@ pub(crate) fn stop_of_run(
             id: run.agent_session.clone(),
         },
         None,
+        // A run looks at those that began before it.
+        |start, _| start,
         || launch_prompt(state, item, run),
         |id| {
             if known.is_none() {
@@ -635,6 +641,8 @@ pub(crate) fn stop_of_seat(
         (&state.name, &watched_as(seat)?),
         session,
         handled,
+        // Its session stays open for long: runs that began meanwhile count too.
+        |_, stopped| stopped,
         || {
             Some(crate::agent::seat_prompt(
                 &seat.address,
@@ -655,12 +663,14 @@ pub(crate) fn watched_as(seat: &SeatState) -> Option<String> {
 
 /// The stop of this session. Its id is kept on the session
 /// when there is one; `found` gets that of a Codex session. A stop up to
-/// `handled` is none.
+/// `handled` is none. Usage windows are taken from other runs that began up to
+/// `latest`, given the start of the session and the time of the stop.
 fn stop_of(
     paths: &FactoryPaths,
     (instance, name): (&str, &str),
     session: &AgentSession,
     handled: Option<DateTime<Utc>>,
+    latest: impl FnOnce(DateTime<Utc>, DateTime<Utc>) -> DateTime<Utc>,
     prompt: impl FnOnce() -> Option<String>,
     found: impl FnOnce(String),
 ) -> Option<Stop> {
@@ -673,7 +683,7 @@ fn stop_of(
                 let session = Session::Claude(Claude::default());
                 Some(Watched::new(claude_file(known?)?, session))
             };
-            stop_in(key, handled, find, || None)
+            stop_in(key, handled, find, |_| None)
         }
         CODEX => {
             let home = codex_home()?;
@@ -682,8 +692,8 @@ fn stop_of(
                 found(id);
                 Some(Watched::new(file, Session::Codex(Codex::default())))
             };
-            stop_in(key, handled, find, || {
-                earlier_windows(paths, &home, (instance, name), start)
+            stop_in(key, handled, find, |at| {
+                earlier_windows(paths, &home, (instance, name), latest(start, at))
             })
         }
         _ => None,
@@ -745,6 +755,8 @@ struct Seat {
     /// Something was held back from it: once its harness is not paused, it is
     /// started, or told to go on.
     to_tell: bool,
+    /// When it was last told so: its next try began then.
+    told_at: Option<DateTime<Utc>>,
 }
 
 /// A pause that holds now, as the page shows it.
@@ -855,11 +867,9 @@ pub(crate) fn is_to_tell(paths: &FactoryPaths, seat: &SeatState) -> bool {
 /// The seat is told now. Kept before it is, so that it is told once.
 pub(crate) fn told(paths: &FactoryPaths, seat: &SeatState) -> Result<()> {
     change(paths, |record| {
-        record
-            .seats
-            .entry(seat.address.clone())
-            .or_default()
-            .to_tell = false;
+        let seat = record.seats.entry(seat.address.clone()).or_default();
+        seat.to_tell = false;
+        seat.told_at = Some(Utc::now());
     })
 }
 
@@ -867,10 +877,8 @@ pub(crate) fn told(paths: &FactoryPaths, seat: &SeatState) -> Result<()> {
 pub(crate) fn seat_handled(paths: &FactoryPaths, seat: &SeatState, stop: &Stop) -> Result<()> {
     change(paths, |record| {
         let seat = record.seats.entry(seat.address.clone()).or_default();
-        *seat = Seat {
-            handled: Some(stop.at),
-            to_tell: true,
-        };
+        seat.handled = Some(stop.at);
+        seat.to_tell = true;
     })
 }
 
@@ -899,7 +907,7 @@ fn can_be_reset(at: DateTime<Utc>, reset: DateTime<Utc>) -> bool {
 
 /// What a limit stop makes of a harness's record. Everything counts from the
 /// stop, not from when it was noticed, so doing it again changes nothing.
-/// `started` is when the stopped session began; `worked_since` says whether a
+/// `started` is when the stopped session began, or was told to go on; `worked_since` says whether a
 /// run on the harness ended in another way since a time.
 fn after_stop(
     mut harness: Harness,
@@ -927,7 +935,8 @@ fn after_stop(
         (None, None) => {
             let minutes = match &harness.unknown {
                 Some(last) if !worked_since(last.since) => {
-                    if started >= last.until {
+                    // The start of a run is kept in whole seconds.
+                    if started.timestamp() >= last.until.timestamp() {
                         (last.minutes * 2).min(LONGEST_DELAY_MINUTES)
                     } else {
                         // Stopped by the same limit as the run before.
@@ -1021,13 +1030,17 @@ pub(crate) fn pause_for_seat(paths: &FactoryPaths, seat: &SeatState, stop: &Stop
     let Some(session) = &seat.agent else {
         bail!("no session is on record for {}", seat.address);
     };
-    pause(
-        paths,
-        &session.runtime,
-        stop,
-        &seat.address,
-        session.started_at,
-    )
+    // One session lasts from pause to pause: a try begins when it is told to go on.
+    let told_at = load(&record_path(paths))
+        .unwrap_or_default()
+        .seats
+        .get(&seat.address)
+        .and_then(|seat| seat.told_at)
+        .filter(|told_at| *told_at <= stop.at);
+    let started = told_at.map_or(session.started_at, |told_at| {
+        told_at.max(session.started_at)
+    });
+    pause(paths, &session.runtime, stop, &seat.address, started)
 }
 
 fn pause(
@@ -1113,7 +1126,7 @@ mod tests {
     fn stop_of(watched: &Watched) -> Option<Stop> {
         match &watched.session {
             Session::Claude(session) => session.stop(),
-            Session::Codex(session) => session.stop(|| None),
+            Session::Codex(session) => session.stop(|_| None),
         }
     }
 
@@ -1241,7 +1254,7 @@ mod tests {
         let stop = |five: f64, week: f64| {
             let limits = json!({"primary": window(five, 300, HOURS), "secondary": window(week, 10080, WEEK)});
             codex(&[counts(AT, limits), ended(AT, json!(CODEX_LIMIT))])
-                .stop(|| None)
+                .stop(|_| None)
                 .unwrap()
         };
         let is = |stop: Stop| (stop.kind, stop.until.map(iso));
@@ -1254,7 +1267,7 @@ mod tests {
         // By length, not by position.
         let turned = json!({"primary": window(100.0, 10080, WEEK), "secondary": null});
         let turned = codex(&[counts(AT, turned), ended(AT, json!(CODEX_LIMIT))]);
-        assert_eq!(is(turned.stop(|| None).unwrap()), (Kind::Weekly, at(WEEK)));
+        assert_eq!(is(turned.stop(|_| None).unwrap()), (Kind::Weekly, at(WEEK)));
     }
 
     #[test]
@@ -1273,7 +1286,7 @@ mod tests {
             empty(depleted),
             ended(AT, json!(CODEX_LIMIT)),
         ]);
-        let own = own.stop(|| panic!("its own file has windows")).unwrap();
+        let own = own.stop(|_| panic!("its own file has windows")).unwrap();
         assert_eq!((own.kind, own.until), (Kind::FiveHour, Some(time(HOURS))));
 
         let bare = |why: &str, error: &str| codex(&[empty(why), ended(AT, json!(error))]);
@@ -1281,17 +1294,17 @@ mod tests {
             at: time(AT),
             full: vec![(10080, time(WEEK))],
         };
-        let found = bare(depleted, CODEX_LIMIT).stop(|| Some(other)).unwrap();
+        let found = bare(depleted, CODEX_LIMIT).stop(|_| Some(other)).unwrap();
         assert_eq!((found.kind, found.until), (Kind::Weekly, Some(time(WEEK))));
         // A window that reset before the stop says nothing about it.
         let over = Windows {
             at: time(AT),
             full: vec![(300, time("2026-03-01T09:00:00Z"))],
         };
-        let stop = bare(depleted, CODEX_LIMIT).stop(|| Some(over)).unwrap();
+        let stop = bare(depleted, CODEX_LIMIT).stop(|_| Some(over)).unwrap();
         assert_eq!((stop.kind, stop.until), (Kind::Credits, None));
 
-        let kind = |why, error| bare(why, error).stop(|| None).unwrap().kind;
+        let kind = |why, error| bare(why, error).stop(|_| None).unwrap().kind;
         assert_eq!(
             kind("workspace_member_usage_limit_reached", CODEX_LIMIT),
             Kind::Spend
@@ -1306,14 +1319,14 @@ mod tests {
     fn nothing_more_is_read_for_a_stop_that_was_handled() {
         let file = scratch("handled").join("s.jsonl");
         fs::write(&file, lines(&[ended(AT, json!(CODEX_LIMIT))])).unwrap();
-        let stop = |handled: Option<&str>, earlier: fn() -> Option<Windows>| {
+        let stop = |handled: Option<&str>, earlier: fn(DateTime<Utc>) -> Option<Windows>| {
             let key = (file.clone(), "demo".to_string(), "lead".to_string());
             let find = || Some(Watched::new(file.clone(), Session::Codex(Codex::default())));
             stop_in(key, handled.map(time), find, earlier)
         };
-        assert!(stop(None, || None).is_some());
-        assert!(stop(Some("2026-03-01T09:00:00Z"), || None).is_some());
-        assert_eq!(stop(Some(AT), || panic!("other files are read")), None);
+        assert!(stop(None, |_| None).is_some());
+        assert!(stop(Some("2026-03-01T09:00:00Z"), |_| None).is_some());
+        assert_eq!(stop(Some(AT), |_| panic!("other files are read")), None);
     }
 
     #[test]
@@ -1358,7 +1371,7 @@ mod tests {
                 vec![json!({"timestamp": AT, "type": "response_item", "payload": stop["payload"]})],
             ),
         ] {
-            assert_eq!(codex(&records).stop(|| None), None, "{what}");
+            assert_eq!(codex(&records).stop(|_| None), None, "{what}");
         }
         // The windows of one model are not the harness's.
         let session = codex(&[
@@ -1366,7 +1379,7 @@ mod tests {
             counts(AT, json!({"primary": null})),
             stop,
         ]);
-        assert_eq!(session.stop(|| None).unwrap().until, None);
+        assert_eq!(session.stop(|_| None).unwrap().until, None);
     }
 
     #[test]
@@ -1377,6 +1390,10 @@ mod tests {
         fs::create_dir_all(&day).unwrap();
         let says = |role: &str, text: &str| json!({"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]}});
         let meta = |id: &str, fork: Value| json!({"type": "session_meta", "payload": {"id": id, "forked_from_id": fork}});
+        // The program lists its tools before any message.
+        let tools = json!({"type": "response_item", "payload": {"type": "additional_tools", "role": "developer", "content": [{"text": "PROMPT"}]}});
+        let calls =
+            json!({"type": "response_item", "payload": {"type": "function_call", "name": "x"}});
         let write = |id: &str, records: &[Value]| {
             fs::write(day.join(format!("rollout-x-{id}.jsonl")), lines(records)).unwrap()
         };
@@ -1395,6 +1412,15 @@ mod tests {
             ],
         );
         write(
+            "called",
+            &[
+                meta("called", none.clone()),
+                tools.clone(),
+                calls,
+                says("user", "PROMPT"),
+            ],
+        );
+        write(
             "fork",
             &[meta("fork", json!("own")), says("user", "PROMPT")],
         );
@@ -1404,12 +1430,14 @@ mod tests {
         };
         let start = start - Duration::seconds(2);
         assert_eq!(find(start, None), None);
-        write("own", &[meta("own", none)]);
+        write("own", &[meta("own", none), tools.clone()]);
         assert_eq!(find(start, None), None);
         write(
             "own",
             &[
                 meta("own", Value::Null),
+                tools,
+                says("developer", "rules"),
                 says("user", "rules"),
                 says("user", "PROMPT"),
             ],
@@ -1494,6 +1522,21 @@ mod tests {
                 assert_eq!(minutes(&other), wait);
             }
         }
+        // Runs keep whole seconds: one begun in the second the pause ended is
+        // the next try.
+        let mut first = after_stop(Harness::default(), &stop(AT, None), "r", time(AT), |_| {
+            false
+        });
+        let began = time("2026-03-01T10:05:00Z");
+        assert!(began < first.pause.as_ref().unwrap().until);
+        first = after_stop(
+            first,
+            &stop("2026-03-01T10:05:02Z", None),
+            "r",
+            began,
+            |_| false,
+        );
+        assert_eq!(minutes(&first), 10);
         // A run ended in another way since.
         let started = harness.pause.as_ref().unwrap().until;
         let stop = Stop {
