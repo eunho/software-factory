@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Takeover of interrupted review. Repeat all five axes on the pushed candidate.",
+  "summary": "Review takeover of q-0348-r1. Recheck the pushed change on all five axes.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 2
+    "review": 3
   },
   "run": {
-    "id": "q-0348-r1",
+    "id": "q-0350-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T14:36:08Z",
-    "heartbeat_at": "2026-12-31T14:36:08Z"
+    "started_at": "2026-12-31T15:15:59Z",
+    "heartbeat_at": "2026-12-31T15:15:59Z"
   },
   "findings": [
     {
