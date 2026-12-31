@@ -1,9 +1,9 @@
 {
   "ticket": "t-26",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Takeover of q-0347-r1. Reviewing 4fbd336 from the pushed branch.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Five axes reviewed. All 412 tests and lint passed. One open minor finding on the tmux lookup deadline.",
   "artifact": "docs/sdlc/t-26/review.md",
   "attempts": {
     "triage": 1,
@@ -18,9 +18,17 @@
     "agent": "codex",
     "model": "gpt-6.3-astra",
     "started_at": "2026-12-31T15:06:59Z",
-    "heartbeat_at": "2026-12-31T15:07:37Z"
+    "heartbeat_at": "2026-12-31T15:14:51Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "A single tmux lookup can exceed the two-second limit",
+      "evidence": "docs/sdlc/t-26/review.md",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0
 }
