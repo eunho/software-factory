@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review takeover for the merge conflict check under answer 6.",
+  "status": "fail",
+  "next": "build",
+  "summary": "T-22 conflicts with main in 10 files. Answer 6 defers the full review until after integration.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-31T01:58:25Z",
-    "heartbeat_at": "2026-12-31T01:58:25Z"
+    "heartbeat_at": "2026-12-31T02:06:55Z"
   },
   "findings": [
     {
@@ -48,6 +48,13 @@
       "title": "A case difference in a wrapper name lets a changed check merge without approval",
       "evidence": "docs/sdlc/t-22/evidence/q278-case.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "T-22 conflicts with main",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
     }
   ],
   "questions": [],
