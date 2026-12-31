@@ -1,10 +1,10 @@
 {
   "ticket": "t-24",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Real Codex session files are matched to their runs; r1 to r3 and v1 to v3 are fixed",
-  "artifact": "docs/sdlc/t-24/build.md",
+  "summary": "Checking merge conflicts under answer 1",
+  "artifact": "docs/sdlc/t-24/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,10 @@
     "review": 1
   },
   "run": {
-    "id": "q-0316-r1",
-    "agent": "claude",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T01:42:26Z",
-    "heartbeat_at": "2026-12-31T01:56:38Z"
+    "id": "q-0319-r1",
+    "agent": "codex",
+    "started_at": "2026-12-31T02:06:11Z",
+    "heartbeat_at": "2026-12-31T02:06:11Z"
   },
   "findings": [
     {
@@ -65,5 +64,5 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 1
 }
