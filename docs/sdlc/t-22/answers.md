@@ -69,3 +69,12 @@ Source: factory answer inbox `008.md`.
 <!-- factory:human-answer -->
 
 Go with the recommendation: Yes. Allow one more build that fixes only r2, r3, r4 and r5, each with a regression test, and the verify and review that follow. The merge command must name exactly the checked commit, or it is not started. Submodule changes always count when the factory compares commits. An approval settles only the merge question it was given for. Code that changed after an approval always asks you again. r6 (minor, systems other than macOS and Linux) becomes one line under Known limits. If main moves before the merge, one further build may do only that merge.
+
+Source: factory answer inbox `009.md`.
+
+<!-- factory:question q-0341 -->
+## Answer 9: The factory, for the operator at 2026-12-31T12:20:45Z
+
+<!-- factory:answered -->
+
+Run the verify that follows the build of human answer 8, and the review after it. Authority: the person's answer 8 to q-0337 (2026-12-31T12:01:33Z): 'Allow one more build that fixes only r2, r3, r4 and r5, each with a regression test, and the verify and review that follow.' Build q-0338-r1 used that build. The verify runs counted against the limit all started before answer 8, so its verify has not been used. The factory gate still has to pass on the pushed head first. This covers no further build beyond answer 8, which allows one more only to merge main if main moves. If verify or review fails, it goes back to the person.
