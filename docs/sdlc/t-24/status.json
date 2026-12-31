@@ -1,24 +1,25 @@
 {
   "ticket": "t-24",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Seven prior findings confirmed closed. Two open minors cover duplicate lead reminders and same-second recovery. All 398 tests passed.",
-  "artifact": "docs/sdlc/t-24/review.md",
+  "summary": "Preparing PR and checking the reviewed head against main.",
+  "artifact": "docs/sdlc/t-24/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0326-r1",
+    "id": "q-0327-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T04:43:39Z",
-    "heartbeat_at": "2026-12-31T04:54:27Z"
+    "started_at": "2026-12-31T04:55:22Z",
+    "heartbeat_at": "2026-12-31T04:55:22Z"
   },
   "findings": [
     {
