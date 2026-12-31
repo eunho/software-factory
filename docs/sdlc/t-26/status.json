@@ -1,19 +1,20 @@
 {
   "ticket": "t-26",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: real race between cancel and the dispatcher stopping the same session; reproduced by forcing the order",
+  "summary": "Define run started",
   "artifact": "docs/sdlc/t-26/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0339-r1",
+    "id": "q-0340-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T12:02:23Z",
-    "heartbeat_at": "2026-12-31T12:06:40Z"
+    "started_at": "2026-12-31T12:07:15Z",
+    "heartbeat_at": "2026-12-31T12:07:15Z"
   },
   "findings": [],
   "questions": [],
