@@ -1,0 +1,64 @@
+# Code at c903da8
+fmt --check and clippy -D warnings: exit 0
+cycle0: test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 128 filtered out; finished in 308.04s
+cycle1: test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 127 filtered out; finished in 258.41s
+cycle2: test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 127 filtered out; finished in 291.72s
+cycle3: test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 128 filtered out; finished in 313.42s
+rest: test result: ok. 163 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.71s
+rest: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+rest: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.65s
+rest: test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.97s
+
+# The same code, before it was committed
+== handoff: exit 0
+prior Which export format?
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+== legacy: exit 0
+rejected 
+offline leave accepted: False
+q-0001 The factory needs your decision on this ticket. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+== page18: exit 0
+all passed
+== page20kept: exit 0
+Recorder control passed
+all passed
+Zero recorded calls
+== page20new: exit 0
+Recorder control passed
+all passed
+Zero recorded calls
+== preview: exit 0
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
+== qapi: exit 0
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS for a legacy ticket: /api/questions called [].
+AC18 PASS for a legacy ticket: /api/ticket?instance=shop&ticket=T-1 called [].
+Edge case PASS: an unreadable pushed status leaves the filed question cards intact.
+== route: exit 0
+rejected 
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+== split: exit 0
+q-0002 The factory cannot prove that the ticket is finished. None
+q-0002 The factory cannot prove that the ticket is finished. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0003', 'reason': 'closure', 'ticket_state': 'ready-for-human'}
+q-0003 The factory cannot prove that the ticket is finished. None
+closure unproven: split_into names 'T-3', which is not another ticket
+== ticket: exit 0
+q-0001 The define step is blocked and waits for your answer. None
+only ticket changed, before routing []
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'wrong ticket', 'ticket_state': 'ready-for-human'}
+q-0002 The define step pushed a result that the factory cannot follow. None
+status.json names ticket 't-2', not T-1 []

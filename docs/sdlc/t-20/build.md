@@ -3,6 +3,50 @@
 All seven slices of `plan.md` are built, in its order. No new dependency. The
 second run fixed finding v1; the sections after it describe the first run.
 
+## Eighth run: r5 (blocker), the conflict with main, fixed
+
+Merge commit `c903da8` brings in `origin/main` at `f47765e` (T-18). Answer 6 limits
+this run to the merge. r3, r4, and v2 stay open as minor known limits.
+
+Text conflicts:
+
+- `docs/DESIGN.md`: the API table has the fields of both tickets, and the list of tests
+  and page checks names both.
+- `src/runner.rs`: the question about an agent that does not start keeps T-20's facts
+  (step and count) and T-18's words about what was tried on each harness.
+
+Conflicts that git did not see:
+
+- `src/proof.rs`, `src/sdlc.rs`, `src/runner.rs`: T-18 asks a person when no harness may
+  judge the code. T-20 needs a reason for each question. This one has the general reason
+  with the exact finding below it, as the last row of the spec's table says. The hold
+  that T-18 puts on the ticket keeps the reason.
+- `src/proof.rs`: adding what was tried to a used-up limit keeps the reason of the card.
+- `src/runs.rs`: a test of T-18 calls `queue::unblock` with its new argument.
+- `tests/cycle.rs`: both sides had a helper `asked`. T-18's is now `asked_brief`.
+- `tests/cycle.rs`, `card_says_when_a_judge_does_not_count`: it gave the judge the
+  harness of the builder before the claim, which T-18 refuses. It failed in the first
+  full run. It now changes the run's record after the claim, as T-18 changed
+  `only_the_assigned_judge_can_pass_a_ticket`. What it asserts is unchanged.
+
+One assertion is new: `judge_without_a_harness_is_asked_about_before_it_starts` also
+checks the card, which shows the general reason and the finding.
+
+As on both sides before, what was tried on each harness is in the brief file and the
+ticket's history. The card gives the step and the count only (AC2 and AC3 of the spec).
+The spec's follow-up, a row of its own for "no harness may judge", is not built, because
+answer 6 allows no additions.
+
+Checks on `c903da8` (`evidence/build8-checks.log`); only documents changed after it:
+
+- `cargo fmt --check` and Clippy pass. The tests, run as parallel parts: 163 unit,
+  170 cycle, 12 CLI, and 18 machine tests passed, 0 failed.
+- The page checks of T-18 (`docs/sdlc/t-18/evidence/page.mjs`) and of T-20 (kept and
+  new) passed. `verify-question-api.py`, `r3-route.sh`, `q244-legacy.sh`,
+  `build5-split.sh`, `q265-ticket.sh`, `build7-handoff.sh`, and
+  `specs preview sdlc-factory`: exit 0. These ran on the same code just before the commit.
+- `factory gate` was not run by hand; the factory runs it on the pushed head.
+
 ## Seventh run: r2 (major) reopened, and v2 (minor), fixed
 
 Commit `9b419a5`. r3 and r4 stay open as minor known limits (answer 1).
