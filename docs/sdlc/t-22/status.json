@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "A1–A24 passed. r2–r5 confirmed fixed. r6 remains a minor platform limit.",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "summary": "Independent review of the integrated change under answers 8 and 9.",
+  "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0342-r1",
+    "id": "q-0344-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T12:30:28Z",
-    "heartbeat_at": "2026-12-31T12:43:21Z"
+    "started_at": "2026-12-31T12:44:20Z",
+    "heartbeat_at": "2026-12-31T12:44:20Z"
   },
   "findings": [
     {
