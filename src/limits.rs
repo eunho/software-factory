@@ -554,9 +554,11 @@ pub(crate) fn watch_only(paths: &FactoryPaths, instance: &str, open: &[&str]) {
 }
 
 /// The stop a session stands at. `find` gives its file when it is not known
-/// yet, `earlier` the newest usage windows of other Codex runs.
+/// yet, `earlier` the newest usage windows of other Codex runs. A stop up to
+/// `handled` is none: nothing more is read for it.
 fn stop_in(
     key: WatchKey,
+    handled: Option<DateTime<Utc>>,
     find: impl FnOnce() -> Option<Watched>,
     earlier: impl FnOnce() -> Option<Windows>,
 ) -> Option<Stop> {
@@ -570,9 +572,13 @@ fn stop_in(
             watched.remove(&key);
             return None;
         }
+        let new = |at: &DateTime<Utc>| handled.is_none_or(|handled| *at > handled);
         match &session.session {
-            Session::Claude(session) => session.stop(),
-            Session::Codex(session) => session.stop(earlier),
+            Session::Claude(session) => session.stop().filter(|stop| new(&stop.at)),
+            Session::Codex(session) => {
+                session.stopped_at().filter(new)?;
+                session.stop(earlier)
+            }
         }
     })
 }
@@ -591,6 +597,7 @@ pub(crate) fn stop_of_run(
         run.runtime.as_deref()?,
         start_of(run)?,
         known,
+        None,
         || launch_prompt(state, item, run),
         |id| {
             if known.is_none() {
@@ -609,12 +616,18 @@ pub(crate) fn stop_of_seat(
     seat: &SeatState,
 ) -> Option<Stop> {
     let session = seat.agent.as_ref()?;
-    let stop = stop_of(
+    let handled = load(&record_path(paths))
+        .unwrap_or_default()
+        .seats
+        .get(&seat.address)
+        .and_then(|seat| seat.handled);
+    stop_of(
         paths,
         (&state.name, &watched_as(seat)?),
         &session.runtime,
         session.started_at,
         session.id.as_deref(),
+        handled,
         || {
             Some(crate::agent::seat_prompt(
                 &seat.address,
@@ -624,13 +637,7 @@ pub(crate) fn stop_of_seat(
             ))
         },
         |_| {},
-    )?;
-    let handled = load(&record_path(paths))
-        .unwrap_or_default()
-        .seats
-        .get(&seat.address)
-        .and_then(|seat| seat.handled);
-    Some(stop).filter(|stop| handled.is_none_or(|handled| stop.at > handled))
+    )
 }
 
 /// How the session of an on-demand seat is called among the watched ones.
@@ -640,13 +647,16 @@ pub(crate) fn watched_as(seat: &SeatState) -> Option<String> {
 }
 
 /// The stop of the session that `runtime` began at `start`. `known` is its id
-/// when there is one; `found` gets that of a Codex session.
+/// when there is one; `found` gets that of a Codex session. A stop up to
+/// `handled` is none.
+#[allow(clippy::too_many_arguments)]
 fn stop_of(
     paths: &FactoryPaths,
     (instance, name): (&str, &str),
     runtime: &str,
     start: DateTime<Utc>,
     known: Option<&str>,
+    handled: Option<DateTime<Utc>>,
     prompt: impl FnOnce() -> Option<String>,
     found: impl FnOnce(String),
 ) -> Option<Stop> {
@@ -657,7 +667,7 @@ fn stop_of(
                 let session = Session::Claude(Claude::default());
                 Some(Watched::new(claude_file(known?)?, session))
             };
-            stop_in(key, find, || None)
+            stop_in(key, handled, find, || None)
         }
         CODEX => {
             let home = codex_home()?;
@@ -666,7 +676,7 @@ fn stop_of(
                 found(id);
                 Some(Watched::new(file, Session::Codex(Codex::default())))
             };
-            stop_in(key, find, || {
+            stop_in(key, handled, find, || {
                 earlier_windows(paths, &home, (instance, name))
             })
         }
@@ -790,7 +800,7 @@ pub(crate) fn pause_on(paths: &FactoryPaths, harness: &str) -> Option<Held> {
 }
 
 impl Held {
-    /// `claude-code is paused at its weekly limit until <time>`.
+    /// `claude-code is paused (weekly limit): until <time>`.
     pub(crate) fn words(&self) -> String {
         let end = if self.known {
             format!("until {}", self.until)
@@ -1284,6 +1294,20 @@ mod tests {
         for error in CODEX_SPEND_LIMITS {
             assert_eq!(kind("something_new", error), Kind::Spend, "{error}");
         }
+    }
+
+    #[test]
+    fn nothing_more_is_read_for_a_stop_that_was_handled() {
+        let file = scratch("handled").join("s.jsonl");
+        fs::write(&file, lines(&[ended(AT, json!(CODEX_LIMIT))])).unwrap();
+        let stop = |handled: Option<&str>, earlier: fn() -> Option<Windows>| {
+            let key = (file.clone(), "demo".to_string(), "lead".to_string());
+            let find = || Some(Watched::new(file.clone(), Session::Codex(Codex::default())));
+            stop_in(key, handled.map(time), find, earlier)
+        };
+        assert!(stop(None, || None).is_some());
+        assert!(stop(Some("2026-03-01T09:00:00Z"), || None).is_some());
+        assert_eq!(stop(Some(AT), || panic!("other files are read")), None);
     }
 
     #[test]
