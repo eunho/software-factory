@@ -52,3 +52,4 @@ date	phase	decision	why	authority
 2026-12-31	review	Reset Review to attempt 1 and route fail to Build for r8 and r9 only	Answer 11 resolves q2. The reviewed product is unchanged. One repair build with a regression per finding is authorized.	Human answer 11 to q-0360, review q-0359-r1
 2026-12-31	build	Refuse the text push or send-pack anywhere in a command other than a direct git push or gh pr merge	One rule instead of reading shell syntax; a script file stays possible	Human answer 11
 2026-12-31	build	Keep the commit the merge step recorded valid when others later change the same paths	The step judged the end of the replay; asking again would stop ordinary closures	Human answer 11, spec: how a ticket is closed stays the same
+2026-12-31	verify	Reset Verify to attempt 1 and confirm r8 and r9 closed	New answer since prior Verify. Launch recorder and replay outcomes match the required behavior. Retain earlier verdicts elsewhere.	Human answer 11 and phase contract

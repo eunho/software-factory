@@ -1,4 +1,21 @@
-# T-22 verification · q-0357-r1
+# T-22 verification · q-0363-r1
+
+[Answer 11](answers.md) limits this judgment to r8, r9 and their effects. Candidate `8800180aac5fb12f8a36dd6f13a0180d4b7bc373` includes fix `cb963e9`. Claim `b674d78` changed only status. Since the prior verified candidate, product changes are confined to merge command checks, landing and closure proof, cycle tests and DESIGN.
+
+[Independent probe](evidence/q363-probe.sh) and [output](evidence/q363-probe.log) use the candidate CLI and an isolated bare remote. The script appends a case to a temporary copy of the cycle harness. [Rust suite](evidence/q363-tests.log) records `cargo test`. Logs abbreviate local paths.
+
+| Scope | Verdict | Observation |
+|---|---|---|
+| A14 · r8 | Pass | The probe recorded no launch for env, inline alias or split-word shell pushes. The direct atomic push started the recorder. All four returned 1, so the marker distinguishes them. `merging_step_never_starts_a_push_that_could_force` covers the original continued option, quiet control, direct refusals and allowed launch. `merging_step_starts_only_a_command_for_the_checked_commit` also checks a real direct update. |
+| A14, A18, A19 · r9 | Pass | The probe changed a permanent file after a matching first commit. The CLI returned 1, wrote no merge mark and refused closure on the first match, queuing a human question. `merging_step_takes_a_rebase_that_cleaned_up_after_itself` checks all three temporary-file orders, altered ends, retry, the recorded commit, later independent edits and closure. |
+| A21 · r9 | Pass | `merging_outside_the_step_closes_only_on_the_end_of_the_replay` accepts the cleanup commit and sends the earlier matching commit to a person. |
+| A24 · changed coverage | Pass | 188 library, 12 CLI, 235 cycle and 18 machine tests passed with none ignored. DESIGN covers direct push restrictions and replay completion. |
+
+**Pass → Review.** Confirm r8 and r9 closed. No new findings. r6 remains an open minor for non-Unix builds. Script internals and a live forge were outside these proofs. Unrelated changes on the same paths before observation can still require a person.
+
+## Earlier verdicts retained for unchanged behavior
+
+## T-22 verification · q-0357-r1
 
 Candidate `2f49eb2d42186c03887429344c949d08e5eed7f1` includes main at `b706f98`. Claim `504e3b5` changed only status. Risk remains high. [Answer 10](answers.md) confines fresh judgment to r7, r8, integration and their effects.
 
