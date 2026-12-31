@@ -247,18 +247,40 @@ pub fn landing(
     if paths.is_empty() {
         return Ok(Landing::No);
     }
-    for merged in branch::changes_after(repo, &clearance.base, base_head, &paths)? {
+    // A rebase replays every commit: the change can be complete before the
+    // ticket's last commit took a temporary file away again. So look on after
+    // a commit that holds more than the ticket, and report the first such one
+    // only when none holds just the ticket.
+    let touched = replayed_paths(facts, clearance, &paths, &own)?;
+    let mut altered = None;
+    for merged in branch::changes_after(repo, &clearance.base, base_head, &touched)? {
         match branch::same_paths(repo, &merged, commit, &paths) {
             None => return Err("could not compare the base with the cleared commit".to_string()),
             Some(false) => {}
             Some(true) => {
-                let altered =
-                    faithful_squash(facts, &clearance.base, &merged, commit, &paths, &own)?;
-                return Ok(found(merged, altered));
+                match faithful_squash(facts, &clearance.base, &merged, commit, &touched, &own)? {
+                    None => return Ok(Landing::As(merged)),
+                    Some(why) => altered = altered.or(Some(why)),
+                }
             }
         }
     }
-    Ok(Landing::No)
+    Ok(altered.map_or(Landing::No, Landing::Altered))
+}
+
+/// `paths`, and what else the cleared commits touched on the way outside the
+/// ticket's artifacts: the paths a rebase of them changes on the base.
+fn replayed_paths(
+    facts: &Facts<'_>,
+    clearance: &Clearance,
+    paths: &[String],
+    own: &str,
+) -> Result<Vec<String>, String> {
+    let mut all = branch::touched_paths(facts.repo, &clearance.base, &clearance.oid)
+        .ok_or_else(|| "could not list what the branch's commits changed".to_string())?;
+    all.retain(|path| !path.starts_with(own) && !paths.contains(path));
+    all.extend_from_slice(paths);
+    Ok(all)
 }
 
 /// What a merge must have brought in of the branch's changes: its code. A
@@ -1115,8 +1137,11 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
         return Err("the ticket branch changed nothing that could have been merged".to_string());
     }
     match branch::same_paths(facts.repo, &merged, head, &compared) {
-        Some(true) => faithful_squash(facts, &clearance.base, &merged, head, &compared, &own)?
-            .map_or(Ok(()), Err),
+        Some(true) => {
+            let touched = replayed_paths(facts, &clearance, &compared, &own)?;
+            faithful_squash(facts, &clearance.base, &merged, head, &touched, &own)?
+                .map_or(Ok(()), Err)
+        }
         Some(false) => Err(format!(
             "the code at merged_sha {} differs from the gated head {} on the ticket's paths",
             short(&merged),
@@ -1127,8 +1152,9 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
 }
 
 /// A squash or rebase merge brought in the ticket's change and nothing else.
-/// From the base just before the first commit that touches the ticket's
-/// paths, a plain merge of the head must give exactly what `merged` holds.
+/// From the base just before the first commit that touches one of the paths
+/// the ticket's commits touched, a plain merge of the head must give exactly
+/// what `merged` holds.
 /// The base ship was cleared on bounds the search, so the integration never
 /// vouches for itself. A commit that touches none of the ticket's paths and
 /// lands before that point looks like anyone else's push and is not judged.

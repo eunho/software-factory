@@ -1093,10 +1093,17 @@ fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
     let program = words
         .first()
         .and_then(|word| Path::new(word).file_name()?.to_str());
+    let hub = program == Some("gh") && words.windows(2).any(|pair| pair == ["pr", "merge"]);
+    if !hub && could_force(&words.join(" ")) {
+        bail!("the command was not run: a push must not be able to force the base: `git push origin {commit}:refs/heads/{base}`");
+    }
     let push = (program == Some("git"))
         .then(|| git_push(&words[1..]))
         .flatten();
-    if let Some(arguments) = push {
+    if let Some((options, arguments)) = push {
+        if let Some(option) = options.iter().find(|word| !PUSH_OPTIONS.contains(word)) {
+            bail!("the command was not run: a push that merges takes no `{option}`: `git push origin {commit}:refs/heads/{base}`");
+        }
         let targets = [base.to_string(), format!("refs/heads/{base}")];
         let named = match arguments.as_slice() {
             [_, what] => what
@@ -1109,7 +1116,7 @@ fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
         }
         return Ok(());
     }
-    if program == Some("gh") && words.windows(2).any(|pair| pair == ["pr", "merge"]) {
+    if hub {
         const TIE: &str = "--match-head-commit";
         let tied: Vec<&str> = words
             .iter()
@@ -1135,15 +1142,46 @@ fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
     Ok(())
 }
 
-/// The arguments of `git push` that are no options; `None`: not a push.
-fn git_push<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+/// The options a push may have: none changes what is pushed, or how.
+const PUSH_OPTIONS: [&str; 10] = [
+    "-q",
+    "--quiet",
+    "-v",
+    "--verbose",
+    "--progress",
+    "--no-progress",
+    "--porcelain",
+    "--atomic",
+    "--verify",
+    "--no-verify",
+];
+
+/// Whether a push written out anywhere in a command, also in a script, asks
+/// to force or delete. What a script only calls is not seen.
+fn could_force(command: &str) -> bool {
+    command.split([';', '&', '|', '\n']).any(|part| {
+        part.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '(' | ')' | '='))
+            .skip_while(|word| !matches!(*word, "push" | "send-pack"))
+            .any(|word| {
+                let short = word.starts_with('-') && !word.starts_with("--");
+                word.starts_with('+')
+                    || (short && word.contains(['f', 'd']))
+                    || ["--forc", "--mirror", "--delete", "--prune"]
+                        .iter()
+                        .any(|option| word.starts_with(option))
+            })
+    })
+}
+
+/// The options and the other arguments of `git push`; `None`: not a push.
+fn git_push<'a>(words: &[&'a str]) -> Option<(Vec<&'a str>, Vec<&'a str>)> {
     let mut words = words.iter().copied();
     loop {
         match words.next()? {
             "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => {
                 words.next();
             }
-            "push" => return Some(words.filter(|word| !word.starts_with('-')).collect()),
+            "push" => return Some(words.partition(|word| word.starts_with('-'))),
             option if option.starts_with('-') => {}
             _ => return None,
         }
@@ -1626,6 +1664,7 @@ mod tests {
             "gh -R a/b pr merge 7 --match-head-commit=OID",
             "glab mr merge 7 --sha OID",
             "forge merge sha=OID",
+            "sh -c rm\t-f\tx;git\tpush\t-q\torigin\tOID:main",
         ] {
             assert!(allowed(command), "{command}");
         }
@@ -1643,6 +1682,14 @@ mod tests {
             "git push origin OID",
             "git push origin OID:main OTHER:main",
             "git push -o OID origin t-1:main",
+            "git push --force origin OID:main",
+            "git push -qf origin OID:main",
+            "git push origin OID:main --force-with-lease",
+            "git push --receive-pack=x origin OID:main",
+            "git --config-env a=b push --force origin OID:main",
+            "git -c alias.p=push\t--force p origin OID:main",
+            "env git push -f origin OID:main",
+            "sh -c cd\twork&&git\tpush\torigin\t+OID:main",
             "gh pr merge 7 --squash",
             "gh pr merge 7 --body OID",
             "gh pr merge 7 --match-head-commit OTHER",

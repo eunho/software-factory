@@ -7366,6 +7366,90 @@ fn merging_step_merges_in_every_way_a_forge_does() {
     });
 }
 
+/// A rebase replays every commit, so files the branch added and removed again
+/// are on the base for a while. The end of the replay counts.
+#[test]
+fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
+    // The temporary file comes with the change, or before it.
+    let together: &[&[&str]] = &[&["src/feature.rs", "tests/temporary.rs"]];
+    let before: &[&[&str]] = &[&["tests/temporary.rs"], &["src/feature.rs"]];
+    let replay = format!("{FETCH} && git cherry-pick -x --allow-empty main..$1 >&2");
+    // The same, with one commit altered on the way.
+    let altering = |which: &str, how: &str| {
+        format!(
+            "{FETCH} && for c in $(git rev-list --reverse main..$1); do \
+             git cherry-pick --allow-empty $c >&2 || exit 1; \
+             if git show --format= --name-status $c | grep -q '^{which}'; then \
+             {how} && git commit -q --amend --allow-empty --no-edit || exit 1; fi; done && {PUSH}"
+        )
+    };
+    let ways = [
+        ("passes", together, format!("{replay} && {PUSH}"), true),
+        (
+            "fails",
+            together,
+            format!("{replay} && {PUSH} && exit 7"),
+            true,
+        ),
+        ("first", before, format!("{replay} && {PUSH}"), true),
+        // What the merge itself adds or leaves behind is still seen.
+        (
+            "adds",
+            together,
+            altering("A.*feature.rs", "echo x >extra && git add extra"),
+            false,
+        ),
+        (
+            "leaves",
+            before,
+            altering(
+                "D.*temporary.rs",
+                "git checkout -q HEAD~1 -- tests/temporary.rs",
+            ),
+            false,
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (way, commits, script, whole) in &ways {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-temporary-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, |work| {
+                    for paths in *commits {
+                        for path in *paths {
+                            write(work, path, "pub fn feature() {}\n");
+                        }
+                        git(work, &["add", "-A"]);
+                        git(work, &["commit", "--quiet", "-m", "part"]);
+                    }
+                    fs::remove_file(work.join("tests/temporary.rs")).unwrap();
+                });
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, script));
+                let again = || stepped(&mut merge_step(&cycle, &held.1, "touch ran-again"));
+                if *whole {
+                    assert_eq!(code, 0, "{way}: {said}");
+                    let mark = on_record(&cycle, "merged").unwrap();
+                    assert_eq!(mark["merged"], said["merged_sha"], "{way}");
+                    assert_eq!(again(), (0, said.clone()), "{way}");
+                } else {
+                    assert_eq!(code, 1, "{way}: {said}");
+                    let error = said["error"].as_str().unwrap();
+                    assert!(error.contains("not as it was checked"), "{way}: {said}");
+                    assert!(on_record(&cycle, "merged").is_none(), "{way}");
+                    assert_eq!(again().0, 1, "{way}");
+                }
+                assert!(on_record(&cycle, "step").is_none(), "{way}");
+                assert!(!cycle.work().join("ran-again").exists(), "{way}");
+                if *whole {
+                    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+                }
+            });
+        }
+    });
+}
+
 #[test]
 fn merging_step_reports_what_was_not_merged() {
     let cycle = Cycle::new("merging-not", json!({"commands": {"test": "true"}}));
@@ -7991,6 +8075,52 @@ fn merging_step_starts_only_a_command_for_the_checked_commit() {
     let (code, said) = step(&["git", "-C", &work, "push", "-q", "origin", &right]);
     assert_eq!(code, 0, "{said}");
     assert_eq!(main_head(&cycle), commit);
+}
+
+/// A forced push would drop what others put on the base since the proof. The
+/// command is a recorder named `git`, so that a push that merely failed is
+/// not taken for one that was refused.
+#[test]
+fn merging_step_never_starts_a_push_that_could_force() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cycle = Cycle::new("merging-force", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let commit = pushed(&cycle);
+    let bin = cycle.root.join("recorder");
+    let started = cycle.root.join("started");
+    let script = format!("#!/bin/sh\necho \"$@\" >>'{}'\nexit 1\n", started.display());
+    write(&bin, "git", &script);
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let recorder = bin.join("git").display().to_string();
+    let step = |words: &str| {
+        let words = words.replace("OID", &commit);
+        let mut command = cycle.command(
+            Some(SHIP),
+            &["--run", &run, "--json", "merge", "T-1", "--", &recorder],
+        );
+        command.env("FACTORY_MERGE_SECONDS", "1");
+        stepped(command.args(words.split(' ')))
+    };
+    for words in [
+        "push --force origin OID:refs/heads/main",
+        "push -f origin OID:refs/heads/main",
+        "push -qf origin OID:refs/heads/main",
+        "push origin OID:refs/heads/main --force",
+        "push --force-with-lease origin OID:refs/heads/main",
+        "push --force-with-lease=main origin OID:refs/heads/main",
+        "push --mirror origin OID:refs/heads/main",
+        "push origin +OID:refs/heads/main",
+    ] {
+        let (code, said) = step(words);
+        assert_eq!(code, 1, "{words}: {said}");
+        assert!(!started.exists(), "{words}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains("was not run"), "{words}: {said}");
+    }
+    // The recorder does start for the push that is allowed.
+    let (code, said) = step("push --quiet origin OID:refs/heads/main");
+    assert_eq!(code, 1, "{said}");
+    assert!(started.exists(), "{said}");
 }
 
 /// The repository tells git to hide what happens to its submodule.

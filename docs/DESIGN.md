@@ -1441,7 +1441,8 @@ passphrase question. One update runs at a time per instance.
   directory, or, for an artifact-only ticket, on its artifacts (a squash or
   rebase merge), and that holds nothing beyond a plain merge of the head into
   the base from before the ticket's first change there, searched from the
-  base ship was cleared on. Define closes only with `split_into` listing ticket ids
+  base ship was cleared on. A path that a commit of the ticket changed and a
+  later one restored counts as changed there, so a rebase is judged at its end. Define closes only with `split_into` listing ticket ids
   (strings) of tickets filed with `factory add --parent <this ticket>`.
   Otherwise → human (`closure unproven: ...`), or `waiting` while the ship run
   is still open. Git history that cannot be read is an error, never a "no".
@@ -1616,7 +1617,9 @@ approves nothing, so the question comes back when ship stops for it again.
    the saved answers cannot be read;
 4. ends with exit code 3 when a case holds and no approval covers the commit.
    Otherwise it refuses a command that is not about the checked commit. `git push`
-   must push `<commit>:refs/heads/<base>` and nothing else, `gh pr merge` needs
+   must push `<commit>:refs/heads/<base>` and nothing else, with no option beyond
+   output, `--atomic` and the hook switch, so it can never force; a forced push
+   written out in another command is refused too. `gh pr merge` needs
    `--match-head-commit <commit>`, and any other command must name that commit in
    full and no other. What a script does beyond that is not looked at;
 5. takes the queue lock, refuses if a question was opened meanwhile, writes

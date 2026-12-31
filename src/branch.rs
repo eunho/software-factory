@@ -693,6 +693,33 @@ pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Result<Option<St
     }
 }
 
+/// Every path a commit after `base` up to `head` changed, also when a later
+/// one took the change back. Of a merge, what it changed itself.
+pub fn touched_paths(repo: &Path, base: &str, head: &str) -> Option<Vec<String>> {
+    let out = git_output(
+        repo,
+        &[
+            "log",
+            ALL_SUBMODULES,
+            "-c",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--format=",
+            &format!("{base}..{head}"),
+            "--",
+        ],
+    )?;
+    let mut paths: Vec<String> = out
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
 /// The oldest commit after `base` on `commit`'s first-parent line that
 /// changed one of `paths`. `Ok(None)`: none did.
 pub fn first_change(
