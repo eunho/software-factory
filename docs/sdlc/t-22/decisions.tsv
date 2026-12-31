@@ -29,3 +29,4 @@ date	phase	decision	why	authority
 2026-12-31	review	takeover q-0293-r1 by q-0318-r1, reset review and count attempt 1	Interrupted before a verdict and a new human answer arrived	q-0318 packet and answer 6
 2026-12-31	review	Fail to Build with r1 only and defer full review	Git reports 10 content conflicts with main after T-18 and T-20	Answer 6 and git merge-tree e932bc2 8ab47d1
 2026-12-31	build	The question whether to merge is a question card of T-20: own reason, in /api/questions, with the lead's note as text only	Needs you reads only /api/questions now, and only Merge it may approve	answer 6, spec follow-ups, A10
+2026-12-31	verify	takeover q-0323-r1 by q-0325-r1, attempt 2	Interrupted before verdict, repeat full proof	q-0325 packet and answer 6

@@ -10,14 +10,14 @@
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1,
+    "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0323-r1",
+    "id": "q-0325-r1",
     "agent": "codex",
-    "started_at": "2026-12-31T02:35:03Z",
-    "heartbeat_at": "2026-12-31T02:35:03Z"
+    "started_at": "2026-12-31T04:43:29Z",
+    "heartbeat_at": "2026-12-31T04:43:29Z"
   },
   "findings": [
     {
