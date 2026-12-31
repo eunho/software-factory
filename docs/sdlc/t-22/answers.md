@@ -51,3 +51,12 @@ Source: factory answer inbox `006.md`.
 <!-- factory:human-answer -->
 
 T-18 and T-20 are merged and conflict with this branch, so do not review yet: end the review run as fail with next build and one finding, that the branch conflicts with main. Build then merges origin/main into the branch and resolves the conflicts, keeping what both sides do and test, and adds one line under Known limits in docs/DESIGN.md for T-20's open finding v2 (docs/sdlc/t-20/status.json). It adds nothing else. The verify and review that follow judge the whole ticket as it is after the merge, since no review has given a verdict on it yet. Judge findings by the AGENTS.md rules. This answer covers one build, one verify, and one review.
+
+Source: factory answer inbox `007.md`.
+
+<!-- factory:question q-0329 -->
+## Answer 7: a person at 2026-12-31T05:32:25Z
+
+<!-- factory:human-answer -->
+
+Yes. Allow one more build that fixes only v5, v6 and v7, each with a regression test. The merge step reads the saved answers again before it decides, checks for open questions once more right before the merge command starts, and does not accept an approval given before the ticket was cancelled. If main has moved by then, for example because T-24 was merged, the build first merges origin/main and resolves the conflicts, keeping what both sides do and test. If main moves again before T-22 is merged, one further build may do only that merge. Nothing else is added. This also covers the verify and review that follow each of these builds. Judge findings by the AGENTS.md rules.

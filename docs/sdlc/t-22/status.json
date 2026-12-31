@@ -1,24 +1,24 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "blocked",
-  "next": "human",
-  "summary": "v5, v6 and v7 need another build, which no answer allows: answer 6 covers one build, and it is used. No product code changed.",
+  "status": "running",
+  "next": "build",
+  "summary": "Build runs: merge main with T-24, then fix v5, v6 and v7.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 1,
     "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0328-r1",
+    "id": "q-0332-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T04:55:59Z",
-    "heartbeat_at": "2026-12-31T04:56:01Z"
+    "started_at": "2026-12-31T05:33:06Z",
+    "heartbeat_at": "2026-12-31T05:33:06Z"
   },
   "findings": [
     {
@@ -86,6 +86,6 @@
       "why_human": "The ticket is high risk. Answer 6 covers one build, one verify, and one review; that build merged main, and verify then found these three. No other written authority covers a build for them."
     }
   ],
-  "answers_consumed": 6,
+  "answers_consumed": 7,
   "risk": "high"
 }
