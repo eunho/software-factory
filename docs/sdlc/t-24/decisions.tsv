@@ -36,3 +36,5 @@ date	phase	decision	why	authority
 2026-12-31	build	Reset Build to attempt 1	The answer is newer than the last build run, and authorizes one build	Answers 1 and 2
 2026-12-31	build	The test constant LEAD of T-24 became LEAD_SEAT	Both sides defined LEAD with different types; the tests of main stay as they are	Answer 1
 2026-12-31	verify	Reset Verify to attempt 1 after answer 2	Answer 2 followed the previous Verify and authorizes this post-merge run	Answers 1 and 2 and phase contract
+2026-12-31	review	Reset Review to attempt 1	Both answers came after the previous Review and authorize this single review of the fixes and merge	Answers 1 and 2 and phase contract
+2026-12-31	review	Keep r4 and r5 open as minor findings	Overlapping dispatchers can duplicate a reminder and a same-second completion can lengthen a bounded delay. Neither changes custody or attempt counts.	AGENTS.md severity rule and review probes

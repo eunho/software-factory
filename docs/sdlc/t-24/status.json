@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the fixes and base merge under answers 1 and 2.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Seven prior findings confirmed closed. Two open minors cover duplicate lead reminders and same-second recovery. All 398 tests passed.",
   "artifact": "docs/sdlc/t-24/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T04:43:39Z",
-    "heartbeat_at": "2026-12-31T04:43:39Z"
+    "heartbeat_at": "2026-12-31T04:54:27Z"
   },
   "findings": [
     {
@@ -69,6 +69,20 @@
       "title": "T-24 conflicts with main",
       "evidence": "docs/sdlc/t-24/evidence/v4-merge.txt",
       "open": false
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "Two dispatchers can tell a live lead to resume twice",
+      "evidence": "src/runner.rs:115-130, src/limits.rs:859-874 and docs/sdlc/t-24/review.md (r4)",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "title": "A completion in the first second of a pause can be missed",
+      "evidence": "src/limits.rs:969-984, src/runs.rs:819 and docs/sdlc/t-24/review.md (r5)",
+      "open": true
     }
   ],
   "questions": [],
