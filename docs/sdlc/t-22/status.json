@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review resumed to apply answer 10 to the r7 and r8 handoff.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review failed on r7 and r8. Answer 10 authorizes Build to integrate main first and fix only these findings with one regression test each.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T18:35:57Z",
-    "heartbeat_at": "2026-12-31T18:35:57Z"
+    "heartbeat_at": "2026-12-31T18:44:03Z"
   },
   "findings": [
     {
@@ -127,14 +127,7 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "q1",
-      "question": "May T-22 return to Build for one repair of r7 and r8, followed by Verify and Review?",
-      "recommendation": "Yes. Limit the build to recognizing a faithful completed rebase after temporary edits and refusing force options before launching a direct push. Add regressions for both, including recovery after a command error. Keep r6 as documented.",
-      "why_human": "This high-risk change controls base writes. Answer 8 covered only the completed r2–r5 repair and a possible main integration. Main has not moved. Answer 9 returns a failed review to a person."
-    }
-  ],
+  "questions": [],
   "answers_consumed": 10,
   "risk": "high"
 }
