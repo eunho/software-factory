@@ -1,23 +1,24 @@
 {
   "ticket": "t-26",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "AC1 through AC11 passed on 6b83808. 13 forced cases, 40 page runs and 412 suite tests passed.",
-  "artifact": "docs/sdlc/t-26/verify.md",
+  "summary": "Independent review of fed5616 in progress.",
+  "artifact": "docs/sdlc/t-26/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 1
+    "verify": 1,
+    "review": 1
   },
   "run": {
-    "id": "q-0346-r1",
+    "id": "q-0347-r1",
     "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-31T13:09:56Z",
-    "heartbeat_at": "2026-12-31T13:20:28Z"
+    "model": "gpt-6.3-astra",
+    "started_at": "2026-12-31T13:21:49Z",
+    "heartbeat_at": "2026-12-31T13:22:27Z"
   },
   "findings": [],
   "questions": [],
