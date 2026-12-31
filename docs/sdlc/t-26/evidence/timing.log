@@ -1,0 +1,4 @@
+$ env -u TMUX python3 -I docs/sdlc/t-26/evidence/timing.py target/debug/factory
+cancel, dispatcher first, agent ignores hangup
+    HTTP 200 after 6.150s, alive at response: False
+    cancel 200; agent alive: False; session there: False; ticket: wontfix

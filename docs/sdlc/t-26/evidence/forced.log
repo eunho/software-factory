@@ -1,0 +1,22 @@
+$ cargo test --locked --test cycle late_stop_ -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 13 tests
+test late_stop_cancel_works_when_the_dispatcher_was_first ... ok
+test late_stop_down_fails_while_a_session_is_there ... ok
+test late_stop_cancel_works_when_the_session_ended_by_itself ... ok
+test late_stop_does_not_end_down_half_way ... ok
+test late_stop_cancel_works_when_other_sessions_are_left ... ok
+test late_stop_does_not_end_stop_on_the_page_half_way ... ok
+test late_stop_cancel_fails_while_the_session_is_there ... ok
+test late_stop_cancel_fails_while_tmux_cannot_be_asked ... ok
+test late_stop_cancel_waits_for_an_agent_that_ignores_the_hangup ... ok
+test late_stop_is_no_error_for_the_watchdog ... ok
+test late_stop_is_no_error_for_the_dispatcher ... ok
+test late_stop_dispatcher_tries_again_after_a_failed_kill ... ok
+test late_stop_cancel_goes_by_the_look_and_not_by_the_words ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 51.19s
+
+exit 0

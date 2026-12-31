@@ -1,9 +1,9 @@
 {
   "ticket": "t-26",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1 through AC11 on 6b83808",
+  "status": "pass",
+  "next": "review",
+  "summary": "AC1 through AC11 passed on 6b83808. 13 forced cases, 40 page runs and 412 suite tests passed.",
   "artifact": "docs/sdlc/t-26/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T13:09:56Z",
-    "heartbeat_at": "2026-12-31T13:09:56Z"
+    "heartbeat_at": "2026-12-31T13:20:28Z"
   },
   "findings": [],
   "questions": [],
