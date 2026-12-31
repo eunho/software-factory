@@ -48,3 +48,4 @@ date	phase	decision	why	authority
 2026-12-31	build	Measure a rebase from the first commit that touches any path the ticket's commits touched	The end of the replay counts, and a kept temporary file is seen. The cost is a rare needless question.	Human answer 10
 2026-12-31	build	Allow a short list of git push options instead of refusing known force options	A new or abbreviated option cannot slip through	Human answer 10, spec lines 185-188
 2026-12-31	review	takeover q-0358-r1 by q-0359-r1, attempt 3	Interrupted before verdict. Repeat the scoped review.	q-0359 packet and answer 10
+2026-12-31	review	Fail on reopened r8 and new r9, block for repair authority, keep r7 closed	A continued push can lose work. An altered replay closed with unchecked code on the base. The authorized repair is used.	Answer 10, A14, A18, A19 and factory-decide

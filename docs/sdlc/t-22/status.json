@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Takeover of q-0358-r1. Repeat the answer 10 review of r7, r8 and main integration.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Review failed. A continued push can force the base (r8) and an altered replay closes with unchecked code (r9). A further repair needs authorization.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T19:53:39Z",
-    "heartbeat_at": "2026-12-31T19:53:39Z"
+    "heartbeat_at": "2026-12-31T20:02:09Z"
   },
   "findings": [
     {
@@ -122,12 +122,26 @@
     {
       "id": "r8",
       "severity": "major",
-      "title": "Direct push validation lets force options reach the merge command",
+      "title": "A force option reaches the merge command across a shell line continuation",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": false
+      "open": true
+    },
+    {
+      "id": "r9",
+      "severity": "major",
+      "title": "An intermediate match certifies an altered replay with unchecked code on the base",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "q2",
+      "question": "May T-22 return to Build for one repair of r8 and r9 followed by Verify and Review?",
+      "recommendation": "Yes. Refuse force-capable pushes across shell line continuations and require proof of a faithful completed replay before marking or closing it. Add regressions for both and retain the answer 10 stopping rule. Otherwise keep the ticket out of Ship.",
+      "why_human": "This high-risk change can lose base work or certify unchecked code. Answer 10 authorized one repair, now used. Its only further build permission is to integrate a moved main. Review has used three attempts."
+    }
+  ],
   "answers_consumed": 10,
   "risk": "high"
 }

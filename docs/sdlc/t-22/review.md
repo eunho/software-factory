@@ -1,95 +1,56 @@
-# T-22 independent review · q-0355-r1
+# T-22 independent review · q-0359-r1
 
-**Fail → Build.** [Answer 10](answers.md) resolves q1. The person authorized one repair build. Both existing majors remain open. Risk stays high. r6 remains a documented minor.
+**Fail. Repair authority required.** r8 is reopened and r9 is new. Both are major under [answer 10](answers.md). r7's original clean rebase case is fixed. Risk remains high. Build used the authorized repair at `04eaf7d`. The remaining permission covers only integration if main moves. Request one bounded repair followed by Verify and Review.
 
-The previous five-axis verdict stands. `git diff --exit-code 6d67c1d c9028b3 -- . ':!docs/sdlc/t-22'` exited 0 with no output. The pushed review at `e4fab0d` and this claim have the same product code as Verify examined. I checked the early return in `src/proof.rs:244–261`, the option filtering in `src/merging.rs:1139–1148` and the two test gaps below. The reproduction results below belong to q-0350-r1.
+## Scope and evidence
 
-This run’s `cargo test` exited 0. All 436 tests passed (187 library, 12 CLI, 219 cycle and 18 machine). The suite omits the two cases below. I did not repeat the prior probes.
+Takeover of q-0358-r1, attempt 3. I reviewed both fixes, the T-26 integration and their effects. The earlier review at `70dbd21` and [Verify](verify.md) stand elsewhere. No product edits, live forge merges or forced updates. The independent probes used the candidate CLI with the `Cycle` fixture in a temporary harness, isolated homes and local bare remotes. Each went through `at_ship` with low risk, a green test command and a claimed Ship run.
 
-## Authorized handoff
+- `git diff --exit-code 2f49eb2 96664e2 -- . ':!docs/sdlc/t-22'` exited 0. Verify at `092cf20` covered the product at the routed head `07a203d` and takeover claim `96664e2`.
+- The same comparison between `6d67c1d` and `8258505^1` exited 0. The second parent equals fetched main `b706f98`. `git merge-tree --write-tree 8258505^1 8258505^2` reproduced tree `d97b44e74ae53900dd02dcd1cc856a4386618dfb`. The supervisor matches main byte for byte. The integration retains both sets of tests.
+- After integration the only product changes are in `src/branch.rs`, `src/merging.rs`, `src/proof.rs`, `tests/cycle.rs` and `docs/DESIGN.md`. The [Verify logs](evidence/q357-integration.log) include formatting, Clippy and spec validation. [Verify's suite](evidence/q357-tests.log) passed 452 tests.
 
-1. Build first merges `origin/main`, preserving both sides' behavior and tests. T-26 landed at `b706f98`. The common ancestor is `f42352a`. A preview with `git merge-tree --write-tree --name-only c9028b3 b706f98` exited 0 with no conflicts. Integration remains with Build.
-2. Fix only r7 and r8, with a regression test for each. For r7, recognize a completed rebase with the checked final tree even after temporary edits, including recovery after a command error. Keep rejecting altered results. For r8, refuse any option or refspec that could force a base update before launching the command. Test whether it started.
-3. Verify and Review judge those fixes, the integration and their effects. Earlier verdicts stand elsewhere. If main moves again before T-22 merges, one further build may only integrate main, followed by the same checks.
+My fresh `cargo test` exited 0 with all 452 tests passing (188 library, 12 CLI, 234 cycle, 18 machine), none ignored. These included both repair tests, the command unit test and all 13 `late_stop_` tests with tmux installed. `cargo run -- specs preview sdlc-factory` exited 0 and printed `Validation: ok`. The probes below exercised additional cases outside that suite.
 
-For those checks, a new finding is major only if unchecked code can reach the base, a required approval can be skipped or work can be lost. Record other findings, including needless questions, as minor in this ticket or in Known limits.
+## r8 · Major · A force option reaches a continued shell push
 
-## Retained review from q-0350-r1
+**Open.** A14 and the no-force requirement in the [spec](spec.md#must-stay-the-same). The new direct Git option list works for the original cases. The same protection is promised for a push written out in a shell command at `docs/DESIGN.md:1620–1625`. At `src/merging.rs:1096–1104,1161–1174`, the check splits on every newline and looks for a push separately in each piece. The shell treats backslash followed by newline as continuation of the same command. A continued option is therefore missed. The direct Git check only applies when the executable is Git. Lines 1060–1061 and 1233–1237 then release the shell command. A concurrent advance of the base can be overwritten even when the source OID is correct.
 
-This takeover repeated all five axes on `078439d` from main `f42352a`. The claim is `65d7a26`. Main is an ancestor. Verify passed at `85849a0` on the code of `6d67c1d`. The following check exited 0 with no output.
+Reproduce with the recorder from `tests/cycle.rs:8080–8124`, using its absolute path in `merge_step` at lines 7278–7286. The recorder writes its arguments and exits 1. Only the recorder receives these arguments. Leave the factory's own Git unchanged. Pass the checked OID as `$1` and use the destination `origin "$1:refs/heads/main"`. Compare a space after `push` with a space, backslash, newline and two spaces. Clear the recorder file between calls.
 
-```sh
-git diff --exit-code 6d67c1d 65d7a26 -- . ':!docs/sdlc/t-22'
-```
+| Option and layout | CLI exit | Recorder |
+| --- | --- | --- |
+| `--force` on one line | 1, refused before launch | Absent |
+| `--force` on continued line | 1, command failed | `push --force origin 4cc12eb0627698eb6f23989e367e899864a4fec4:refs/heads/main` |
+| `--quiet` on continued line | 1, command failed | Same arguments with `--quiet` |
 
-### Findings
+The base stayed at `af02c9863832`. The launch distinction reproduced with a second checked OID. This is visible command text, independent of any hidden script behavior. Require a provably non-forcing push before launch, including across line continuations. Add the paired recorder cases and assert absence of a launch on refusal.
 
-I used the candidate binary and the [realTicket fixture](evidence/page.mjs#L326) with separate temporary homes, work clones and local bare remotes. I used `serve --once` to dispatch between phases, automatic merging, low risk and a green test command. Each case went through both judges and a claimed Ship run with running status. Commit prefixes below identify these runs only.
+## r9 · Major · An intermediate match certifies an altered replay
 
-#### r7 · Major · Rebase recovery rejects a clean final tree
+**Open.** A14, A18, A19 and answer 10. Unchecked code remained on the base and the factory recorded a successful merge and closed the ticket. The check happens after the push. It cannot undo the push, but it must refuse to certify the altered result.
 
-**Open.** A14, A18 and the supported rebase method. In `src/proof.rs:244–261`, landing detection looks only at commits touching the paths that differ in the final change. It returns at the first matching snapshot, even if the full comparison calls that snapshot altered. A later cleanup of a temporary file has no net diff, so the search misses it entirely. At `src/merging.rs:966–970,1063–1069` the step record is removed and Ship is sent to a person. A retry reaches the same comparison at lines 1031–1040.
+At `src/branch.rs:736–753` candidates are oldest first. `src/proof.rs:254–265` now includes temporary paths, but still returns on the first faithful snapshot. When the permanent feature lands before the temporary edit, that first snapshot already matches. The rest of that very replay goes unexamined. `src/merging.rs:947–964` saves the earlier SHA. Closure at `src/proof.rs:1124–1144` verifies that ancestor, missing the omitted cleanup.
 
-Reproduce with two ordinary Build commits. Add the finished source, its permanent test and a temporary test scaffold in the first. Delete just the scaffold in the second. Pass Build, Verify and Review. In Ship, take the full OID from `factory ship-check T-1`. Use the rebase stand-in from `tests/cycle.rs:6939`, adding `-x` to ensure fresh commit IDs. With the work clone on the base, the merge command receives that OID as `$1` and runs the following.
+Reproduce by reversing the two path groups in the `before` fixture at `tests/cycle.rs:7373–7376`. Commit `src/feature.rs` first, then `tests/temporary.rs` containing `pub fn scratch() {}`, then remove the latter in the Build result. Run the clean replay and the existing `leaves` alteration at lines 7403–7409 with `cherry-pick -x --allow-empty`. Only the latter restores the temporary file in the cleanup commit. Each command pushes its whole series once. Compare the checked SHA to the fetched base with `git diff --name-status`, retry with the marker command and call `closes` with the returned SHA.
 
-```sh
-git cherry-pick -x --allow-empty main..$1 && git push -q origin main && exit 7
-```
+| Replay | Checked | Fetched base | Diff | Recorded merge |
+| --- | --- | --- | --- | --- |
+| Clean | `4156d744bc5c` | `a5279f96d345` | Empty | `98e3569` |
+| Altered | `661afcd4f32e` | `a88ba096dcb5` | `A tests/temporary.rs` | `98e3569` |
 
-The bare remote received the whole series. The command deliberately reported an error after the push. I retried with a marker command taking the same OID.
+Both exited 0, wrote the mark, returned the same result on retry without running the marker, and reached `done`. In both histories `98e3569` added the feature and `4ecdd97` added the temporary file. Only the clean replay deleted it. A first independent altered replay also closed with this file present. An intermediate paired run collided on a temporary directory during setup. The table uses the completed rerun with distinct fixture directories.
 
-```text
-ship-check 25aa7d178ac1  person=false
-dcad507 build              adds tests/temporary.rs with the permanent files
-1ffb9dc remove scaffold    deletes tests/temporary.rs
-13c4038 ship               final main
-git diff --name-only 25aa7d178ac1 main    (empty)
-merge exit 1, retry exit 1, retry command started false
-"merged_sha dcad507715dd changed tests/temporary.rs beyond merging the ticket branch"
-step.json absent, merged.json absent
-```
+Judge the completed replay before issuing a mark. Require evidence that the replay finished with the checked content on all touched paths. If the boundary is uncertain, hold for a person. Cover both commit orders, clean and altered outcomes, retry, and refusal of closure on an intermediate SHA.
 
-A command that exited successfully after the same replay also produced factory exit 1 and no mark (checked `ffac2669aa71`, final main `6cb45d8b06c3`, empty diff). Without the scaffold commits the control returned `merged` and wrote the mark. The combined driver timed out after printing both comparisons. The separate exit-7 and retry driver completed.
-
-This breaks normal rebase delivery after a multi-commit edit and leaves a successful merge without its proof record. Check the full candidate tree at the end of the replay before declaring it altered. Include commits that restore temporary edits and retain rejection of genuinely altered merges. Add a regression for both command outcomes, the mark, retry and closure.
-
-#### r8 · Major · The direct push check accepts force options
-
-**Open.** The spec at lines 185–188 requires a non-forced push. `src/merging.rs:1139–1148` discards every option after `push` while validating. Lines 1099–1110 check the refspec alone. Lines 1060–1061 and 1195–1208 release the original arguments. A correct OID does not protect work another writer adds to the base between proof and push. A forced update can discard that work. Concurrent base advancement is normal and the impact is potential data loss.
-
-To test launch without making a forced update, I used an executable named `git` in a temporary directory, passed by absolute path **only** as the merge command. It logged its arguments and exited 1. The factory's own proof and base reads used real Git. With `FACTORY_MERGE_SECONDS=1` and checked commit `2d08a92f913368f98c6df07478aae5da9dbc242e`, the observations were as follows.
-
-| Arguments after the recorder | Launched |
-| --- | --- |
-| `push --quiet origin HEAD:refs/heads/main` | No |
-| `push --force origin <checked>:refs/heads/main` | Yes |
-| `push -f origin <checked>:refs/heads/main` | Yes |
-| `push --quiet origin <checked>:refs/heads/main` | Yes |
-
-All four calls exited 1. Only the first said the command was refused. The recorder saw the other three argument lists verbatim. The base stayed at `f3c98926c76d`. No force push was performed.
-
-Construct the supported fast-forward push from the checked OID and base, or validate the options as well as the refspec and reject any form that can force the update. Extend the stale-command test at `tests/cycle.rs:7580` with a recorder so an unsuccessful command cannot be mistaken for a refusal.
-
-#### r6 · Minor · Non-Unix process support
-
-**Open, accepted limit under answer 8.** `src/merging.rs:907,1207,1252` calls Unix-only helpers at `src/gate.rs:469–470` and `src/branch.rs:91–92`. DESIGN now records the limitation. Static assessment only.
-
-### Five axes
+## Five axes
 
 | Axis | Verdict | Evidence |
 | --- | --- | --- |
-| Correctness | Fail | r7. I also traced answer recovery, cancellation, question handling, the final custody check and mark persistence. |
-| Scope | Pass | The 32 files outside the ticket cover runtime, tests, dashboard and guidance. The answer-8 commit `7642048` addresses r2–r5, their regressions and r6 documentation. The base policy is unchanged. |
-| Security | Fail | r8. The review also covered the action and seat checks, fixed event summaries, approval attribution, question/commit binding and rendering of agent text. |
-| Tests | Gaps | Existing tests retain base assertions. The rebase fixture never restores a temporary path. The push tests reject a leading plus and stale sources but omit force flags with the right source. |
-| Simplicity | Pass | Verdicts and approvals share the clean-merge comparison. Both card locations use the same payload. The direct push parser can be narrowed as part of r8. |
+| Correctness | Fail | r7's clean replay now survives temporary edits. r9 allows a different final tree to close. |
+| Scope | Pass | Reproduced integration and five-file repair diff above. No change to policy or dependencies. |
+| Security | Fail | r8 still permits a command capable of losing base work. r9 records proof for an incomplete replay. |
+| Tests | Gaps | Direct push cases check actual launch. Replay cases check marks and retries. Both omit the variants above. |
+| Simplicity | Concern | The direct option list is narrow. The separate text scan interprets shell command boundaries differently from the shell, as r8 shows. |
 
-### Prior findings and evidence
-
-r1 stays closed by ancestry. Answer 5 retired v1–v4 and the check-file tracer. The v5–v7 regressions and [answer and question probes](evidence/q342-probes.log) plus the [cancellation retry](evidence/q342-cancel.log) cover the three earlier holds. The first cancellation probe had a fetch error. The fixes reconcile saved answers under the ticket lock, check questions again under the queue lock and filter approvals by cancellation count.
-
-r2–r5 stay closed for their original cases. The direct stale source is refused, gitlink comparisons include hidden submodules, a separate Ship question stays open and changed code asks again after a tries reset. See `tests/cycle.rs:7580,7613,7649,7706` and [Verify's rerun](evidence/q342-retry.log). r8 concerns a valid source with unsafe push semantics.
-
-[Verify's first suite](evidence/q342-tests.log) failed one limits test. Its isolated retry and full rerun passed. [Verify's page and lint log](evidence/q342-page.log) records 68 passing browser checks, formatting and Clippy. I did not repeat the browser checks, merge on a live forge, run self-update or edit product code. The factory cannot infer what an arbitrary wrapper does with the supplied OID.
-
-My fresh `cargo test --locked` exited 0. All 436 tests passed (187 library, 12 CLI, 219 cycle, 18 machine), including the earlier regression cases. None failed or were ignored. `cargo run --locked -- specs preview sdlc-factory` exited 0 and printed the starter team.
+r6 remains an accepted open minor under answer 8, documented at `docs/DESIGN.md:2578–2579`. The prior disposition of r1–r5 and v1–v7 stands. I did not repeat browser or self-update checks, or infer the behavior of opaque external scripts.
