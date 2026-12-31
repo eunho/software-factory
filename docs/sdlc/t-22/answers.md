@@ -78,3 +78,13 @@ Source: factory answer inbox `009.md`.
 <!-- factory:answered -->
 
 Run the verify that follows the build of human answer 8, and the review after it. Authority: the person's answer 8 to q-0337 (2026-12-31T12:01:33Z): 'Allow one more build that fixes only r2, r3, r4 and r5, each with a regression test, and the verify and review that follow.' Build q-0338-r1 used that build. The verify runs counted against the limit all started before answer 8, so its verify has not been used. The factory gate still has to pass on the pushed head first. This covers no further build beyond answer 8, which allows one more only to merge main if main moves. If verify or review fails, it goes back to the person.
+
+Source: factory answer inbox `010.md`.
+
+<!-- factory:question q-0353 -->
+## Answer 10: eunho at 2026-12-31T18:34:45Z
+
+<!-- factory:human-answer -->
+
+Yes. Allow one more build that fixes only r7 and r8, each with a regression test. r8: a merge command that pushes to the base is refused before it starts when any option or refspec could force the update. r7: a completed rebase whose final tree is the checked one counts as a faithful merge, also when earlier commits added and removed temporary files; a merge that really changed something is still refused. T-26 is merged: the build first merges origin/main and resolves any conflicts, keeping what both sides do and test. Nothing else is added. If main moves again before T-22 is merged, one further build may do only that merge.
+The verify and the review that follow judge these two fixes, the merge of main, and what they changed, and rely on the earlier verdicts for the rest. Stopping rule for this ticket: a further finding is major only when unchecked code can reach the base, a merge can go through without an approval it needs, or work can be lost. Everything else, also a needless question to a person, is minor and becomes one line under Known limits in docs/DESIGN.md or stays in the ticket's record. This covers the verify and review after each of these builds.

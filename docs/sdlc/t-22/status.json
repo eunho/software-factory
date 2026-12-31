@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Review failed on r7 and r8. Further repairs require authorization under answers 8 and 9.",
+  "status": "running",
+  "next": "review",
+  "summary": "Review resumed to apply answer 10 to the r7 and r8 handoff.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 3
+    "review": 1
   },
   "run": {
-    "id": "q-0350-r1",
+    "id": "q-0355-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T15:15:59Z",
-    "heartbeat_at": "2026-12-31T15:28:11Z"
+    "started_at": "2026-12-31T18:35:57Z",
+    "heartbeat_at": "2026-12-31T18:35:57Z"
   },
   "findings": [
     {
@@ -135,6 +135,6 @@
       "why_human": "This high-risk change controls base writes. Answer 8 covered only the completed r2–r5 repair and a possible main integration. Main has not moved. Answer 9 returns a failed review to a person."
     }
   ],
-  "answers_consumed": 9,
+  "answers_consumed": 10,
   "risk": "high"
 }
