@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review in progress.",
+  "status": "fail",
+  "next": "build",
+  "summary": "r1: a usage limit of Codex is never noticed, because no real Codex session file is matched to its run",
   "artifact": "docs/sdlc/t-24/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T01:21:14Z",
-    "heartbeat_at": "2026-12-31T01:21:14Z"
+    "heartbeat_at": "2026-12-31T01:41:38Z"
   },
   "findings": [
     {
@@ -40,6 +40,27 @@
       "severity": "minor",
       "title": "No test that the scope and answer checks count a limit-stopped run",
       "evidence": "docs/sdlc/t-24/evidence/s3-scope.txt",
+      "open": true
+    },
+    {
+      "id": "r1",
+      "severity": "blocker",
+      "title": "No real Codex session file is matched to its run, so a usage limit of Codex is never noticed",
+      "evidence": "src/limits.rs:299; docs/sdlc/t-24/evidence/r1-codex-heads.txt",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Unknown-time delay does not grow while the lead's session stays open",
+      "evidence": "src/limits.rs:930; docs/sdlc/t-24/evidence/r2-lead-delay.txt",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "After a change of its harness, the lead follows the pause of the old one",
+      "evidence": "src/runner.rs:121; docs/sdlc/t-24/evidence/r3-switched-lead.txt",
       "open": true
     }
   ],

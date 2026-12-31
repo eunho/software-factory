@@ -26,3 +26,7 @@ date	phase	decision	why	authority
 2026-12-30	plan	factory send to an on-demand seat on a paused harness is refused with the reason	Nothing may be typed into that session; a person can still type there	spec AC11
 2026-12-30	build	Takeover q-0312-r1 replaces q-0307-r1	Resume from pushed a1d2913 and redo final checks	q-0312 takeover packet
 2026-12-31	verify	v1 to v3 are minor	Each only lengthens or shortens a wait, or is a missing test; no try, data, or judge rule is lost	AGENTS.md severity rule
+2026-12-31	review	r1 is a blocker	Half of the ticket has no effect in normal use: the bundled judges run on Codex	AGENTS.md severity rule
+2026-12-31	review	r2 and r3 are minor	Each needs an unusual moment and only shifts when the lead goes on; no work or try is lost	AGENTS.md severity rule
+2026-12-31	review	The lookup was checked on real session files, structure and counts only	Every earlier proof used stand-ins, which could not show a difference from the program	factory-review step 3
+2026-12-31	review	Reviewed on the model that wrote most of the code, and said so in review.md	The latest build run, on Codex, decides who may judge	docs/DESIGN.md known limits
