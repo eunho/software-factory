@@ -1,24 +1,25 @@
 {
   "ticket": "t-22",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Answer 12 keeps r9 open as minor alongside r6. Earlier verdicts retained. Ship must list r9 in the pull request and seek human merge approval.",
-  "artifact": "docs/sdlc/t-22/review.md",
+  "summary": "Preparing the pull request and human merge decision under answer 12.",
+  "artifact": "docs/sdlc/t-22/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 1,
+    "ship": 1
   },
   "run": {
-    "id": "q-0366-r1",
+    "id": "q-0367-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-31T23:55:03Z",
-    "heartbeat_at": "2026-12-31T23:55:23Z"
+    "started_at": "2026-12-31T23:56:33Z",
+    "heartbeat_at": "2026-12-31T23:56:33Z"
   },
   "findings": [
     {
