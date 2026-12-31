@@ -1,0 +1,44 @@
+$ sh docs/sdlc/t-24/evidence/live.sh
+running 1 test
+default poll, stops 2026-12-31 04:38:34.583673 UTC, Claude reset 2026-12-31 04:39:59.583673 UTC
+test verify_live has been running for over 60 seconds
+q-0004-r1 usage-limit, session gone at 2026-12-31 04:38:50.425187 UTC
+q-0005-r1 usage-limit, session gone at 2026-12-31 04:38:50.686240 UTC
+{"harnesses":{"claude-code":{"ended_by_person_at":null,"pause":{"by":"q-0004-r1","kind":"five-hour","known":true,"since":"2026-12-31T04:38:34.583692Z","until":"2026-12-31T04:39:59Z"},"unknown":null},"codex":{"ended_by_person_at":null,"pause":{"by":"q-0005-r1","kind":"credits","known":false,"since":"2026-12-31T04:38:34.599267Z","until":"2026-12-31T04:43:34.599267Z"},"unknown":{"minutes":5,"since":"2026-12-31T04:38:34.599267Z","until":"2026-12-31T04:43:34.599267Z"}}},"seats":{}}
+restart kept both pauses
+Home Nothing starts: both harnesses are paused at a usage limit. Work goes on by itself from Wed, Dec 30, 08:39 PM.
+paused
+claude-code · 5-hour limit
+paused
+Paused since Wed, Dec 30, 08:38 PM, the reset time is not known, next try Wed, Dec 30, 08:43 PM. Nothing new starts on it. Work goes on by itself afterwards, and no try is used up.
+This browser is locked: nothing can be changed here until it is unlocked.
+"Unlock" opens this page, unlocked, in the default browser of the computer the factory runs on. For another browser, run this in a terminal there and open the file it prints in that browser:
+Waits for claude-code (5-hour limit), paused since Wed, Dec 30, 08:38 PM, until Wed, Dec 30, 08:39 PM.
+claude-code paused (5-hour limit): until 2026-12-31T04:39:59Z
+q-0004 waits again: run q-0004-r1 stopped at a usage limit
+codex paused (credits used up): its reset time is not known, next try 2026-12-31T04:43:34Z
+q-0005 waits again: run q-0005-r1 stopped at a usage limit
+#/work/demo/t-1 waits for a limit
+Waits for claude-code (5-hour limit), paused since Wed, Dec 30, 08:38 PM, until Wed, Dec 30, 08:39 PM. It then goes on by itself, and no try is used up.
+#/work/demo/t-1/runs waits for a limit
+Waits for claude-code (5-hour limit), paused since Wed, Dec 30, 08:38 PM, until Wed, Dec 30, 08:39 PM. It then goes on by itself, and no try is used up.
+Stopped by a usage limit. This is no try.
+usage limit
+Home Nothing starts: both harnesses are paused at a usage limit. Work goes on by itself from Wed, Dec 30, 08:39 PM.
+paused
+claude-code · 5-hour limit
+End the pause
+paused
+Paused since Wed, Dec 30, 08:38 PM, the reset time is not known, next try Wed, Dec 30, 08:43 PM. Nothing new starts on it. Work goes on by itself afterwards, and no try is used up.
+End the pause
+Waits for claude-code (5-hour limit), paused since Wed, Dec 30, 08:38 PM, until Wed, Dec 30, 08:39 PM.
+claude-code paused (5-hour limit): until 2026-12-31T04:39:59Z
+q-0004 waits again: run q-0004-r1 stopped at a usage limit
+codex paused (credits used up): its reset time is not known, next try 2026-12-31T04:43:34Z
+q-0005 waits again: run q-0005-r1 stopped at a usage limit
+Codex pause ended
+Codex replacement after click 2026-12-31 04:38:54.464439 UTC
+Claude replacement q-0006-r1 started 2026-12-31 04:40:13 UTC
+test verify_live ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 144.70s

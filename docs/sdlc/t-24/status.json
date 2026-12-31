@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking merged candidate and session lookup",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 20 criteria and 9 invariants pass. 398 tests passed, 134 distinct Codex sessions matched. No open findings.",
   "artifact": "docs/sdlc/t-24/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0324-r1",
     "agent": "codex",
     "started_at": "2026-12-31T04:35:34Z",
-    "heartbeat_at": "2026-12-31T04:35:34Z"
+    "heartbeat_at": "2026-12-31T04:42:32Z"
   },
   "findings": [
     {

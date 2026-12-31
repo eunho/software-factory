@@ -35,3 +35,4 @@ date	phase	decision	why	authority
 2026-12-31	verify	Reset Verify to attempt 1 and return to Build with v4	The candidate conflicts with main and the operator deferred acceptance checks	Human answer 1, t-24.answers/001.md
 2026-12-31	build	Reset Build to attempt 1	The answer is newer than the last build run, and authorizes one build	Answers 1 and 2
 2026-12-31	build	The test constant LEAD of T-24 became LEAD_SEAT	Both sides defined LEAD with different types; the tests of main stay as they are	Answer 1
+2026-12-31	verify	Reset Verify to attempt 1 after answer 2	Answer 2 followed the previous Verify and authorizes this post-merge run	Answers 1 and 2 and phase contract

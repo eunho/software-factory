@@ -1,0 +1,97 @@
++zsh:1> git merge-base --is-ancestor 8ab47d1 c6a355d
++zsh:1> git diff --exit-code 8ab47d1...c6a355d -- skills specs
++zsh:1> git diff --check 8ab47d1...c6a355d -- src tests docs/DESIGN.md
++zsh:1> git show --remerge-diff -U0 '--format=' 110243d
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+remerge CONFLICT (content): Merge conflict in docs/DESIGN.md
+index f3ae792..8f26b54 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -1698 +1697,0 @@ except `POST /api/do/<action>`, see Actions):
+-<<<<<<< 1b79404 (chore(sdlc): start build t-24)
+@@ -1700,3 +1698,0 @@ except `POST /api/do/<action>`, see Actions):
+-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions |
+-=======
+-| `/api/work` | every ticket's title, place in the cycle, activity, and current run |
+@@ -1705 +1700,0 @@ except `POST /api/do/<action>`, see Actions):
+->>>>>>> 8ab47d1 (Merge pull request #30 from eunho/t-20)
+diff --git a/src/runner.rs b/src/runner.rs
+remerge CONFLICT (content): Merge conflict in src/runner.rs
+index 0c76418..7f03f6f 100644
+--- a/src/runner.rs
++++ b/src/runner.rs
+@@ -14 +13,0 @@ use crate::agent;
+-<<<<<<< 1b79404 (chore(sdlc): start build t-24)
+@@ -16 +14,0 @@ use crate::limits;
+-=======
+@@ -18 +15,0 @@ use crate::questions::{step, Why};
+->>>>>>> 8ab47d1 (Merge pull request #30 from eunho/t-20)
+diff --git a/src/sdlc.rs b/src/sdlc.rs
+remerge CONFLICT (content): Merge conflict in src/sdlc.rs
+index 28828ae..78d652d 100644
+--- a/src/sdlc.rs
++++ b/src/sdlc.rs
+@@ -980,3 +979,0 @@ pub(crate) fn completion_refusal(
+-<<<<<<< 1b79404 (chore(sdlc): start build t-24)
+-/// `attempts` is what the agents wrote (see `without_limit_stops`).
+-=======
+@@ -1064 +1061 @@ pub(crate) fn question_of(status: &Status) -> Option<String> {
+->>>>>>> 8ab47d1 (Merge pull request #30 from eunho/t-20)
++/// `attempts` is what the agents wrote (see `without_limit_stops`).
+diff --git a/src/watchdog.rs b/src/watchdog.rs
+remerge CONFLICT (content): Merge conflict in src/watchdog.rs
+index 6b86a87..b7ccc47 100644
+--- a/src/watchdog.rs
++++ b/src/watchdog.rs
+@@ -19 +18,0 @@
+-<<<<<<< 1b79404 (chore(sdlc): start build t-24)
+@@ -21 +19,0 @@ use crate::limits;
+-=======
+@@ -23 +20,0 @@ use crate::questions::Why;
+->>>>>>> 8ab47d1 (Merge pull request #30 from eunho/t-20)
+diff --git a/tests/cycle.rs b/tests/cycle.rs
+remerge CONFLICT (content): Merge conflict in tests/cycle.rs
+index b1e7650..8415d7a 100644
+--- a/tests/cycle.rs
++++ b/tests/cycle.rs
+@@ -6687 +6686,0 @@ fn fresh_result_that_only_started_never_starts_define() {
+-<<<<<<< 1b79404 (chore(sdlc): start build t-24)
+@@ -7290 +7289 @@ fn limits_fallback_takes_over_until_both_harnesses_are_paused() {
+-const LEAD: &str = "control-lead@demo";
++const LEAD_SEAT: &str = "control-lead@demo";
+@@ -7300 +7299 @@ fn limits_lead_cycle(tag: &str) -> Option<Cycle> {
+-    cycle.edit_seat(LEAD, |seat| {
++    cycle.edit_seat(LEAD_SEAT, |seat| {
+@@ -7331 +7330 @@ impl Cycle {
+-            .find(|seat| seat["address"] == LEAD)
++            .find(|seat| seat["address"] == LEAD_SEAT)
+@@ -7393,2 +7392,5 @@ fn limits_lead_keeps_its_session_and_is_told_once() {
+-    let work = cycle.plain_work("demo", LEAD);
+-    cycle.json(Some(LEAD), &["queue", "claim", &work, "--by", LEAD]);
++    let work = cycle.plain_work("demo", LEAD_SEAT);
++    cycle.json(
++        Some(LEAD_SEAT),
++        &["queue", "claim", &work, "--by", LEAD_SEAT],
++    );
+@@ -7401 +7403 @@ fn limits_lead_keeps_its_session_and_is_told_once() {
+-    assert_eq!(cycle.pause_of("claude-code")["by"], LEAD);
++    assert_eq!(cycle.pause_of("claude-code")["by"], LEAD_SEAT);
+@@ -7406 +7408 @@ fn limits_lead_keeps_its_session_and_is_told_once() {
+-    let sent = cycle.run(None, &["send", LEAD, "hello"]);
++    let sent = cycle.run(None, &["send", LEAD_SEAT, "hello"]);
+@@ -7545 +7547 @@ fn limits_lead_on_codex_learns_the_time_from_a_run_begun_after_it() {
+-        (&json!(LEAD), &json!(true)),
++        (&json!(LEAD_SEAT), &json!(true)),
+@@ -7689 +7691,2 @@ fn limits_page_shows_the_pause_and_a_person_can_end_it() {
+-=======
++}
++
+@@ -9276 +9278,0 @@ fn card_text_of_agents_is_on_the_card_alone() {
+->>>>>>> 8ab47d1 (Merge pull request #30 from eunho/t-20)
++zsh:1> git diff --exit-code 110243d c6a355d -- . :!docs/sdlc/t-24
++zsh:1> git diff --stat 8ab47d1...c6a355d -- docs/DESIGN.md
+ docs/DESIGN.md | 186 ++++++++++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 171 insertions(+), 15 deletions(-)
+$ python3 docs/sdlc/t-24/evidence/inventory.py
+110243d^1 350 distinct zero-argument function names, missing []
+110243d^2 361 distinct zero-argument function names, missing []
