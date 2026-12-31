@@ -1,7 +1,31 @@
 # Build: T-22
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
-removed on a person's word. `origin/main` with T-18 and T-20 is merged in. No finding is open.
+removed on a person's word. `origin/main` with T-18 and T-20 is merged in. v5, v6 and v7 are open.
+
+## Eighth run: blocked, no product code changed
+
+v5, v6 and v7 need a build that nobody has allowed. Answer 6 (`answers.md`) covers one build, one
+verify, and one review; `a5c5137` used the build. The ticket is high risk, so the question is in
+`status.json` (`b2`).
+
+Causes, from reading the code at `5ff0aa2`; verify's probes and the tests were not run again:
+
+- **v5**: `sdlc::with_ship_facts` loads the ticket and compares its saved count of answers. Only
+  `advance` calls `tickets::reconcile_answers`, which counts the files on disk.
+- **v6**: `src/merging.rs` looks for open questions once, before `proof::prove`. The later step
+  under the queue lock checks custody only, and lets go of that lock before the command is released.
+- **v7**: `merging::judge` takes any approval whose commit covers this one. An `Approval` does not
+  say whether the ticket was cancelled since. The ticket's history does keep each `wontfix`.
+
+Proposed fix, if allowed, each part with a test seen red first:
+
+- v5: count the answer files under the ticket lock before the merge step decides. Refuse when
+  that fails or an answer is unread.
+- v6: look for open questions again under the queue lock, and hold it until the command is
+  released.
+- v7: keep the number of cancellations with an approval, and accept it only while that number is
+  the same. The old approval stays on record.
 
 ## Seventh run: main is merged in
 
