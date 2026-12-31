@@ -40,3 +40,4 @@ date	phase	decision	why	authority
 2026-12-31	build	Build again for r2 to r5 only; build tries start again at one	A person answered b3 and allowed one more build	answer 8
 2026-12-31	build	Ship's own question is asked before the merge question, also when no approval exists yet	An approval settles only the merge question; one card for both let one click settle both	answer 8
 2026-12-31	build	A merge command other than git push and gh pr merge is accepted when it names the checked commit in full and no other	Every forge and merge method must stay possible, and the factory cannot know what each command does	answer 8; spec, Must stay the same
+2026-12-31	verify	Reset Verify to attempt one and route to Review	All 24 criteria passed, r6 remains minor	Answers 8 and 9

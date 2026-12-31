@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking A1–A24 and r2–r5 under answers 8 and 9",
+  "status": "pass",
+  "next": "review",
+  "summary": "A1–A24 passed. r2–r5 confirmed fixed. r6 remains a minor platform limit.",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T12:30:28Z",
-    "heartbeat_at": "2026-12-31T12:30:28Z"
+    "heartbeat_at": "2026-12-31T12:43:21Z"
   },
   "findings": [
     {
