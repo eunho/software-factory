@@ -1,0 +1,26 @@
+Merge 110243d: t-24 with origin/main 8ab47d1. All checks ran on this code.
+
+$ cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.59s
+lint exit 0
+
+$ cargo test --locked
+test result: ok. 177 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.23s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.38s
+test result: ok. 191 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 542.23s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.09s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo run --locked -- specs preview sdlc-factory
+Validation: ok
+spec exit 0
+
+$ node docs/sdlc/t-18/evidence/page.mjs
+all passed
+$ PART=kept node docs/sdlc/t-20/evidence/page.mjs src/web target/debug/factory
+all passed
+$ PART=new node docs/sdlc/t-20/evidence/page.mjs src/web target/debug/factory
+all passed
+
+Test names of either side that the merge lacks: 0 of 349 (t-24), 0 of 360 (main)

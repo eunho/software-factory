@@ -69,3 +69,40 @@ Verify should repeat this, as review asked. A live limit was not tried.
 - `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`: exit 0.
 - `cargo test --locked`, its test binaries run side by side: 174 library, 12 CLI,
   148 cycle, 18 machine = 352 passed, 0 failed, 0 ignored.
+
+# Merge of main (run q-0322-r1, on Claude Code)
+
+Finding v4 is fixed: merge commit 110243d brings in `origin/main` at 8ab47d1 (T-20).
+Answers 1 and 2 limit this run to the merge, so nothing else changed.
+
+Conflicts, each with both sides kept:
+
+- `src/runner.rs`, `src/watchdog.rs`: neighbouring imports.
+- `src/sdlc.rs`: T-20's question functions and T-24's comment on `route_status`
+  stood in the same place.
+- `docs/DESIGN.md`: the API table has `waits_for` of T-24 and `/api/questions` of T-20.
+- `tests/cycle.rs`: the two groups of new tests follow each other. Both had a constant
+  `LEAD`, which git did not report. T-24's is now `LEAD_SEAT`.
+
+Read where the tickets meet, without a change:
+
+- Nothing is typed to a lead whose harness is paused, so the question's record does
+  not say that the lead was told.
+- The number of tries on a card leaves out runs that a usage limit stopped, because
+  the router takes them off before it names the reason.
+- If the lead stops at a limit within 10 minutes after it was told of a question, the
+  card says until then that it is still looking. That fits T-20's rule and its known
+  limit, and a person can answer meanwhile.
+
+## Checks at 110243d
+
+In `evidence/build-4-merge.txt`. Only this ticket's artifacts changed after it.
+
+- Formatting and Clippy: exit 0.
+- `cargo test --locked`: 177 library, 12 CLI, 191 cycle, 18 machine = 398 passed,
+  0 failed, 0 ignored. No test of either side is missing.
+- `specs preview sdlc-factory` and the page checks of T-18 and T-20 pass.
+
+Not done here: T-24's own page walkthrough, and the match of real Codex session files
+to their runs after the merge. Answer 1 gives the latter to Verify. `factory gate` was
+not run by hand; the factory runs it on the pushed head.

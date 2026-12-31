@@ -34,3 +34,4 @@ date	phase	decision	why	authority
 2026-12-31	build	A lead on Codex uses windows of runs begun up to its stop; runs keep to those begun before them	Its session stays open for days, a run's does not	finding v2; spec AC4
 2026-12-31	verify	Reset Verify to attempt 1 and return to Build with v4	The candidate conflicts with main and the operator deferred acceptance checks	Human answer 1, t-24.answers/001.md
 2026-12-31	build	Reset Build to attempt 1	The answer is newer than the last build run, and authorizes one build	Answers 1 and 2
+2026-12-31	build	The test constant LEAD of T-24 became LEAD_SEAT	Both sides defined LEAD with different types; the tests of main stay as they are	Answer 1
