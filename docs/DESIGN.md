@@ -793,7 +793,8 @@ packet delivered, the item's `answers_delivered`, else the ticket's
 `answers_recorded` at claim), and `startup` for a per-run session. `runtime`,
 `model`, and `effort` are what the session was started with (a value left to
 the harness is not there); `fallback` is the reason when that is the seat's
-fallback, and `fallback_set` says the seat had one. `agent_session` is the
+fallback, `fallback_set` says the seat had one, and `paused` names the harness it
+avoided because of a usage limit. `agent_session` is the
 harness's own id of a per-run session, which names its session file (see Usage
 limits). Older records lack them.
 
@@ -833,10 +834,19 @@ so the record is right also when the settings change meanwhile. For each run:
    fallback, until the same is true of it; then the main again.
 
 The same work is an unbroken row of runs of a ticket's phase that did not
-start or were taken back, on the same answers, whatever queue item they had
+start, were taken back, or stopped at a usage limit, on the same answers, whatever queue item they had
 (for work without a ticket phase: the item's runs). A run that ended in any
 other way, an answer, or a cancelled ticket starts anew on the main, so rework
 starts on the main.
+
+When the chosen harness is paused at a usage limit (see Usage limits), the run
+starts on the role's other one, if it has one that is neither barred nor paused.
+A build does so only when every verify and review seat has a harness besides that
+one (paused or not), so that somebody can judge it. Otherwise the item waits. The
+run names the avoided harness in `paused`, and on the fallback `fallback` holds
+the reason too. Runs with `paused`, and runs that a usage limit stopped, say
+nothing about whether a harness can run the work, but do not end the same work:
+once the pause is over, the two rules choose as if they had not been there.
 
 A run on the fallback uses only the fallback's model and effort. A run on the
 main uses `retry_model` and `retry_effort` on a retry. The limits (attempts,

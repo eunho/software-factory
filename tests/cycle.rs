@@ -7217,3 +7217,44 @@ fn limits_tries_still_count_runs_that_were_taken_back() {
     cycle.tick();
     assert_eq!(open_items(&cycle), ["human@demo"]);
 }
+
+#[test]
+fn limits_fallback_takes_over_until_both_harnesses_are_paused() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("lim-fallback")
+        .with_per_run_seat(BUILD)
+        .with_fallback(BUILD, "codex");
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let first = format!("{id}-r1");
+    cycle.session_adds(&first, &[claude_refusal("five_hour", from_now(60))]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    let second = format!("{id}-r2");
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(cycle.has_session(&second));
+    let run = cycle.run_record(&second);
+    let why = "claude-code is paused at a usage limit";
+    assert_eq!(
+        (&run["runtime"], &run["fallback"]),
+        (&json!("codex"), &json!(why)),
+        "{run}"
+    );
+    assert!(cycle
+        .events()
+        .contains(&format!("on codex (fallback: {why})")));
+
+    let windows = Some([(100.0, from_now(90)), (4.0, from_now(3000))]);
+    cycle.session_adds(&second, &[codex_usage(windows), codex_stop()]);
+    for limited in [json!([id]), json!([])] {
+        let report = cycle.tick();
+        assert_eq!(report["limited"], limited, "{report}");
+        assert_eq!(report["errors"], json!([]), "{report}");
+        assert_eq!(cycle.started(&report), 0, "{report}");
+    }
+    assert_eq!(cycle.open_item(BUILD)["status"], "queued");
+    assert_eq!(human_items(&cycle), 0);
+}
