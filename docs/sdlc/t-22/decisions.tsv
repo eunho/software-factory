@@ -37,3 +37,6 @@ date	phase	decision	why	authority
 2026-12-31	review	takeover q-0334-r1 by q-0335-r1, attempt 1	The usage limit interrupted review before a verdict. Repeat all axes.	q-0335 packet and answer 7
 2026-12-31	review	Fail to Build with r2-r5 major and r6 minor, risk high	Disposable remotes accepted unproven, protected or changed code. A separate Ship question disappeared. Non-Unix support was checked statically.	A6, A11, A14, A16, answer 7 and AGENTS.md
 2026-12-31	build	No build for r2 to r6 without a new answer	Answer 7 covers a build for v5 to v7 only, and it is used; the attempt counter does not widen it	answer 7
+2026-12-31	build	Build again for r2 to r5 only; build tries start again at one	A person answered b3 and allowed one more build	answer 8
+2026-12-31	build	Ship's own question is asked before the merge question, also when no approval exists yet	An approval settles only the merge question; one card for both let one click settle both	answer 8
+2026-12-31	build	A merge command other than git push and gh pr merge is accepted when it names the checked commit in full and no other	Every forge and merge method must stay possible, and the factory cannot know what each command does	answer 8; spec, Must stay the same

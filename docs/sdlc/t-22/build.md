@@ -1,7 +1,55 @@
 # Build: T-22
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
-removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed.
+removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed,
+and r2, r3, r4 and r5 after them.
+
+## Eleventh run: r2, r3, r4 and r5 are fixed
+
+A person allowed this run and named its scope (`answers.md`, answer 8). Main is still at `f42352a`,
+which this branch contains. The fixes are commit `7642048`. Each test was seen red first.
+
+- **r2**: after the proof and before the start, `merging::names_commit` refuses a command that is not
+  about the checked commit. `git push` must push `<commit>:refs/heads/<base>` (or `<commit>:<base>`)
+  and nothing else. `gh pr merge` needs `--match-head-commit <commit>`. Any other command must name that
+  commit in full, and no other. The refusal says what to write.
+  Tests: `merging_step_starts_only_a_command_for_the_checked_commit` (a push of an older commit that
+  would go through leaves the remote as it is) and `merging_commands_must_name_the_checked_commit`.
+- **r3**: the three `git diff` comparisons in `src/branch.rs` use `--ignore-submodules=none`, so scope,
+  cases, approval, gate reuse and landing all count submodules.
+  Tests: `merging_never_reaches_a_hidden_change_of_a_protected_submodule` (stopped at build) and
+  `merging_sees_a_submodule_the_repository_hides` (the merge decision and the comparisons).
+- **r4**: when ship is blocked with a question of its own, that question is asked, whatever approval
+  exists. This also holds after ship took in a new base, and when the merge itself still needs a person:
+  the merge question then comes after the answer. Before, the merge card stood in for both, and "Merge it"
+  settled both. A block written by the earlier version still gets the merge card.
+  Test: `merging_approval_leaves_a_later_question_of_ship_open`, in four orders.
+- **r5**: an approval that counts but does not cover the commit is a case of its own, `changed`, so the
+  merge asks whatever happened to the tries. One from before a cancellation is not. Approvals that
+  cannot be read are "cannot tell".
+  Test: `merging_asks_again_when_the_code_changed_after_an_approval`, the whole way with automatic merging.
+- **r6** (minor) is one line under Known limits in `docs/DESIGN.md`, as the answer says. It stays open.
+
+`docs/DESIGN.md` and the ship skill say this. The page has words for the new case.
+
+Changed in existing tests: `merge_step` hands its script the pushed commit as `$1`, and the scripts merge
+that instead of `origin/t-1`, because a command that names no commit is refused now. `page.mjs` does the
+same. Their checks are the same as before.
+
+Run on the tree of `7642048` (`evidence/q338-gate.log`, `evidence/q338-page.log`):
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+  `specs preview sdlc-factory`: exit 0.
+- All test programs, side by side, `cycle` in three parts: library 187 passed, `cli_flow` 12,
+  `cycle` 219, `machines` 18; none failed or ignored.
+- `page.mjs` in headless Chrome: 68 checks, none failed. It has no check for the words of the new case.
+
+Not run: a merge on a real forge, review's own probes, and the page drivers of T-18, T-20 and T-24.
+
+Limit: the factory does not look at what a script does beyond the commit it names, so a wrapper that
+names the right commit and pushes something else is not caught before it runs.
+
+What follows is the record of the earlier runs.
 
 ## Tenth run: blocked, no product code changed
 
