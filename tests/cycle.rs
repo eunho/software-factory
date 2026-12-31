@@ -7258,3 +7258,158 @@ fn limits_fallback_takes_over_until_both_harnesses_are_paused() {
     assert_eq!(cycle.open_item(BUILD)["status"], "queued");
     assert_eq!(human_items(&cycle), 0);
 }
+
+const LEAD: &str = "control-lead@demo";
+
+/// A lead that is started when a question comes, and one question.
+fn limits_lead_cycle(tag: &str) -> Option<Cycle> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    let program = cycle.tmux.as_ref().unwrap().join("fake-harness");
+    cycle.edit_seat(LEAD, |seat| {
+        seat["launch"] = json!(format!("{} 'You are the lead'", program.display()));
+        seat["status"] = json!("on-demand");
+    });
+    ask(&cycle);
+    cycle.tick();
+    assert!(cycle.lead_is_live());
+    Some(cycle)
+}
+
+/// Put a question to a person; its id.
+fn ask(cycle: &Cycle) -> String {
+    let args = [
+        "queue",
+        "create",
+        "--destination",
+        "human",
+        "--summary",
+        "which one",
+    ];
+    let made = cycle.json(None, &args);
+    made["id"].as_str().unwrap().to_string()
+}
+
+impl Cycle {
+    fn lead(&self) -> Value {
+        let file = self.home().join("instances/demo/instance.json");
+        let state: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        let seats = state["seats"].as_array().unwrap();
+        seats
+            .iter()
+            .find(|seat| seat["address"] == LEAD)
+            .unwrap()
+            .clone()
+    }
+
+    fn lead_session(&self) -> String {
+        format!("={}", self.lead()["session"].as_str().unwrap())
+    }
+
+    fn lead_is_live(&self) -> bool {
+        self.tmux(&["has-session", "-t", &self.lead_session()])
+    }
+
+    fn lead_stops(&self, resets: chrono::DateTime<chrono::Utc>) {
+        use std::io::Write as _;
+        let id = self.lead()["agent"]["id"].as_str().unwrap().to_string();
+        let file = self
+            .root
+            .join(format!("user-home/.claude/projects/x/{id}.jsonl"));
+        eventually("the lead's session file", || file.exists());
+        let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
+        writeln!(file, "{}", claude_refusal("five_hour", resets)).unwrap();
+    }
+
+    /// What was typed into the lead's session.
+    fn typed(&self) -> String {
+        let output = Command::new("tmux")
+            .args(["capture-pane", "-p", "-J", "-t"])
+            .arg(format!("{}:", self.lead_session()))
+            .env("TMUX_TMPDIR", self.tmux.as_ref().unwrap())
+            .env_remove("TMUX")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn times_told(&self) -> usize {
+        self.typed().matches("no longer holds work back").count()
+    }
+}
+
+#[test]
+fn limits_lead_keeps_its_session_and_is_told_once() {
+    let Some(cycle) = limits_lead_cycle("lim-lead") else {
+        return;
+    };
+    let work = cycle.plain_work("demo", LEAD);
+    cycle.json(Some(LEAD), &["queue", "claim", &work, "--by", LEAD]);
+    let before = cycle.typed();
+    cycle.lead_stops(from_now(60));
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([work]), "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert_eq!(cycle.item_status(&work), "queued");
+    assert_eq!(cycle.pause_of("claude-code")["by"], LEAD);
+    let paused = cycle.pauses();
+
+    // Nothing is typed while it is paused, whoever asks.
+    let question = ask(&cycle);
+    let sent = cycle.run(None, &["send", LEAD, "hello"]);
+    assert!(!sent.status.success());
+    let said = String::from_utf8_lossy(&sent.stderr).into_owned();
+    assert!(
+        said.contains("claude-code is paused (5-hour limit): until"),
+        "{said}"
+    );
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    assert_eq!(cycle.typed(), before);
+    assert_eq!(cycle.pauses(), paused);
+    assert!(cycle.lead_is_live());
+
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    eventually("the lead is told", || cycle.times_told() == 1);
+    cycle.tick();
+    assert_eq!(cycle.times_told(), 1);
+
+    // Stopped again, with nothing waiting afterwards: it is left alone.
+    cycle.lead_stops(from_now(60));
+    cycle.tick();
+    assert_ne!(cycle.pauses(), paused);
+    cycle.json(None, &["queue", "complete", &question]);
+    cycle.json(None, &["queue", "complete", &work]);
+    let first = cycle.open_item("human@demo")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    cycle.json(None, &["queue", "complete", &first]);
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    assert_eq!(cycle.times_told(), 1);
+}
+
+#[test]
+fn limits_lead_without_a_session_is_started_after_the_pause() {
+    let Some(cycle) = limits_lead_cycle("lim-lead-gone") else {
+        return;
+    };
+    let first = cycle.lead()["agent"].clone();
+    cycle.lead_stops(from_now(60));
+    cycle.tick();
+    assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+    cycle.tick();
+    assert!(!cycle.lead_is_live());
+    // Also for the question it was started for before, and then once.
+    cycle.pause_is_over("claude-code");
+    cycle.tick();
+    assert!(cycle.lead_is_live());
+    assert_ne!(cycle.lead()["agent"]["id"], first["id"]);
+    assert!(cycle.tmux(&["kill-session", "-t", &cycle.lead_session()]));
+    cycle.tick();
+    assert!(!cycle.lead_is_live());
+}

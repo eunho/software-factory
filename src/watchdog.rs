@@ -20,7 +20,7 @@ use crate::limits;
 use crate::queue::{self, QueueItem, QueueStatus};
 use crate::runs;
 use crate::sdlc::{self, Limits};
-use crate::state::{FactoryPaths, InstanceState};
+use crate::state::{FactoryPaths, InstanceState, SeatState};
 use crate::supervise;
 use crate::tickets;
 use anyhow::Result;
@@ -115,10 +115,20 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             .errors
             .push(format!("{instance}: closing orphan runs: {error}"));
     }
+    for seat in state.seats.iter().filter(|seat| seat.launch.is_some()) {
+        if let Some(stop) = limits::stop_of_seat(paths, state, seat) {
+            match pause_for_seat(paths, instance, seat, &stop) {
+                Ok(released) => report.limited.extend(released),
+                Err(error) => report.errors.push(format!("{}: {error:#}", seat.address)),
+            }
+        }
+    }
     let items = queue::load_all_items(paths, instance)?;
+    let seats: Vec<String> = state.seats.iter().filter_map(limits::watched_as).collect();
     let open: Vec<&str> = items
         .iter()
         .filter_map(|item| item.run.as_deref())
+        .chain(seats.iter().map(String::as_str))
         .collect();
     limits::watch_only(paths, instance, &open);
     for item in items.iter().filter(|item| {
@@ -221,6 +231,30 @@ fn give_back_limited(
     limits::pause_for_run(paths, run, stop)?;
     // Not given back: it closed its item meanwhile.
     queue::release_limited(paths, instance, &item.id, &run.id).map(|_| ())
+}
+
+/// The same for an on-demand seat: the items it claimed are queued again. Its
+/// session stays, since a person may be using it. The stop counts as handled
+/// last, so a crash in between repeats this with the same result.
+fn pause_for_seat(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &SeatState,
+    stop: &limits::Stop,
+) -> Result<Vec<String>> {
+    limits::pause_for_seat(paths, seat, stop)?;
+    let mut released = Vec::new();
+    for item in queue::load_all_items(paths, instance)? {
+        let holds = item.status == QueueStatus::Claimed && item.destination == seat.address;
+        let Some(run) = item.run.as_deref().filter(|_| holds) else {
+            continue;
+        };
+        if queue::release_limited(paths, instance, &item.id, run)? {
+            released.push(item.id);
+        }
+    }
+    limits::seat_handled(paths, seat, stop)?;
+    Ok(released)
 }
 
 /// Stop the per-run session of a run that no longer holds its item. Returns
@@ -518,6 +552,7 @@ mod tests {
                 run_template: None,
                 launch: None,
                 started_for: None,
+                agent: None,
             }],
         };
         write_json(&paths.instance_file("demo"), &state).unwrap();

@@ -1527,6 +1527,7 @@ mod tests {
                 run_template: None,
                 launch: None,
                 started_for: None,
+                agent: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();
@@ -1770,6 +1771,7 @@ mod tests {
                 run_template: None,
                 launch: None,
                 started_for: None,
+                agent: None,
             }],
         };
         write_json(&ctx.paths.instance_file(instance), &state).unwrap();

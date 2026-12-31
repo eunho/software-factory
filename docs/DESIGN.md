@@ -589,7 +589,8 @@ projection, never proof.
 - keeps queue, tickets, packets, and events.
 
 `send` resolves the seat, requires a live tmux session, and types the message
-plus Enter. It is a nudge, not custody. `nudge_item` is a best-effort short
+plus Enter, unless it is an on-demand seat whose harness is paused at a usage
+limit. It is a nudge, not custody. `nudge_item` is a best-effort short
 message naming a queue item; it returns false when tmux or the session is
 absent and never fails the caller. An item for `human@<instance>` (from the
 router, the watchdog, or `queue create --to human`) nudges the lead seat.
@@ -952,6 +953,17 @@ While a harness is paused no per-run session starts on it. `runs::begin` decides
 under the queue lock and writes nothing when the run has to wait; the dispatcher
 asks the same question first, to spare the git reads. Waiting is no error.
 Sessions at work go on until a stop of their own.
+
+An `on-demand` seat, such as the lead, waits too. `start_seat` keeps the harness,
+the id, and the start of its latest session on the seat (`agent`), and the
+watchdog reads that session's file as it does a run's. A stop there pauses the
+harness and queues the items the seat had claimed again, but the session stays,
+since a person may be using it. Each stop is handled once (`seats.<address>` in
+the pause record). While the harness is paused the seat is not started, no line
+about a new item is typed into its session, and `send` is refused with the
+reason. What was held back is made good once after the pause, when an item waits
+for the seat (for the lead also one for a person): it is started, also for the
+item it was started for before, or one fixed line is typed into its session.
 
 A limit stop is no attempt, no retry, and no failed start. The router takes the
 limit stops of a phase since the latest answer off the `attempts` that agents

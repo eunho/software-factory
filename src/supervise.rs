@@ -812,6 +812,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             },
             launch: seat.member.on_demand().then(|| plan.shell_command.clone()),
             started_for: None,
+            agent: None,
             run_template: if seat.member.per_run() {
                 Some(crate::agent::run_template(&seat)?)
             } else {
@@ -1343,6 +1344,7 @@ pub(crate) fn start_seat(
     instance: &str,
     address: &str,
     item: &str,
+    again: bool,
 ) -> Result<Option<std::thread::JoinHandle<()>>> {
     let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {
         return Ok(None);
@@ -1357,13 +1359,25 @@ pub(crate) fn start_seat(
     let Some(seat) = state.seats.iter_mut().find(|seat| seat.address == address) else {
         return Ok(None);
     };
-    let Some(command) = seat.launch.clone() else {
+    let Some(mut command) = seat.launch.clone() else {
         return Ok(None);
     };
-    if seat.started_for.as_deref() == Some(item) || tmux_has_session(&seat.session) {
+    if (seat.started_for.as_deref() == Some(item) && !again) || tmux_has_session(&seat.session) {
         return Ok(None);
     }
     seat.started_for = Some(item.to_string());
+    // Not in the kept command, which says what the settings ask for.
+    let id = (seat.runtime == "claude-code")
+        .then(|| crate::util::new_uuid().ok())
+        .flatten();
+    if let Some(id) = &id {
+        command.push_str(&format!(" --session-id {id}"));
+    }
+    seat.agent = Some(crate::state::AgentSession {
+        runtime: seat.runtime.clone(),
+        id,
+        started_at: chrono::Utc::now(),
+    });
     let (session, startup) = (seat.session.clone(), seat.startup_path.clone());
     // Recorded first: a start that fails is an error once, not every tick.
     save_instance(paths, &state)?;
@@ -1372,6 +1386,10 @@ pub(crate) fn start_seat(
         let _ = wait_for_seat_startup(&session, &startup, Duration::from_secs(10));
     })))
 }
+
+/// The one line typed into a seat's session once the pause of its harness is
+/// over and items wait for it.
+pub(crate) const GO_ON: &str = "The usage limit no longer holds work back. Go on: run `factory queue list` and take what waits for you, attention items for `human@` included if you are the lead.";
 
 /// The one line typed into a seat for a new queue item. Human attention items
 /// cannot be claimed (`queue::claim_item` refuses them), so the lead is told to
@@ -1413,7 +1431,9 @@ pub fn nudge_item(
             Err(_) => return Ok(false),
         },
     };
-    if !tmux_has_session(&seat.session) {
+    // Typed into a session that stopped at a usage limit, it would only reach
+    // the limit again.
+    if crate::limits::hold_back(paths, &seat)?.is_some() || !tmux_has_session(&seat.session) {
         return Ok(false);
     }
     let item = queue::get_item(paths, instance, item_id)?;
@@ -1455,6 +1475,13 @@ pub fn send(paths: &FactoryPaths, address: &str, message: &str) -> Result<SendRe
             "seat {} has no live tmux session '{}'; run `factory ps --nodes`",
             seat.address,
             seat.session
+        );
+    }
+    if let Some(pause) = crate::limits::hold_back(paths, &seat)? {
+        bail!(
+            "not sent: {}. {} is told to go on afterwards when items wait for it",
+            pause.words(),
+            seat.address
         );
     }
     tmux_send(&seat.session, message)?;
@@ -1775,6 +1802,7 @@ mod tests {
                 run_template: None,
                 launch: None,
                 started_for: None,
+                agent: None,
             }],
         };
         save_instance(&paths, &state).unwrap();

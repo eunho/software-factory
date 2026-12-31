@@ -57,6 +57,19 @@ fn ensure_factory_binary_on_path(env: &mut Vec<(String, String)>) {
     env.push(("PATH".to_string(), value));
 }
 
+/// The prompt a seat's own session starts with. As with `run_prompt`, `limits`
+/// finds a Codex session by it.
+pub(crate) fn seat_prompt(
+    address: &str,
+    member: &str,
+    instance: &str,
+    startup_path: &str,
+) -> String {
+    format!(
+        "You are {address}, the {member} seat of factory {instance}. Read {startup_path} and follow it before any work. Use the `factory` CLI to read your queue, claim work, and hand off. Never wait at a prompt."
+    )
+}
+
 pub fn build_launch_plan_with_env(
     seat: &ResolvedSeat,
     instance: &str,
@@ -67,10 +80,7 @@ pub fn build_launch_plan_with_env(
     let yolo = yolo_enabled_with(yolo_env, policy);
     let runtime = seat.runtime.as_str();
     let address = seat.address(instance);
-    let startup_prompt = format!(
-        "You are {address}, the {} seat of factory {instance}. Read {startup_path} and follow it before any work. Use the `factory` CLI to read your queue, claim work, and hand off. Never wait at a prompt.",
-        seat.member.id
-    );
+    let startup_prompt = seat_prompt(&address, &seat.member.id, instance, startup_path);
     let (program, mut args, env) = harness(
         runtime,
         seat.member.model.as_deref(),

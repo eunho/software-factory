@@ -198,6 +198,19 @@ pub struct SeatState {
     /// The queue item an `on-demand` seat was last started for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_for: Option<String>,
+    /// The harness's session an `on-demand` seat was last started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSession>,
+}
+
+/// What tells the session file of a harness (see `limits`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSession {
+    pub runtime: String,
+    /// Codex cannot be given one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub started_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub fn load_instance(paths: &FactoryPaths, name: &str) -> Result<InstanceState> {

@@ -11,6 +11,7 @@
 //! that cleanup never reaches it.
 
 use crate::agent;
+use crate::limits;
 use crate::queue::{self, QueueStatus};
 use crate::runs;
 use crate::state::{FactoryPaths, InstanceState};
@@ -96,26 +97,51 @@ pub fn cancel(paths: &FactoryPaths, instance: &str, reference: &str) -> anyhow::
 
 /// Start each `on-demand` seat that has work and no session: the lead when a
 /// question is open, any other when an item waits for it. Once per newest
-/// item, so a session that ends is not started again for the same work.
+/// item, so a session that ends is not started again for the same work. While
+/// its harness is paused at a usage limit, nothing is started or typed; what was
+/// held back is made good once afterwards, for the same item too.
 fn start_on_demand(paths: &FactoryPaths, state: &InstanceState, report: &mut Launches) {
     let instance = state.name.as_str();
     for seat in state.seats.iter().filter(|seat| seat.launch.is_some()) {
         let Ok(items) = queue::load_all_items(paths, instance) else {
             return;
         };
-        let Some(newest) = items.iter().rev().find(|item| {
+        let newest = items.iter().rev().find(|item| {
             item.status == QueueStatus::Queued
                 && (item.destination == seat.address
                     || seat.role == "lead" && item.destination.starts_with("human@"))
-        }) else {
-            continue;
-        };
-        if seat.started_for.as_deref() == Some(newest.id.as_str())
-            || supervise::tmux_has_session(&seat.session)
-        {
+        });
+        let live = supervise::tmux_has_session(&seat.session);
+        let to_tell = limits::is_to_tell(paths, seat);
+        let due = newest
+            .is_some_and(|newest| !live && seat.started_for.as_deref() != Some(newest.id.as_str()));
+        if !to_tell && !due {
             continue;
         }
-        match supervise::start_seat(paths, instance, &seat.address, &newest.id) {
+        match limits::hold_back(paths, seat) {
+            Ok(None) => {}
+            Ok(Some(_)) => continue,
+            Err(error) => {
+                report.errors.push(format!("{}: {error:#}", seat.address));
+                continue;
+            }
+        }
+        if to_tell {
+            if let Err(error) = limits::told(paths, seat) {
+                report.errors.push(format!("{}: {error:#}", seat.address));
+                continue;
+            }
+        }
+        let Some(newest) = newest else {
+            continue;
+        };
+        if live {
+            if let Err(error) = supervise::tmux_send(&seat.session, supervise::GO_ON) {
+                report.errors.push(format!("{}: {error:#}", seat.address));
+            }
+            continue;
+        }
+        match supervise::start_seat(paths, instance, &seat.address, &newest.id, to_tell) {
             Ok(Some(watcher)) => {
                 report.watchers.push(watcher);
                 report.started.push(seat.session.clone());

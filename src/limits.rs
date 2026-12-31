@@ -9,7 +9,7 @@
 
 use crate::queue::{self, QueueItem};
 use crate::runs::{self, Run};
-use crate::state::{emit_event, FactoryPaths, InstanceState, NewEvent};
+use crate::state::{emit_event, FactoryPaths, InstanceState, NewEvent, SeatState};
 use crate::util::{hash_str, home_dir, read_json, write_json, FileLock};
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -584,10 +584,74 @@ pub(crate) fn stop_of_run(
     item: &QueueItem,
     run: &Run,
 ) -> Option<Stop> {
-    let instance = state.name.as_str();
-    let key = (paths.home.clone(), instance.to_string(), run.id.clone());
     let known = run.agent_session.as_deref();
-    match run.runtime.as_deref()? {
+    stop_of(
+        paths,
+        (&state.name, &run.id),
+        run.runtime.as_deref()?,
+        start_of(run)?,
+        known,
+        || launch_prompt(state, item, run),
+        |id| {
+            if known.is_none() {
+                let keep = |run: &mut Run| run.agent_session = Some(id);
+                let _ = runs::update(paths, &state.name, &run.id, keep);
+            }
+        },
+    )
+}
+
+/// The same for the latest session of an on-demand seat, live or not. `None`
+/// also when that stop was handled.
+pub(crate) fn stop_of_seat(
+    paths: &FactoryPaths,
+    state: &InstanceState,
+    seat: &SeatState,
+) -> Option<Stop> {
+    let session = seat.agent.as_ref()?;
+    let stop = stop_of(
+        paths,
+        (&state.name, &watched_as(seat)?),
+        &session.runtime,
+        session.started_at,
+        session.id.as_deref(),
+        || {
+            Some(crate::agent::seat_prompt(
+                &seat.address,
+                &seat.member,
+                &state.name,
+                &seat.startup_path,
+            ))
+        },
+        |_| {},
+    )?;
+    let handled = load(&record_path(paths))
+        .unwrap_or_default()
+        .seats
+        .get(&seat.address)
+        .and_then(|seat| seat.handled);
+    Some(stop).filter(|stop| handled.is_none_or(|handled| stop.at > handled))
+}
+
+/// How the session of an on-demand seat is called among the watched ones.
+pub(crate) fn watched_as(seat: &SeatState) -> Option<String> {
+    let session = seat.agent.as_ref()?;
+    Some(format!("{} {}", seat.address, session.started_at))
+}
+
+/// The stop of the session that `runtime` began at `start`. `known` is its id
+/// when there is one; `found` gets that of a Codex session.
+fn stop_of(
+    paths: &FactoryPaths,
+    (instance, name): (&str, &str),
+    runtime: &str,
+    start: DateTime<Utc>,
+    known: Option<&str>,
+    prompt: impl FnOnce() -> Option<String>,
+    found: impl FnOnce(String),
+) -> Option<Stop> {
+    let key = (paths.home.clone(), instance.to_string(), name.to_string());
+    match runtime {
         CLAUDE => {
             let find = || {
                 let session = Session::Claude(Claude::default());
@@ -598,16 +662,12 @@ pub(crate) fn stop_of_run(
         CODEX => {
             let home = codex_home()?;
             let find = || {
-                let prompt = || launch_prompt(state, item, run);
-                let (_, file, id) = codex_file(&home, start_of(run)?, known, prompt)?;
-                if known.is_none() {
-                    let keep = |run: &mut Run| run.agent_session = Some(id);
-                    let _ = runs::update(paths, instance, &run.id, keep);
-                }
+                let (_, file, id) = codex_file(&home, start, known, prompt)?;
+                found(id);
                 Some(Watched::new(file, Session::Codex(Codex::default())))
             };
             stop_in(key, find, || {
-                earlier_windows(paths, &home, (instance, &run.id))
+                earlier_windows(paths, &home, (instance, name))
             })
         }
         _ => None,
@@ -655,6 +715,18 @@ struct Unknown {
 #[serde(default)]
 struct Record {
     harnesses: BTreeMap<String, Harness>,
+    /// The on-demand seats, by address.
+    seats: BTreeMap<String, Seat>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Seat {
+    /// The latest limit stop of its session that was handled.
+    handled: Option<DateTime<Utc>>,
+    /// Something was held back from it: once its harness is not paused, it is
+    /// started, or told to go on.
+    to_tell: bool,
 }
 
 /// A pause that holds now, as the page shows it.
@@ -708,6 +780,80 @@ pub fn held(paths: &FactoryPaths) -> Vec<Held> {
             })
         })
         .collect()
+}
+
+/// The pause of a harness, if one holds now.
+pub(crate) fn pause_on(paths: &FactoryPaths, harness: &str) -> Option<Held> {
+    held(paths).into_iter().find(|held| held.harness == harness)
+}
+
+impl Held {
+    /// `claude-code is paused at its weekly limit until <time>`.
+    pub(crate) fn words(&self) -> String {
+        let end = if self.known {
+            format!("until {}", self.until)
+        } else {
+            format!("its reset time is not known, next try {}", self.until)
+        };
+        format!("{} is paused ({}): {end}", self.harness, self.kind.words())
+    }
+}
+
+/// Whether nothing may be started for, or typed into, this on-demand seat now:
+/// its harness is paused. It is told once afterwards.
+pub(crate) fn hold_back(paths: &FactoryPaths, seat: &SeatState) -> Result<Option<Held>> {
+    let runtime = seat
+        .agent
+        .as_ref()
+        .map_or(&seat.runtime, |session| &session.runtime);
+    // A session that is gone does not decide what the next one runs on.
+    let runtime = if crate::supervise::tmux_has_session(&seat.session) {
+        runtime
+    } else {
+        &seat.runtime
+    };
+    let Some(pause) = pause_on(paths, runtime).filter(|_| seat.launch.is_some()) else {
+        return Ok(None);
+    };
+    change(paths, |record| {
+        record
+            .seats
+            .entry(seat.address.clone())
+            .or_default()
+            .to_tell = true;
+    })?;
+    Ok(Some(pause))
+}
+
+/// Whether something was held back from the seat.
+pub(crate) fn is_to_tell(paths: &FactoryPaths, seat: &SeatState) -> bool {
+    load(&record_path(paths))
+        .unwrap_or_default()
+        .seats
+        .get(&seat.address)
+        .is_some_and(|seat| seat.to_tell)
+}
+
+/// The seat is told now. Kept before it is, so that it is told once.
+pub(crate) fn told(paths: &FactoryPaths, seat: &SeatState) -> Result<()> {
+    change(paths, |record| {
+        record
+            .seats
+            .entry(seat.address.clone())
+            .or_default()
+            .to_tell = false;
+    })
+}
+
+/// The stop of the seat's session is dealt with.
+pub(crate) fn seat_handled(paths: &FactoryPaths, seat: &SeatState, stop: &Stop) -> Result<()> {
+    change(paths, |record| {
+        let seat = record.seats.entry(seat.address.clone()).or_default();
+        *seat = Seat {
+            handled: Some(stop.at),
+            to_tell: true,
+        };
+    })
 }
 
 /// Change the record under its lock. The queue lock may be held: this one is
@@ -816,6 +962,20 @@ pub(crate) fn pause_for_run(paths: &FactoryPaths, run: &Run, stop: &Stop) -> Res
     };
     let started = start_of(run).unwrap_or(stop.at);
     pause(paths, name, stop, &run.id, started)
+}
+
+/// Pause the harness of an on-demand seat whose session stopped at a limit.
+pub(crate) fn pause_for_seat(paths: &FactoryPaths, seat: &SeatState, stop: &Stop) -> Result<()> {
+    let Some(session) = &seat.agent else {
+        bail!("no session is on record for {}", seat.address);
+    };
+    pause(
+        paths,
+        &session.runtime,
+        stop,
+        &seat.address,
+        session.started_at,
+    )
 }
 
 fn pause(
