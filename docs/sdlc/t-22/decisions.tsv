@@ -50,3 +50,5 @@ date	phase	decision	why	authority
 2026-12-31	review	takeover q-0358-r1 by q-0359-r1, attempt 3	Interrupted before verdict. Repeat the scoped review.	q-0359 packet and answer 10
 2026-12-31	review	Fail on reopened r8 and new r9, block for repair authority, keep r7 closed	A continued push can lose work. An altered replay closed with unchecked code on the base. The authorized repair is used.	Answer 10, A14, A18, A19 and factory-decide
 2026-12-31	review	Reset Review to attempt 1 and route fail to Build for r8 and r9 only	Answer 11 resolves q2. The reviewed product is unchanged. One repair build with a regression per finding is authorized.	Human answer 11 to q-0360, review q-0359-r1
+2026-12-31	build	Refuse the text push or send-pack anywhere in a command other than a direct git push or gh pr merge	One rule instead of reading shell syntax; a script file stays possible	Human answer 11
+2026-12-31	build	Keep the commit the merge step recorded valid when others later change the same paths	The step judged the end of the replay; asking again would stop ordinary closures	Human answer 11, spec: how a ticket is closed stays the same

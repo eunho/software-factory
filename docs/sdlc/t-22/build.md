@@ -2,7 +2,52 @@
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
 removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed,
-r2, r3, r4 and r5 after them, and now r7 and r8.
+r2, r3, r4 and r5 after them, then r7, and now r8 and r9.
+
+## Thirteenth run: r8 and r9 are fixed by simpler rules
+
+A person allowed this run and named its scope (`answers.md`, answer 11). Main is still at `b706f98`,
+which this branch contains. The fixes are commit `cb963e9`. The new tests were seen red first.
+
+- **r8**: a push starts only as a direct `git push` in the form allowed before. Any other command is
+  refused before the start when `push` or `send-pack` is written in it, whatever the options
+  (`merging::writes_push`). Quotes, backslashes and line breaks are taken out first, so a word split over
+  two lines is found too. The scan for forcing options is gone. `gh pr merge` keeps its own rule.
+  Tests: `merging_step_never_starts_a_push_that_could_force`, where the recorder shows that nothing
+  started for five shell scripts, three of them with line continuations, and that the direct push does
+  start; and more cases in `merging_commands_must_name_the_checked_commit`.
+- **r9**: `proof::landing` no longer stops at the first commit that matches. One match says the ticket
+  came; then the base itself must hold the checked content on every path the ticket's commits touched,
+  and the last commit there that touched one is recorded. Otherwise the merge is altered and a person is
+  asked. Closure refuses a `merged_sha` when one of these paths changed on the base after it. The one
+  exception is the commit the merge step itself recorded: it was judged at the end, so a later change
+  by others does not undo it.
+  Tests: `merging_step_takes_a_rebase_that_cleaned_up_after_itself` with the feature-first order, clean and
+  altered, the mark, the retry, a later change by others, and closure on the commit that matched on the
+  way; and `merging_outside_the_step_closes_only_on_the_end_of_the_replay`.
+
+Changed in existing tests, as answer 11 says: the inline shell push that
+`merging_commands_must_name_the_checked_commit` allowed is now refused, and the helper `merge_step` runs
+its script from a file. Nothing else was relaxed. `docs/DESIGN.md` says both rules.
+
+Run on the tree of `cb963e9` (`evidence/q362-gate.log`), the test programs side by side:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+  `specs preview sdlc-factory`: exit 0.
+- Library 188 passed, `cycle` 235 in three parts, `machines` 18; none failed or ignored.
+- `cli_flow`: 11 of 12 passed in that run. `api_reads_refuse_as_the_hub_does` could not start a program
+  ("No such file or directory"). The likely cause is that other cargo commands ran at that moment
+  and replaced the built binary; this was not proven. Run again alone, all 12 passed.
+
+Not run: one plain `cargo test --locked` over everything, the page drivers (the fixes do not touch the page),
+review's own probes, and a merge on a real forge.
+
+Limits, for the judges:
+
+- The word counts wherever it stands. A merge command for a repository whose name holds `push`, other
+  than `gh pr merge`, is refused too and has to go into a script file.
+- When others change one of the ticket's paths after a squash or rebase, before the factory has read the
+  base, a person is asked though nothing may be wrong. This is under Known limits.
 
 ## Twelfth run: main with T-26 is merged in, and r7 and r8 are fixed
 

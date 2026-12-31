@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build of r8 and r9 under answer 11",
+  "status": "pass",
+  "next": "verify",
+  "summary": "r8 and r9 are fixed with a regression test each. Verify judges these two fixes and what they changed.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T22:55:21Z",
-    "heartbeat_at": "2026-12-31T22:55:21Z"
+    "heartbeat_at": "2026-12-31T23:08:05Z"
   },
   "findings": [
     {
@@ -124,14 +124,14 @@
       "severity": "major",
       "title": "A force option reaches the merge command across a shell line continuation",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r9",
       "severity": "major",
       "title": "An intermediate match certifies an altered replay with unchecked code on the base",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
