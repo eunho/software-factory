@@ -210,14 +210,19 @@ pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -
 
 /// The earlier runs of the work that `item` continues, newest first: those of
 /// the ticket's phase, or of the item itself when it is no ticket's phase. The
-/// work goes on only after a start that failed or a run that was taken back;
-/// another phase, an answer, or any other end begins new work.
+/// work goes on only after a start that failed, a run that was taken back, or a
+/// usage limit; another phase, an answer, or any other end begins new work.
 fn same_work(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Vec<Run> {
     let earlier = list(paths, instance)
         .into_iter()
         .rev()
         .filter(|run| item.run.as_ref() != Some(&run.id));
-    let goes_on = |run: &Run| matches!(run.outcome.as_deref(), Some("launch-failed" | "stalled"));
+    let goes_on = |run: &Run| {
+        matches!(
+            run.outcome.as_deref(),
+            Some("launch-failed" | "stalled" | "usage-limit")
+        )
+    };
     let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
         return earlier
             .filter(|run| run.item == item.id)
@@ -322,17 +327,16 @@ fn setup(
     };
     let chosen = match (&seat.run_template, per_run) {
         (Some(template), true) => {
+            // A harness that reached a usage limit can still run the work.
+            let mut earlier = same_work(paths, instance, item);
+            earlier.retain(|run| run.outcome.as_deref() != Some("usage-limit"));
             let reason = template.fallback.as_ref().and_then(|fallback| {
                 let why = match &author {
                     Some((built, run)) if *built == template.runtime => {
                         Some(format!("{built} built the code (run {run})"))
                     }
                     Some((built, _)) if *built == fallback.runtime => None,
-                    _ => fallback_reason(
-                        &template.runtime,
-                        &fallback.runtime,
-                        &same_work(paths, instance, item),
-                    ),
+                    _ => fallback_reason(&template.runtime, &fallback.runtime, &earlier),
                 };
                 why.map(|why| (fallback, why))
             });
@@ -763,7 +767,27 @@ pub fn attempts(
 }
 
 fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
-    is_of(run, ticket, phase, answers_recorded) && run.outcome.as_deref() != Some("launch-failed")
+    is_of(run, ticket, phase, answers_recorded)
+        && !matches!(
+            run.outcome.as_deref(),
+            Some("launch-failed" | "usage-limit")
+        )
+}
+
+/// How many runs of the ticket's phase a usage limit stopped since the latest
+/// answer. They are no attempts.
+pub(crate) fn limit_stops(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers: u32,
+) -> u32 {
+    list(paths, instance)
+        .iter()
+        .filter(|run| is_of(run, ticket, phase, answers))
+        .filter(|run| run.outcome.as_deref() == Some("usage-limit"))
+        .count() as u32
 }
 
 /// A run of the ticket's phase that saw so many answers.
@@ -855,6 +879,7 @@ fn in_words(runs: &[Run], built: Option<(String, String)>) -> Option<String> {
                 .map(|(outcome, count)| match *outcome {
                     "launch-failed" if *count == 1 => "1 failed start".to_string(),
                     "launch-failed" => format!("{count} failed starts"),
+                    "usage-limit" => format!("{count} stopped by a usage limit"),
                     "stalled" => format!("{count} taken back"),
                     "done" => format!("{count} finished"),
                     "handoff" => format!("{count} handed off"),
@@ -1522,6 +1547,12 @@ mod tests {
         failed.started_at = "2026-01-02T00:00:00Z".to_string();
         save(&paths, "demo", &failed).unwrap();
         assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r1");
+        // One that a usage limit stopped may have pushed code.
+        failed.outcome = Some("usage-limit".to_string());
+        save(&paths, "demo", &failed).unwrap();
+        assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r2");
+        assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
+        assert_eq!(limit_stops(&paths, "demo", "t-1", "build", 0), 1);
     }
 
     #[test]

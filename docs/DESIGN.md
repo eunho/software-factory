@@ -805,8 +805,9 @@ limits). Older records lack them.
   outside a queue operation), so a late write never reopens an ended run.
 - Attempts are the factory's count: runs of a phase for a ticket whose
   `answers_seen` equals the ticket's `answers_recorded` (since the latest
-  answer), except runs that ended `launch-failed` (no harness ran). The
-  agent-written `attempts` map still routes, but cannot hide runs.
+  answer), except runs that ended `launch-failed` (no harness ran) or
+  `usage-limit`. The agent-written `attempts` map still routes, but cannot hide
+  runs.
 - `session_closed` marks a per-run run whose session the dispatcher stopped
   after it ended, so the stop happens once; a session that did not stop is a
   tick error and is tried again.
@@ -941,6 +942,13 @@ While a harness is paused no per-run session starts on it. `runs::begin` decides
 under the queue lock and writes nothing when the run has to wait; the dispatcher
 asks the same question first, to spare the git reads. Waiting is no error.
 Sessions at work go on until a stop of their own.
+
+A limit stop is no attempt, no retry, and no failed start. The router takes the
+limit stops of a phase since the latest answer off the `attempts` that agents
+wrote (`sdlc::without_limit_stops`), and the next packet says how many there
+were and which number to write. In every other way the run counts like one that
+was taken back: it may have pushed work, so it can be the builder, its changes
+are checked, and the answers it saw were seen.
 
 ## 9. Tickets and the SDLC contract
 

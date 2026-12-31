@@ -7135,3 +7135,85 @@ fn limits_unknown_wait_longer_each_time_until_a_run_ends_otherwise() {
     cycle.tick();
     assert_eq!(minutes_of(&cycle.pause_of("claude-code")), 5);
 }
+
+/// A ticket whose build run has started, with two attempts for each phase.
+fn limits_tries_cycle(tag: &str) -> Option<Cycle> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let config = json!({"commands": {"test": "true"}, "limits": {"max_attempts": 2}});
+    let cycle = Cycle::new(tag, config).with_per_run_seat(BUILD);
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["retry_model"] = json!("large")
+    });
+    to_build(&cycle, "Build on");
+    cycle.tick();
+    Some(cycle)
+}
+
+/// The run at work on the build. Its agent claims the phase, as attempt
+/// `attempt`, and pushes some work.
+fn claims_build(cycle: &Cycle, attempt: u32) -> String {
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["status"], "claimed", "{item}");
+    cycle.push_ticket("start build", |work| {
+        write(work, "src/a.rs", &format!("pub fn a{attempt}() {{}}\n"));
+        let mut value = result("build", "running", "verify");
+        value["attempts"] = json!({"build": attempt});
+        status(work, value);
+    });
+    item["run"].as_str().unwrap().to_string()
+}
+
+/// The run stops at a limit that has reset by now, and the next one starts.
+fn stops_and_goes_on(cycle: &Cycle, run: &str) {
+    let mut stop = claude_refusal("five_hour", from_now(-1));
+    stop["timestamp"] = json!(from_now(-9));
+    cycle.session_adds(run, &[stop]);
+    cycle.tick();
+    assert_eq!(cycle.run_record(run)["outcome"], "usage-limit");
+    if cycle.open_item(BUILD)["status"] == "queued" {
+        cycle.tick();
+    }
+}
+
+#[test]
+fn limits_tries_are_not_used_up_by_limit_stops() {
+    let Some(cycle) = limits_tries_cycle("lim-tries") else {
+        return;
+    };
+    for stops in 1..=3 {
+        let run = claims_build(&cycle, stops);
+        assert!(cycle.run_record(&run).get("model").is_none());
+        stops_and_goes_on(&cycle, &run);
+        let item = cycle.open_item(BUILD);
+        assert_eq!(item["status"], "claimed", "{item}");
+        assert_eq!(human_items(&cycle), 0);
+        let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+        for part in [
+            &format!("runs of this phase ({stops})"),
+            "set `attempts.build` to 1",
+        ] {
+            assert!(packet.contains(part), "{packet}");
+        }
+        assert!(!packet.contains("Count this attempt"), "{packet}");
+    }
+}
+
+#[test]
+fn limits_tries_still_count_runs_that_were_taken_back() {
+    let Some(cycle) = limits_tries_cycle("lim-tries-back") else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    stops_and_goes_on(&cycle, &run);
+    let run = claims_build(&cycle, 1);
+    cycle.dies(&run);
+    cycle.tick();
+    let run = claims_build(&cycle, 2);
+    assert_eq!(cycle.run_record(&run)["model"], "large");
+    cycle.dies(&run);
+    cycle.tick();
+    assert_eq!(open_items(&cycle), ["human@demo"]);
+}

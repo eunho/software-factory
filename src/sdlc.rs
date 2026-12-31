@@ -929,6 +929,8 @@ pub(crate) fn completion_refusal(
     ))
 }
 
+///
+/// `attempts` is what the agents wrote (see `without_limit_stops`).
 pub fn route_status(
     status: Option<&Status>,
     config: &ProjectConfig,
@@ -1392,6 +1394,28 @@ pub struct PacketExtras {
     pub answers: Vec<PathBuf>,
     pub answers_recorded: u32,
     pub notes: Vec<String>,
+    /// Runs of this phase that a usage limit stopped, and the number of the
+    /// attempt this one is.
+    pub limited: Option<(u32, u32)>,
+}
+
+/// The status with the runs that a usage limit stopped taken off its attempts:
+/// their agents counted them when they claimed the phase. Taking off too much
+/// is safe, since the run records hold the same limit (`proof::check`).
+fn without_limit_stops(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    status: Option<&Status>,
+) -> Option<Status> {
+    let mut status = status?.clone();
+    let answers = ticket.answers_released();
+    for (phase, attempts) in &mut status.attempts {
+        let stops =
+            crate::runs::limit_stops(paths, instance, &ticket.id, &normalized(phase), answers);
+        *attempts = attempts.saturating_sub(stops);
+    }
+    Some(status)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1457,8 +1481,18 @@ fn packet_text(
         }
     }
     out.push_str("4. Fetch the branch and work from its pushed head in its own worktree.\n");
+    if let Some((stops, attempt)) = extras.limited {
+        out.push_str(&format!(
+            "   - A usage limit of the harness stopped earlier runs of this phase ({stops}). They are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.\n"
+        ));
+    }
     if takeover {
-        out.push_str("5. This is a takeover: the previous run was interrupted. Count this attempt, use `takeover`, and redo the in-flight step.\n");
+        let count = if extras.limited.is_some() {
+            "Count attempts as said above"
+        } else {
+            "Count this attempt"
+        };
+        out.push_str(&format!("5. This is a takeover: the previous run was interrupted. {count}, use `takeover`, and redo the in-flight step.\n"));
     }
     if answer_pending {
         out.push_str("5. A newer answer exists (listed above). Fold it in, reset this phase's attempts before claiming, and route on evidence.\n");
@@ -1676,7 +1710,12 @@ fn advance_ticket_locked(
     } else {
         route_as(
             &standing,
-            route_status(status.as_ref(), &config, &ticket.state, answer_pending)?,
+            route_status(
+                without_limit_stops(paths, instance, &ticket, status.as_ref()).as_ref(),
+                &config,
+                &ticket.state,
+                answer_pending,
+            )?,
         )
     };
     let checked = {
@@ -2396,6 +2435,14 @@ fn advance_ticket_locked(
                         status.as_ref().map_or(0, |status| status.answers_consumed),
                     ),
                     answers_recorded: ticket.answers_recorded,
+                    limited: {
+                        let answers = ticket.answers_released();
+                        let stops =
+                            crate::runs::limit_stops(paths, instance, &ticket.id, phase, answers);
+                        let attempts =
+                            crate::runs::attempts(paths, instance, &ticket.id, phase, answers);
+                        (stops > 0).then_some((stops, attempts + 1))
+                    },
                     notes: {
                         let mut lines = notes.clone();
                         if let Some(head) = &ticket_status.head {
@@ -2611,7 +2658,12 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
     let answer_pending = answer_is_pending(&ticket, parsed.as_ref());
     let route = route_as(
         &standing,
-        route_status(parsed.as_ref(), &config, &ticket.state, answer_pending)?,
+        route_status(
+            without_limit_stops(paths, instance, &ticket, parsed.as_ref()).as_ref(),
+            &config,
+            &ticket.state,
+            answer_pending,
+        )?,
     );
     let route = crate::proof::check(
         &crate::proof::Facts {
