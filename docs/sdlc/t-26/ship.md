@@ -31,3 +31,7 @@ Three proposals await separate approval. T-31 covers triage starting after cance
 [PR #35](https://github.com/eunho/software-factory/pull/35) includes main at `f42352a`. [Human answer 1](https://github.com/eunho/software-factory/blob/t-26/docs/sdlc/t-26/answers.md) authorized merging after fresh clearance with minor r1 open. No further action is required from the operator.
 
 The previous Ship run passed `cargo test` with TMUX unset. All 412 tests passed.
+
+Run `q-0354-r1` repeated `cargo test` with TMUX unset on `5dd820f`. All 412 passed (178 + 12 + 204 + 18), including the page test and 13 forced stop cases. Zero failed or ignored.
+
+`factory ship-check T-26` cleared `5dd820fcb6a85613b51db4c07efcafce5ecf32aa` using the retained gate. Ship merged that exact head with `--match-head-commit`. GitHub reported MERGED at [b706f98](https://github.com/eunho/software-factory/commit/b706f98fda5746101de4073ea66b75c298ba0117). The fetched main commit has parents `f42352a` and `5dd820f`. Its tree matches the cleared head (`git diff --exit-code` returned 0).

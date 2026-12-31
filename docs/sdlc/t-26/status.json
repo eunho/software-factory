@@ -1,9 +1,9 @@
 {
   "ticket": "t-26",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 1 approved PR #35 with minor r1 open. Fresh clearance pending.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #35 merged after fresh clearance. All 412 tests passed. Minor r1 remains open under T-33.",
   "artifact": "docs/sdlc/t-26/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0354-r1",
     "agent": "codex",
     "started_at": "2026-12-31T18:27:09Z",
-    "heartbeat_at": "2026-12-31T18:27:09Z"
+    "heartbeat_at": "2026-12-31T18:34:30Z"
   },
   "findings": [
     {
@@ -30,5 +30,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 1
+  "answers_consumed": 1,
+  "merged_sha": "b706f98fda5746101de4073ea66b75c298ba0117"
 }
