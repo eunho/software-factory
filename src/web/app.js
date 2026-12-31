@@ -261,7 +261,7 @@ const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null
 const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text' + (waitsFor(w).length ? '.wrap' : ''), null, w.title, waitsFor(w).length ? h('span.why', null, waitWords(w)) : null), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
 // ---- merges
-const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', 'cannot-tell': 'Something cannot be told'};
+const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
 const RULE = {ask: 'Ask me first', proven: 'Merge it when it is proven', file: 'As the project\'s file says'};
 const fact = (words, ...rest) => h('div.row', null, h('span.dim.fact', null, words), h('span.text.wrap', null, rest));
 const oid = text => h('code', {title: text}, String(text || '').slice(0, 12));

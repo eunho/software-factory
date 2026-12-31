@@ -358,7 +358,7 @@ async function realTicket(name, body) {
       await phase('define', 'plan', {risk: 'low'}); await phase('plan', 'build'); await phase('build', 'verify', {}, {'src/thing.rs': 'pub fn thing() {}\n', 'tests/thing.rs': '// a test\n'}); await phase('verify', 'review'); await phase('review', 'ship');
       const held = await claim('ship'); await push({phase: 'ship', status: 'running'}); return held;
     };
-    const merge = async held => { try { return [0, await factory(seat('ship'), '--run', held.run, '--json', 'merge', 'T-1', '--', 'sh', '-c', `cd '${at('work')}' && git fetch -q && git checkout -q -B main origin/main && git merge -q --no-ff -m merged origin/t-1 && git push -q origin main`)]; } catch (error) { return [error.code, error.stdout]; } };
+    const merge = async held => { try { return [0, await factory(seat('ship'), '--run', held.run, '--json', 'merge', 'T-1', '--', 'sh', '-c', `cd '${at('work')}' && git fetch -q && git checkout -q -B main origin/main && git merge -q --no-ff -m merged $1 && git push -q origin main`, 'merge', (await git('work', 'ls-remote', 'origin', 'refs/heads/t-1')).split(/\s/)[0])]; } catch (error) { return [error.code, error.stdout]; } };
     const finish = async (held, said, more) => { await push({phase: 'ship', status: 'pass', next: 'done', merged_sha: JSON.parse(said[1]).merged_sha, ...more}); await done('ship', held); for (const end = Date.now() + 30000; Date.now() < end; await sleep(300)) if ((await json('ticket', 'show', 'T-1')).ticket.state === 'done') return true; return 'not closed'; };
     const asked = async () => (await json('queue', 'list')).filter(item => item.destination === 'human@demo').length;
     return await body({page, base, toShip, merge, finish, claim, push, asked, due, seat, factory});

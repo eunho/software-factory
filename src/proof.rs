@@ -843,6 +843,11 @@ fn merge_route(facts: &Facts<'_>, found: &mut Found) -> Option<Route> {
         return None;
     }
     let clearance: Clearance = read_json(&verdict_path(facts, "cleared")).ok()?;
+    // A question of its own is no wait for the merge, and no approval settles
+    // it. Only the earlier version let ship ask about the merge itself.
+    if blocked && clearance.person.is_some() && !status.questions.is_empty() {
+        return None;
+    }
     // One without a word on it is from a version that let ship ask.
     if !clearance.person.unwrap_or(blocked) {
         return None;
@@ -893,10 +898,6 @@ fn merge_route(facts: &Facts<'_>, found: &mut Found) -> Option<Route> {
     }
     if !blocked {
         return None; // A takeover is due as it is.
-    }
-    // Its own questions are another reason to wait.
-    if judged.approval.is_none() && !status.questions.is_empty() {
-        return None;
     }
     due_again(found, "the merge needs no person any more")
 }

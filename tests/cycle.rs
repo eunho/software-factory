@@ -6882,13 +6882,20 @@ fn feature(work: &Path) {
     write(work, "src/feature.rs", "pub fn feature() {}\n");
 }
 
+/// The ticket branch's head on the remote.
+fn pushed(cycle: &Cycle) -> String {
+    let listed = git(&cycle.work(), &["ls-remote", "origin", "refs/heads/t-1"]);
+    listed.split_whitespace().next().unwrap().to_string()
+}
+
 /// `factory merge T-1 -- sh -c <script>` as ship's run, in the work clone.
+/// `$1` is the pushed commit.
 fn merge_step(cycle: &Cycle, run: &str, script: &str) -> Command {
     let work = cycle.work().display().to_string();
     let script = format!("cd '{work}' && {script}");
     let args = ["--run", run, "--json", "merge", "T-1", "--", "sh", "-c"];
     let mut command = cycle.command(Some(SHIP), &args);
-    command.arg(script);
+    command.args([script, "merge".to_string(), pushed(cycle)]);
     command
 }
 
@@ -6905,7 +6912,7 @@ const FETCH: &str = "git fetch -q origin && git checkout -q -B main origin/main"
 const PUSH: &str = "git push -q origin main";
 
 fn by_merge() -> String {
-    format!("{FETCH} && git merge -q --no-ff -m merged origin/t-1 && {PUSH}")
+    format!("{FETCH} && git merge -q --no-ff -m merged $1 && {PUSH}")
 }
 
 /// Ship's end after a merge: the final status, and the ticket is closed.
@@ -6932,19 +6939,14 @@ fn on_record(cycle: &Cycle, name: &str) -> Option<Value> {
 fn merging_step_merges_in_every_way_a_forge_does() {
     let ways = [
         ("merge", by_merge()),
-        (
-            "forward",
-            format!("{FETCH} && git push -q origin origin/t-1:main"),
-        ),
+        ("forward", format!("{FETCH} && git push -q origin $1:main")),
         (
             "squash",
-            format!(
-                "{FETCH} && git merge -q --squash origin/t-1 && git commit -qm squashed && {PUSH}"
-            ),
+            format!("{FETCH} && git merge -q --squash $1 && git commit -qm squashed && {PUSH}"),
         ),
         (
             "rebase",
-            format!("{FETCH} && git cherry-pick --allow-empty main..origin/t-1 >&2 && {PUSH}"),
+            format!("{FETCH} && git cherry-pick --allow-empty main..$1 >&2 && {PUSH}"),
         ),
         // What it says about itself does not count.
         ("fails", format!("{} && exit 7", by_merge())),
@@ -7567,6 +7569,207 @@ fn merging_approval_ends_when_the_ticket_is_cancelled() {
     );
     let held = claim(&cycle, SHIP);
     read(2);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "approved");
+}
+
+/// A push that names an older commit by mistake, and every other command that
+/// does not name the checked one.
+#[test]
+fn merging_step_starts_only_a_command_for_the_checked_commit() {
+    let cycle = Cycle::new("merging-stale", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let commit = pushed(&cycle);
+    // It would go through: a fast-forward of the base.
+    let older = git(&cycle.work(), &["rev-parse", &format!("{commit}~1")]);
+    let work = cycle.work().display().to_string();
+    let step = |command: &[&str]| {
+        let args = ["--run", &run, "--json", "merge", "T-1", "--"];
+        stepped(&mut cycle.command(Some(SHIP), &[&args[..], command].concat()))
+    };
+    let stale = format!("{older}:refs/heads/main");
+    for source in [stale.as_str(), "t-1:refs/heads/main", "HEAD:main"] {
+        let (code, said) = step(&["git", "-C", &work, "push", "-q", "origin", source]);
+        assert_eq!(code, 1, "{source}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains(&commit), "{source}: {said}");
+        assert_eq!(main_head(&cycle), before, "{source}");
+        assert!(on_record(&cycle, "step").is_none(), "{source}");
+    }
+    let hidden = format!("cd '{work}' && touch ran && git push -q origin {stale}");
+    assert_eq!(step(&["sh", "-c", &hidden]).0, 1);
+    assert!(!cycle.work().join("ran").exists());
+    assert_eq!(main_head(&cycle), before);
+    let right = format!("{commit}:refs/heads/main");
+    let (code, said) = step(&["git", "-C", &work, "push", "-q", "origin", &right]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(main_head(&cycle), commit);
+}
+
+/// The repository tells git to hide what happens to its submodule.
+#[test]
+fn merging_never_reaches_a_hidden_change_of_a_protected_submodule() {
+    let policy = json!({"commands": {"test": "true"}, "protected_paths": ["vendor"]});
+    let cycle = Cycle::new("merging-submodule", policy);
+    let work = cycle.work();
+    let link = |dir: &Path, digit: &str| {
+        let entry = format!("160000,{},vendor", digit.repeat(40));
+        fs::create_dir_all(dir.join("vendor")).unwrap();
+        git(dir, &["update-index", "--add", "--cacheinfo", &entry]);
+    };
+    write(
+        &work,
+        ".gitmodules",
+        "[submodule \"vendor\"]\n\tpath = vendor\n\turl = ../vendor\n\tignore = all\n",
+    );
+    git(&work, &["add", ".gitmodules"]);
+    link(&work, "1");
+    git(&work, &["commit", "--quiet", "-m", "a submodule"]);
+    git(&work, &["push", "--quiet", "origin", "HEAD:main"]);
+    // Git reads the setting from the checkout it is asked in.
+    git(&cycle.repo(), &["pull", "--quiet", "--ff-only"]);
+    to_build(&cycle, "Update it");
+    build(&cycle, |work| {
+        feature(work);
+        link(work, "2");
+        // Its own commit: `add` does not see it either.
+        git(work, &["commit", "--quiet", "-m", "vendor"]);
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let asked = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("vendor"), "{brief}");
+}
+
+/// Ship asks something of its own after a merge was approved.
+#[test]
+fn merging_approval_leaves_a_later_question_of_ship_open() {
+    std::thread::scope(|scope| {
+        for order in ["before", "after", "synced", "unapproved"] {
+            scope.spawn(move || {
+                let cycle = asks_first(&format!("merging-own-{order}"));
+                let mut held = at_ship(&cycle, feature);
+                let mut blocked = json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "Which release?", "recommendation": "the next"}]});
+                if order != "unapproved" {
+                    let asked = waits(&cycle, &held, 0);
+                    let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+                    let (code, said) = cycle.act(None, "approve-merge", &body);
+                    assert_eq!(code, 0, "{said}");
+                    held = claim(&cycle, SHIP);
+                    let mut read = shipping();
+                    read["answers_consumed"] = json!(1);
+                    push_status(&cycle, read);
+                    blocked["answers_consumed"] = json!(1);
+                }
+                if order == "synced" {
+                    push_main(&cycle, "other.txt", "other\n");
+                    cycle.push_ticket("take in the base", |work| {
+                        git(work, &["merge", "--quiet", "--no-edit", "origin/main"]);
+                    });
+                }
+                if matches!(order, "after" | "unapproved") {
+                    let check = ["--run", held.1.as_str(), "ship-check", "T-1"];
+                    cycle.ok(Some(SHIP), &check);
+                }
+                stops(&cycle, (&held.0, &held.1), blocked);
+                for _ in 0..2 {
+                    cycle.tick();
+                    assert_eq!(cycle.item_status(&held.0), "blocked", "{order}");
+                    assert_eq!(questions(&cycle), 1, "{order}");
+                    let asked = cycle.open_item("human@demo");
+                    assert_eq!(asked["merge"], Value::Null, "{order}: {asked}");
+                    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+                    assert!(brief.contains("Which release?"), "{order}: {brief}");
+                }
+                if order == "unapproved" {
+                    return;
+                }
+                // Its answer goes to ship, and the approval is still good.
+                cycle.ok(None, &["answer", "T-1", "The next"]);
+                cycle.tick();
+                let held = claim(&cycle, SHIP);
+                let mut read = shipping();
+                read["answers_consumed"] = json!(2);
+                push_status(&cycle, read);
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+                assert_eq!(code, 0, "{order}: {said}");
+            });
+        }
+    });
+}
+
+/// Only the tries asked for the approval, and it set them back.
+#[test]
+fn merging_asks_again_when_the_code_changed_after_an_approval() {
+    let cycle = Cycle::new("merging-rework", json!({"commands": {"test": "true"}}));
+    let (verify, review) = ("assurance-verify@demo", "assurance-review@demo");
+    triaged(&cycle, "Merge me");
+    let result = |phase: &str, state: &str, next: &str, read: u32| json!({"ticket": "t-1", "phase": phase, "status": state, "next": next, "risk": "low", "answers_consumed": read});
+    cycle.seat_run("delivery-define@demo", |work| {
+        status(work, result("define", "pass", "plan", 0))
+    });
+    cycle.tick();
+    pass(&cycle, "delivery-plan@demo", "plan", "build");
+    cycle.tick();
+    let built = |text: &str, read: u32| {
+        cycle.seat_run("delivery-build@demo", |work| {
+            write(work, "src/feature.rs", text);
+            status(work, result("build", "pass", "verify", read));
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    };
+    let judged = |read: u32| {
+        cycle.seat_run(verify, |work| {
+            status(work, result("verify", "pass", "review", read))
+        });
+        cycle.tick();
+        cycle.seat_run(review, |work| {
+            status(work, result("review", "pass", "ship", read))
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+        let held = claim(&cycle, SHIP);
+        push_status(&cycle, result("ship", "running", "", read));
+        held
+    };
+    for number in 0..2 {
+        built(&format!("// {number}\n"), 0);
+        cycle.seat_run(verify, |work| {
+            status(work, result("verify", "fail", "build", 0))
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    }
+    built("pub fn thing() {}\n", 0);
+    let held = judged(0);
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(kinds(&card(&cycle)), ["tries"]);
+    let approve = |asked: &Value| {
+        let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+        let (code, said) = cycle.act(None, "approve-merge", &body);
+        assert_eq!(code, 0, "{said}");
+    };
+    approve(&asked);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, result("ship", "running", "", 1));
+    // Ship sends it back, and other code comes.
+    push_status(&cycle, result("ship", "fail", "build", 1));
+    let complete = ["queue", "complete", &held.0, "--run", &held.1];
+    cycle.ok(Some(SHIP), &complete);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    built("pub fn different() {}\n", 1);
+    let held = judged(1);
+    let before = main_head(&cycle);
+    let again = waits(&cycle, &held, 1);
+    assert_eq!(main_head(&cycle), before);
+    assert_ne!(again["id"], asked["id"]);
+    let seen = card(&cycle);
+    assert_eq!(kinds(&seen), ["changed"], "{seen}");
+    assert_eq!(seen["changed"], true, "{seen}");
+    approve(&again);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, result("ship", "running", "", 2));
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
     assert_eq!(code, 0, "{said}");
     assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "approved");

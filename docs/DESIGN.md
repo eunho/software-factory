@@ -1582,9 +1582,11 @@ phases it is about:
 | `protected-path` | the change touches a `protected_paths` entry |
 | `policy-file` | the change touches `docs/sdlc/config.json` |
 | `tries` | a phase had `limits.max_attempts` or more runs since a person last answered or approved; failed starts and the lead's answers do not count |
+| `changed` | an approval given for the ticket does not cover the commit, whatever else holds |
 | `cannot-tell` | one of these cannot be read or decided |
 
-The policy is always the base branch's.
+The policy is always the base branch's. Commits are compared with their submodules,
+also when the repository tells git to ignore those.
 
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
@@ -1594,8 +1596,9 @@ record goes to `approvals.json`, then an answer that starts ship; one that was
 written before a crash is finished by the next advance. An approval covers a later commit
 that differs only by a clean merge of the base and the ticket's own artifacts.
 For another commit the person is asked again, and the card says that the
-code changed. An approval given before the ticket was cancelled no longer counts once
-the ticket is reopened: each keeps how often the ticket had been cancelled by then
+code changed. An approval settles only that question: one that ship asks itself, in
+`questions`, comes first and waits for its own answer. An approval given before the
+ticket was cancelled no longer counts once the ticket is reopened: each keeps how often the ticket had been cancelled by then
 (`declines`), and stays on record. A person's answer in words closes the question and goes to ship; it
 approves nothing, so the question comes back when ship stops for it again.
 
@@ -1608,7 +1611,11 @@ approves nothing, so the question comes back when ship stops for it again.
    does. It reads the answer files again first, so one saved just before a crash
    counts, and refuses while an answer is unread or a question is open, or when
    the saved answers cannot be read;
-4. ends with exit code 3 when a case holds and no approval covers the commit;
+4. ends with exit code 3 when a case holds and no approval covers the commit.
+   Otherwise it refuses a command that is not about the checked commit. `git push`
+   must push `<commit>:refs/heads/<base>` and nothing else, `gh pr merge` needs
+   `--match-head-commit <commit>`, and any other command must name that commit in
+   full and no other. What a script does beyond that is not looked at;
 5. takes the queue lock, refuses if a question was opened meanwhile, writes
    `step.json`, and lets go of the lock once the command starts. The command runs
    in its own session without input for at most 60 seconds. Then it reads the base,
@@ -2547,6 +2554,8 @@ Who approves a merge:
   by hand, is marked as merged outside the factory.
 - A changed test or check script does not ask a person, unless its path is in
   `protected_paths`. Verify and review judge such a change.
+- The merge step calls process helpers that exist on macOS and Linux only, so a
+  build for another system lacks them (T-22, finding r6).
 
 Questions to a person:
 

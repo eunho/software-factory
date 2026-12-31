@@ -287,6 +287,8 @@ pub enum Kind {
     ProtectedPath,
     PolicyFile,
     Tries,
+    /// They approved a merge, and the code is not what it was.
+    Changed,
     CannotTell,
 }
 
@@ -299,6 +301,7 @@ impl Kind {
             Kind::ProtectedPath => "a protected path",
             Kind::PolicyFile => "the policy file",
             Kind::Tries => "tries used up",
+            Kind::Changed => "code that changed after an approval",
             Kind::CannotTell => "something that cannot be told",
         }
     }
@@ -541,13 +544,29 @@ pub fn proof_of(facts: &Facts<'_>, clearance: &Clearance) -> Proof {
 pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
     let base = &facts.config.base_branch;
     let now = in_effect(facts.paths, facts.instance, facts.repo, base);
-    let cases = cases(facts, &now, commit);
+    let mut cases = cases(facts, &now, commit);
     // An approval that cannot be read or compared is none.
-    let approval = standing(facts.paths, facts.instance, facts.ticket)
-        .unwrap_or_default()
-        .into_iter()
-        .rev()
-        .find(|approval| proof::covers(facts, &approval.commit, commit) == Ok(true));
+    let given = standing(facts.paths, facts.instance, facts.ticket);
+    let approval = given.as_ref().ok().and_then(|given| {
+        given
+            .iter()
+            .rev()
+            .find(|approval| proof::covers(facts, &approval.commit, commit) == Ok(true))
+            .cloned()
+    });
+    // The approval may have ended the case it was asked for (the tries), so
+    // that it no longer covers the code is a case of its own.
+    match given {
+        Ok(given) if given.is_empty() || approval.is_some() => {}
+        Ok(_) => cases.push(Case {
+            kind: Kind::Changed,
+            about: Vec::new(),
+        }),
+        Err(_) => cases.push(Case {
+            kind: Kind::CannotTell,
+            about: vec!["the earlier approvals cannot be read".to_string()],
+        }),
+    }
     Judged {
         now,
         cases,
@@ -1038,6 +1057,7 @@ pub fn merge(
             });
         }
         let commit = clearance.oid.clone();
+        names_commit(command, &commit, &facts.config.base_branch)?;
         let (step, passed) = run(facts, clearance, judged, command, quiet)?;
         let wait = Duration::from_secs(LANDING_SECONDS).min(limit());
         match finish(paths, instance, facts.ticket, &step, wait) {
@@ -1062,6 +1082,82 @@ pub fn merge(
             )),
         }
     })
+}
+
+/// Refuse a merge command that is not about the commit that was proven. The
+/// factory cannot know what every command does; it makes sure that a push and
+/// GitHub's merge are tied to the commit, and that any other command names it
+/// and no other. A branch or a short id may be something else by now.
+fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
+    let words: Vec<&str> = command.iter().map(String::as_str).collect();
+    let program = words
+        .first()
+        .and_then(|word| Path::new(word).file_name()?.to_str());
+    let push = (program == Some("git"))
+        .then(|| git_push(&words[1..]))
+        .flatten();
+    if let Some(arguments) = push {
+        let targets = [base.to_string(), format!("refs/heads/{base}")];
+        let named = match arguments.as_slice() {
+            [_, what] => what
+                .split_once(':')
+                .is_some_and(|(from, to)| from == commit && targets.iter().any(|t| t == to)),
+            _ => false,
+        };
+        if !named {
+            bail!("the command was not run: the push must name the checked commit and nothing else: `git push origin {commit}:refs/heads/{base}`");
+        }
+        return Ok(());
+    }
+    if program == Some("gh") && words.windows(2).any(|pair| pair == ["pr", "merge"]) {
+        const TIE: &str = "--match-head-commit";
+        let tied: Vec<&str> = words
+            .iter()
+            .enumerate()
+            .filter_map(|(at, word)| match word.strip_prefix(TIE)? {
+                "" => Some(words.get(at + 1).copied().unwrap_or_default()),
+                rest => rest.strip_prefix('='),
+            })
+            .collect();
+        if tied.is_empty() || tied.iter().any(|oid| *oid != commit) {
+            bail!("the command was not run: tie it to the checked commit with `{TIE} {commit}`");
+        }
+        return Ok(());
+    }
+    let named: Vec<bool> = words
+        .iter()
+        .flat_map(|word| full_ids(word))
+        .map(|(oid, after)| oid == commit && !matches!(after, Some('~' | '^' | '@')))
+        .collect();
+    if named.is_empty() || named.contains(&false) {
+        bail!("the command was not run: it must name the checked commit in full, {commit}, and no other commit");
+    }
+    Ok(())
+}
+
+/// The arguments of `git push` that are no options; `None`: not a push.
+fn git_push<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let mut words = words.iter().copied();
+    loop {
+        match words.next()? {
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => {
+                words.next();
+            }
+            "push" => return Some(words.filter(|word| !word.starts_with('-')).collect()),
+            option if option.starts_with('-') => {}
+            _ => return None,
+        }
+    }
+}
+
+/// The full commit ids in a word, each with the character after it.
+fn full_ids(word: &str) -> impl Iterator<Item = (&str, Option<char>)> {
+    word.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| matches!(part.len(), 40 | 64) && part.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(move |part| {
+            let end = part.as_ptr() as usize - word.as_ptr() as usize + part.len();
+            (part, word[end..].chars().next())
+        })
 }
 
 fn no_open_question(facts: &Facts<'_>) -> Result<()> {
@@ -1513,6 +1609,91 @@ mod tests {
         assert!(!approved());
         fs::write(&path, "[").unwrap();
         assert!(!approved());
+    }
+
+    #[test]
+    fn merging_commands_must_name_the_checked_commit() {
+        let (commit, other) = ("a1".repeat(20), "b2".repeat(20));
+        let allowed = |command: &str| {
+            let command = command.replace("OTHER", &other).replace("OID", &commit);
+            let words: Vec<_> = command.split(' ').map(str::to_string).collect();
+            names_commit(&words, &commit, "main").is_ok()
+        };
+        for command in [
+            "git push origin OID:refs/heads/main",
+            "/usr/bin/git -C repo -c a=b push --quiet origin OID:main",
+            "gh pr merge 7 --squash --match-head-commit OID",
+            "gh -R a/b pr merge 7 --match-head-commit=OID",
+            "glab mr merge 7 --sha OID",
+            "forge merge sha=OID",
+        ] {
+            assert!(allowed(command), "{command}");
+        }
+        for command in [
+            "git push",
+            "git push origin",
+            "git push origin main",
+            "git push --all origin",
+            "git push origin OTHER:main",
+            "git push origin t-1:main",
+            "git push origin a1a1a1a1:main",
+            "git push origin OID~1:main",
+            "git push origin +OID:main",
+            "git push origin OID:other",
+            "git push origin OID",
+            "git push origin OID:main OTHER:main",
+            "git push -o OID origin t-1:main",
+            "gh pr merge 7 --squash",
+            "gh pr merge 7 --body OID",
+            "gh pr merge 7 --match-head-commit OTHER",
+            "gh pr merge 7 --match-head-commit",
+            "gh pr merge 7 --match-head-commit OID --match-head-commit=OTHER",
+            "glab mr merge 7",
+            "glab mr merge 7 --sha OTHER",
+            "forge merge OID OTHER",
+            "forge merge OID~1",
+            "forge merge a1a1a1a1",
+            "true",
+        ] {
+            assert!(!allowed(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn merging_sees_a_submodule_the_repository_hides() {
+        let desk = Desk::new(
+            "submodule",
+            json!({"commands": {"test": "cargo test"}, "protected_paths": ["vendor"]}),
+        );
+        desk.risk("define", json!("low"));
+        let link = |digit: &str| {
+            let entry = format!("160000,{},vendor", digit.repeat(40));
+            git(
+                &desk.repo,
+                &["update-index", "--add", "--cacheinfo", &entry],
+            );
+            git(&desk.repo, &["commit", "--quiet", "-m", "vendor"]);
+            git(&desk.repo, &["rev-parse", "HEAD"])
+        };
+        git(&desk.repo, &["checkout", "--quiet", "main"]);
+        fs::create_dir_all(desk.repo.join("vendor")).unwrap();
+        desk.write(
+            ".gitmodules",
+            "[submodule \"vendor\"]\n\tpath = vendor\n\turl = ../v\n\tignore = all\n",
+        );
+        git(&desk.repo, &["add", ".gitmodules"]);
+        let before = link("1");
+        git(&desk.repo, &["checkout", "--quiet", "-B", "t-1"]);
+        desk.none();
+        let after = link("2");
+        assert_eq!(desk.only(Kind::ProtectedPath), ["vendor"]);
+        let vendor = ["vendor".to_string()];
+        let same = branch::same_paths(&desk.repo, &before, &after, &vendor);
+        assert_eq!(same, Some(false));
+        let own = "docs/sdlc/t-1/";
+        assert!(!branch::code_equivalent(&desk.repo, &before, &after, own));
+        let moved = branch::changes_after(&desk.repo, &before, &after, &vendor);
+        assert_eq!(moved, Ok(vec![after]));
     }
 
     #[test]

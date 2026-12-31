@@ -44,8 +44,9 @@ the project's person chose and when a person is asked in any case.
    factory merge <ticket> -- gh pr merge <number> --squash --match-head-commit <commit>
    ```
 
-   Use the merge method of the repository, and tie the command to the proven
-   commit where the forge can, as `--match-head-commit` does. Without pull
+   Use the merge method of the repository. `<commit>` is the full id that
+   `ship-check` printed: a command that does not name exactly that commit is not
+   started, so tie it as `--match-head-commit` does. Without pull
    requests the command is the push that `factory-git` names. The command has
    60 seconds and no input, so it must not wait for checks or ask anything:
    wait for the forge's own checks before. The factory checks the commit again,

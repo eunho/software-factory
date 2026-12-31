@@ -553,12 +553,24 @@ pub fn text_at(repo: &Path, revision: &str, relative: &str) -> Result<Option<Str
     }
 }
 
+const ALL_SUBMODULES: &str = "--ignore-submodules=none";
+
 /// Paths that differ between two commits or trees; `None` when git fails.
-/// NUL-delimited, so no path name is quoted or split.
+/// NUL-delimited, so no path name is quoted or split. Like every comparison
+/// here it counts submodules, whatever the repository tells git to ignore.
 pub fn changed_paths(repo: &Path, from: &str, to: &str) -> Option<Vec<String>> {
     let out = git_output(
         repo,
-        &["diff", "--name-only", "-z", "--no-renames", from, to, "--"],
+        &[
+            "diff",
+            ALL_SUBMODULES,
+            "--name-only",
+            "-z",
+            "--no-renames",
+            from,
+            to,
+            "--",
+        ],
     )?;
     Some(
         out.split(|byte| *byte == 0)
@@ -745,7 +757,7 @@ pub fn same_paths(repo: &Path, left: &str, right: &str, paths: &[String]) -> Opt
         .iter()
         .map(|path| format!(":(top,literal){path}"))
         .collect();
-    let mut args = vec!["diff", "--name-only", left, right, "--"];
+    let mut args = vec!["diff", ALL_SUBMODULES, "--name-only", left, right, "--"];
     args.extend(specs.iter().map(String::as_str));
     let output = git_output(repo, &args)?;
     Some(output.iter().all(u8::is_ascii_whitespace))
@@ -760,7 +772,16 @@ pub fn code_equivalent(repo: &Path, left: &str, right: &str, excluded: &str) -> 
     let exclude = format!(":(top,literal,exclude){}", excluded.trim_matches('/'));
     git_output(
         repo,
-        &["diff", "--quiet", left, right, "--", ":(top)", &exclude],
+        &[
+            "diff",
+            ALL_SUBMODULES,
+            "--quiet",
+            left,
+            right,
+            "--",
+            ":(top)",
+            &exclude,
+        ],
     )
     .is_some()
 }
