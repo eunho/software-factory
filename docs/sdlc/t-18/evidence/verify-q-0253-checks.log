@@ -1,0 +1,142 @@
++zsh:1> cargo fmt --check
++zsh:1> cargo clippy --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s
++zsh:1> cargo run --locked -- specs preview sdlc-factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running `target/debug/factory specs preview sdlc-factory`
+Factory: sdlc-factory (builtin:sdlc-factory)
+The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.
+
+SEAT                         POD            RUNTIME        POLICY       SKILLS
+control-lead                 control        claude-code    default      factory-skills, factory-sdlc, factory-human, factory-triage, orchestration-team, verification-before-completion
+intake-triage                intake         claude-code    default      factory-skills, factory-sdlc, factory-triage, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-define              delivery       claude-code    default      factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-plan                delivery       claude-code    default      factory-skills, factory-sdlc, factory-plan, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-build               delivery       claude-code    default      factory-skills, factory-sdlc, factory-build, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
++zsh:1> git diff --exit-code origin/main HEAD -- specs skills
++zsh:1> grep -nE 'fallback|builder|known harness|deadline' docs/DESIGN.md
+226:        fallback:                           # per-run: the other harness (see Fallback)
+270:  is at least 1; `capacity`, `retry_model`, `retry_effort`, and `fallback` need
+271:  `per-run`; efforts are known levels, the fallback's too; the runtime of a
+272:  fallback is a known one and not the seat's own;
+275:- when build and verify/review seats exist, their runtimes differ (fallbacks
+278:  fallbacks.
+403:                         "fallback": {"harness": "codex", "model": "gpt-6-astra", "effort": "high"}}},
+410:  effort, fallback, and capacity as a whole; a model or effort left out is the
+411:  harness's own, a fallback left out is none.
+412:- `fallback` is for per-run roles and names the other harness. Its model and
+414:  still load, also beside a fallback; they apply to retries on the main only.
+419:  fallback, that may verify or review an open ticket's latest build. A judge
+434:- A per-run role has a fallback: "none" or the other harness, then its model
+436:- The model, and the fallback's model, are each a list: the empty choice
+442:- Changing the harness offers its models, moves a set fallback to the other
+446:  setting a fallback where there was none removes them.
+517:   fallback, capacity), is marked `per-run`, and gets no persistent session. An
+756:  with a fallback the note says what was tried on each harness.
+786:the harness is not there); `fallback` is the reason when that is the seat's
+787:fallback, and `fallback_set` says the seat had one. Older records lack them.
+808:A per-run seat runs on its main harness (`runtime`) and may have a `fallback`
+814:   harness of the ticket's latest build run (`runs::builder`; launches that
+815:   failed do not count). When that is its main, it runs on the fallback; when
+816:   that is the fallback, on the main, however often it fails.
+819:   fallback, until the same is true of it; then the main again.
+827:A run on the fallback uses only the fallback's model and effort. A run on the
+834:code and it has no fallback, or it has its own session on that harness. Then
+838:main; the dispatcher starts it on the fallback.
+840:The builder is not known when the record of the latest build names no harness
+1454:`done`. `run-started` names the harness, and for a fallback the reason: fixed
+1491:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions |
+1492:| `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
+1963:  also when a run is on a fallback;
+2010:  judge after a build on either harness, or while the builder is not known;
+2012:- `team::tests` — settings over the spec, checks of a setting and its fallback,
+2013:  the last judge of built work kept, also while the builder is not known,
+2058:  fallback after two failed starts and after a take-back, both harnesses
+2059:  failing up to a person, judges that change harness with the builder up to
+2060:  ship and after rework, a judge whose fallback built the code, a judge
+2063:  or names no known harness, nor while the judge's own names none.
+2109:  the run is on the fallback. The agent's own page shows what the run uses.
+2110:- An older `factory` does not know `fallback` and refuses an `agents.json` that
+2111:  holds one, so no agent starts. Remove the fallbacks before going back.
+2117:  when `agents.json` was edited by hand: a fallback's model that belongs to the
+exit=0
++zsh:3> sed -n '806,854p;2100,2122p' docs/DESIGN.md
+### Fallback
+
+A per-run seat runs on its main harness (`runtime`) and may have a `fallback`
+on the other one. `runs::begin` chooses under the queue lock, as the claim is
+made, from the run records and the seat's record; the launch uses what it wrote,
+so the record is right also when the settings change meanwhile. For each run:
+
+1. **A judge** (a verify or review seat on its own phase) never gets the
+   harness of the ticket's latest build run (`runs::builder`; launches that
+   failed do not count). When that is its main, it runs on the fallback; when
+   that is the fallback, on the main, however often it fails.
+2. **Otherwise the main**, until it cannot run the work: its last run of the
+   same work was taken back, or its last two failed to start. Then the
+   fallback, until the same is true of it; then the main again.
+
+The same work is an unbroken row of runs of a ticket's phase that did not
+start or were taken back, on the same answers, whatever queue item they had
+(for work without a ticket phase: the item's runs). A run that ended in any
+other way, an answer, or a cancelled ticket starts anew on the main, so rework
+starts on the main.
+
+A run on the fallback uses only the fallback's model and effort. A run on the
+main uses `retry_model` and `retry_effort` on a retry. The limits (attempts,
+failed starts in a row) count over both harnesses. When one sends the ticket to
+a person, the reason says what was tried on each, and for a judge which
+harness is barred.
+
+`runs::no_judge` says when a judge has no harness left: its main built the
+code and it has no fallback, or it has its own session on that harness. Then
+nothing starts: the router holds the ticket for a person (see Router and
+advance), and a claim is refused with the reason. A claim by hand on a per-run
+judge whose main is barred is refused too, since such a run would be on the
+main; the dispatcher starts it on the fallback.
+
+The builder is not known when the record of the latest build names no harness
+(an older version wrote it) or one the factory does not have, when the queue or
+the folder of run records cannot be read, or when a record in it cannot be read
+and may be a build of this ticket: its queue item says so, or is gone. Nor is it
+known when the ticket's build items, in the queue or its archive, show a claim
+whose record is missing, or whose record says the session never started while the
+queue does not. The queue shows that by the factory giving the item back
+(`queue::is_release`); a record alone may be stale, and a note alone may be a
+caller's. Claims given back that way do not count, whatever is left of their
+records, nor do claims before the latest build on record. The harness the seat
+has now proves nothing. Then no judge may start, on either harness: the ticket is held for a person in the same
+way, and the reason names the record. A judge that ran already does not count
+until the record is repaired, nor while its own record names no such harness. A
+ticket with no build on record and no claim of one is not such a case.
+
+- A build that moved to the other harness halfway has two authors. Only the
+  latest build run decides who may judge.
+- Any two failed starts, or one lost session, count against the harness,
+  also when it was not at fault.
+- Six failed starts in a row send only a ticket's work to a person. Work
+  without a ticket stays queued and is tried again, on either harness, with
+  waits of up to 10 minutes. `factory queue list` shows it.
+- The agent list shows the open run of a ticket. While a run without a ticket
+  is open, the list shows its agent as idle, with the main harness also when
+  the run is on the fallback. The agent's own page shows what the run uses.
+- An older `factory` does not know `fallback` and refuses an `agents.json` that
+  holds one, so no agent starts. Remove the fallbacks before going back.
+- One damaged run record whose queue item is gone too holds the judges of every
+  ticket of the project until it is repaired. A run record that is missing, or
+  that wrongly says its session never started, is not noticed when its queue
+  item is gone too.
+- Model names are checked when settings are saved (the page, `factory api`), not
+  when `agents.json` was edited by hand: a fallback's model that belongs to the
+  other harness, or is no model name, is found only when the session fails to
+  start.
+- The test `the_factory_updates_itself_and_goes_back_when_it_must` has no time
+  limit of its own while it waits for the update to be ready. An update that
+  hangs there stalls the test run.
++zsh:3> git diff --exit-code 2fc7410 HEAD -- . :!docs/sdlc/t-18
+exit=0

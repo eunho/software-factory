@@ -769,7 +769,8 @@ pub(crate) fn lock_queue(paths: &state::FactoryPaths, instance: &str) -> Result<
 /// Reserve a queued item for one new per-run session, atomically: only if
 /// it is still `queued` for `seat`, the seat holds fewer than `capacity`
 /// claims, and the instance admits work. The run and its session name are
-/// written under the queue lock. `None`: another dispatcher got it first or
+/// written under the queue lock; the session is started from that record.
+/// `None`: another dispatcher got it first or
 /// there is no room; the caller must not start anything.
 pub fn reserve_for_run(
     paths: &state::FactoryPaths,
@@ -777,7 +778,7 @@ pub fn reserve_for_run(
     id: &str,
     seat: &str,
     capacity: u32,
-) -> Result<Option<(QueueItem, String)>> {
+) -> Result<Option<(QueueItem, crate::runs::Run)>> {
     let lock = acquire_lock(paths, instance)?;
     let instance_state = load_instance(paths, instance)?;
     if matches!(instance_state.status.as_str(), "stopping" | "stopped") || instance_state.paused {
@@ -822,10 +823,10 @@ pub fn reserve_for_run(
         note: Some(format!("reserved for run {run}")),
     });
     let result = item.clone();
-    crate::runs::begin(paths, instance, &result, Some(session.clone()))?;
+    let started = crate::runs::begin(paths, instance, &result, Some(session))?;
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
-    emit_event(
+    let logged = emit_event(
         paths,
         NewEvent {
             event: "queue-claimed",
@@ -836,8 +837,30 @@ pub fn reserve_for_run(
             detail: result.phase.as_deref(),
             message: &format!("{} reserved for run {run}", result.id),
         },
-    )?;
-    Ok(Some((result, session)))
+    );
+    if let Err(error) = logged {
+        // The caller starts nothing on an error, so the claim is given back
+        // here: left alone, it would look like a session that was lost.
+        return Err(match release_launch(paths, instance, id, &run) {
+            Ok(_) => error,
+            Err(kept) => error.context(format!("run {run} was not given back: {kept:#}")),
+        });
+    }
+    Ok(Some((result, started)))
+}
+
+/// The note in an item's history for a run whose session never started.
+pub(crate) fn did_not_start(run: &str) -> String {
+    format!("run {run} did not start")
+}
+
+/// Whether `event` is the factory giving `run` back (`release_launch`). The
+/// note alone proves nothing: a caller may close an item with the same words.
+pub(crate) fn is_release(event: &QueueEvent, run: &str) -> bool {
+    event.actor == "factory"
+        && event.from == "claimed"
+        && event.to == "queued"
+        && event.note.as_deref() == Some(did_not_start(run).as_str())
 }
 
 /// Give back an item whose per-run session could not start. Only while
@@ -866,7 +889,7 @@ pub fn release_launch(
         actor: "factory".to_string(),
         from: "claimed".to_string(),
         to: "queued".to_string(),
-        note: Some(format!("run {run} did not start")),
+        note: Some(did_not_start(run)),
     });
     save_queue_unlocked(paths, instance, &queue)?;
     crate::runs::end(paths, instance, run, "launch-failed")?;
@@ -1266,7 +1289,10 @@ pub fn take_back(
     };
     let to_human = attempts >= max_retries.max(1);
     let note = if to_human {
-        format!("stalled: taken back {} times ({why})", item.retries)
+        crate::runs::with_tried(
+            format!("stalled: taken back {} times ({why})", item.retries),
+            crate::runs::tried_for(paths, instance, item, Some(run)),
+        )
     } else {
         format!("taken back from {run}: {why}; the next claim is a takeover")
     };
@@ -1367,7 +1393,8 @@ pub fn unblock(
 
 /// End open runs that hold no claim: the factory died between saving the
 /// queue and ending (or starting) the run. Left open, such a run looks alive
-/// to the router forever.
+/// to the router forever. A run the factory gave back never started, whatever
+/// became of its item since.
 pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<Vec<String>> {
     let _lock = acquire_lock(paths, instance)?;
     let queue = load_queue_unlocked(paths, instance)?;
@@ -1376,8 +1403,18 @@ pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<
         .into_iter()
         .filter(crate::runs::Run::is_open)
     {
-        let item = queue.items.iter().find(|item| item.id == run.item);
+        let archived;
+        let item = match queue.items.iter().find(|item| item.id == run.item) {
+            None => {
+                archived = archived_items(paths, instance);
+                archived.iter().find(|item| item.id == run.item)
+            }
+            queued => queued,
+        };
+        let released =
+            |item: &QueueItem| item.history.iter().any(|event| is_release(event, &run.id));
         let outcome = match item {
+            Some(item) if released(item) => "launch-failed",
             Some(item) if item.run.as_deref() == Some(run.id.as_str()) => continue,
             // Its claim was never saved: no session was started for it.
             Some(item) if crate::runs::next_run_id(item) == run.id => "launch-failed",
@@ -1671,6 +1708,7 @@ mod tests {
             role: role.to_string(),
             runtime: "claude-code".to_string(),
             model: None,
+            effort: None,
             policy: None,
             cwd: ".".to_string(),
             session: format!("factory-{instance}-{pod}-{member}"),
@@ -1852,7 +1890,7 @@ mod tests {
     fn two_dispatchers_reserving_the_same_item_start_one_run() {
         let (paths, instance, _) = fixture("reserve-race");
         let item = build_item(&paths, &instance, "one item");
-        let winners: Vec<Option<(QueueItem, String)>> = std::thread::scope(|scope| {
+        let winners: Vec<Option<(QueueItem, crate::runs::Run)>> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..4)
                 .map(|_| {
                     scope.spawn(|| {
@@ -1865,7 +1903,8 @@ mod tests {
         });
         let won: Vec<_> = winners.into_iter().flatten().collect();
         assert_eq!(won.len(), 1, "exactly one reservation wins");
-        let (claimed, session) = &won[0];
+        let (claimed, run) = &won[0];
+        let session = run.session.as_deref().unwrap();
         assert_eq!(claimed.run.as_deref(), Some("q-0001-r1"));
         assert!(
             session.ends_with("q-0001-r1"),
@@ -1902,7 +1941,7 @@ mod tests {
     fn a_failed_launch_requeues_without_an_attempt_and_the_retry_gets_a_new_session() {
         let (paths, instance, _) = fixture("release");
         let item = build_item(&paths, &instance, "launch");
-        let (claimed, first_session) =
+        let (claimed, first) =
             reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
                 .unwrap()
                 .unwrap();
@@ -1913,11 +1952,11 @@ mod tests {
         let items = load_all_items(&paths, &instance).unwrap();
         assert_eq!(items[0].status, QueueStatus::Queued);
         assert_eq!(items[0].retries, 0);
-        let (retry, second_session) =
+        let (retry, second) =
             reserve_for_run(&paths, &instance, &item.id, "delivery-build@demo", 1)
                 .unwrap()
                 .unwrap();
-        assert_ne!(first_session, second_session);
+        assert_ne!(first.session, second.session);
         assert_ne!(retry.run.as_deref(), Some(run.as_str()));
         let ended = crate::runs::load(&paths, &instance, &run).unwrap();
         assert_eq!(ended.outcome.as_deref(), Some("launch-failed"));

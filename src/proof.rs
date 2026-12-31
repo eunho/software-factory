@@ -361,12 +361,33 @@ fn human(reason: String, label: &str) -> Route {
 pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
     let mut notes = Vec::new();
     let mut verdict = None;
-    let route = check_inner(facts, route, &mut notes, &mut verdict);
+    let route = tell_what_was_tried(facts, check_inner(facts, route, &mut notes, &mut verdict));
     Checked {
         route,
         notes,
         verdict,
     }
+}
+
+/// An attempt cap, whoever counted it, also says what each harness did.
+fn tell_what_was_tried(facts: &Facts<'_>, route: Route) -> Route {
+    let RouteKind::Human { reason } = &route.kind else {
+        return route;
+    };
+    let capped = crate::sdlc::PHASES
+        .iter()
+        .find(|phase| reason.starts_with(&format!("{phase} reached the attempt cap")));
+    let Some(phase) = capped.filter(|_| route.reason == "attempt-cap") else {
+        return route;
+    };
+    let tried = runs::tried(
+        facts.paths,
+        facts.instance,
+        &facts.ticket.id,
+        phase,
+        facts.ticket.answers_released(),
+    );
+    human(runs::with_tried(reason.clone(), tried), &route.reason)
 }
 
 fn check_inner(
@@ -598,6 +619,9 @@ fn check_inner(
             // The phase is already running; advance reuses its item.
             return route;
         }
+        if let Some(reason) = no_judge(facts, phase) {
+            return human(reason, NO_JUDGE);
+        }
         let attempts = runs::attempts(
             facts.paths,
             facts.instance,
@@ -614,6 +638,16 @@ fn check_inner(
         }
     }
     route
+}
+
+/// The label of a route to a person because nobody may judge the code.
+/// `advance` holds the ticket on it: a repair counts once it is answered.
+pub const NO_JUDGE: &str = "no-judge";
+
+fn no_judge(facts: &Facts<'_>, phase: &str) -> Option<String> {
+    let state = crate::state::load_instance(facts.paths, facts.instance).ok()?;
+    let seat = crate::state::seat_for_role(&state, phase).ok()?;
+    runs::no_judge(facts.paths, facts.instance, &seat, &facts.ticket.id, phase)
 }
 
 /// The line that makes `phase` due whatever `next` in `status.json` says.
@@ -1024,21 +1058,16 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(
     if !seat(&run.seat).is_some_and(|seat| seat.role == phase || seat.member == phase) {
         return Err(refused(format!("{} is not a {phase} seat", run.seat)));
     }
-    let family = |run: &runs::Run| {
-        run.runtime
-            .clone()
-            .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
-    };
-    let judge = family(run);
-    if let Some(author) = run_series(facts, "build").pop() {
-        if judge.is_none() || family(&author) == judge {
-            return Err(refused(format!(
-                "it ran on the same model family as the build ({})",
-                judge.as_deref().unwrap_or("unknown")
-            )));
-        }
+    // Only the records say what ran: the seat may have changed since.
+    let built = runs::builder(facts.paths, facts.instance, &facts.ticket.id)
+        .map_err(|why| refused(format!("{why}. Repair or restore that record")))?;
+    match (built, run.harness()) {
+        (Some(_), Err(why)) => Err(refused(format!("its record {why}"))),
+        (Some((author, _)), Ok(judge)) if author == judge => Err(refused(format!(
+            "it ran on the same model family as the build ({judge})"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// The latest unbroken series of `phase` runs for the ticket, oldest first.

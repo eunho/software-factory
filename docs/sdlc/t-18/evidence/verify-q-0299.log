@@ -1,0 +1,67 @@
++zsh:2> git rev-parse 56b1e2b 19cbef9
+56b1e2bc17a004e0ef8c8883854c086e562607a6
+19cbef930bae050e8d05bca0c6999a199c70bc8c
++zsh:3> git diff --check 56b1e2b 19cbef9
++zsh:4> git diff --stat 56b1e2b 19cbef9
+ docs/DESIGN.md               |  6 ++++++
+ docs/sdlc/t-18/answers.md    |  7 +++++++
+ docs/sdlc/t-18/build.md      | 11 +++++++++++
+ docs/sdlc/t-18/decisions.tsv |  1 +
+ docs/sdlc/t-18/status.json   | 27 ++++++++++++++-------------
+ 5 files changed, 39 insertions(+), 13 deletions(-)
++zsh:5> git diff --exit-code cb88615 19cbef9 -- . ':(exclude)docs/sdlc/t-18' ':(exclude)docs/DESIGN.md'
++zsh:6> git diff -U0 56b1e2b 19cbef9 -- docs/DESIGN.md
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+index 0e3d9d6..a5ff4de 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -2140,0 +2141,6 @@ Fallback harness:
++- When a claim of a build item cannot be saved to the queue after its run record
++  was written, that open record counts as the latest build until the watchdog's
++  next sweep closes it as `launch-failed`. If it names another harness than the
++  real builder's, a judge claimed by hand before the sweep can run on the
++  builder's harness, and its pass counts until then. After the sweep the router
++  refuses that pass. The dispatcher sweeps before it starts a judge itself.
++zsh:7> git show 19cbef9:docs/DESIGN.md
++zsh:7> grep -nE '^## Known limits|^Fallback harness:|When a claim of a build'
+2086:## Known limits
+2116:Fallback harness:
+2141:- When a claim of a build item cannot be saved to the queue after its run record
++zsh:8> git show 56b1e2b:docs/sdlc/t-18/review.md
++zsh:8> sed -n '53,64p;84,89p'
+   on Claude Code. Push the pass, complete with that run and call
+   `factory advance T-1`. Repeat with the routed Review item. Both judge
+   claims were by hand, so their harnesses are from the run records. The
+   original Build harness was checked against the executable marker.
+5. Call `queue::close_orphan_runs`. It closed only `q-0006-r1` as
+   `launch-failed`. On the same pushed head, `factory route T-1 --json`
+   then gave `reason: judge` and refused the Review pass for running on
+   the same model family as Build.
+
+| Case | Real builder | Unclaimed record | Verify receipt | Review receipt | Before recovery |
+| --- | --- | --- | --- | --- | --- |
+| Single failed CLI claim | Claude Code | Codex | q-0005-r1 at 2b9ef16 | q-0007-r1 at 48caf50 | queued Ship q-0008 |
+and repeated the cycle with assertions on recovery (receipt `1b84ef6`).
+Both times the orphan ended `launch-failed` and `route` rejected Verify.
+`advance` withdrew Review and requested a person, leaving the receipt on
+disk. The dispatcher checks admission again after the sweep
+(`src/hub.rs:290–297,358–368`, `src/runner.rs:218–228`). This limits the
+window. Both Ship queues above required manual claims before recovery.
++zsh:9> git show 19cbef9:src/hub.rs
++zsh:9> sed -n 358,368p
+        match crate::watchdog::sweep(paths, instance) {
+            Ok(sweep) => {
+                report.taken_back.extend(sweep.taken_back);
+                report.escalated.extend(sweep.escalated);
+                report.errors.extend(sweep.errors);
+            }
+            Err(error) => report
+                .errors
+                .push(format!("{} watchdog: {error}", instance.name)),
+        }
+        let launches = crate::runner::dispatch(paths, instance);
++zsh:10> git show 19cbef9:docs/sdlc/t-18/status.json
++zsh:10> python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["answers_consumed"],[(f["id"],f["severity"]) for f in s["findings"] if f["open"]])'
+6 [('v1', 'minor'), ('v2', 'minor'), ('r3', 'minor'), ('r4', 'minor'), ('r14', 'minor')]
++zsh:11> echo PASS
+PASS
