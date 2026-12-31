@@ -1,24 +1,24 @@
 {
   "ticket": "t-22",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "Main with T-24 is merged in. v5, v6 and v7 are fixed, each with a regression test. All tests pass.",
-  "artifact": "docs/sdlc/t-22/build.md",
+  "summary": "Verifying 0f6fe6a under answer 7.",
+  "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
-    "verify": 2,
+    "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "q-0332-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T05:33:06Z",
-    "heartbeat_at": "2026-12-31T05:53:53Z"
+    "id": "q-0333-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-31T06:03:02Z",
+    "heartbeat_at": "2026-12-31T06:03:02Z"
   },
   "findings": [
     {
