@@ -1,0 +1,10 @@
+$ bash docs/sdlc/t-20/evidence/q308-pair.sh
+tmux 3.8a
+
+running 1 test
+Tried: claude-code: 4 failed starts; codex: 2 failed starts | "The build step cannot start: its agent failed to start 6 times in a row."
+test fallback_and_main_both_failing_reach_a_person has been running for over 60 seconds
+Tried: claude-code: 2 taken back; codex: 1 taken back | "The build step has used up its tries: it had 3."
+test fallback_and_main_both_failing_reach_a_person ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 169 filtered out; finished in 63.58s

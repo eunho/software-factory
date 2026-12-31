@@ -429,26 +429,22 @@ pub fn finish_approval(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket
     Ok(())
 }
 
-/// What a person sees about the open question of a ticket.
-pub fn card(facts: &Facts<'_>, items: &[queue::QueueItem]) -> Option<Value> {
-    let (id, commit) = items.iter().find_map(|item| {
-        let commit = item.merge.as_ref().filter(|_| item.status.is_open())?;
-        (item.ticket.as_deref() == Some(&facts.ticket.id)).then_some((&item.id, commit))
-    })?;
+/// What a person sees about the open question whether to merge `commit`.
+pub fn card(facts: &Facts<'_>, question: &str, commit: &str) -> Value {
     let judged = judge(facts, commit);
     let clearance = read_json::<Clearance>(&proof::verdict_path(facts, "cleared"))
         .ok()
-        .filter(|clearance| clearance.oid == *commit);
+        .filter(|clearance| clearance.oid == commit);
     let given = approvals(facts.paths, facts.instance, &facts.ticket.id).unwrap_or_default();
-    Some(json!({
-        "question": id,
+    json!({
+        "question": question,
         "commit": commit,
         "cases": judged.cases,
         "proof": clearance.map(|clearance| proof_of(facts, &clearance)),
         // They approved, and the code is not what it was.
         "changed": !given.is_empty() && judged.approval.is_none(),
         "pull_request": pull_request(facts.status),
-    }))
+    })
 }
 
 /// The pull request `status.json` names, when it is a plain web address.

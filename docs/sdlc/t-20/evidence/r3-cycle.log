@@ -1,0 +1,12 @@
+$ sh docs/sdlc/t-20/evidence/r3-isolate.sh cycle
+Recorder control passed
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 1 test
+test card_text_of_agents_is_on_the_card_alone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 137 filtered out; finished in 50.18s
+
+Zero recorded calls
+exit=0

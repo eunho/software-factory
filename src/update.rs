@@ -28,6 +28,8 @@ pub static WAKE: AtomicBool = AtomicBool::new(false);
 const BUILD_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// Longer than one run may take.
 const IDLE_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+/// For a new hub to answer: a first start installs the bundled skills, which
+/// takes long on a busy machine. One that ends is not waited for.
 const HEALTH_LIMIT: Duration = Duration::from_secs(120);
 
 /// `update.json`: what a person chose.
@@ -378,7 +380,7 @@ fn try_out(paths: &FactoryPaths, dir: &Path, built: &Path) -> Result<()> {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
             break true;
         }
-        if child.try_wait()?.is_some() || started.elapsed() > Duration::from_secs(20) {
+        if child.try_wait()?.is_some() || started.elapsed() > HEALTH_LIMIT {
             break false;
         }
         std::thread::sleep(Duration::from_millis(100));

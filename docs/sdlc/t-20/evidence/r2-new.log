@@ -1,0 +1,12 @@
+$ PART=new node docs/sdlc/t-20/evidence/page.mjs src/web target/debug/factory
+ok    AC9 the lead answers one question: name, line breaks, both buttons
+ok    AC9 AC10 several questions and a step that recommends too: both shown, the lead's sent once
+ok    AC9 a note without a recommended answer leaves the step's
+ok    AC13 a question without a ticket: reason, note, answer, command, no buttons
+ok    AC14 AC15 nobody recommends, and while the lead looks
+ok    AC15 several questions: each one that lacks a recommendation, unless the lead's covers them
+ok    AC16 a note that arrives while a person writes
+ok    AC17 the ticket's page: a card for each question, as on Needs you, locked or not
+ok    AC19 markup is shown as it is, and nothing runs
+ok    AC1 tries used up, on a real hub, until the build step is queued again
+all passed

@@ -13,6 +13,7 @@
 //! for `stale_minutes` (a seat closed its item without pushing a status)
 //! goes to a person as well.
 
+use crate::questions::Why;
 use crate::queue::{self, QueueItem, QueueStatus};
 use crate::runs;
 use crate::sdlc::{self, Limits};
@@ -192,7 +193,7 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
 }
 
 /// A per-run session that exited before its prompt came up.
-fn never_started(run: &runs::Run) -> bool {
+pub(crate) fn never_started(run: &runs::Run) -> bool {
     run.per_run
         && run
             .startup
@@ -294,7 +295,7 @@ fn wake_blocked(
         let looped = waits_on(&all, items, &wanted, item.ticket.as_deref());
         if !wanted.is_empty() && !looped && !woken {
             if wanted.iter().all(closed) {
-                match queue::unblock(paths, instance, &item.id, &note, false) {
+                match queue::unblock(paths, instance, &item.id, &note, None) {
                     Ok(Some(woken)) => {
                         report.woken.push(woken.id.clone());
                         let _ =
@@ -311,10 +312,13 @@ fn wake_blocked(
         {
             continue;
         }
-        let why = if looped {
-            "tickets wait for each other"
+        let (why, facts) = if looped {
+            ("tickets wait for each other", Why::WaitForEachOther)
         } else {
-            "it waits for something the factory cannot follow"
+            (
+                "it waits for something the factory cannot follow",
+                Why::CannotFollow,
+            )
         };
         let result = match item.ticket.as_deref() {
             // The ticket's own next step: ask through the ticket, so an
@@ -325,6 +329,7 @@ fn wake_blocked(
                         paths,
                         instance,
                         ticket,
+                        facts,
                         &format!(
                             "blocked: {why}; see `factory queue show {}`, then answer",
                             item.id
@@ -340,7 +345,7 @@ fn wake_blocked(
                 instance,
                 &item.id,
                 &format!("needs a person: {why}"),
-                true,
+                Some(facts),
             )
             .map(|item| item.map(|item| item.id)),
         };
@@ -388,9 +393,9 @@ fn itemless_stalls(
             .map(|config| config.limits.stale_minutes)
             .unwrap_or(30)
             .max(1) as i64;
-        if minutes_since(last_closed, now).is_none_or(|idle| idle < stale) {
+        let Some(minutes) = minutes_since(last_closed, now).filter(|idle| *idle >= stale) else {
             continue;
-        }
+        };
         // Only when the router has nothing to dispatch: a new status would
         // have queued the next phase on this same tick.
         match sdlc::route_for_ticket(paths, instance, &ticket.reference()) {
@@ -408,6 +413,7 @@ fn itemless_stalls(
             instance,
             &ticket.reference(),
             ticket.last_route_key.as_deref(),
+            Why::Stalled { minutes },
             &reason,
         ) {
             Ok(result) => escalated.extend(result.and_then(|result| result.queue_item)),
@@ -450,6 +456,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "factory-demo-watchdog-test-no-such-session".to_string(),

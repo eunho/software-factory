@@ -12,7 +12,7 @@ use crate::state::{self, FactoryPaths};
 use crate::supervise;
 use crate::tickets;
 use crate::util::truncate_chars;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
@@ -343,6 +343,27 @@ pub enum QueueCommand {
         note: Option<String>,
         #[arg(long)]
         actor: Option<String>,
+    },
+    /// Leave an open question to the person, with a note (for the lead seat)
+    Leave {
+        /// The question: an open item for a person
+        id: String,
+        /// What is open, and what you think of it
+        #[arg(
+            long,
+            required_unless_present = "note_file",
+            conflicts_with = "note_file"
+        )]
+        note: Option<String>,
+        /// Read the note from a file
+        #[arg(long)]
+        note_file: Option<PathBuf>,
+        /// The answer you recommend, as the person would send it
+        #[arg(long, conflicts_with = "recommend_file")]
+        recommend: Option<String>,
+        /// Read the recommended answer from a file
+        #[arg(long)]
+        recommend_file: Option<PathBuf>,
     },
     Transitions {
         id: String,
@@ -1442,6 +1463,13 @@ fn run_queue(
                 None => summary,
             });
             let summary = label;
+            let asked = crate::questions::filed(
+                paths,
+                instance,
+                &destination,
+                body.as_deref(),
+                body_file.as_deref(),
+            );
             let item = queue::create_item(
                 paths,
                 instance,
@@ -1459,6 +1487,7 @@ fn run_queue(
                     basis: None,
                     head: None,
                     merge: None,
+                    asked,
                 },
             )?;
             let _ = supervise::nudge_item(paths, instance, &item.destination, &item.id);
@@ -1622,6 +1651,30 @@ fn run_queue(
                 output_json(&item)?;
             } else {
                 println!("handed off {} -> {}", item.id, item.destination);
+            }
+            Ok(0)
+        }
+        QueueCommand::Leave {
+            id,
+            note,
+            note_file,
+            recommend,
+            recommend_file,
+        } => {
+            let text = |given: Option<String>, file: Option<PathBuf>| match file {
+                Some(file) => std::fs::read_to_string(&file)
+                    .with_context(|| format!("read {}", file.display()))
+                    .map(Some),
+                None => Ok(given),
+            };
+            let note = text(note, note_file)?.unwrap_or_default();
+            let recommend = text(recommend, recommend_file)?;
+            let item = crate::questions::leave(paths, instance, &id, &note, recommend.as_deref())?;
+            // The reference only: the texts are for the card.
+            if json {
+                output_json(&json!({"id": item.id, "ticket": item.ticket}))?;
+            } else {
+                println!("left {} to a person", item.id);
             }
             Ok(0)
         }

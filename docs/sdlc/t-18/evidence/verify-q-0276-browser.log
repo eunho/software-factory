@@ -1,0 +1,75 @@
++zsh:1> node docs/sdlc/t-18/evidence/page.mjs src/web
+ok    AC10 a run shows its harness, model, and effort
+ok    AC10 a fallback run is marked, with its reason to read
+ok    AC10 a value left to the harness is left out
+ok    AC10 a run on the main has no mark
+ok    AC10 an older record still shows
+ok    AC10 the agent list shows what the open run uses
+ok    AC10 the side list too
+ok    AC10 the agent page shows what the open run uses
+ok    AC10 it is the run whose terminal is shown
+ok    AC10 the ticket is that of the terminal's run, newer first
+ok    AC10 the ticket is that of the terminal's run, older first
+ok    AC13 a fallback in place of the second-try fields
+ok    AC13 none or the other harness
+ok    AC13 without a fallback its model and effort are off
+ok    AC13 a saved fallback shows
+ok    AC13 the lead gets no fallback
+ok    AC13 every cell is under its head
+ok    AC13 the whole table fits a window of 1280
+ok    AC13 a fallback with model and effort is posted
+ok    AC13 the model list is that of the fallback harness
+ok    AC13 Other… without a name is not saved
+ok    AC13 Other… with a name is
+ok    AC13 changing the main harness moves the fallback and empties its model
+ok    AC13 without a fallback it adds none
+ok    AC13 none takes the fallback away
+ok    AC13 none and back again is no change
+ok    AC13 the lead is posted without one
+ok    AC13 for every project: Set starts from the team, fallback included
+ok    AC13 a locked page shows it switched off
+ok    AC15 no longer offered; a role that has them says so
+ok    AC15 saving another change keeps them
+ok    AC15 also beside a fallback
+ok    AC15 setting a fallback removes them, and the page says so
+ok    AC15 changing the harness empties the old retry model
+ok    the page threw nothing
+all passed
++zsh:1> python3 -u docs/sdlc/t-18/evidence/verify-adhoc.py
+$ factory queue create --destination delivery-build@probe --summary 'Ad hoc check' --json
+$ factory serve --once --json (two ticks per failed start)
+q-0001-r1 claude-code launch-failed
+Next launch still delayed after 0 seconds
+q-0001-r2 claude-code launch-failed
+Next launch still delayed after 15 seconds
+q-0001-r3 codex launch-failed claude-code failed to start twice in a row
+Next launch still delayed after 30 seconds
+q-0001-r4 codex launch-failed claude-code failed to start twice in a row
+Next launch still delayed after 60 seconds
+q-0001-r5 claude-code launch-failed
+Next launch still delayed after 120 seconds
+q-0001-r6 claude-code launch-failed
+Next launch still delayed after 240 seconds
+$ factory queue list --destination human@probe --json
+Human queue after six starts: []
+$ factory queue show q-0001 --json
+Item after six starts: queued
+$ factory serve --once --json (with the fallback executable restored)
+Seventh run: q-0001-r7 codex gpt-probe low claude-code failed to start twice in a row
+Actual harness arguments: ['-m', 'gpt-probe', '-c', 'model_reasoning_effort=low']
+$ factory api --do agents (change fallback model and effort during startup)
+Settings reply: {
+  "waiting": []
+}
+Configured fallback: codex gpt-changed high
+Ready run kept: codex gpt-probe low
+$ factory serve --host 127.0.0.1 --port <private-port>
+GET /api/terminal active run: q-0001-r7 codex gpt-probe low
+GET /api/work: {"work": []}
+$ node docs/sdlc/t-18/evidence/verify-adhoc-browser.mjs <Chrome> <profile> <origin>
+Navigating to /#/agents
+Rendered fields: ["claude-code","Starts when needed"]
+Navigating to /#/agents/probe/delivery-build%40probe
+Rendered fields: ["codex","codex · gpt-probe · low · fallback · probe"]
+Observed: six failed starts did not ask a person; a seventh started.
+Observed: agents list omitted the open fallback run.

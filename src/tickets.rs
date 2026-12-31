@@ -57,8 +57,8 @@ pub struct Ticket {
     /// triage packet lists the ones after this.
     #[serde(default)]
     pub answers_triaged: u32,
-    /// A decision to hold the ticket for a person (the watchdog's "stalled"),
-    /// kept until what it was made on changes: a new status, head, or answer.
+    /// A decision to hold the ticket for a person (the watchdog's "stalled",
+    /// or no harness that may judge the code), kept until what it was made on changes: a new status, head, or answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<Hold>,
     /// Questions an answer settled whose items are still to be closed (a
@@ -96,6 +96,9 @@ pub struct Hold {
     /// Digest of the status text, branch head, and answer count it was made on.
     pub generation: String,
     pub reason: String,
+    /// The reason as facts, for the person's card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<crate::questions::Why>,
 }
 
 impl Ticket {
@@ -580,6 +583,7 @@ fn file_ticket(
             basis: None,
             head: None,
             merge: None,
+            asked: None,
         },
     )?;
     ticket.queue_item = Some(item.id.clone());
@@ -1143,6 +1147,7 @@ mod tests {
                 role: "triage".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: format!("factory-{name}-intake-triage"),

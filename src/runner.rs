@@ -11,6 +11,7 @@
 //! that cleanup never reaches it.
 
 use crate::agent;
+use crate::questions::{step, Why};
 use crate::queue::{self, QueueStatus};
 use crate::runs;
 use crate::state::{FactoryPaths, InstanceState};
@@ -71,7 +72,7 @@ pub fn cancel(paths: &FactoryPaths, instance: &str, reference: &str) -> anyhow::
         .filter(own)
         .filter(|item| item.status == QueueStatus::Blocked)
     {
-        queue::unblock(paths, instance, &item.id, "cancelled", false)?;
+        queue::unblock(paths, instance, &item.id, "cancelled", None)?;
     }
     queue::withdraw_stale_for_ticket(paths, instance, &ticket.id, None, None, "cancelled")?;
     queue::resolve_human_items_for_ticket(
@@ -206,7 +207,15 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             if busy >= template.capacity {
                 break;
             }
-            if launch_backoff(paths, instance, &item.id) {
+            let earlier = item_runs(paths, instance, &item.id);
+            // Its last run ended, but that is not on record yet: recovery
+            // writes it first, so the start counts.
+            if earlier.last().is_some_and(runs::Run::is_open) {
+                continue;
+            }
+            // The limit may have been reached where nobody could ask.
+            let spent = item.ticket.is_some() && launch_failures(&earlier) >= MAX_LAUNCH_FAILURES;
+            if !spent && launch_backoff(&earlier) {
                 continue;
             }
             // The ticket lock is held from the decision to the reservation.
@@ -218,6 +227,13 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     continue;
                 }
             };
+            if spent {
+                drop(_ticket);
+                report
+                    .errors
+                    .extend(hold_if_unstartable(paths, instance, item));
+                continue;
+            }
             match launch(paths, state, seat, template, item) {
                 Ok(Some((session, watcher))) => {
                     busy += 1;
@@ -232,6 +248,9 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     report
                         .errors
                         .extend(hold_if_unstartable(paths, instance, item));
+                    report
+                        .errors
+                        .extend(hold_if_unjudgeable(paths, instance, item));
                 }
             }
         }
@@ -299,10 +318,36 @@ pub(crate) fn hold_if_unstartable(
         paths,
         instance,
         ticket,
-        &format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
+        Why::NotStarted {
+            step: step(item.phase.as_deref().unwrap_or_default()),
+            starts: failures,
+        },
+        &runs::with_tried(
+            format!("the seat's session failed to start {failures} times in a row; check that its agent (`claude` or `codex`) starts on this machine, and see `factory ps`"),
+            runs::tried_for(paths, instance, item, None),
+        ),
     )
     .err()
     .map(|error| format!("{ticket}: {error}"))
+}
+
+/// Ask a person when no harness of the seat may judge the code. The router asks
+/// before it queues a judge; an item somebody filed by hand never met it.
+fn hold_if_unjudgeable(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+) -> Option<String> {
+    let (ticket, phase) = (item.ticket.as_deref()?, item.phase.as_deref()?);
+    let state = crate::state::load_instance(paths, instance).ok()?;
+    let seat = state
+        .seats
+        .iter()
+        .find(|seat| seat.address == item.destination)?;
+    let reason = runs::no_judge(paths, instance, seat, ticket, phase)?;
+    crate::sdlc::escalate_ticket(paths, instance, ticket, Why::Other, &reason)
+        .err()
+        .map(|error| format!("{ticket}: {error}"))
 }
 
 fn item_runs(paths: &FactoryPaths, instance: &str, item: &str) -> Vec<runs::Run> {
@@ -319,13 +364,13 @@ fn launch_failures(runs: &[runs::Run]) -> u32 {
         .count() as u32
 }
 
-fn launch_backoff(paths: &FactoryPaths, instance: &str, item: &str) -> bool {
-    let failed = item_runs(paths, instance, item);
-    let streak = launch_failures(&failed);
+/// Whether an item with these `earlier` runs still waits after a failed start.
+fn launch_backoff(earlier: &[runs::Run]) -> bool {
+    let streak = launch_failures(earlier);
     if streak == 0 {
         return false;
     }
-    let Some(ended) = failed
+    let Some(ended) = earlier
         .last()
         .and_then(|run| run.ended_at.as_deref())
         .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
@@ -363,54 +408,32 @@ fn launch(
     let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {
         return Ok(None);
     };
-    let Some((claimed, session)) =
+    let Some((claimed, run)) =
         queue::reserve_for_run(paths, instance, &item.id, &seat.address, template.capacity)?
     else {
         return Ok(None);
     };
-    let run = claimed.run.clone().unwrap_or_default();
+    let session = run.session.clone().unwrap_or_default();
     // The session name is unique to this run; one left over from a crash
     // of this same run is stale.
     if supervise::tmux_has_session(&session) {
         let _ = supervise::kill_session(&session);
     }
-    // A retry is a takeover, or a phase that already ran since the latest
-    // answer: it may use a stronger model.
-    let retry = claimed.retries > 0
-        || match (claimed.ticket.as_deref(), claimed.phase.as_deref()) {
-            (Some(ticket), Some(phase)) => {
-                let answers = crate::tickets::load_ticket(paths, instance, ticket)
-                    .map(|ticket| ticket.answers_recorded)
-                    .unwrap_or(0);
-                runs::attempts(paths, instance, ticket, phase, answers) > 1
-            }
-            _ => false,
-        };
     // An item without a packet file carries its task in the item itself.
     let packet = claimed
         .body_file
         .clone()
         .unwrap_or_else(|| format!("printed by `factory queue show {}`", claimed.id));
-    let started = agent::run_command(
-        template,
-        &seat.address,
-        instance,
-        &run,
-        &session,
-        &claimed.id,
-        &packet,
-        &seat.startup_path,
-        retry,
-    )
-    .and_then(|command| supervise::isolated_command(paths, &command))
-    .and_then(|command| {
-        let cwd = Path::new(&state.cwd).join(&seat.cwd);
-        supervise::tmux_new_session(&session, &cwd, &command)
-    });
+    let started = agent::run_command(&run, template.yolo, instance, &packet, &seat.startup_path)
+        .and_then(|command| supervise::isolated_command(paths, &command))
+        .and_then(|command| {
+            let cwd = Path::new(&state.cwd).join(&seat.cwd);
+            supervise::tmux_new_session(&session, &cwd, &command)
+        });
     if let Err(error) = started {
         // Give the item back without counting an attempt; the next tick
         // tries again after a backoff.
-        let _ = queue::release_launch(paths, instance, &claimed.id, &run);
+        let _ = queue::release_launch(paths, instance, &claimed.id, &run.id);
         return Err(error);
     }
     let _ = crate::state::emit_event(
@@ -421,14 +444,27 @@ fn launch(
             seat: Some(&seat.address),
             ticket: claimed.ticket.as_deref(),
             queue_item: Some(&claimed.id),
-            detail: Some(if retry { "retry" } else { "first" }),
-            message: &format!("{} run {run} started in {session}", claimed.id),
+            detail: Some(if runs::is_retry(paths, instance, &claimed) {
+                "retry"
+            } else {
+                "first"
+            }),
+            message: &format!(
+                "{} run {} started in {session} on {}{}",
+                claimed.id,
+                run.id,
+                run.runtime.as_deref().unwrap_or("an unknown harness"),
+                run.fallback
+                    .as_ref()
+                    .map(|why| format!(" (fallback: {why})"))
+                    .unwrap_or_default()
+            ),
         },
     );
     let watcher = supervise::clear_startup_dialogs_async(
         paths.clone(),
         instance.to_string(),
-        run.clone(),
+        run.id.clone(),
         session.clone(),
     );
     Ok(Some((session, watcher)))

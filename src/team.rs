@@ -13,7 +13,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const HARNESSES: &[&str] = &["claude-code", "codex"];
@@ -33,9 +33,23 @@ pub struct RoleSetting {
     pub retry_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_effort: Option<String>,
+    /// For a run that `harness` cannot do (per-run seats).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<FallbackSetting>,
     /// Runs at once (per-run seats).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<u32>,
+}
+
+/// One more harness, with its own model and effort.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FallbackSetting {
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 type Roles = BTreeMap<String, RoleSetting>;
@@ -63,12 +77,19 @@ pub fn load(paths: &FactoryPaths) -> Result<Settings> {
 }
 
 fn tidy(setting: &mut RoleSetting) {
+    let fallback = setting.fallback.as_mut();
     for value in [
         &mut setting.model,
         &mut setting.effort,
         &mut setting.retry_model,
         &mut setting.retry_effort,
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        fallback
+            .into_iter()
+            .flat_map(|fallback| [&mut fallback.model, &mut fallback.effort]),
+    ) {
         *value = value
             .as_deref()
             .map(str::trim)
@@ -77,28 +98,50 @@ fn tidy(setting: &mut RoleSetting) {
     }
 }
 
+/// A model name that could be one of `harness`.
+fn check_model(role: &str, harness: &str, model: &str) -> Result<()> {
+    let plain = model.len() <= 100
+        && model.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+        && model.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(ch, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
+        });
+    if !plain {
+        bail!("{role}: '{model}' is not a model name");
+    }
+    if harness == "codex" && model.to_ascii_lowercase().starts_with("claude")
+        || harness == "claude-code" && model.to_ascii_lowercase().starts_with("gpt")
+    {
+        bail!("{role}: {model} does not run in {harness}");
+    }
+    Ok(())
+}
+
 fn check(role: &str, setting: &RoleSetting) -> Result<()> {
     if !HARNESSES.contains(&setting.harness.as_str()) {
         bail!("{role}: the harness is claude-code or codex");
     }
     for model in [&setting.model, &setting.retry_model].into_iter().flatten() {
-        let plain = model.len() <= 100
-            && model.starts_with(|ch: char| ch.is_ascii_alphanumeric())
-            && model.chars().all(|ch| {
-                ch.is_ascii_alphanumeric()
-                    || matches!(ch, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
-            });
-        if !plain {
-            bail!("{role}: '{model}' is not a model name");
+        check_model(role, &setting.harness, model)?;
+    }
+    if let Some(fallback) = &setting.fallback {
+        if !HARNESSES.contains(&fallback.harness.as_str()) {
+            bail!("{role}: the harness of the fallback is claude-code or codex");
         }
-        if setting.harness == "codex" && model.to_ascii_lowercase().starts_with("claude")
-            || setting.harness == "claude-code" && model.to_ascii_lowercase().starts_with("gpt")
-        {
-            bail!("{role}: {model} does not run in {}", setting.harness);
+        if fallback.harness == setting.harness {
+            bail!(
+                "{role}: the fallback must use the other harness, not {} again",
+                setting.harness
+            );
+        }
+        if let Some(model) = &fallback.model {
+            check_model(role, &fallback.harness, model)?;
         }
     }
+    let fallback_effort = setting.fallback.as_ref().map(|fallback| &fallback.effort);
     for effort in [&setting.effort, &setting.retry_effort]
         .into_iter()
+        .chain(fallback_effort)
         .flatten()
     {
         if !EFFORT_LEVELS.contains(&effort.as_str()) {
@@ -141,6 +184,11 @@ impl Settings {
             if member.per_run() {
                 member.retry_model = setting.retry_model.clone();
                 member.retry_effort = setting.retry_effort.clone();
+                member.fallback = setting.fallback.clone().map(|fallback| specs::Fallback {
+                    runtime: fallback.harness,
+                    model: fallback.model,
+                    effort: fallback.effort,
+                });
                 member.capacity = setting.capacity;
             }
         }
@@ -154,7 +202,7 @@ fn resolved(
     state: &InstanceState,
 ) -> Result<LoadedFactory> {
     let mut factory = specs::load_factory_spec(Some(&state.spec_ref), paths)?;
-    factory.read_agents_from(std::path::Path::new(&state.cwd))?;
+    factory.read_agents_from(Path::new(&state.cwd))?;
     settings.overlay(&state.name, &mut factory);
     // The usual mistake, in words for the page; the spec rule stays the guard.
     let harness = |role: &str| {
@@ -214,6 +262,7 @@ pub(crate) fn refresh(
                 yolo: run.yolo,
                 ..agent::run_template(&wanted)?
             };
+            supervise::unname_harness(&Path::new(&state.cwd).join(&seat.startup_path));
         } else {
             let changed = seat.runtime != wanted.runtime || seat.model != wanted.member.model;
             let plan = agent::build_launch_plan_with_env(
@@ -238,46 +287,82 @@ pub(crate) fn refresh(
         }
         seat.runtime = wanted.runtime.clone();
         seat.model = wanted.member.model.clone();
+        seat.effort = wanted.member.effort.clone();
     }
     Ok(waiting)
 }
 
-/// Work already built that this change would have judged by its own model
-/// family: that verdict could never count.
+/// The harnesses each judge can use.
+type Judges = BTreeMap<String, Vec<String>>;
+
+fn judges(paths: &FactoryPaths, settings: &Settings, state: &InstanceState) -> Result<Judges> {
+    let factory = resolved(paths, settings, state)?;
+    Ok(specs::resolve_all_seats(&factory, paths)?
+        .into_iter()
+        .filter(|seat| matches!(seat.member.id.as_str(), "verify" | "review"))
+        .map(|seat| {
+            let per_run = seat.member.per_run();
+            let fallback = seat.member.fallback.filter(|_| per_run);
+            let fallback = fallback.map(|fallback| specs::normalize_runtime(&fallback.runtime));
+            let harnesses = std::iter::once(seat.runtime).chain(fallback).collect();
+            (seat.member.id, harnesses)
+        })
+        .collect())
+}
+
+/// The same from the project's record: what its judges run on now.
+fn judges_on_record(state: &InstanceState) -> Judges {
+    let judge = |seat: &&state::SeatState| matches!(seat.member.as_str(), "verify" | "review");
+    let harnesses = |seat: &state::SeatState| match &seat.run_template {
+        Some(run) => {
+            let fallback = run.fallback.as_ref().map(|other| other.runtime.clone());
+            std::iter::once(run.runtime.clone())
+                .chain(fallback)
+                .collect()
+        }
+        None => vec![seat.runtime.clone()],
+    };
+    let seats = state.seats.iter().filter(judge);
+    seats
+        .map(|seat| (seat.member.clone(), harnesses(seat)))
+        .collect()
+}
+
+/// Work already built that only its own model family could judge after this
+/// change: that verdict could never count. A judge that had no other harness
+/// before loses nothing, so it stands in the way of no change.
 fn judged_by_its_author(
     paths: &FactoryPaths,
+    before: &Settings,
     settings: &Settings,
     state: &InstanceState,
 ) -> Result<()> {
-    let factory = resolved(paths, settings, state)?;
-    let all = runs::list(paths, &state.name);
-    let seats = specs::resolve_all_seats(&factory, paths)?;
-    let judges = seats
+    let after = judges(paths, settings, state)?;
+    let before = judges(paths, before, state).unwrap_or_else(|_| judges_on_record(state));
+    for ticket in tickets::list_tickets(paths, &state.name)?
         .iter()
-        .filter(|seat| matches!(seat.member.id.as_str(), "verify" | "review"));
-    let open = tickets::list_tickets(paths, &state.name)?;
-    for judge in judges {
-        for ticket in open
-            .iter()
-            .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
-        {
-            let built = all
-                .iter()
-                .rev()
-                .find(|run| {
-                    run.ticket.as_deref() == Some(ticket.id.as_str())
-                        && run.phase.as_deref() == Some("build")
-                        && run.outcome.as_deref() != Some("launch-failed")
-                })
-                .and_then(|run| run.runtime.as_deref());
-            if built == Some(judge.runtime.as_str()) {
-                bail!(
-                    "{} in {} was built with {built}, which would now also {} it; finish or cancel it first",
-                    ticket.reference(),
-                    state.name,
-                    judge.member.id,
-                    built = judge.runtime
-                );
+        .filter(|ticket| !matches!(ticket.state.as_str(), "done" | "wontfix"))
+    {
+        // Any harness may have built it when the records do not say which.
+        let (built, unknown) = match runs::builder(paths, &state.name, &ticket.id) {
+            Ok(None) => continue,
+            Ok(Some((built, _))) => (vec![built], None),
+            Err(why) => (
+                HARNESSES.iter().map(|name| name.to_string()).collect(),
+                Some(why),
+            ),
+        };
+        for built in &built {
+            let may = |harnesses: &Vec<String>| harnesses.iter().any(|harness| harness != built);
+            for (role, harnesses) in &after {
+                if may(harnesses) || !before.get(role).is_some_and(may) {
+                    continue;
+                }
+                let (ticket, project) = (ticket.reference(), &state.name);
+                match &unknown {
+                    None => bail!("{ticket} in {project} was built with {built}, which would now also {role} it; finish or cancel it first"),
+                    Some(why) => bail!("{ticket} in {project} may lose the only harness that can {role} it: {why}; repair or restore that record, or finish or cancel the ticket first"),
+                }
             }
         }
     }
@@ -298,7 +383,8 @@ pub fn change(
         Duration::from_secs(10),
         "the agent settings",
     )?;
-    let mut settings = load(paths)?;
+    let before = load(paths)?;
+    let mut settings = before.clone();
     let kept = match project {
         Some(project) => settings.projects.entry(project.to_string()).or_default(),
         None => &mut settings.defaults,
@@ -327,7 +413,7 @@ pub fn change(
     let mut locks = Vec::new();
     for state in &affected {
         locks.push(state::lock_lifecycle(paths, &state.name)?);
-        judged_by_its_author(paths, &settings, state)?;
+        judged_by_its_author(paths, &before, &settings, state)?;
     }
     write_json(&settings_path(paths), &settings)?;
     let mut waiting = Vec::new();
@@ -395,6 +481,11 @@ pub fn view(paths: &FactoryPaths) -> Result<Value> {
                             effort: member.effort.clone(),
                             retry_model: member.retry_model.clone(),
                             retry_effort: member.retry_effort.clone(),
+                            fallback: member.fallback.clone().map(|fallback| FallbackSetting {
+                                harness: specs::normalize_runtime(&fallback.runtime),
+                                model: fallback.model,
+                                effort: fallback.effort,
+                            }),
                             capacity: member.capacity,
                         },
                     })
@@ -468,12 +559,63 @@ mod tests {
         assert_eq!(build("other").model.as_deref(), Some("opus"));
         // The spec's retry effort is not mixed into a person's setting.
         assert_eq!(build("other").retry_effort, None);
+        assert_eq!(build("other").fallback, None);
+
+        // A fallback goes to a per-run role, and to no other.
+        let with_fallback = RoleSetting {
+            retry_model: Some("opus".to_string()),
+            fallback: Some(fallback("codex", "gpt-6-astra")),
+            ..setting("claude-code", "haiku")
+        };
+        for role in ["build", "lead"] {
+            settings
+                .defaults
+                .insert(role.to_string(), with_fallback.clone());
+        }
+        let mut factory = specs::load_factory_spec(None, &paths).unwrap();
+        settings.overlay("other", &mut factory);
+        assert!(specs::validate_factory(&factory, &paths).is_empty());
+        let seats = specs::resolve_all_seats(&factory, &paths).unwrap();
+        let of = |role: &str| seats.iter().find(|seat| seat.member.id == role).unwrap();
+        assert_eq!(of("lead").member.fallback, None);
+        let template = agent::run_template(of("build")).unwrap();
+        assert_eq!(template.retry_model.as_deref(), Some("opus"));
+        let kept = template.fallback.unwrap();
+        assert_eq!(
+            (kept.runtime.as_str(), kept.model.as_deref()),
+            ("codex", Some("gpt-6-astra"))
+        );
+
+        // A setting without one removes the spec's.
+        settings
+            .defaults
+            .insert("build".to_string(), setting("claude-code", "haiku"));
+        settings.overlay("other", &mut factory);
+        assert!(factory
+            .spec
+            .pods
+            .iter()
+            .flat_map(|pod| &pod.members)
+            .all(|member| member.fallback.is_none()));
+    }
+
+    fn fallback(harness: &str, model: &str) -> FallbackSetting {
+        FallbackSetting {
+            harness: harness.to_string(),
+            model: Some(model.to_string()),
+            effort: None,
+        }
     }
 
     #[test]
     fn odd_settings_are_refused() {
         let ok = setting("codex", "gpt-6-astra");
         assert!(check("build", &ok).is_ok());
+        let with = |fallback: FallbackSetting| RoleSetting {
+            fallback: Some(fallback),
+            ..setting("codex", "gpt-6-astra")
+        };
+        assert!(check("build", &with(fallback("claude-code", "opus"))).is_ok());
         for bad in [
             setting("cursor", "x"),
             setting("codex", "--config"),
@@ -488,8 +630,220 @@ mod tests {
                 capacity: Some(0),
                 ..ok.clone()
             },
+            with(fallback("codex", "gpt-6-astra")),
+            with(fallback("cursor", "x")),
+            with(fallback("claude-code", "--model")),
+            with(fallback("claude-code", "gpt-6-astra")),
+            with(FallbackSetting {
+                effort: Some("huge".to_string()),
+                ..fallback("claude-code", "opus")
+            }),
         ] {
-            assert!(check("build", &bad).is_err(), "{bad:?}");
+            let why = check("build", &bad).unwrap_err().to_string();
+            assert!(why.starts_with("build: "), "{why}: {bad:?}");
         }
+        // Blank is left out, and an unknown field is an error.
+        let mut blank = with(fallback("claude-code", " "));
+        tidy(&mut blank);
+        assert_eq!(blank.fallback.unwrap().model, None);
+        let read = |text: &str| serde_json::from_str::<RoleSetting>(text);
+        assert!(read(
+            r#"{"harness":"codex","retry_effort":"high","fallback":{"harness":"claude-code"}}"#
+        )
+        .is_ok());
+        assert!(
+            read(r#"{"harness":"codex","fallback":{"harness":"claude-code","capacity":2}}"#)
+                .is_err()
+        );
+    }
+
+    /// A project on the starter team, with one ticket built on `built`.
+    fn project(tag: &str, built: &str) -> FactoryPaths {
+        let home = std::env::temp_dir().join(format!(
+            "sdlc-factory-team-{tag}-{}-{}",
+            std::process::id(),
+            crate::util::now_iso().replace(':', "-")
+        ));
+        let paths = FactoryPaths::with_home(&home);
+        let now = crate::util::now_iso();
+        let factory = specs::load_factory_spec(None, &paths).unwrap();
+        let seats: Vec<Value> = specs::resolve_all_seats(&factory, &paths)
+            .unwrap()
+            .iter()
+            .map(|seat| {
+                json!({
+                    "address": seat.address("demo"), "pod": seat.pod, "member": seat.member.id,
+                    "role": seat.member.id, "runtime": seat.runtime, "cwd": ".",
+                    "session": "none", "startup_path": format!("{}.md", seat.member.id),
+                    "status": "per-run",
+                    "run_template": seat.member.per_run()
+                        .then(|| agent::run_template(seat).unwrap()),
+                })
+            })
+            .collect();
+        let write = |path: PathBuf, value: Value| write_json(&path, &value).unwrap();
+        write(
+            paths.instance_file("demo"),
+            json!({
+                "name": "demo", "spec_name": "sdlc-factory", "spec_ref": "builtin:sdlc-factory",
+                "cwd": home, "host": "test", "created_at": now, "updated_at": now,
+                "status": "running", "seats": seats,
+            }),
+        );
+        write(
+            paths.tickets_dir("demo").join("t-1.json"),
+            json!({
+                "id": "t-1", "title": "x", "state": "in-progress", "repo": home,
+                "created_at": now, "updated_at": now,
+            }),
+        );
+        write(
+            runs::runs_dir(&paths, "demo").join("q-0001-r1.json"),
+            json!({
+                "id": "q-0001-r1", "item": "q-0001", "ticket": "t-1", "phase": "build",
+                "seat": "delivery-build@demo", "runtime": built, "outcome": "done",
+                "started_at": now, "heartbeat_at": now, "ended_at": now,
+            }),
+        );
+        paths
+    }
+
+    fn save(paths: &FactoryPaths, roles: &[(&str, RoleSetting)]) -> Result<Vec<String>> {
+        let roles = roles
+            .iter()
+            .map(|(role, setting)| (role.to_string(), Some(setting.clone())))
+            .collect();
+        change(paths, Some("demo"), roles)
+    }
+
+    fn with(setting: RoleSetting, harness: &str) -> RoleSetting {
+        RoleSetting {
+            fallback: Some(FallbackSetting {
+                harness: harness.to_string(),
+                ..FallbackSetting::default()
+            }),
+            ..setting
+        }
+    }
+
+    #[test]
+    fn a_change_may_not_take_the_last_judge_from_built_work() {
+        let paths = project("last-judge", "claude-code");
+        let (claude, codex) = (
+            setting("claude-code", "opus"),
+            setting("codex", "gpt-6-astra"),
+        );
+        let swapped = |verify: RoleSetting, review: RoleSetting| {
+            [
+                ("build", codex.clone()),
+                ("verify", verify),
+                ("review", review),
+            ]
+        };
+        // The code was built on Claude Code, which would now judge it.
+        let why = save(&paths, &swapped(claude.clone(), claude.clone()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            why.contains("T-1 in demo was built with claude-code, which would now also"),
+            "{why}"
+        );
+        assert!(load(&paths).unwrap().projects.is_empty(), "nothing saved");
+        // One judge without a fallback is enough to refuse.
+        let other = with(claude.clone(), "codex");
+        assert!(save(&paths, &swapped(other.clone(), claude.clone())).is_err());
+        save(&paths, &swapped(other.clone(), other.clone())).unwrap();
+        // The record is in line, so the next run can use it.
+        let state = state::load_instance(&paths, "demo").unwrap();
+        let verify = state
+            .seats
+            .iter()
+            .find(|seat| seat.role == "verify")
+            .unwrap();
+        let template = verify.run_template.as_ref().unwrap();
+        assert_eq!(template.fallback.as_ref().unwrap().runtime, "codex");
+        // Taking that fallback away again is refused.
+        assert!(save(&paths, &[("review", claude)]).is_err());
+        // Work that is over does not count.
+        let mut ticket = tickets::load_ticket(&paths, "demo", "t-1").unwrap();
+        ticket.state = "done".to_string();
+        tickets::save_ticket(&paths, "demo", &ticket).unwrap();
+        save(&paths, &[("review", setting("claude-code", "opus"))]).unwrap();
+    }
+
+    #[test]
+    fn a_ticket_nobody_could_judge_blocks_no_change() {
+        // A build on its fallback, with judges that have none.
+        let paths = project("no-judge", "codex");
+        save(&paths, &[("plan", setting("claude-code", "haiku"))]).unwrap();
+        let repaired = with(setting("codex", "gpt-6-astra"), "claude-code");
+        save(&paths, &[("verify", repaired.clone())]).unwrap();
+        save(&paths, &[("review", repaired)]).unwrap();
+        // Now they can, and that may not be taken away.
+        assert!(save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).is_err());
+    }
+
+    #[test]
+    fn no_harness_is_taken_from_a_judge_while_the_builder_is_not_known() {
+        let paths = project("unknown-builder", "claude-code");
+        let record = runs::runs_dir(&paths, "demo").join("q-0001-r1.json");
+        std::fs::write(&record, "{").unwrap();
+        // Another model leaves the judges what they have.
+        save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).unwrap();
+        let more = with(setting("codex", "gpt-6-astra"), "claude-code");
+        save(&paths, &[("verify", more)]).unwrap();
+        // Either harness may be the only one that can judge.
+        let why = save(&paths, &[("verify", setting("codex", "gpt-6-astra"))])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            why.contains("the record of run q-0001-r1 cannot be read"),
+            "{why}"
+        );
+        // A harness the factory does not have says as little.
+        let mut run = runs::Run {
+            id: "q-0001-r1".to_string(),
+            ticket: Some("t-1".to_string()),
+            phase: Some("build".to_string()),
+            runtime: Some(String::new()),
+            ..runs::Run::default()
+        };
+        let mut refused = || {
+            runs::save(&paths, "demo", &run).unwrap();
+            run.runtime = Some("claude-code".to_string());
+            save(&paths, &[("verify", setting("codex", "gpt-6-astra"))]).err()
+        };
+        let why = refused().unwrap().to_string();
+        assert!(why.contains("names an unknown harness"), "{why}");
+        assert!(refused().is_none());
+    }
+
+    #[test]
+    fn settings_that_do_not_resolve_are_compared_by_the_record() {
+        let paths = project("record", "claude-code");
+        std::fs::create_dir_all(&paths.home).unwrap();
+        // Written by hand: build and its judges on one harness.
+        let broken = Settings {
+            defaults: BTreeMap::from([("build".to_string(), setting("codex", "x"))]),
+            ..Settings::default()
+        };
+        write_json(&settings_path(&paths), &broken).unwrap();
+        let claude = setting("claude-code", "opus");
+        let judges = [("verify", claude.clone()), ("review", claude)];
+        assert!(save(&paths, &judges).is_err(), "codex judges it on record");
+    }
+
+    #[test]
+    fn a_change_takes_the_harness_out_of_a_running_projects_startup_file() {
+        let paths = project("startup", "claude-code");
+        let file = paths.home.join("build.md");
+        std::fs::write(&file, "# Seat\n- Runtime: x\n\n## Skills\n").unwrap();
+        save(
+            &paths,
+            &[("build", with(setting("claude-code", "opus"), "codex"))],
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "# Seat\n\n## Skills\n");
     }
 }

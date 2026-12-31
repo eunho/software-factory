@@ -57,6 +57,10 @@ factory queue block <id> --reason "needs product call" --on "q1" --run <run>
 # phase or to a person; `factory advance` starts the next phase.
 factory queue handoff <id> --to human@sdlc-factory --note "needs an operator" --run <run>
 
+# The lead leaves an open question to the person, with a note and a
+# recommended answer. The question stays open.
+factory queue leave <id> --note-file /tmp/note.md --recommend-file /tmp/answer.md
+
 # See history
 factory queue transitions <id>
 ```
@@ -74,7 +78,9 @@ the attention queue.
   question text in a summary, body, or event line.** A summary is one short
   line; a phase is `triage`, `answer`, or a cycle phase.
 - One open item per unit of work. Before creating, search for an existing open
-  item for the same ticket and phase.
+  item for the same ticket and phase. When a question to a person is open,
+  the lead leaves that one with `factory queue leave`; file a new one only when
+  none is open.
 - Claim only what you will work now. Do not hold a claimed item while idle.
 - A seat acts only as itself: `--by` and `--actor` name your own address or
   are left out. You claim only items addressed to you, and a person's

@@ -3,7 +3,12 @@
 
 #[path = "support/clean_env.rs"]
 mod clean_env;
+#[cfg(unix)]
+#[path = "support/free_port.rs"]
+mod free_port;
 
+#[cfg(unix)]
+use free_port::free_port;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -498,13 +503,18 @@ printf '@factory@ %s\n' 'os Linux' 'tool git /bin/git' 'version git git 2' end
     /// In one piece: the hub may refuse a request before it has read the rest.
     fn request(&self, request: &str) -> (u16, Value) {
         use std::io::{Read as _, Write as _};
+        let started = std::time::Instant::now();
         let mut stream = std::net::TcpStream::connect(self.address).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
         stream.write_all(request.as_bytes()).unwrap();
         let mut said = String::new();
-        stream.read_to_string(&mut said).unwrap();
+        if let Err(error) = stream.read_to_string(&mut said) {
+            let (asked, waited) = (request.lines().next(), started.elapsed());
+            let body = request.split_once("\r\n\r\n").map(|(_, body)| body);
+            panic!("{error} after {waited:?}: {asked:?} {body:?}, read {said:?}");
+        }
         let (head, body) = said.split_once("\r\n\r\n").unwrap();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
         (status, serde_json::from_str(body).unwrap())
@@ -565,11 +575,6 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
         assert!(started.elapsed().as_secs() < 60, "timed out: {what}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-}
-
-/// An address of `ip` that nothing listens at.
-fn free_port(ip: std::net::IpAddr) -> std::io::Result<std::net::SocketAddr> {
-    std::net::TcpListener::bind((ip, 0))?.local_addr()
 }
 
 #[cfg(unix)]

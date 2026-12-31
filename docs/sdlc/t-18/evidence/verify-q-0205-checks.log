@@ -1,0 +1,26 @@
+$ cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s
+exit=0
+
+$ cargo run --locked -- specs preview sdlc-factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running `target/debug/factory specs preview sdlc-factory`
+Factory: sdlc-factory (builtin:sdlc-factory)
+The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.
+
+SEAT                         POD            RUNTIME        POLICY       SKILLS
+control-lead                 control        claude-code    default      factory-skills, factory-sdlc, factory-human, factory-triage, orchestration-team, verification-before-completion
+intake-triage                intake         claude-code    default      factory-skills, factory-sdlc, factory-triage, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-define              delivery       claude-code    default      factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-plan                delivery       claude-code    default      factory-skills, factory-sdlc, factory-plan, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-build               delivery       claude-code    default      factory-skills, factory-sdlc, factory-build, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
+exit=0
+
+$ cargo build --locked --bin factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+exit=0

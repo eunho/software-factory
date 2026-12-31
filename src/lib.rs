@@ -19,6 +19,7 @@ pub mod merging;
 pub mod private;
 pub mod projects;
 pub mod proof;
+pub mod questions;
 pub mod queue;
 pub mod runner;
 pub mod runs;

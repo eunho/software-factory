@@ -23,9 +23,9 @@ const KEY = 'ab'.repeat(32), LONG = Array.from({length: 40}, (_, n) => 'Line ' +
 
 // ---- made-up data
 const PROOF = {commit: 'c'.repeat(40), base: 'b'.repeat(40), checks: ['lint', 'test'], checked_at: '2026-01-04T00:00:00Z', verify: {run: 'q-0005-r1', harness: 'codex', at: '2026-01-04T00:00:00Z'}, review: {run: 'q-0006-r1', harness: 'codex', at: '2026-01-04T00:00:00Z'}, risks: [{phase: 'define', value: 'low'}], minor: [{id: 'm1', title: 'A <i>small</i> thing'}]};
-let asks, posts, refuse, unlocking, merging, merge, marks, slow, draws = 0;
+let note, asks, posts, refuse, unlocking, merging, merge, marks, slow, draws = 0;
 function reset() {
-  posts = []; refuse = null; unlocking = {opened: 'now'}; slow = 0;
+  note = null; posts = []; refuse = null; unlocking = {opened: 'now'}; slow = 0;
   merging = {choice: null, now: 'ask', by: 'file', at: null, why: null};
   merge = {question: 'q-6', commit: 'c'.repeat(40), changed: false, pull_request: 'https://example.invalid/pull/6', cases: [{kind: 'every-merge'}, {kind: 'protected-path', about: ['ci/<b>run</b>.sh', 'Cargo.toml']}, {kind: 'human-risk', about: ['high']}, {kind: 'tries', about: ['build']}], proof: PROOF};
   const mark = (name, more) => ({ticket: 't-8', mark: name, step: true, commit: 'c'.repeat(40), merged: 'd'.repeat(40), at: '2026-02-01T00:00:00Z', judged: {now: {merge: 'proven', by: 'person', at: '2026-01-05T00:00:00Z'}, cases: [], approval: null}, proof: PROOF, ...more});
@@ -37,6 +37,8 @@ function reset() {
 reset();
 const work = (n, more) => ({instance: 'shop', ticket: 'T-' + n, title: 'Ticket ' + n, state: 'blocked', repo: '/srv/shop', column: 'human', activity: 'waiting', since: '2026-01-01T00:00:00Z', attempts: 1, created_at: '2026-01-01T00:00:00Z', ...more});
 const WORK = [1, 2, 3, 4].map(n => work(n)).concat(work(9, {column: 'proposed', state: 'proposed'}), work(5, {column: 'build', state: 'active'}), work(6, {title: 'Six <b>bold</b>'}), [8, 10, 11].map(n => work(n, {column: 'done', state: 'done'})));
+// One question as `/api/questions` and `/api/ticket` give it.
+const question = n => ({id: 'q-' + n, instance: 'shop', ticket: n === 7 ? null : 'T-' + n, summary: n === 7 ? 'No ticket' : 'A question', phase: 'answer', created_at: '2026-01-01T00:00:00Z', reason: n === 6 ? 'The ticket is ready to merge, and the merge needs you.' : 'The define step is blocked and waits for your answer.', finding: null, body: null, file: null, status_summary: null, findings: [], step: n === 7 ? null : n === 6 ? 'ship' : 'define', questions: asks[n] || [], note: n === 6 ? note : null, looking: false, merge: n === 6 ? merge : null});
 const types = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html'};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x'), at = url.pathname;
@@ -53,6 +55,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (at === '/api/board') return json({generated_at: Date.now(), machine: 'example ' + draws, attention: [1, 2, 3, 4, 6].map(n => ({id: 'q-' + n, ticket: 't-' + n, destination: 'human@shop', summary: 'A question', created_at: '2026-01-01T00:00:00Z'})).concat({id: 'q-7', ticket: null, destination: 'human@shop', summary: 'No ticket', created_at: '2026-01-01T00:00:00Z'}), proposals: [{instance: 'shop', ticket: 'T-9'}], events: [], dispatcher: null, instances: [{name: 'shop', status: 'running', cwd: '/srv/shop', spec: 'sdlc-factory', seats: []}]});
+  if (at === '/api/questions') return json({questions: [1, 2, 3, 4, 6, 7].map(question)});
   if (at === '/api/work') return json({work: WORK});
   if (at === '/api/projects') return json({teams: [], projects: [{name: 'shop', merging}]});
   if (at === '/api/merged') return json({merged: Array.from({length: 10}, (_, n) => ({instance: 'shop', ticket: n ? 'T-' + (100 + n) : 'T-8', title: 'Done ' + n, mark: n === 1 ? 'outside' : 'alone', at: '2026-01-0' + (9 - Math.min(n, 8)) + 'T00:00:00Z'}))});
@@ -60,9 +63,9 @@ const server = http.createServer((req, res) => {
   if (at === '/api/agents') return json({defaults: {}, projects: {shop: {team: 'sdlc-factory', roles: []}}, models: {}, efforts: [], max_at_once: 10});
   if (at === '/api/ticket') {
     const ref = url.searchParams.get('ticket'), n = ref.slice(2);
-    if (n === '6') return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: [], status: {phase: 'ship', status: 'blocked', questions: []}, questions: [{id: 'q-6', created_at: '2026-01-01T00:00:00Z'}], merge, merged: null});
+    if (n === '6') return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: [], status: {phase: 'ship', status: 'blocked', questions: []}, questions: [question(6)], merge, merged: null});
     if (marks[n]) return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: [], status: {phase: 'ship', status: 'pass'}, questions: [], merge: null, merged: marks[n]});
-    return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: ['spec.md'], status: {phase: 'define', status: 'blocked', questions: asks[n] || []}, questions: asks[n] ? [{id: 'q-' + n, created_at: '2026-01-01T00:00:00Z'}] : []});
+    return json({work: WORK.find(w => w.ticket === ref), text: '# x', runs: [], history: [], gates: [], verdicts: {}, files: ['spec.md'], status: {phase: 'define', status: 'blocked', questions: asks[n] || []}, questions: asks[n] ? [question(+n)] : []});
   }
   if (at === '/api/artifact') { res.writeHead(200, {'Content-Type': 'text/plain'}); return res.end('# The file'); }
   const file = path.join(web, at === '/' ? 'dashboard.html' : path.basename(at));
@@ -300,6 +303,10 @@ await check('A11 the card says that the code changed since they approved, and is
   reset(); await open('#/needs'); const before = await run(`/code changed since you approved/.test(card('T-6').textContent)`);
   merge = {...merge, changed: true, cases: [{kind: 'human-risk', about: ['high']}]}; await run(`(document.dispatchEvent(new Event('visibilitychange')), 1)`);
   return same([before, await one.until(`/code changed since you approved/.test(card('T-6').textContent) && card('T-6').querySelectorAll('.cases li').length === 1`)], [false, true]);
+});
+for (const hash of ['#/needs', '#/work/shop/T-6']) await check('T-20 the reason and the lead\'s note are on the merge card, without its buttons: ' + hash, async () => {
+  reset(); note = {seat: 'control-lead@shop', text: 'Look <b>first</b>.', recommendation: 'Merge it on Monday.', at: '2026-01-01T00:00:00Z'}; await open(hash);
+  return same(await run(`(c => [/ready to merge, and the merge needs you/.test(c.textContent), c.textContent.includes('Look <b>first</b>.'), c.textContent.includes('Merge it on Monday.'), !!c.querySelector('b'), !!button('Go with the recommendation', c), !!button('Edit the recommendation', c), !!button('Merge it', c)])(card('T-6'))`), [true, true, true, false, false, false, true]);
 });
 await check('A9 a pull request that is no https address is no link', async () => { reset(); merge.pull_request = 'javascript:alert(1)'; await open('#/needs'); return run(`!card('T-6').querySelector('a.blue')`); });
 await check('A19 merged without a person: said, with commits, proof, and whose setting', async () => {

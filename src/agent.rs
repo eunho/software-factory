@@ -1,4 +1,5 @@
-use crate::specs::ResolvedSeat;
+use crate::runs::Run;
+use crate::specs::{normalize_runtime, Fallback, ResolvedSeat};
 use crate::util::shell_quote;
 use crate::yolo::{claude_posture_args, codex_posture_args, yolo_enabled_with, LaunchPolicy};
 use anyhow::{bail, Result};
@@ -170,6 +171,8 @@ pub struct RunTemplate {
     pub retry_model: Option<String>,
     #[serde(default)]
     pub retry_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Fallback>,
     pub capacity: u32,
 }
 
@@ -183,53 +186,44 @@ pub fn run_template(seat: &ResolvedSeat) -> Result<RunTemplate> {
         effort: seat.member.effort.clone(),
         retry_model: seat.member.retry_model.clone(),
         retry_effort: seat.member.retry_effort.clone(),
+        fallback: seat.member.fallback.clone().map(|fallback| Fallback {
+            runtime: normalize_runtime(&fallback.runtime),
+            ..fallback
+        }),
         capacity: seat.member.capacity.unwrap_or(1).max(1),
     })
 }
 
-/// The shell command for one run: the harness with `FACTORY_RUN` set and a
-/// prompt naming the claimed item and its packet. A retry uses the retry
-/// model and effort when the seat has them.
-#[allow(clippy::too_many_arguments)]
+/// The shell command for one run: the harness, model, and effort on its
+/// record, with `FACTORY_RUN` set and a prompt naming the claimed item and its
+/// packet.
 pub fn run_command(
-    template: &RunTemplate,
-    address: &str,
+    run: &Run,
+    yolo: bool,
     instance: &str,
-    run: &str,
-    session: &str,
-    item: &str,
     packet: &str,
     startup: &str,
-    retry: bool,
 ) -> Result<String> {
-    let model = if retry {
-        template
-            .retry_model
-            .as_deref()
-            .or(template.model.as_deref())
-    } else {
-        template.model.as_deref()
+    let Some(runtime) = run.runtime.as_deref() else {
+        bail!("no harness is on record for run {}", run.id);
     };
-    let effort = if retry {
-        template
-            .retry_effort
-            .as_deref()
-            .or(template.effort.as_deref())
-    } else {
-        template.effort.as_deref()
-    };
+    let (address, item) = (&run.seat, &run.item);
     let (program, mut args, mut env) = harness(
-        &template.runtime,
-        model,
-        effort,
-        template.yolo,
+        runtime,
+        run.model.as_deref(),
+        run.effort.as_deref(),
+        yolo,
         address,
         instance,
     )?;
-    env.push(("FACTORY_RUN".to_string(), run.to_string()));
-    env.push(("FACTORY_RUN_SESSION".to_string(), session.to_string()));
+    env.push(("FACTORY_RUN".to_string(), run.id.clone()));
+    env.push((
+        "FACTORY_RUN_SESSION".to_string(),
+        run.session.clone().unwrap_or_default(),
+    ));
     args.push(format!(
-        "You are {address}, run {run} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt."
+        "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
+        run.id
     ));
     Ok(build_shell_command(&program, &args, &env))
 }
@@ -429,61 +423,38 @@ mod tests {
     }
 
     #[test]
-    fn a_run_command_names_its_run_and_retries_with_the_retry_model() {
-        let template = RunTemplate {
-            runtime: "claude-code".to_string(),
-            yolo: true,
+    fn a_run_command_names_its_run_and_uses_what_is_on_its_record() {
+        let run = Run {
+            id: "q-0001-r1".to_string(),
+            item: "q-0001".to_string(),
+            seat: "delivery-build@demo".to_string(),
+            session: Some("s1".to_string()),
+            runtime: Some("claude-code".to_string()),
             model: Some("small".to_string()),
             effort: Some("medium".to_string()),
-            retry_model: Some("large".to_string()),
-            retry_effort: Some("high".to_string()),
-            capacity: 1,
+            ..Run::default()
         };
-        let first = run_command(
-            &template,
-            "delivery-build@demo",
-            "demo",
-            "q-0001-r1",
-            "s1",
-            "q-0001",
-            "/p/t-1-build.md",
-            "startup.md",
-            false,
-        )
-        .unwrap();
+        let command =
+            |run: &Run| run_command(run, true, "demo", "/p/t-1-build.md", "startup.md").unwrap();
+        let first = command(&run);
         assert!(first.contains("FACTORY_RUN=q-0001-r1"));
         assert!(first.contains("FACTORY_SEAT=delivery-build@demo"));
         assert!(first.contains("--model small") && first.contains("--effort medium"));
         assert!(first.contains("/p/t-1-build.md"));
-        let retry = run_command(
-            &template,
-            "delivery-build@demo",
-            "demo",
-            "q-0001-r2",
-            "s1",
-            "q-0001",
-            "/p/t-1-build.md",
-            "startup.md",
-            true,
-        )
-        .unwrap();
-        assert!(retry.contains("--model large") && retry.contains("--effort high"));
-        let codex = RunTemplate {
-            runtime: "codex".to_string(),
-            ..template
+        // The prompt names no harness: the same words serve either one.
+        let codex = command(&Run {
+            runtime: Some("codex".to_string()),
+            effort: Some("high".to_string()),
+            ..run.clone()
+        });
+        assert!(codex.contains("model_reasoning_effort=high"), "{codex}");
+        let prompt = |command: &str| command[command.find("You are").unwrap()..].to_string();
+        assert_eq!(prompt(&first), prompt(&codex));
+        // Nothing on record: nothing to start.
+        let unknown = Run {
+            runtime: None,
+            ..run
         };
-        let command = run_command(
-            &codex,
-            "assurance-verify@demo",
-            "demo",
-            "r",
-            "s",
-            "i",
-            "p",
-            "startup.md",
-            true,
-        )
-        .unwrap();
-        assert!(command.contains("model_reasoning_effort=high"), "{command}");
+        assert!(run_command(&unknown, true, "demo", "p", "s").is_err());
     }
 }

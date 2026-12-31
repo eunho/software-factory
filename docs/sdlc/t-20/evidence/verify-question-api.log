@@ -1,0 +1,7 @@
+$ python3 docs/sdlc/t-20/evidence/verify-question-api.py target/debug/factory
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 FAIL for a legacy ticket: /api/questions called ['ls-remote', 'fetch'].
+AC18 FAIL for a legacy ticket: /api/ticket?instance=shop&ticket=T-1 called ['ls-remote', 'fetch', 'ls-remote', 'fetch'].
+Edge case PASS: an unreadable pushed status leaves the filed question cards intact.

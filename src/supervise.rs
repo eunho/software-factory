@@ -53,6 +53,17 @@ pub fn tmux_has_session(session: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// When exactly this session started, in seconds since 1970. `None`: there is
+/// no such session, which tmux answers with an empty line and success.
+pub(crate) fn tmux_session_created(session: &str) -> Option<i64> {
+    let output = Command::new("tmux")
+        .args(["display-message", "-p", "-t", &exact_pane(session)])
+        .arg("#{session_created}")
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
 /// Whether a session may still be working: yes when tmux cannot be asked.
 pub(crate) fn session_alive(session: &str) -> bool {
     match Command::new("tmux")
@@ -455,6 +466,26 @@ fn guidance_relative(_instance: &str, local_address: &str, filename: &str) -> St
     format!(".factory/guidance/{local_address}/{filename}")
 }
 
+const RUNTIME_LINE: &str = "- Runtime: ";
+const MODEL_LINE: &str = "- Model: ";
+
+/// Take the harness and model out of a startup file an earlier version wrote
+/// for a per-run seat: a run may use others. A file that cannot be changed is
+/// left as it is; the next `up` writes it anew.
+pub(crate) fn unname_harness(startup: &Path) {
+    let Ok(text) = std::fs::read_to_string(startup) else {
+        return;
+    };
+    let (head, rest) = text.split_at(text.find("\n## Skills").unwrap_or(0));
+    let kept: String = head
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with(RUNTIME_LINE) && !line.starts_with(MODEL_LINE))
+        .collect();
+    if kept.len() != head.len() {
+        let _ = write_text(startup, &format!("{kept}{rest}"));
+    }
+}
+
 fn startup_packet(
     seat: &ResolvedSeat,
     instance: &str,
@@ -475,9 +506,12 @@ fn startup_packet(
     for path in guidance_paths {
         out.push_str(&format!("- Guidance: `{path}`\n"));
     }
-    out.push_str(&format!("- Runtime: {}\n", seat.runtime));
-    if let Some(model) = &seat.member.model {
-        out.push_str(&format!("- Model: {model}\n"));
+    // What a per-run session runs on is decided run by run.
+    if !seat.member.per_run() {
+        out.push_str(&format!("{RUNTIME_LINE}{}\n", seat.runtime));
+        if let Some(model) = &seat.member.model {
+            out.push_str(&format!("{MODEL_LINE}{model}\n"));
+        }
     }
     out.push_str(&format!(
         "- Launch policy: {} (permission bypass is the default)\n",
@@ -772,6 +806,7 @@ pub fn up(paths: &FactoryPaths, options: UpOptions) -> Result<UpReport> {
             role: seat.member.id.clone(),
             runtime: seat.runtime.clone(),
             model: seat.member.model.clone(),
+            effort: seat.member.effort.clone(),
             policy: Some(plan.policy.clone()),
             cwd: seat.member.cwd.clone(),
             session: session.clone(),
@@ -1037,6 +1072,30 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
     let tmux = tmux_available();
     let mut sessions_stopped = Vec::new();
     let mut sessions_missing = Vec::new();
+    let mut released_claims = Vec::new();
+    let mut failures = Vec::new();
+    if tmux && force {
+        // Before any session is stopped: afterwards a start that failed looks
+        // like a run that was at work.
+        for item in queue::load_all_items(paths, &instance)?
+            .into_iter()
+            .filter(|item| item.status == QueueStatus::Claimed)
+        {
+            let Some(run) = item
+                .run
+                .as_deref()
+                .and_then(|run| crate::runs::load(paths, &instance, run).ok())
+                .filter(crate::watchdog::never_started)
+            else {
+                continue;
+            };
+            match queue::release_launch(paths, &instance, &item.id, &run.id) {
+                Ok(true) => released_claims.push(item.id),
+                Ok(false) => {}
+                Err(error) => failures.push(format!("{}: {error}", item.id)),
+            }
+        }
+    }
     if tmux {
         // Per-run sessions belong to the instance too.
         for run in crate::runs::list(paths, &instance)
@@ -1067,7 +1126,6 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
         }
         seat.status = "stopped".to_string();
     }
-    let mut released_claims = Vec::new();
     if force {
         // Re-read after the sessions are gone: every claim still held now is
         // released, including ones made after the first snapshot.
@@ -1075,7 +1133,6 @@ pub fn down(paths: &FactoryPaths, name: Option<&str>, force: bool) -> Result<Dow
             .into_iter()
             .filter(|item| item.status == QueueStatus::Claimed)
             .collect();
-        let mut failures = Vec::new();
         for item in held {
             match queue::handoff_item(
                 paths,
@@ -1339,7 +1396,7 @@ fn nudge_text(item: &queue::QueueItem, seat_address: &str) -> String {
             .map(|ticket| ticket.to_ascii_uppercase())
             .unwrap_or_else(|| "<ticket>".to_string());
         format!(
-            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory --question {id} \"<answer>\"`; otherwise leave it for a person. Do not claim it."
+            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory --question {id} \"<answer>\"`; otherwise leave it to a person with what is open and what you recommend: `factory queue leave {id} --note-file <file> --recommend-file <file>`. Do not claim it."
         )
     } else {
         format!(
@@ -1373,6 +1430,10 @@ pub fn nudge_item(
     let item = queue::get_item(paths, instance, item_id)?;
     let message = nudge_text(&item, &seat.address);
     tmux_send(&seat.session, &message)?;
+    if item.destination.starts_with("human@") {
+        // Its card says that the lead is looking.
+        let _ = crate::questions::told(paths, instance, item_id);
+    }
     Ok(true)
 }
 
@@ -1671,6 +1732,31 @@ mod tests {
     }
 
     #[test]
+    fn the_startup_file_of_a_per_run_seat_names_no_harness() {
+        let paths = FactoryPaths::with_home(temp_home("startup-file"));
+        let factory = crate::specs::load_factory_spec(None, &paths).unwrap();
+        let mut seats = resolve_all_seats(&factory, &paths).unwrap();
+        for seat in &mut seats {
+            seat.member.model = Some("model-x".to_string());
+            let text = startup_packet(seat, "demo", Path::new("/repo"), "CULTURE.md", &[]);
+            let named = text.contains(RUNTIME_LINE) || text.contains("model-x");
+            assert_eq!(named, !seat.member.per_run(), "{text}");
+            assert!(text.contains("- Launch policy: "), "{text}");
+        }
+
+        // One written by an earlier version loses the two lines, and nothing
+        // that the role's own guidance says.
+        let file = paths.home.join("startup.md");
+        let old = "# Seat\n\n- Repository: /repo\n- Runtime: codex\n- Model: x\n- Launch policy: default\n\n## Skills\n\n- Model: a word\n";
+        fs::write(&file, old).unwrap();
+        unname_harness(&file);
+        let kept = "# Seat\n\n- Repository: /repo\n- Launch policy: default\n\n## Skills\n\n- Model: a word\n";
+        assert_eq!(fs::read_to_string(&file).unwrap(), kept);
+        unname_harness(&paths.home.join("missing.md"));
+        assert!(!paths.home.join("missing.md").exists());
+    }
+
+    #[test]
     fn ps_reports_recorded_state_when_tmux_is_absent() {
         let home = temp_home("ps");
         let paths = FactoryPaths::with_home(&home);
@@ -1694,6 +1780,7 @@ mod tests {
                 role: "build".to_string(),
                 runtime: "claude-code".to_string(),
                 model: None,
+                effort: None,
                 policy: None,
                 cwd: ".".to_string(),
                 session: "factory-demo-delivery-build".to_string(),

@@ -1,0 +1,49 @@
+$ python3 docs/sdlc/t-20/evidence/verify-question-api.py target/debug/factory
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS for a legacy ticket: /api/questions called [].
+AC18 PASS for a legacy ticket: /api/ticket?instance=shop&ticket=T-1 called [].
+Edge case PASS: an unreadable pushed status leaves the filed question cards intact.
+$ cargo run -- specs preview sdlc-factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running `target/debug/factory specs preview sdlc-factory`
+Factory: sdlc-factory (builtin:sdlc-factory)
+The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.
+
+SEAT                         POD            RUNTIME        POLICY       SKILLS
+control-lead                 control        claude-code    default      factory-skills, factory-sdlc, factory-human, factory-triage, orchestration-team, verification-before-completion
+intake-triage                intake         claude-code    default      factory-skills, factory-sdlc, factory-triage, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-define              delivery       claude-code    default      factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-plan                delivery       claude-code    default      factory-skills, factory-sdlc, factory-plan, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-build               delivery       claude-code    default      factory-skills, factory-sdlc, factory-build, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
+$ rg -n "queue leave|none is open|/api/questions|Still looking|questions/<item-id>" specs/agents/lead skills docs/DESIGN.md
+docs/DESIGN.md:107:    questions/<item-id>.json       # one record per question to a person
+docs/DESIGN.md:572:line names `factory queue leave` with the item; once it is typed, the question's
+docs/DESIGN.md:757:in `instances/<i>/questions/<item-id>.json`: when the person was asked, the
+docs/DESIGN.md:775:- **Note.** `queue leave <item>` records the lead's note and, if given, a
+docs/DESIGN.md:783:- **Still looking.** The lead is looking while it left no note, its session
+docs/DESIGN.md:1214:     recommendations, and the `queue leave` command with the item's id, write
+docs/DESIGN.md:1448:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions as in `/api/questions` |
+docs/DESIGN.md:1449:| `/api/questions` | every open question to a person, each with all its card shows |
+docs/DESIGN.md:1465:`/api/work`, `/api/ticket`, `/api/questions`, and `/api/terminal` do carry ticket
+docs/DESIGN.md:2078:- "Still looking" is a guess from the lead's session and the time. A lead that
+specs/agents/lead/guidance/role.md:15:     your recommended answer: `factory queue leave <item> --note-file <file>
+specs/agents/lead/guidance/role.md:16:     --recommend-file <file>`. File a new one only when none is open.
+skills/factory-sdlc/SKILL.md:61:  recommended answer (`factory queue leave`). It files a new one only when
+skills/factory-sdlc/SKILL.md:62:  none is open.
+skills/factory-queue/SKILL.md:62:factory queue leave <id> --note-file /tmp/note.md --recommend-file /tmp/answer.md
+skills/factory-queue/SKILL.md:82:  the lead leaves that one with `factory queue leave`; file a new one only when
+skills/factory-queue/SKILL.md:83:  none is open.
+skills/factory-human/SKILL.md:22:| **human attention** | person-only action; important and uncertain decision; high-risk ticket with no written authority; attempt cap; unrepairable merge or environment failure | leave the question that is open with a note, or file one when none is open |
+skills/factory-human/SKILL.md:50:factory queue leave <item> --note-file <note-file> --recommend-file <answer-file>
+skills/factory-human/SKILL.md:58:File a new question only when none is open:
+skills/orchestration-team/SKILL.md:35:  `factory queue leave <item> --note-file <file> --recommend-file <file>`, with
+skills/orchestration-team/SKILL.md:37:  only when none is open.
+skills/factory-decide/SKILL.md:69:  recommended answer (`factory queue leave <item> --note-file <file>
+skills/factory-decide/SKILL.md:70:  --recommend-file <file>`), and files a new one only when none is open.

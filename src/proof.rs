@@ -16,6 +16,7 @@
 
 use crate::branch;
 use crate::gate::{self, GateState};
+use crate::questions::{step, Why};
 use crate::runs;
 use crate::sdlc::{ProjectConfig, Route, RouteKind, Status};
 use crate::state::FactoryPaths;
@@ -158,10 +159,13 @@ pub fn prove(facts: &Facts<'_>) -> anyhow::Result<(Clearance, bool)> {
         bail!("{base} moved: merge origin/{base} into the ticket branch, push, and run this again");
     }
     if let Some(violation) = scope_violation(facts, status).map_err(|error| anyhow!(error))? {
-        bail!("{violation}");
+        bail!("{}", violation.0);
     }
     if let Some(open) = open_blocking(status) {
-        bail!("open blocker or major findings: {open}; set status fail and next build");
+        bail!(
+            "open blocker or major findings: {}; set status fail and next build",
+            open.join(", ")
+        );
     }
     match gate::state_for(
         facts.paths,
@@ -449,16 +453,16 @@ fn waiting(reason: String) -> Route {
     }
 }
 
-fn human(reason: String, label: &str) -> Route {
+fn human(reason: String, label: &str, why: Why) -> Route {
     Route {
-        kind: RouteKind::Human { reason },
+        kind: RouteKind::Human { reason, why },
         reason: label.to_string(),
     }
 }
 
 pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
     let mut found = Found::default();
-    let route = check_inner(facts, route, &mut found);
+    let route = tell_what_was_tried(facts, check_inner(facts, route, &mut found));
     Checked {
         route,
         notes: found.notes,
@@ -467,6 +471,31 @@ pub fn check(facts: &Facts<'_>, route: Route) -> Checked {
         merge: found.merge,
         resumed: found.resumed,
     }
+}
+
+/// An attempt cap, whoever counted it, also says what each harness did.
+fn tell_what_was_tried(facts: &Facts<'_>, route: Route) -> Route {
+    let RouteKind::Human { reason, why } = &route.kind else {
+        return route;
+    };
+    let capped = crate::sdlc::PHASES
+        .iter()
+        .find(|phase| reason.starts_with(&format!("{phase} reached the attempt cap")));
+    let Some(phase) = capped.filter(|_| route.reason == "attempt-cap") else {
+        return route;
+    };
+    let tried = runs::tried(
+        facts.paths,
+        facts.instance,
+        &facts.ticket.id,
+        phase,
+        facts.ticket.answers_released(),
+    );
+    human(
+        runs::with_tried(reason.clone(), tried),
+        &route.reason,
+        why.clone(),
+    )
 }
 
 fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
@@ -481,6 +510,7 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                     facts.config.base_branch
                 ),
                 "history",
+                Why::HistoryReplaced,
             );
         }
     }
@@ -511,6 +541,7 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                     status.answers_consumed, facts.ticket.answers_recorded
                 ),
                 "answers",
+                Why::Unfollowable { step: step(&phase) },
             );
         }
         if (!named.is_empty() || finished) && !named.eq_ignore_ascii_case(ticket_id) {
@@ -520,11 +551,12 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                     facts.ticket.reference()
                 ),
                 "wrong ticket",
+                Why::Unfollowable { step: step(&phase) },
             );
         }
         if finished && matches!(route.kind, RouteKind::Phase { .. } | RouteKind::Done) {
             match scope_violation(facts, status) {
-                Ok(Some(violation)) => return human(violation, "scope"),
+                Ok(Some((violation, why))) => return human(violation, "scope", why),
                 Ok(None) => {
                     found.finished = true;
                     if matches!(phase.as_str(), "verify" | "review") {
@@ -545,12 +577,16 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                         let passed = status.status.trim().eq_ignore_ascii_case("pass");
                         if let Some(run) = author.as_ref().filter(|_| passed) {
                             if let Err(reason) = authorized_judge(facts, &phase, run) {
-                                return human(reason, "judge");
+                                return human(
+                                    reason,
+                                    "judge",
+                                    Why::Judgment { step: step(&phase) },
+                                );
                             }
                         }
                         // A judge that passes over an open finding has not
                         // resolved it: no receipt.
-                        let open = open_blocking(status);
+                        let open = open_blocking(status).map(|open| open.join(", "));
                         if author.is_none_or(|run| changed_after_run(facts, &phase, &run)) {
                             found.notes.extend(due(facts, &phase, "status.json was changed after the judge that wrote it had finished, so its result does not count. Judge the current code yourself"));
                             route = Route {
@@ -628,6 +664,7 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                     return human(
                         format!("the branch already changes {path} before {phase}{}; triage may change only {own}. Answering accepts the branch as it is at {}; to have the change gone, take it off the branch and push, then answer", if facts.status.is_none() { " and has no status.json" } else { "" }, short(head)),
                         "lane",
+                        Why::ChangedEarly,
                     );
                 }
             }
@@ -679,7 +716,11 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
                         // Ship is still at work: its merge may be landing.
                         Err(reason) if live_run(facts, "ship").is_some() => return waiting(reason),
                         Err(reason) => {
-                            return human(format!("closure unproven: {reason}"), "closure")
+                            return human(
+                                format!("closure unproven: {reason}"),
+                                "closure",
+                                Why::Unproven,
+                            )
                         }
                     },
                 }
@@ -705,6 +746,9 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
             // The phase is already running; advance reuses its item.
             return route;
         }
+        if let Some(reason) = no_judge(facts, phase) {
+            return human(reason, NO_JUDGE, Why::Other);
+        }
         let attempts = runs::attempts(
             facts.paths,
             facts.instance,
@@ -717,10 +761,24 @@ fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
             return human(
                 format!("{phase} reached the attempt cap: the factory started it {attempts} times since the latest answer (cap {cap})"),
                 "attempt-cap",
+                Why::TriesUsedUp {
+                    step: step(phase),
+                    tries: attempts,
+                },
             );
         }
     }
     route
+}
+
+/// The label of a route to a person because nobody may judge the code.
+/// `advance` holds the ticket on it: a repair counts once it is answered.
+pub const NO_JUDGE: &str = "no-judge";
+
+fn no_judge(facts: &Facts<'_>, phase: &str) -> Option<String> {
+    let state = crate::state::load_instance(facts.paths, facts.instance).ok()?;
+    let seat = crate::state::seat_for_role(&state, phase).ok()?;
+    runs::no_judge(facts.paths, facts.instance, &seat, &facts.ticket.id, phase)
 }
 
 /// The line that makes `phase` due whatever `next` in `status.json` says.
@@ -827,7 +885,11 @@ fn merge_route(facts: &Facts<'_>, found: &mut Found) -> Option<Route> {
             commit: clearance.oid,
             cases: judged.cases,
         });
-        return Some(human(format!("the merge needs a person: {kinds}"), MERGE));
+        return Some(human(
+            format!("the merge needs a person: {kinds}"),
+            MERGE,
+            Why::Merge,
+        ));
     }
     if !blocked {
         return None; // A takeover is due as it is.
@@ -848,8 +910,12 @@ fn ship_route(
     let head = facts.head?;
     if let Some(open) = facts.status.and_then(open_blocking) {
         return Some(human(
-            format!("status.json routes to ship with open blocker or major findings: {open}"),
+            format!(
+                "status.json routes to ship with open blocker or major findings: {}",
+                open.join(", ")
+            ),
             "open findings",
+            Why::OpenFindings { count: open.len() },
         ));
     }
     match missing_verdict(facts, head, current, true) {
@@ -870,8 +936,8 @@ fn ship_route(
     }
 }
 
-/// Open blocker and major findings, as a list of ids.
-pub(crate) fn open_blocking(status: &Status) -> Option<String> {
+/// The ids of the open blocker and major findings.
+pub(crate) fn open_blocking(status: &Status) -> Option<Vec<&str>> {
     let open: Vec<&str> = status
         .open_findings()
         .into_iter()
@@ -883,7 +949,7 @@ pub(crate) fn open_blocking(status: &Status) -> Option<String> {
         })
         .map(|finding| finding.id.as_str())
         .collect();
-    (!open.is_empty()).then(|| open.join(", "))
+    (!open.is_empty()).then_some(open)
 }
 
 /// Verify and ship need a green factory gate on the head's code.
@@ -902,6 +968,7 @@ fn gate_route(
                 route.label()
             ),
             "gate",
+            Why::ChecksCannotRun,
         ));
     };
     match gate::state_for(
@@ -924,6 +991,7 @@ fn gate_route(
                 log.map(|log| format!(" (log: {log})")).unwrap_or_default()
             ),
             "gate",
+            Why::ChecksCannotRun,
         )),
         GateState::Red { check, log } if check == "gate-error" => Some(human(
             format!(
@@ -933,6 +1001,7 @@ fn gate_route(
                 log.map(|log| format!(" (log: {log})")).unwrap_or_default()
             ),
             "gate",
+            Why::ChecksCannotRun,
         )),
         GateState::Red { check, log } => {
             if let Some(log) = log {
@@ -975,7 +1044,10 @@ fn closure_proof(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
         return Err("status.json does not name this ticket".to_string());
     }
     if let Some(open) = open_blocking(status) {
-        return Err(format!("open blocker or major findings: {open}"));
+        return Err(format!(
+            "open blocker or major findings: {}",
+            open.join(", ")
+        ));
     }
     if facts.ticket.answers_recorded > status.answers_consumed {
         return Err(format!(
@@ -1199,21 +1271,16 @@ fn authorized_judge(facts: &Facts<'_>, phase: &str, run: &runs::Run) -> Result<(
     if !seat(&run.seat).is_some_and(|seat| seat.role == phase || seat.member == phase) {
         return Err(refused(format!("{} is not a {phase} seat", run.seat)));
     }
-    let family = |run: &runs::Run| {
-        run.runtime
-            .clone()
-            .or_else(|| seat(&run.seat).map(|seat| seat.runtime.clone()))
-    };
-    let judge = family(run);
-    if let Some(author) = run_series(facts, "build").pop() {
-        if judge.is_none() || family(&author) == judge {
-            return Err(refused(format!(
-                "it ran on the same model family as the build ({})",
-                judge.as_deref().unwrap_or("unknown")
-            )));
-        }
+    // Only the records say what ran: the seat may have changed since.
+    let built = runs::builder(facts.paths, facts.instance, &facts.ticket.id)
+        .map_err(|why| refused(format!("{why}. Repair or restore that record")))?;
+    match (built, run.harness()) {
+        (Some(_), Err(why)) => Err(refused(format!("its record {why}"))),
+        (Some((author, _)), Ok(judge)) if author == judge => Err(refused(format!(
+            "it ran on the same model family as the build ({judge})"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// The latest unbroken series of `phase` runs for the ticket, oldest first.
@@ -1324,7 +1391,8 @@ fn early_landing(
     Ok(landed.then_some(before))
 }
 
-/// The first change outside the finished phase's lane, as a reason line.
+/// The first change outside the finished phase's lane, as a reason line and
+/// its facts.
 ///
 /// - No phase may touch a `protected_paths` entry.
 /// - No phase may touch another ticket's artifact directory.
@@ -1334,20 +1402,23 @@ fn early_landing(
 ///   report it.
 ///
 /// `Err`: git could not answer; the router waits rather than guess.
-fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>, String> {
+fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<(String, Why)>, String> {
     let Some(head) = facts.head else {
         return Ok(None);
     };
     let phase = status.phase.trim().to_ascii_lowercase();
     let lane_phase = !matches!(phase.as_str(), "build" | "ship");
+    let unreported = || Why::Unfollowable { step: step(&phase) };
+    let outside = || Why::OutsideLane { step: step(&phase) };
     let series = run_series(facts, &phase);
     if series.is_empty() {
-        return Ok(Some(format!(
-            "{phase} reported a result but the factory has no run of it on record"
+        return Ok(Some((
+            format!("{phase} reported a result but the factory has no run of it on record"),
+            unreported(),
         )));
     }
     if let Some(reason) = misreported(facts, &phase)? {
-        return Ok(Some(reason));
+        return Ok(Some((reason, unreported())));
     }
     // Checked from where the series began, so a retry never hides what the
     // run before it pushed. One that began before the branch existed owns the
@@ -1363,17 +1434,23 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
     match branch::commit_exists(facts.repo, &from) {
         None => return Err("could not read the run's start".to_string()),
         Some(false) => {
-            return Ok(Some(format!(
-                "the branch's history was replaced: {}, where {phase} started, is gone",
-                short(&from)
+            return Ok(Some((
+                format!(
+                    "the branch's history was replaced: {}, where {phase} started, is gone",
+                    short(&from)
+                ),
+                Why::HistoryReplaced,
             )))
         }
         Some(true) => {}
     }
     if !branch::related(facts.repo, &facts_base(facts)?, &from)? {
-        return Ok(Some(format!(
-            "the history was replaced since {phase} started at {}",
-            short(&from)
+        return Ok(Some((
+            format!(
+                "the history was replaced since {phase} started at {}",
+                short(&from)
+            ),
+            Why::HistoryReplaced,
         )));
     }
     let changed = match early_landing(facts, lane_phase, &series)? {
@@ -1397,20 +1474,23 @@ fn scope_violation(facts: &Facts<'_>, status: &Status) -> Result<Option<String>,
             .iter()
             .find(|pattern| matches_protected(pattern, path))
         {
-            return Ok(Some(format!(
-                "{phase} changed protected path {path} (protected: {pattern})"
+            return Ok(Some((
+                format!("{phase} changed protected path {path} (protected: {pattern})"),
+                outside(),
             )));
         }
         if let Some(rest) = path.strip_prefix(&format!("{root}/")) {
             if rest.contains('/') && !path.starts_with(&own) {
-                return Ok(Some(format!(
-                    "{phase} changed another ticket's artifacts: {path}"
+                return Ok(Some((
+                    format!("{phase} changed another ticket's artifacts: {path}"),
+                    outside(),
                 )));
             }
         }
         if lane_phase && !path.starts_with(&own) {
-            return Ok(Some(format!(
-                "{phase} may change only {own}, but changed {path}"
+            return Ok(Some((
+                format!("{phase} may change only {own}, but changed {path}"),
+                outside(),
             )));
         }
     }
