@@ -35,3 +35,9 @@ Source is the human answer in `tickets/t-20.answers/005.md`.
 Source is the human answer in `tickets/t-20.answers/006.md`.
 
 > T-18 is merged and conflicts with this branch, so do not review yet: end this run as fail with next build and one finding, that the branch conflicts with main. Build then merges origin/main into the branch and resolves the conflicts (docs/DESIGN.md, src/runner.rs, and any other), keeping what both sides do and test, and adds nothing else. The verify and review that follow judge the merge and what changed since the last review that gave a verdict, and rely on the earlier verdicts for the rest. Judge findings by the AGENTS.md rules. This answer covers one build, one verify, and one review.
+
+## Answer 7, 2026-12-31T01:46:19Z, question q-0313
+
+Source is the human answer in `tickets/t-20.answers/007.md`.
+
+> Approved. Merge pull request 30 after fresh clearance. Propose no ticket for v2: T-27 is declined and T-22 adds that line to Known limits.
