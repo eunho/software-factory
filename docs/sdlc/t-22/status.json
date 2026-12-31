@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Verifying 0f6fe6a under answer 7.",
+  "status": "pass",
+  "next": "review",
+  "summary": "A1\u2013A24 passed on 0f6fe6a. Confirmed v5\u2013v7 closed. 430 Rust tests and 68 browser checks passed.",
   "artifact": "docs/sdlc/t-22/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T06:03:02Z",
-    "heartbeat_at": "2026-12-31T06:03:02Z"
+    "heartbeat_at": "2026-12-31T06:11:13Z"
   },
   "findings": [
     {

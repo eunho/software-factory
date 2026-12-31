@@ -1,20 +1,23 @@
-# T-22 verification · q-0325-r1
+# T-22 verification · q-0333-r1
 
-**Fail → Build.** High risk. Three open major findings let code reach the base while a person's intervention should prevent it. The timing in v5 and v6 is unusual, but the effect is a bypass of the merge authorization checks. The spec explains why this matters at lines 3–5. All three probes changed only disposable remotes.
+**Pass → Review.** All 24 criteria passed under answer 7. Risk remains high because the change controls when Ship can write to the base. No open findings.
 
-Answer 6 covers this takeover of q-0323-r1. Tested the entire integrated product at e074b22d12948757c0041f2ef784179cbc77b292 with main 8ab47d1 included. Only ticket metadata changed through the claim at 02502ff. r1 stays closed. Answer 5 supersedes v1–v4. The paired script test below confirms both sides of the revised rule.
+Tested pushed candidate `0f6fe6a72aeb0129f8952ceed0e5e39b0e14ae59` with main `f42352a` included. The claim changed only status.json. r1 remains resolved. Answer 5 retired the tracing requirement behind v1–v4.
 
-## Findings
+## Regression results
 
-Each log starts with the command to run from the repository root after building the debug binary. The Python probes reuse page.mjs to create isolated homes, real hubs, ship claims and bare remotes.
+[R — isolated CLI and hub probes](evidence/q333-probes.log) includes the original failure drivers and the paired script and tries runs. Each command is printed before its output.
 
-- **v5 · major · open · An unread answer saved just before a crash does not stop Ship.** [Driver](evidence/q325-answer.py) and [output](evidence/q325-answer.log). Simulate the state between writing 001.md and saving the ticket count (src/tickets.rs:898–925). The next merge should refuse. It exited 0 and remote main changed from 1e7673e to ba34e89. src/sdlc.rs:3050–3074 checks the saved count. Reconcile the inbox under the ticket lock before deciding, as advance does at src/sdlc.rs:1754. Refuse on a recovery error or unread answer.
-- **v6 · major · open · A question opened during proof does not stop the merge.** [Driver](evidence/q325-question.py) and [output](evidence/q325-question.log). A Git wrapper synchronously runs the real queue create command at the first ancestry check (log line 52), then forwards Git unchanged. The push follows at line 94. q-0008 was still queued after the merge returned 0. src/merging.rs:1015 checks before proof. The queue lock at 1107 checks custody only. Repeat the question check under that lock and keep creation serialized through command release.
-- **v7 · major · open · Cancelling and reopening preserves merge authority.** [Driver](evidence/q325-cancel.py) and [output](evidence/q325-cancel.log). Under Ask me first, approve once (HTTP 200), set wontfix, reopen through needs-triage and ready-for-agent, advance and run Ship again. Expected a fresh approval per spec.md:197. The merge exited 0 and landed 4c32982. src/merging.rs:529–539 matches old approvals by code without a cancellation boundary. Bind approvals to the ticket's decline count or equivalent durable history, preserving the audit record. Test reopening with unchanged code.
+- **v5 closed.** With the answer file present before the counter update, merge exited 1 for an unread answer. Remote main stayed at `8ae9476`.
+- **v6 closed.** A queue command opened q-0008 during the ancestry check. The question remained queued, merge exited 1 and main stayed at `0f732a7`. The timing probe exercises creation during proof. Serialization from the final check through command release was checked by inspection in src/merging.rs.
+- **v7 closed.** Approval returned HTTP 200. Cancelling and reopening with unchanged code produced exit 3 and required a person. The Rust regression also confirms that a new question and approval permit the merge and preserve both approvals.
 
-## Proofs
+## Evidence
 
-[G](evidence/q325-gate.log) contains the Rust suite, lint and preview. [P](evidence/q325-verify-page-retry.log) contains 68 Chrome checks including two live hub flows. [S](evidence/q325-q292-script.log) compares identical script changes with and without path protection. [T](evidence/q325-verify-tries.log) checks the attempt limit across approval. [D](evidence/q325-guide.log) checks guidance and design. Local paths are abbreviated. Merge methods were exercised on local remotes. No live forge or operator self-update was used.
+- [G — Rust checks and preview](evidence/q333-gate.log) records formatting, Clippy, cargo test --locked and the bundled spec preview. All commands exited 0. The 430 tests include 215 cycle tests.
+- [P — dashboard](evidence/q333-page.log) records 68 headless Chrome checks, including two complete ticket flows through isolated hubs.
+- S and T refer to the q292-script.py and verify-tries.py sections of R. [D — guidance](evidence/q333-guide.log) records the document and role checks.
+- Commands ran from the repository root. Local paths were abbreviated. The probes used temporary homes and bare remotes. No live forge merge or operator self-update was attempted.
 
 | ID | Verdict | Evidence and observation |
 |---|---|---|
@@ -28,17 +31,17 @@ Each log starts with the command to run from the repository root after building 
 | A8 | Pass | G merging_keeps_every_risk_a_finished_phase_pushed and merging_never_forgets_a_risk_a_later_phase_lowers |
 | A9 | Pass | P both card locations, G merging_waits_for_a_persons_approval_and_takes_no_other checks repeated ticks and disclosure |
 | A10 | Pass | P real approval through closure and text submission, G merging_takes_an_answer_in_words_for_no_approval |
-| A11 | Fail | v7 overrides the positive coverage in G merging_approval_covers_the_same_code_and_clean_merges_of_the_base, P changed-code warning |
+| A11 | Pass | v7 retest above and G merging_approval_covers_the_same_code_and_clean_merges_of_the_base, P changed-code warning |
 | A12 | Pass | G approval refusals and record comparisons, unlock_is_the_only_action_without_the_key |
 | A13 | Pass | T two ship runs with limit two across approval, G merging_asks_when_the_tries_were_used_up |
-| A14 | Fail | v5–v7 allow a command that should be held. S actual remote update, P exit 3 before approval, G merging_step tests for proof, refusals, input, timeout and base inspection |
+| A14 | Pass | All three refusals reproduced with corrected results in R. S actual remote update, P exit 3 before approval, G merging_step tests for proof, refusals, input, timeout and base inspection |
 | A15 | Pass | G merging_choice_waits_for_a_merge_under_way and merging_choice_stops_a_command_nobody_waits_for, P waiting message |
 | A16 | Pass | G merging_choice_counts_for_tickets_that_wait and merging_choice_leaves_other_reasons_to_wait_alone |
-| A17 | Fail | v5 and v6 bypass both guards. G merging_step_keeps_to_custody_answers_and_questions confirms refusal for already counted answers and pre-existing questions |
+| A17 | Pass | R confirms both guards at the earlier failure points. G merging_step_keeps_to_custody_answers_and_questions confirms refusal for already counted answers and pre-existing questions |
 | A18 | Pass | G merging_step_that_died_is_settled_from_the_base and merging_step_merges_in_every_way_a_forge_does including error after push and retry |
 | A19 | Pass | P approved and unapproved marks and proof, G merging_a_proven_low_risk_ticket_asks_nobody |
 | A20 | Pass | P eight rows then all ten, link and order, real Home listing |
 | A21 | Pass | G merging_by_hand_is_marked_as_outside and unjudged_code_cannot_close_even_when_it_was_merged, P outside mark |
 | A22 | Pass | G merging_leaves_tickets_of_the_earlier_version_unmarked |
 | A23 | Pass | D risk instructions, lead and ship roles, merge command and approval rules, G preview and P exit 3 then approval |
-| A24 | Pass | G all 392 tests, formatting, Clippy and preview passed. D documents cases, approvals, records and marks |
+| A24 | Pass | G all 430 tests, formatting, Clippy and preview passed. D documents cases, approvals, records and marks |
