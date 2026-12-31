@@ -5,7 +5,10 @@
 
 #[path = "support/clean_env.rs"]
 mod clean_env;
+#[path = "support/free_port.rs"]
+mod free_port;
 
+use free_port::free_port;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -209,7 +212,7 @@ impl Cycle {
                 .env("TMUX_TMPDIR", tmux)
                 .env_remove("TMUX")
                 .env("FACTORY_CLAUDE_BIN", tmux.join("fake-harness"))
-                .env("FACTORY_CODEX_BIN", tmux.join("fake-harness"));
+                .env("FACTORY_CODEX_BIN", tmux.join("fake-codex"));
         }
         match seat {
             Some(seat) => command.env("FACTORY_SEAT", seat),
@@ -219,25 +222,32 @@ impl Cycle {
     }
 
     /// Run `seat` as a per-run seat with real tmux on a private server and
-    /// a fake harness that records the run it was given and then waits.
+    /// two fake harnesses (`fake-harness` for Claude Code, `fake-codex`), each
+    /// of which records the run it was given, what it was started with, and
+    /// then waits.
     fn with_per_run_seat(mut self, seat: &str) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|value| value.subsec_nanos())
             .unwrap_or(0);
         // A short path: tmux socket paths have a small length limit.
-        let tmux = PathBuf::from(format!("/tmp/sf-{}-{nanos}", std::process::id()));
+        let tmux = self
+            .tmux
+            .take()
+            .unwrap_or_else(|| PathBuf::from(format!("/tmp/sf-{}-{nanos}", std::process::id())));
         fs::create_dir_all(&tmux).unwrap();
-        let fake = tmux.join("fake-harness");
-        fs::write(
-            &fake,
-            "#!/bin/sh\necho \"$FACTORY_RUN\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["fake-harness", "fake-codex"] {
+            let fake = tmux.join(name);
+            fs::write(
+                &fake,
+                "#!/bin/sh\necho \"$(basename \"$0\") $*\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         let file = self.home().join("instances/demo/instance.json");
         let mut instance: Value =
@@ -251,6 +261,149 @@ impl Cycle {
         fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
         self.tmux = Some(tmux);
         self
+    }
+
+    /// Change the seat's entry in the instance record.
+    fn edit_seat(&self, seat: &str, change: impl FnOnce(&mut Value)) {
+        let file = self.home().join("instances/demo/instance.json");
+        let mut instance: Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let entry = instance["seats"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|entry| entry["address"] == seat)
+            .unwrap();
+        change(entry);
+        fs::write(&file, serde_json::to_string_pretty(&instance).unwrap()).unwrap();
+    }
+
+    /// A paused instance routes, and starts no session.
+    fn set_paused(&self, paused: bool) {
+        let file = self.home().join("instances/demo/instance.json");
+        let mut instance: Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        instance["paused"] = json!(paused);
+        fs::write(&file, instance.to_string()).unwrap();
+    }
+
+    /// Give a per-run seat a fallback on the other harness.
+    fn with_fallback(self, seat: &str, runtime: &str) -> Self {
+        self.edit_seat(seat, |entry| {
+            entry["run_template"]["model"] = json!("main-model");
+            entry["run_template"]["retry_effort"] = json!("high");
+            entry["run_template"]["fallback"] =
+                json!({"runtime": runtime, "model": "fallback-model", "effort": "low"});
+        });
+        self
+    }
+
+    /// Finish the run the dispatcher started for the seat's open item.
+    fn finish_run(&self, seat: &str, phase: &str, state: &str, next: &str) -> Value {
+        let item = self.open_item(seat);
+        let run = item["run"].as_str().unwrap();
+        self.push_ticket(seat, |work| {
+            write(work, &format!("docs/sdlc/t-1/{phase}.md"), "done\n");
+            if phase == "build" {
+                write(work, "src/a.rs", "pub fn a() {}\n");
+            }
+            status(work, result(phase, state, next));
+        });
+        let id = item["id"].as_str().unwrap();
+        self.ok(Some(seat), &["queue", "complete", id, "--run", run]);
+        self.run_record(run)
+    }
+
+    /// Say that the ticket's latest build ran on `runtime`.
+    fn built_on(&self, runtime: &str) -> String {
+        let run = fs::read_dir(self.home().join("instances/demo/runs"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|file| -> Value {
+                serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+            })
+            .filter(|run| run["phase"] == "build")
+            .max_by_key(|run| run["id"].as_str().unwrap().to_string())
+            .unwrap();
+        let id = run["id"].as_str().unwrap().to_string();
+        self.set_runtime(&id, runtime);
+        id
+    }
+
+    fn set_runtime(&self, run: &str, runtime: &str) {
+        let mut record = self.run_record(run);
+        record["runtime"] = json!(runtime);
+        fs::write(self.run_file(run), record.to_string()).unwrap();
+    }
+
+    fn run_file(&self, run: &str) -> PathBuf {
+        self.home().join(format!("instances/demo/runs/{run}.json"))
+    }
+
+    fn run_record(&self, run: &str) -> Value {
+        serde_json::from_str(&fs::read_to_string(self.run_file(run)).unwrap()).unwrap()
+    }
+
+    /// A forced `down`, then the instance as it was, as after `up`.
+    fn restart(&self) -> Value {
+        let file = self.home().join("instances/demo/instance.json");
+        let running = fs::read(&file).unwrap();
+        let stopped = self.json(None, &["down", "demo", "--force"]);
+        fs::write(&file, running).unwrap();
+        stopped
+    }
+
+    /// The next start need not wait for this failed one.
+    fn skip_backoff(&self, run: &str) {
+        let mut record = self.run_record(run);
+        record["ended_at"] = json!("2026-01-01T00:00:00Z");
+        fs::write(self.run_file(run), record.to_string()).unwrap();
+    }
+
+    /// The program and arguments a run's session was started with.
+    fn started_with(&self, run: &str) -> String {
+        let file = self.tmux.as_ref().unwrap().join(format!("started-{run}"));
+        eventually("the harness starts", || {
+            fs::read_to_string(&file).is_ok_and(|text| text.ends_with('\n'))
+        });
+        fs::read_to_string(&file).unwrap()
+    }
+
+    /// Two ticks around a session that exits at startup: it is started, and
+    /// its item given back. The next start need not wait.
+    fn fails_to_start(&self, run: &str) -> Value {
+        self.tick();
+        self.tick();
+        let record = self.run_record(run);
+        assert_eq!(record["outcome"], "launch-failed", "{record}");
+        self.skip_backoff(run);
+        record
+    }
+
+    /// Kill the run's session, long after it started, and tick.
+    fn dies(&self, run: &str) -> Value {
+        assert!(self.tmux(&["kill-session", "-t", &format!("=factory-demo-run-{run}")]));
+        // Every start, so that the runs stay in order.
+        for entry in fs::read_dir(self.home().join("instances/demo/runs")).unwrap() {
+            let file = entry.unwrap().path();
+            let mut record: Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            let started = record["started_at"].as_str().unwrap();
+            let earlier = chrono::DateTime::parse_from_rfc3339(started).unwrap()
+                - chrono::Duration::minutes(2);
+            record["started_at"] =
+                json!(earlier.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            fs::write(&file, record.to_string()).unwrap();
+        }
+        let report = self.tick();
+        let ended = [&report["taken_back"], &report["escalated"]];
+        let ended = ended.map(|list| list.as_array().unwrap().len());
+        assert_eq!(ended.iter().sum::<usize>(), 1, "{report}");
+        report
+    }
+
+    fn events(&self) -> String {
+        fs::read_to_string(self.home().join("events.jsonl")).unwrap()
     }
 
     fn tmux(&self, args: &[&str]) -> bool {
@@ -1928,7 +2081,23 @@ fn only_the_assigned_judge_can_pass_a_ticket() {
     let file = cycle.home().join("instances/demo/instance.json");
     let record = fs::read_to_string(&file).unwrap();
     fs::write(&file, record.replace("\"codex\"", "\"claude-code\"")).unwrap();
-    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    let judge = "assurance-verify@demo";
+    let id = cycle.open_item(judge)["id"].as_str().unwrap().to_string();
+    let output = cycle.run(Some(judge), &["queue", "claim", &id, "--by", judge]);
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success(), "a judge of its own build started");
+    assert!(
+        why.contains("verify has no harness that may judge"),
+        "{why}"
+    );
+    // Whatever let one start: its verdict does not count.
+    fs::write(&file, &record).unwrap();
+    let (_, id, run) = cycle.claim(judge);
+    cycle.set_runtime(&run, "claude-code");
+    cycle.push_ticket(judge, |work| {
+        status(work, result("verify", "pass", "review"))
+    });
+    cycle.ok(Some(judge), &["queue", "complete", &id, "--run", &run]);
     let report = cycle.tick();
     assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
     let why = routed(&cycle);
@@ -2115,6 +2284,742 @@ fn an_agent_that_exits_at_startup_uses_no_attempt() {
     }
     let person = cycle.open_item("human@demo");
     assert_eq!(person["ticket"], "t-1", "{person}");
+}
+
+#[test]
+fn fallback_after_two_failed_starts() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new("fb-starts", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    fs::remove_file(cycle.tmux.clone().unwrap().join("fake-harness")).unwrap();
+    to_build(&cycle, "Fails to start");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    // `to_build` ended with a tick that started the first one.
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 1..=2 {
+        let run = format!("{id}-r{attempt}");
+        if attempt == 2 {
+            cycle.fails_to_start(&run);
+        }
+        let record = cycle.run_record(&run);
+        assert_eq!(record["outcome"], "launch-failed", "{record}");
+        assert_eq!(record["runtime"], "claude-code", "{record}");
+        assert!(record.get("fallback").is_none(), "{record}");
+    }
+    let r3 = format!("{id}-r3");
+    cycle.tick();
+    let record = cycle.run_record(&r3);
+    assert_eq!(record["runtime"], "codex", "{record}");
+    assert_eq!(record["model"], "fallback-model", "{record}");
+    assert_eq!(record["effort"], "low", "{record}");
+    let why = "claude-code failed to start twice in a row";
+    assert_eq!(record["fallback"], why, "{record}");
+    // The session is what the record says, and its prompt names neither.
+    let started = cycle.started_with(&r3);
+    assert!(
+        started.starts_with("fake-codex -m fallback-model -c model_reasoning_effort=low"),
+        "{started}"
+    );
+    let prompt = started.split("You are").nth(1).unwrap();
+    assert!(
+        !prompt.contains("codex") && !prompt.contains("claude"),
+        "{prompt}"
+    );
+    let events = cycle.events();
+    assert!(
+        events.contains(&format!("on codex (fallback: {why})")),
+        "{events}"
+    );
+}
+
+const VERIFY: &str = "assurance-verify@demo";
+const REVIEW: &str = "assurance-review@demo";
+
+/// A cycle whose judges are per-run, on codex, with Claude Code as fallback.
+fn with_judges(tag: &str) -> Cycle {
+    Cycle::new(tag, json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW)
+        .with_fallback(VERIFY, "claude-code")
+        .with_fallback(REVIEW, "claude-code")
+}
+
+#[test]
+fn fallback_build_is_judged_on_the_other_harness_up_to_ship() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = with_judges("fb-judged")
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    let claude = cycle.tmux.clone().unwrap().join("fake-harness");
+    let away = claude.with_extension("away");
+    fs::rename(&claude, &away).unwrap();
+    to_build(&cycle, "Built on the fallback");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    cycle.fails_to_start(&format!("{id}-r2"));
+    cycle.tick();
+    let built = cycle.finish_run(seat, "build", "pass", "verify");
+    assert_eq!(built["runtime"], "codex", "{built}");
+    fs::rename(&away, &claude).unwrap();
+    for (judge, phase, next) in [(VERIFY, "verify", "review"), (REVIEW, "review", "ship")] {
+        cycle.tick();
+        let run = cycle.finish_run(judge, phase, "pass", next);
+        assert_eq!(run["runtime"], "claude-code", "{run}");
+        assert_eq!(
+            run["fallback"],
+            format!("codex built the code (run {id}-r3)").as_str(),
+            "{run}"
+        );
+        assert!(run["id"].as_str().unwrap().ends_with("-r1"), "{run}");
+    }
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_released_rework_is_recovered() {
+    fallback_build_keeps_its_judges_after(Rework::Recovered);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_released_rework_is_withdrawn() {
+    fallback_build_keeps_its_judges_after(Rework::Withdrawn);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_the_factory_stops_before_the_release() {
+    fallback_build_keeps_its_judges_after(Rework::Stopped);
+}
+
+#[test]
+fn fallback_build_keeps_its_judges_when_a_reservation_cannot_be_logged() {
+    fallback_build_keeps_its_judges_after(Rework::Unlogged);
+}
+
+/// What came of rework that never started.
+#[derive(Clone, Copy, PartialEq)]
+enum Rework {
+    /// Given back, which is not on its record until recovery wrote it.
+    Recovered,
+    /// The same, with the rework withdrawn before recovery.
+    Withdrawn,
+    /// A forced `down` came before the watchdog saw the failed start.
+    Stopped,
+    /// The event of the reservation could not be written.
+    Unlogged,
+}
+
+/// Rework that never started is no build: the build before it still decides
+/// who may judge, and the rework is no attempt.
+fn fallback_build_keeps_its_judges_after(rework_was: Rework) {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let policy = json!({"commands": {"test": "test -f src/b.rs"}});
+    let cycle = Cycle::new("fb-released", policy)
+        .with_per_run_seat(seat)
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW)
+        .with_fallback(seat, "codex")
+        .with_fallback(VERIFY, "claude-code")
+        .with_fallback(REVIEW, "claude-code");
+    let claude = cycle.tmux.clone().unwrap().join("fake-harness");
+    let away = claude.with_extension("away");
+    fs::rename(&claude, &away).unwrap();
+    to_build(&cycle, "Released rework");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    cycle.fails_to_start(&format!("{id}-r2"));
+    cycle.tick();
+    let built = cycle.finish_run(seat, "build", "pass", "verify");
+    assert_eq!(built["runtime"], "codex", "{built}");
+
+    // The gate is red: rework is queued, and its session never starts.
+    cycle.set_paused(rework_was == Rework::Unlogged);
+    cycle.tick();
+    let rework = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    assert_ne!(rework, id);
+    let failed = format!("{rework}-r1");
+    match rework_was {
+        Rework::Recovered | Rework::Withdrawn => {
+            let open = cycle.run_record(&failed);
+            assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
+            cycle.tick();
+            assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+            fs::write(cycle.run_file(&failed), open.to_string()).unwrap();
+            fs::rename(&away, &claude).unwrap();
+            if rework_was == Rework::Recovered {
+                cycle.tick();
+            }
+        }
+        Rework::Stopped => {
+            fs::rename(&away, &claude).unwrap();
+            let stopped = cycle.restart();
+            assert_eq!(stopped["released_claims"], json!([rework]), "{stopped}");
+        }
+        Rework::Unlogged => {
+            fs::rename(&away, &claude).unwrap();
+            cycle.set_paused(false);
+            // Nothing can be appended to a directory.
+            let events = cycle.home().join("events.jsonl");
+            let kept = events.with_extension("kept");
+            fs::rename(&events, &kept).unwrap();
+            fs::create_dir(&events).unwrap();
+            let report = cycle.tick();
+            fs::remove_dir(&events).unwrap();
+            fs::rename(&kept, &events).unwrap();
+            let errors = report["errors"].to_string();
+            assert!(errors.contains(&rework), "{report}");
+            assert!(!cycle.has_session(&failed));
+        }
+    }
+    if rework_was != Rework::Withdrawn {
+        assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+        assert_eq!(cycle.item_status(&rework), "queued");
+    }
+    // The base's check was wrong: the same code passes now. The next tick
+    // withdraws the rework before it recovers records.
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        &json!({"commands": {"test": "test -f src/a.rs"}}).to_string(),
+    );
+    for (judge, phase, next) in [(VERIFY, "verify", "review"), (REVIEW, "review", "ship")] {
+        cycle.tick();
+        assert_eq!(cycle.item_status(&rework), "done");
+        let run = cycle.finish_run(judge, phase, "pass", next);
+        assert_eq!(run["runtime"], "claude-code", "{run}");
+        let started = cycle.started_with(run["id"].as_str().unwrap());
+        assert!(started.starts_with("fake-harness"), "{started}");
+        let why = format!("codex built the code (run {id}-r3)");
+        assert_eq!(run["fallback"], why.as_str(), "{run}");
+    }
+    assert_eq!(cycle.run_record(&failed)["outcome"], "launch-failed");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
+fn fallback_build_is_not_the_latest_once_rework_ran_until_a_forced_stop() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new(
+        "fb-stopped",
+        json!({"commands": {"test": "test -f src/b.rs"}}),
+    )
+    .with_per_run_seat(seat)
+    .with_per_run_seat(VERIFY)
+    .with_fallback(seat, "codex")
+    .with_fallback(VERIFY, "claude-code");
+    to_build(&cycle, "Stopped rework");
+    cycle.finish_run(seat, "build", "pass", "verify");
+    cycle.built_on("codex");
+    cycle.tick();
+    let rework = cycle.open_item(seat);
+    let run = rework["run"].as_str().unwrap();
+    assert!(cycle.has_session(run));
+    let stopped = cycle.restart();
+    assert_eq!(
+        stopped["released_claims"],
+        json!([rework["id"]]),
+        "{stopped}"
+    );
+    let record = cycle.run_record(run);
+    assert_eq!(record["outcome"], "handoff", "{record}");
+    assert_eq!(record["startup"], "ready", "{record}");
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        &json!({"commands": {"test": "test -f src/a.rs"}}).to_string(),
+    );
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
+    assert!(judged.get("fallback").is_none(), "{judged}");
+}
+
+#[test]
+fn fallback_judge_is_not_used_again_after_rework_on_the_main() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("fb-rework");
+    to_build(&cycle, "Rework");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    cycle.built_on("codex");
+    // By hand it would run on the seat's own harness, which built the code.
+    cycle.set_paused(true);
+    cycle.tick();
+    let id = cycle.open_item(VERIFY)["id"].as_str().unwrap().to_string();
+    let output = cycle.run(Some(VERIFY), &["queue", "claim", &id, "--by", VERIFY]);
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success(), "claimed by hand");
+    assert!(why.contains("the dispatcher starts this item"), "{why}");
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    cycle.set_paused(false);
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "fail", "build");
+    assert_eq!(judged["runtime"], "claude-code", "{judged}");
+    // The author stays the same with the rework, so its judge changes back.
+    cycle.tick();
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn b() {}\n"));
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
+    assert!(judged.get("fallback").is_none(), "{judged}");
+}
+
+#[test]
+fn fallback_judge_that_built_the_code_is_never_started() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges("fb-barred");
+    fs::remove_file(cycle.tmux.clone().unwrap().join("fake-codex")).unwrap();
+    to_build(&cycle, "Barred");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    cycle.tick();
+    let id = cycle.open_item(VERIFY)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 2..=6 {
+        let run = cycle.fails_to_start(&format!("{id}-r{attempt}"));
+        assert_eq!(run["runtime"], "codex", "{run}");
+    }
+    let brief = asked_brief(&cycle);
+    assert!(
+        brief.contains("Tried: codex: 6 failed starts. claude-code built the code"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn judge_without_a_harness_is_asked_about_before_it_starts() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let runs_of_verify = |cycle: &Cycle| {
+        fs::read_dir(cycle.home().join("instances/demo/runs"))
+            .unwrap()
+            .filter(|entry| {
+                let text = fs::read_to_string(entry.as_ref().unwrap().path()).unwrap();
+                serde_json::from_str::<Value>(&text).unwrap()["phase"] == "verify"
+            })
+            .count()
+    };
+    // A per-run judge, and one with its own session.
+    for per_run in [true, false] {
+        let cycle = Cycle::new("no-judge", json!({"commands": {"test": "true"}}));
+        let cycle = if per_run {
+            cycle.with_per_run_seat(VERIFY)
+        } else {
+            cycle
+        };
+        to_build(&cycle, "No judge");
+        build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+        let built = cycle.built_on("codex");
+        let report = cycle.tick();
+        assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+        let brief = asked_brief(&cycle);
+        let why = format!(
+            "verify has no harness that may judge the code: codex built it (run {built}), and verify runs on codex only"
+        );
+        assert!(brief.contains(&why), "{brief}");
+        says(
+            &the_card(&cycle),
+            "The factory needs your decision on this ticket.",
+            Some(&why),
+        );
+        let first = cycle.open_item("human@demo")["id"].clone();
+        // An answer that changed nothing asks again.
+        cycle.ok(None, &["answer", "T-1", "go on"]);
+        asked_brief(&cycle);
+        assert_ne!(cycle.open_item("human@demo")["id"], first);
+        assert_eq!(runs_of_verify(&cycle), 0);
+        // A repair counts once it is answered.
+        cycle.edit_seat(VERIFY, |seat| {
+            if per_run {
+                seat["run_template"]["fallback"] = json!({"runtime": "claude-code"});
+            } else {
+                seat["runtime"] = json!("claude-code");
+            }
+        });
+        asked_brief(&cycle);
+        cycle.ok(None, &["answer", "T-1", "it has a fallback now"]);
+        let run = if per_run {
+            cycle.tick();
+            cycle.open_item(VERIFY)["run"].as_str().unwrap().to_string()
+        } else {
+            cycle.claim(VERIFY).2
+        };
+        assert_eq!(cycle.run_record(&run)["runtime"], "claude-code");
+    }
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_is_unreadable() {
+    judges_wait_while_the_builder_is_not_known(
+        "unreadable",
+        |_| Some("{".to_string()),
+        "no run of it on record",
+        "cannot be read",
+    );
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_is_missing() {
+    judges_wait_while_the_builder_is_not_known(
+        "missing",
+        |_| None,
+        "no run of it on record",
+        "is missing",
+    );
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_says_it_did_not_start() {
+    let stale = |mut record: Value| {
+        record["outcome"] = json!("launch-failed");
+        Some(record.to_string())
+    };
+    judges_wait_while_the_builder_is_not_known(
+        "stale",
+        stale,
+        "no run of it on record",
+        "says it did not start",
+    );
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_names_no_harness() {
+    let without = |mut record: Value| {
+        record.as_object_mut().unwrap().remove("runtime");
+        Some(record.to_string())
+    };
+    let why = "names no harness";
+    judges_wait_while_the_builder_is_not_known("legacy", without, why, why);
+}
+
+#[test]
+fn judges_wait_while_the_record_of_the_build_names_an_unknown_harness() {
+    let blank = |mut record: Value| {
+        record["runtime"] = json!("");
+        Some(record.to_string())
+    };
+    let why = "names an unknown harness";
+    judges_wait_while_the_builder_is_not_known("blank", blank, why, why);
+}
+
+/// While nobody can say which harness built the code, no judge starts and no
+/// pass counts, however the judges fail to start. `damage` is what is left of
+/// the build's record; `before_verify` is what a person reads before verify (a
+/// build without a readable record has not even ended), `why` later.
+fn judges_wait_while_the_builder_is_not_known(
+    tag: &str,
+    damage: impl Fn(Value) -> Option<String>,
+    before_verify: &str,
+    why: &str,
+) {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = with_judges(&format!("builder-{tag}"));
+    to_build(&cycle, "Who built it");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    let built = cycle.built_on("claude-code");
+    let intact = cycle.run_record(&built);
+    let break_it = || match damage(intact.clone()) {
+        Some(text) => fs::write(cycle.run_file(&built), text).unwrap(),
+        None => fs::remove_file(cycle.run_file(&built)).unwrap(),
+    };
+    let mend_it = || fs::write(cycle.run_file(&built), intact.to_string()).unwrap();
+    let expected = format!("the record of run {built} {why}");
+
+    // Before a judge starts: a person is asked, and nothing runs.
+    break_it();
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let brief = asked_brief(&cycle);
+    assert!(brief.contains(before_verify), "{brief}");
+    mend_it();
+    cycle.ok(None, &["answer", "T-1", "the record is back"]);
+    cycle.tick();
+    let judged = cycle.finish_run(VERIFY, "verify", "pass", "review");
+    assert_eq!(judged["runtime"], "codex", "{judged}");
+
+    // Its item is queued already: it is taken back unstarted.
+    cycle.set_paused(true);
+    cycle.tick();
+    let id = cycle.open_item(REVIEW)["id"].as_str().unwrap().to_string();
+    break_it();
+    cycle.set_paused(false);
+    cycle.tick();
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    let brief = asked_brief(&cycle);
+    assert!(brief.contains(&expected), "{brief}");
+
+    // After it ran, before its pass is counted.
+    mend_it();
+    cycle.tick();
+    let review = cycle.finish_run(REVIEW, "review", "pass", "ship");
+    break_it();
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let brief = asked_brief(&cycle);
+    assert!(brief.contains("does not count"), "{brief}");
+    assert!(brief.contains(&expected), "{brief}");
+    let receipt = cycle.home().join("instances/demo/verdicts/t-1/review.json");
+    assert!(!receipt.exists());
+    // Nor does it count while its own record names no such harness.
+    mend_it();
+    let review = review["id"].as_str().unwrap();
+    for unknown in ["", "unknown"] {
+        cycle.set_runtime(review, unknown);
+        let routed = queued_phase(&cycle.tick());
+        assert!(!routed.contains(&"queued:ship".to_string()), "{routed:?}");
+        let brief = asked_brief(&cycle);
+        assert!(brief.contains("does not count"), "{brief}");
+        assert!(!receipt.exists());
+    }
+    // The pass stands once the records show who built and who judged.
+    cycle.set_runtime(review, "codex");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+}
+
+#[test]
+fn judge_filed_by_hand_without_a_harness_is_held_once() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("hand-judge", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(VERIFY)
+        .with_per_run_seat(REVIEW);
+    to_build(&cycle, "Filed by hand");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    // Verify is at work: it can judge, and a later record does not disturb it.
+    cycle.tick();
+    let run = cycle.open_item(VERIFY)["run"].as_str().unwrap().to_string();
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "verify", "status": "running"}),
+    );
+    cycle.built_on("codex");
+    cycle.tick();
+    assert_eq!(human_items(&cycle), 0);
+    assert!(cycle.run_record(&run).get("outcome").is_none());
+    let filed = cycle.json(
+        None,
+        &[
+            "queue",
+            "create",
+            "--destination",
+            REVIEW,
+            "--summary",
+            "look",
+            "--ticket",
+            "T-1",
+            "--phase",
+            "review",
+        ],
+    );
+    let id = filed["id"].as_str().unwrap();
+    cycle.tick();
+    assert!(!cycle.run_file(&format!("{id}-r1")).exists());
+    assert_eq!(cycle.item_status(id), "done", "withdrawn");
+    let brief = asked_brief(&cycle);
+    assert!(brief.contains("review has no harness"), "{brief}");
+    let quiet = cycle.tick();
+    assert!(quiet["errors"].as_array().unwrap().is_empty(), "{quiet}");
+}
+
+/// What the person is asked about the ticket, and by which item. Later ticks
+/// ask nothing else.
+fn asked_brief(cycle: &Cycle) -> String {
+    let item = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    let before = human_items(cycle);
+    for _ in 0..2 {
+        cycle.tick();
+        assert_eq!(cycle.open_item("human@demo")["id"], item["id"]);
+    }
+    assert_eq!(human_items(cycle), before);
+    brief
+}
+
+#[test]
+fn fallback_and_main_both_failing_reach_a_person() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let broken = || {
+        let cycle = Cycle::new("fb-both", json!({"commands": {"test": "true"}}))
+            .with_per_run_seat(seat)
+            .with_fallback(seat, "codex");
+        for program in ["fake-harness", "fake-codex"] {
+            fs::remove_file(cycle.tmux.clone().unwrap().join(program)).unwrap();
+        }
+        to_build(&cycle, "Both broken");
+        let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+        cycle.tick();
+        cycle.skip_backoff(&format!("{id}-r1"));
+        let mut used = vec!["claude-code".to_string()];
+        for attempt in 2..=6 {
+            let record = cycle.fails_to_start(&format!("{id}-r{attempt}"));
+            used.push(record["runtime"].as_str().unwrap().to_string());
+        }
+        let turns = ["claude-code", "claude-code", "codex", "codex"];
+        assert_eq!(used, [&turns[..], &turns[..2]].concat());
+        let brief = asked_brief(&cycle);
+        assert!(
+            brief.contains("failed to start 6 times in a row"),
+            "{brief}"
+        );
+        let tried = "Tried: claude-code: 4 failed starts; codex: 2 failed starts";
+        assert!(brief.contains(tried), "{brief}");
+        assert!(!cycle.run_file(&format!("{id}-r7")).exists());
+    };
+    let dying = || {
+        let cycle = Cycle::new("fb-dying", json!({"commands": {"test": "true"}}))
+            .with_per_run_seat(seat)
+            .with_fallback(seat, "codex");
+        to_build(&cycle, "Both die");
+        let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+        for attempt in 1..=2 {
+            cycle.dies(&format!("{id}-r{attempt}"));
+        }
+        let record = cycle.run_record(&format!("{id}-r3"));
+        assert_eq!(record["runtime"], "claude-code", "{record}");
+        // The third run is the last one, whichever harness it was on.
+        let report = cycle.dies(&format!("{id}-r3"));
+        assert_eq!(report["escalated"].as_array().unwrap().len(), 1, "{report}");
+        cycle.tick();
+        let brief = asked_brief(&cycle);
+        assert!(brief.contains("build reached the attempt cap"), "{brief}");
+        let tried = "Tried: claude-code: 2 taken back; codex: 1 taken back";
+        assert!(brief.contains(tried), "{brief}");
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(broken);
+        scope.spawn(dying);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sixth_failed_start_reaches_a_person_after_its_record_was_lost() {
+    use std::os::unix::fs::PermissionsExt;
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    let cycle = Cycle::new("fb-sixth", json!({"commands": {"test": "true"}}))
+        .with_per_run_seat(seat)
+        .with_fallback(seat, "codex");
+    let codex = cycle.tmux.clone().unwrap().join("fake-codex");
+    let away = codex.with_extension("away");
+    fs::rename(&codex, &away).unwrap();
+    fs::remove_file(codex.with_file_name("fake-harness")).unwrap();
+    to_build(&cycle, "Sixth");
+    let id = cycle.open_item(seat)["id"].as_str().unwrap().to_string();
+    cycle.tick();
+    cycle.skip_backoff(&format!("{id}-r1"));
+    for attempt in 2..=5 {
+        cycle.fails_to_start(&format!("{id}-r{attempt}"));
+    }
+    cycle.tick();
+    let sixth = format!("{id}-r6");
+    let runs = cycle.home().join("instances/demo/runs");
+    let writable = |mode| fs::set_permissions(&runs, fs::Permissions::from_mode(mode)).unwrap();
+    writable(0o555);
+    let report = cycle.tick();
+    writable(0o755);
+    assert!(report["errors"].to_string().contains(&id), "{report}");
+    let open = cycle.run_record(&sixth);
+    assert!(open.get("outcome").is_none_or(Value::is_null), "{open}");
+    assert_eq!(cycle.open_item(seat)["status"], "queued");
+    assert_eq!(human_items(&cycle), 0);
+
+    // One harness could start again, but the limit was reached.
+    fs::rename(&away, &codex).unwrap();
+    cycle.tick();
+    assert_eq!(cycle.run_record(&sixth)["outcome"], "launch-failed");
+    let brief = asked_brief(&cycle);
+    let tried = "Tried: claude-code: 4 failed starts; codex: 2 failed starts";
+    assert!(brief.contains(tried), "{brief}");
+    assert_eq!(human_items(&cycle), 1);
+    assert!(!cycle.run_file(&format!("{id}-r7")).exists());
+}
+
+#[test]
+fn fallback_after_a_run_was_taken_back() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let seat = "delivery-build@demo";
+    // Before and after the dead run had pushed its claim. The cases share
+    // nothing, and most of their time is waiting.
+    std::thread::scope(|scope| {
+        for pushed in [false, true] {
+            scope.spawn(move || {
+                let tag = if pushed { "fb-pushed" } else { "fb-silent" };
+                let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}))
+                    .with_per_run_seat(seat)
+                    .with_fallback(seat, "codex");
+                to_build(&cycle, "Taken back");
+                let first = cycle.open_item(seat);
+                let r1 = first["run"].as_str().unwrap().to_string();
+                let started = cycle.started_with(&r1);
+                assert!(
+                    started.starts_with("fake-harness --model main-model "),
+                    "{started}"
+                );
+                if pushed {
+                    push_status(
+                        &cycle,
+                        json!({"ticket": "t-1", "phase": "build", "status": "running"}),
+                    );
+                }
+                cycle.dies(&r1);
+                if pushed {
+                    cycle.tick();
+                }
+                let next = cycle.open_item(seat);
+                assert_eq!(next["id"] != first["id"], pushed, "{next}");
+                let record = cycle.run_record(next["run"].as_str().unwrap());
+                assert_eq!(record["runtime"], "codex", "{record}");
+                assert_eq!(
+                    record["fallback"],
+                    format!("run {r1} on claude-code was taken back").as_str(),
+                    "{record}"
+                );
+                assert_eq!(record["model"], "fallback-model", "{record}");
+            });
+        }
+    });
 }
 
 #[test]
@@ -3065,11 +3970,7 @@ impl Drop for Hub {
 impl Hub {
     fn start(cycle: &Cycle) -> Self {
         let tmux = cycle.tmux.clone().unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
         fs::write(
             cycle.home().join("config.json"),
             json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
@@ -3655,11 +4556,7 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
             next.display()
         ),
     );
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
     fs::write(
         cycle.home().join("config.json"),
         json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
@@ -3802,7 +4699,14 @@ fn the_factory_updates_itself_and_goes_back_when_it_must() {
             .map(|value| value["stage"].as_str().unwrap_or("").to_string())
             .unwrap_or_default()
     };
-    eventually("it waits", || stage() == "waiting");
+    // As long as the update itself allows; it ends by itself when it fails.
+    while stage() != "waiting" {
+        if let Some(status) = update.try_wait().unwrap() {
+            let state = fs::read_to_string(cycle.home().join("state/update.json"));
+            panic!("the update ended before it waited ({status}): {state:?}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(stage(), "waiting");
     assert_eq!(fs::read(&installed).unwrap(), first);
@@ -5866,10 +6770,13 @@ fn card_says_when_a_judge_does_not_count() {
     to_build(&cycle, "Judge");
     build(&cycle, |work| write(work, "src/a.rs", "\n"));
     assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
-    let file = cycle.home().join("instances/demo/instance.json");
-    let record = fs::read_to_string(&file).unwrap();
-    fs::write(&file, record.replace("\"codex\"", "\"claude-code\"")).unwrap();
-    pass(&cycle, "assurance-verify@demo", "verify", "review");
+    let judge = "assurance-verify@demo";
+    let (_, id, run) = cycle.claim(judge);
+    cycle.set_runtime(&run, "claude-code");
+    cycle.push_ticket(judge, |work| {
+        status(work, result("verify", "pass", "review"))
+    });
+    cycle.ok(Some(judge), &["queue", "complete", &id, "--run", &run]);
     says(
         &asked(&cycle),
         "The verify step passed, but its result does not count.",

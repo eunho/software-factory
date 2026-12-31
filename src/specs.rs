@@ -81,6 +81,21 @@ pub struct Member {
     pub retry_model: Option<String>,
     #[serde(default)]
     pub retry_effort: Option<String>,
+    /// Per-run only: what a run uses when the seat's own runtime cannot do it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Fallback>,
+}
+
+/// One more runtime, with its own model and effort.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fallback {
+    pub runtime: String,
+    /// `None`: the runtime's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 pub const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -560,7 +575,7 @@ pub fn validate_loaded_agent_file(agent: &LoadedAgent) -> Vec<String> {
     validate_agent(agent, &profile)
 }
 
-fn normalize_runtime(runtime: &str) -> String {
+pub(crate) fn normalize_runtime(runtime: &str) -> String {
     match runtime.to_ascii_lowercase().as_str() {
         "claude" | "claude-code" | "claude_code" => "claude-code".to_string(),
         "codex" | "openai-codex" => "codex".to_string(),
@@ -712,7 +727,17 @@ pub fn validate_factory(factory: &LoadedFactory, paths: &FactoryPaths) -> Vec<St
                     "seat '{address}': capacity, retry_model, and retry_effort need execution: per-run"
                 ));
             }
-            for effort in [&member.effort, &member.retry_effort].into_iter().flatten() {
+            if member.fallback.is_some() && !member.per_run() {
+                errors.push(format!(
+                    "seat '{address}': a fallback needs execution: per-run"
+                ));
+            }
+            let fallback_effort = member.fallback.as_ref().map(|fallback| &fallback.effort);
+            for effort in [&member.effort, &member.retry_effort]
+                .into_iter()
+                .chain(fallback_effort)
+                .flatten()
+            {
                 if !EFFORT_LEVELS.contains(&effort.trim()) {
                     errors.push(format!(
                         "seat '{address}': effort '{effort}' must be one of {}",
@@ -791,6 +816,23 @@ pub fn validate_factory(factory: &LoadedFactory, paths: &FactoryPaths) -> Vec<St
         }
         if !endpoint_exists(&edge.to) {
             errors.push(format!("top-level edge ends at unknown seat '{}'", edge.to));
+        }
+    }
+
+    for info in &resolved {
+        let Some(fallback) = &info.member.fallback else {
+            continue;
+        };
+        let runtime = normalize_runtime(&fallback.runtime);
+        let address = format!("{}-{}", info.pod, info.member.id);
+        if !matches!(runtime.as_str(), "claude-code" | "codex") {
+            errors.push(format!(
+                "seat '{address}' has unsupported fallback runtime '{runtime}' (use claude-code or codex)"
+            ));
+        } else if runtime == info.runtime {
+            errors.push(format!(
+                "seat '{address}' already uses runtime '{runtime}'; its fallback must use the other one"
+            ));
         }
     }
 
@@ -1183,6 +1225,64 @@ mod tests {
                 .any(|error| error.contains("different model family")),
             "errors: {errors:#?}"
         );
+    }
+
+    #[test]
+    fn a_fallback_is_checked_in_the_team_spec() {
+        let paths = FactoryPaths::with_home(temp_home("fallback"));
+        // The errors of the starter team with this fallback for a role.
+        let errors = |role: &str, yaml: &str| {
+            let mut factory = load_factory_spec(None, &paths).unwrap();
+            for member in factory
+                .spec
+                .pods
+                .iter_mut()
+                .flat_map(|pod| &mut pod.members)
+            {
+                assert!(member.fallback.is_none(), "the starter team has none");
+                if member.id == role {
+                    member.fallback = Some(serde_yaml::from_str(yaml).unwrap());
+                }
+            }
+            validate_factory(&factory, &paths).join("; ")
+        };
+        assert_eq!(errors("build", "{runtime: codex}"), "");
+        assert_eq!(
+            errors("verify", "{runtime: claude, model: opus, effort: high}"),
+            ""
+        );
+        for (role, yaml, why) in [
+            (
+                "build",
+                "{runtime: claude-code}",
+                "'delivery-build' already uses",
+            ),
+            (
+                "build",
+                "{runtime: cursor}",
+                "'delivery-build' has unsupported",
+            ),
+            (
+                "build",
+                "{runtime: codex, effort: huge}",
+                "'delivery-build': effort 'huge'",
+            ),
+            (
+                "lead",
+                "{runtime: codex}",
+                "'control-lead': a fallback needs",
+            ),
+        ] {
+            let found = errors(role, yaml);
+            assert!(found.contains(why), "{role} {yaml}: {found}");
+        }
+        // Beside the older retry values, as a spec file holds them.
+        let member: Member = serde_yaml::from_str(
+            "{id: build, agent_ref: x, execution: per-run, retry_model: opus, retry_effort: high, fallback: {runtime: codex}}",
+        )
+        .unwrap();
+        assert_eq!(member.retry_model.as_deref(), Some("opus"));
+        assert_eq!(member.fallback.unwrap().runtime, "codex");
     }
 
     #[test]

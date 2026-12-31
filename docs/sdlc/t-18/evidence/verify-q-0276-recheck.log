@@ -1,0 +1,39 @@
++zsh:7> bash docs/sdlc/t-18/evidence/verify-q-0276.sh
+
+running 2 tests
+test fallback_build_keeps_its_judges_when_released_rework_is_recovered has been running for over 60 seconds
+test fallback_build_keeps_its_judges_when_released_rework_is_withdrawn has been running for over 60 seconds
+0555: q-0005-r1 released, create error, unchanged open record
+0555: q-0005-r1 released, create error, unchanged open record
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+launch-failed, both receipts, ship queued; recovered first=false
+test fallback_build_keeps_its_judges_when_released_rework_is_withdrawn ... ok
+launch-failed, both receipts, ship queued; recovered first=true
+test fallback_build_keeps_its_judges_when_released_rework_is_recovered ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 121 filtered out; finished in 104.62s
+
++zsh:7> bash docs/sdlc/t-18/evidence/verify-q-0253-history.sh
+
+running 2 tests
+Both released failed-start records unreadable, successful third claim on codex
+q-0004-r1 mode 000: three ticks, one question, zero review starts
+test alternate_builder has been running for over 60 seconds
+test permission_and_legacy has been running for over 60 seconds
+Verify ran on "claude-code"
+q-0004-r3 codex after two failed launches, fault=stale, pre-review ["human:answer"]
+q-0004-r3 codex after two failed launches, fault=deleted, pre-review ["human:answer"]
+q-0004-r3 codex after two failed launches, fault=blank, pre-review ["human:answer"]
+legacy record: review pass refused, no receipt
+restored claude-code build: codex verdict counts, ship queued
+test permission_and_legacy ... ok
+q-0004-r3 fault=stale, post-review ["human:answer"]
+q-0004-r3 fault=deleted, post-review ["human:answer"]
+q-0004-r3 fault=blank, post-review ["human:answer"]
+restored codex builder, claude-code review counts, ship queued
+test alternate_builder ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 123 filtered out; finished in 107.81s

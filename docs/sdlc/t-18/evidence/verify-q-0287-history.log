@@ -1,0 +1,47 @@
++zsh:10> bash docs/sdlc/t-18/evidence/verify-q-0287.sh
+
+running 4 tests
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+test fallback_build_keeps_its_judges_when_a_reservation_cannot_be_logged has been running for over 60 seconds
+test fallback_build_keeps_its_judges_when_released_rework_is_recovered has been running for over 60 seconds
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+launch-failed, both receipts, ship queued; rework case 3
+test fallback_build_keeps_its_judges_when_a_reservation_cannot_be_logged ... ok
+launch-failed, both receipts, ship queued; rework case 0
+test fallback_build_keeps_its_judges_when_released_rework_is_recovered ... ok
+test fallback_build_keeps_its_judges_when_released_rework_is_withdrawn has been running for over 60 seconds
+test fallback_build_keeps_its_judges_when_the_factory_stops_before_the_release has been running for over 60 seconds
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+verify: 1 Build attempt, Codex pass refused, actual run q-0006-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+review: 1 Build attempt, Codex pass refused, actual run q-0007-r1 "claude-code" "codex built the code (run q-0004-r3)"
+launch-failed, both receipts, ship queued; rework case 1
+test fallback_build_keeps_its_judges_when_released_rework_is_withdrawn ... ok
+launch-failed, both receipts, ship queued; rework case 2
+test fallback_build_keeps_its_judges_when_the_factory_stops_before_the_release ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 123 filtered out; finished in 181.12s
+
++zsh:10> bash docs/sdlc/t-18/evidence/verify-q-0253-history.sh
+
+running 2 tests
+Both released failed-start records unreadable, successful third claim on codex
+q-0004-r1 mode 000: three ticks, one question, zero review starts
+test alternate_builder has been running for over 60 seconds
+test permission_and_legacy has been running for over 60 seconds
+Verify ran on "claude-code"
+q-0004-r3 codex after two failed launches, fault=stale, pre-review ["human:answer"]
+q-0004-r3 codex after two failed launches, fault=deleted, pre-review ["human:answer"]
+q-0004-r3 codex after two failed launches, fault=blank, pre-review ["human:answer"]
+legacy record: review pass refused, no receipt
+restored claude-code build: codex verdict counts, ship queued
+test permission_and_legacy ... ok
+q-0004-r3 fault=stale, post-review ["human:answer"]
+q-0004-r3 fault=deleted, post-review ["human:answer"]
+q-0004-r3 fault=blank, post-review ["human:answer"]
+restored codex builder, claude-code review counts, ship queued
+test alternate_builder ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 127 filtered out; finished in 111.78s

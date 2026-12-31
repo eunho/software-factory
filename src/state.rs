@@ -177,6 +177,8 @@ pub struct SeatState {
     pub runtime: String,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default)]
     pub policy: Option<String>,
     pub cwd: String,

@@ -8,16 +8,16 @@
 //! agent writes into `status.json`.
 
 use crate::queue::QueueItem;
-use crate::state::FactoryPaths;
+use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
 use crate::util::{is_safe_name, now_iso, read_json, write_json};
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Run {
     pub id: String,
     pub item: String,
@@ -27,10 +27,22 @@ pub struct Run {
     pub phase: Option<String>,
     /// The claimant (canonical seat address).
     pub seat: String,
-    /// The seat's runtime when the run started: the model family that did
-    /// the work, whatever the seat is configured with later.
+    /// The harness when the run started: the model family that did the work,
+    /// whatever the seat is configured with later. A session the dispatcher
+    /// starts is started with exactly this harness, model, and effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// `None`: left to the harness, or not known (work claimed by hand).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// Why this run used the seat's fallback instead of its main harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// The seat had a fallback when the run started, used or not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fallback_set: bool,
     /// The tmux session doing the work: the seat's own session, or a per-run
     /// session the dispatcher started for this run alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,6 +97,16 @@ impl Run {
             .map(|time| time.with_timezone(&Utc))
             .max()
     }
+
+    /// The harness on record, for the rule that a builder is no judge. An
+    /// error when the record names none, or none there is.
+    pub(crate) fn harness(&self) -> std::result::Result<&str, &'static str> {
+        match self.runtime.as_deref() {
+            None => Err("names no harness"),
+            Some(name) if crate::team::HARNESSES.contains(&name) => Ok(name),
+            Some(_) => Err("names an unknown harness"),
+        }
+    }
 }
 
 pub fn runs_dir(paths: &FactoryPaths, instance: &str) -> PathBuf {
@@ -117,20 +139,41 @@ pub fn save(paths: &FactoryPaths, instance: &str, run: &Run) -> Result<()> {
     write_json(&run_path(paths, instance, &run.id)?, run)
 }
 
+/// Which claim of its item a run is (`next_run_id`).
+fn claim_number(run: &Run) -> u32 {
+    run.id
+        .rsplit_once("-r")
+        .and_then(|(_, number)| number.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The runs on record, oldest first. A record that cannot be read is left out;
+/// `builder` does not overlook one.
 pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
-    let mut runs: Vec<Run> = fs::read_dir(runs_dir(paths, instance))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| read_json::<Run>(&entry.path()).ok())
-        .collect();
-    let claim_number = |run: &Run| {
-        run.id
-            .rsplit_once("-r")
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .unwrap_or(0)
+    records(paths, instance).unwrap_or_default().0
+}
+
+/// The runs on record, oldest first, and the ids of the records that cannot be
+/// read. An error when the folder itself cannot be.
+fn records(paths: &FactoryPaths, instance: &str) -> std::io::Result<(Vec<Run>, Vec<String>)> {
+    let entries = match fs::read_dir(runs_dir(paths, instance)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        entries => entries?,
     };
+    let (mut runs, mut unreadable) = (Vec::new(), Vec::new());
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            match read_json::<Run>(&path) {
+                Ok(run) => runs.push(run),
+                Err(_) => unreadable.extend(
+                    path.file_stem()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                ),
+            }
+        }
+    }
+    unreadable.sort();
     runs.sort_by(|left, right| {
         (&left.started_at, &left.item, claim_number(left)).cmp(&(
             &right.started_at,
@@ -138,10 +181,394 @@ pub fn list(paths: &FactoryPaths, instance: &str) -> Vec<Run> {
             claim_number(right),
         ))
     });
-    runs
+    Ok((runs, unreadable))
 }
 
-/// Record the start of the run a claim just created (`item.run`).
+/// Whether the run of `item` is a retry: a takeover, or a phase that already
+/// ran since the latest answer. It may use a stronger model.
+pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> bool {
+    if item.retries > 0 {
+        return true;
+    }
+    let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
+        return false;
+    };
+    let answers =
+        tickets::load_ticket(paths, instance, ticket).map_or(0, |ticket| ticket.answers_recorded);
+    let earlier = list(paths, instance)
+        .iter()
+        .filter(|run| item.run.as_ref() != Some(&run.id))
+        .filter(|run| is_attempt(run, ticket, phase, answers))
+        .count();
+    let own = usize::from(item.answers_delivered.unwrap_or(0) >= answers);
+    earlier + own > 1
+}
+
+/// The earlier runs of the work that `item` continues, newest first: those of
+/// the ticket's phase, or of the item itself when it is no ticket's phase. The
+/// work goes on only after a start that failed or a run that was taken back;
+/// another phase, an answer, or any other end begins new work.
+fn same_work(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Vec<Run> {
+    let earlier = list(paths, instance)
+        .into_iter()
+        .rev()
+        .filter(|run| item.run.as_ref() != Some(&run.id));
+    let goes_on = |run: &Run| matches!(run.outcome.as_deref(), Some("launch-failed" | "stalled"));
+    let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
+        return earlier
+            .filter(|run| run.item == item.id)
+            .take_while(goes_on)
+            .collect();
+    };
+    // Cancelling a ticket takes its run back too: its harness did not fail.
+    let cancelled = tickets::load_ticket(paths, instance, ticket)
+        .ok()
+        .and_then(|ticket| {
+            ticket
+                .history
+                .into_iter()
+                .rfind(|event| event.state == "wontfix")
+        })
+        .map(|event| event.at);
+    earlier
+        .filter(|run| run.ticket.as_deref() == Some(ticket) && run.phase.is_some())
+        .take_while(|run| {
+            run.phase.as_deref() == Some(phase)
+                && run.answers_seen == item.answers_delivered.unwrap_or(0)
+                && cancelled.as_ref().is_none_or(|at| run.started_at > *at)
+                && goes_on(run)
+        })
+        .collect()
+}
+
+/// Why the next run uses `fallback` rather than `main`. `None`: it uses the
+/// main. `earlier` are the runs of the same work, newest first. A harness that
+/// cannot run the work hands it to the other one, and back: a take-back shows
+/// that at once, a failed start only the second time in a row.
+fn fallback_reason(main: &str, fallback: &str, earlier: &[Run]) -> Option<String> {
+    let last = earlier.first()?;
+    let used = last
+        .runtime
+        .as_deref()
+        .filter(|used| [main, fallback].contains(used))?;
+    let cannot = if last.outcome.as_deref() == Some("stalled") {
+        Some(format!("run {} on {used} was taken back", last.id))
+    } else {
+        earlier
+            .get(1)
+            .is_some_and(|before| {
+                before.outcome == last.outcome && before.runtime.as_deref() == Some(used)
+            })
+            .then(|| format!("{used} failed to start twice in a row"))
+    };
+    match cannot {
+        Some(why) => (used == main).then_some(why),
+        None => (used == fallback).then(|| {
+            last.fallback
+                .clone()
+                .unwrap_or_else(|| format!("run {} used {used} already", last.id))
+        }),
+    }
+}
+
+/// What the session of a run is started with.
+#[derive(Default)]
+struct Setup {
+    runtime: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    fallback: Option<String>,
+    fallback_set: bool,
+}
+
+/// The setup of the run that `item` starts on `seat`. A claim by hand on a
+/// per-run seat started no session of the factory's, so only the harness is
+/// known. An error when the run could not judge what it is to judge.
+fn setup(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    seat: &SeatState,
+    per_run: bool,
+) -> Result<Setup> {
+    let work = item.ticket.as_deref().zip(item.phase.as_deref());
+    let author = match work {
+        Some((ticket, phase)) => {
+            barred(paths, instance, seat, ticket, phase).map_err(|why| anyhow!(why))?
+        }
+        None => None,
+    };
+    let main = |runtime: &String, model, effort| Setup {
+        runtime: Some(runtime.clone()),
+        model,
+        effort,
+        fallback: None,
+        fallback_set: seat
+            .run_template
+            .as_ref()
+            .is_some_and(|template| template.fallback.is_some()),
+    };
+    let chosen = match (&seat.run_template, per_run) {
+        (Some(template), true) => {
+            let reason = template.fallback.as_ref().and_then(|fallback| {
+                let why = match &author {
+                    Some((built, run)) if *built == template.runtime => {
+                        Some(format!("{built} built the code (run {run})"))
+                    }
+                    Some((built, _)) if *built == fallback.runtime => None,
+                    _ => fallback_reason(
+                        &template.runtime,
+                        &fallback.runtime,
+                        &same_work(paths, instance, item),
+                    ),
+                };
+                why.map(|why| (fallback, why))
+            });
+            if let Some((fallback, why)) = reason {
+                Setup {
+                    fallback: Some(why),
+                    ..main(
+                        &fallback.runtime,
+                        fallback.model.clone(),
+                        fallback.effort.clone(),
+                    )
+                }
+            } else {
+                let retry = is_retry(paths, instance, item);
+                let or_main = |retried: &Option<String>, main: &Option<String>| {
+                    retried.clone().filter(|_| retry).or_else(|| main.clone())
+                };
+                main(
+                    &template.runtime,
+                    or_main(&template.retry_model, &template.model),
+                    or_main(&template.retry_effort, &template.effort),
+                )
+            }
+        }
+        (Some(_), false) => {
+            if let Some((built, run)) = author.filter(|(built, _)| *built == seat.runtime) {
+                bail!(
+                    "{built} built the code (run {run}), so {} may not judge it on {built}; the dispatcher starts this item on the fallback",
+                    seat.address
+                );
+            }
+            main(&seat.runtime, None, None)
+        }
+        (None, _) => main(&seat.runtime, seat.model.clone(), seat.effort.clone()),
+    };
+    // As `agent::harness` reads them: blank is left to the harness.
+    let given = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    Ok(Setup {
+        model: given(chosen.model),
+        effort: given(chosen.effort),
+        ..chosen
+    })
+}
+
+/// A claim of a ticket's build item, as the queue tells it.
+struct BuildClaim {
+    run: String,
+    at: String,
+    /// The factory gave the item back because the session never started.
+    released: bool,
+}
+
+/// Every claim of the ticket's build items. The queue keeps them apart from
+/// the run records, so each can show that the other is wrong.
+fn build_claims(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<BuildClaim>> {
+    // The queue before its archive: an item on its way is in one of them.
+    let mut items = crate::queue::load_all_items(paths, instance)?;
+    items.extend(crate::queue::archived_items(paths, instance));
+    let mut claims: Vec<BuildClaim> = Vec::new();
+    for item in items.iter().filter(|item| {
+        item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
+    }) {
+        let mut number = 0;
+        for event in &item.history {
+            if event.to == "claimed" {
+                number += 1;
+                claims.push(BuildClaim {
+                    run: format!("{}-r{number}", item.id),
+                    at: event.at.clone(),
+                    released: false,
+                });
+            } else if let Some(claim) = claims.last_mut() {
+                claim.released |= crate::queue::is_release(event, &claim.run);
+            }
+        }
+    }
+    Ok(claims)
+}
+
+/// Whether nothing on record shows that a lost or handed-off per-run session
+/// ever started: its prompt did not come up, and its agent renewed nothing.
+fn may_not_have_started(run: &Run) -> bool {
+    run.per_run
+        && matches!(run.outcome.as_deref(), Some("stalled" | "handoff"))
+        && !matches!(run.startup.as_deref(), Some("ready" | "unconfirmed"))
+        && run.heartbeat_at <= run.started_at
+}
+
+/// Harness and id of the ticket's latest build run: that harness may not judge
+/// the code. `None`: nothing was built. An error, for a person, when the
+/// records do not show it: one that cannot be read, that is missing for a
+/// claim in the queue, or that contradicts the queue may be the latest build,
+/// and one that shows no sign of a session may not be.
+pub(crate) fn builder(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+) -> std::result::Result<Option<(String, String)>, String> {
+    let unknown = |why: String| {
+        Err(format!(
+            "it is not known which harness built the code: {why}"
+        ))
+    };
+    // Read before the records: a claim is saved after its record.
+    let Ok(claims) = build_claims(paths, instance, ticket) else {
+        return unknown("the queue cannot be read".to_string());
+    };
+    let Ok((mut runs, unreadable)) = records(paths, instance) else {
+        return unknown("the run records cannot be read".to_string());
+    };
+    runs.retain(|run| {
+        run.ticket.as_deref() == Some(ticket) && run.phase.as_deref() == Some("build")
+    });
+    let did_not_start = |run: &Run| run.outcome.as_deref() == Some("launch-failed");
+    // Given back, it built nothing, also when its record does not say so.
+    let released = |run: &Run| {
+        claims
+            .iter()
+            .any(|claim| claim.released && claim.run == run.id)
+    };
+    let ran: Vec<&Run> = runs
+        .iter()
+        .filter(|run| !did_not_start(run) && !released(run))
+        .collect();
+    // The latest build that certainly ran; one after it may have built too.
+    let certain = ran.iter().rposition(|run| !may_not_have_started(run));
+    let built = certain.map(|at| ran[at]);
+    // The queue rules a claim out as the latest build when its session never
+    // started, or when the build on record came after it.
+    let ruled_out = |claim: &BuildClaim| {
+        claim.released
+            || built.is_some_and(|built| match claim.run.rsplit_once("-r") {
+                Some((item, number)) if item == built.item => {
+                    number.parse().unwrap_or(0) < claim_number(built)
+                }
+                _ => claim.at < built.started_at,
+            })
+    };
+    // Without a claim, the item of a run still says what the run was for.
+    let may_be_latest = |run: &&String| match claims.iter().find(|claim| claim.run == **run) {
+        Some(claim) => !ruled_out(claim),
+        None => run
+            .rsplit_once("-r")
+            .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
+            .is_none_or(|item| {
+                item.ticket.as_deref() == Some(ticket) && item.phase.as_deref() == Some("build")
+            }),
+    };
+    if let Some(run) = unreadable.iter().find(may_be_latest) {
+        return unknown(format!("the record of run {run} cannot be read"));
+    }
+    for claim in claims.iter().filter(|claim| !ruled_out(claim)) {
+        let run = &claim.run;
+        match runs.iter().find(|record| record.id == *run) {
+            None => return unknown(format!("the record of run {run} is missing")),
+            // A release is saved before its record: it may have come since.
+            Some(record) if did_not_start(record) && !released_since(paths, instance, run) => {
+                return unknown(format!(
+                    "the record of run {run} says it did not start, but the queue does not"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    let authors = &ran[certain.unwrap_or(0)..];
+    let Some(latest) = authors.last() else {
+        return Ok(None);
+    };
+    match latest.harness() {
+        // Whichever of them built it, the harness must be the same.
+        Ok(_) if authors.iter().any(|run| run.runtime != latest.runtime) => unknown(format!(
+            "the record of run {} does not show that its session started",
+            latest.id
+        )),
+        Ok(harness) => Ok(Some((harness.to_string(), latest.id.clone()))),
+        Err(why) => unknown(format!("the record of run {} {why}", latest.id)),
+    }
+}
+
+/// Whether the queue shows by now that the session of `run` never started.
+fn released_since(paths: &FactoryPaths, instance: &str, run: &str) -> bool {
+    run.rsplit_once("-r")
+        .and_then(|(item, _)| crate::queue::get_item(paths, instance, item).ok())
+        .is_some_and(|item| {
+            item.history
+                .iter()
+                .any(|event| crate::queue::is_release(event, run))
+        })
+}
+
+/// Harness and id of the build run that `phase` judges, when `seat` is a judge.
+/// An error, for a person, when `seat` cannot judge it: every harness it has is
+/// the one that built the code, or it is not known which one did.
+fn barred(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &SeatState,
+    ticket: &str,
+    phase: &str,
+) -> std::result::Result<Option<(String, String)>, String> {
+    if !matches!(phase, "verify" | "review") || (seat.role != phase && seat.member != phase) {
+        return Ok(None);
+    }
+    let built = builder(paths, instance, ticket).map_err(|why| {
+        format!("{phase} may not judge the code: {why}. Repair or restore that record in the factory's `runs` folder, then answer")
+    })?;
+    let Some((harness, run)) = built else {
+        return Ok(None);
+    };
+    let (has_other, way_out) = match &seat.run_template {
+        Some(template) => (
+            template.runtime != harness
+                || template
+                    .fallback
+                    .as_ref()
+                    .is_some_and(|fallback| fallback.runtime != harness),
+            "another harness, or a fallback on another one,",
+        ),
+        None => (seat.runtime != harness, "another harness"),
+    };
+    if !has_other {
+        return Err(format!(
+            "{phase} has no harness that may judge the code: {harness} built it (run {run}), and {phase} runs on {harness} only. Give {phase} {way_out} in the agent settings, then answer"
+        ));
+    }
+    Ok(Some((harness, run)))
+}
+
+/// Why `seat` cannot judge the ticket's latest build. `None`: it can, or it is
+/// no judge.
+pub(crate) fn no_judge(
+    paths: &FactoryPaths,
+    instance: &str,
+    seat: &SeatState,
+    ticket: &str,
+    phase: &str,
+) -> Option<String> {
+    barred(paths, instance, seat, ticket, phase).err()
+}
+
+/// Record the start of the run a claim just created (`item.run`). Called under
+/// the queue lock, as is every change of the seat's settings: what is recorded
+/// here is what the session is started with. An error, with nothing written,
+/// when the seat may not judge this code.
 pub fn begin(
     paths: &FactoryPaths,
     instance: &str,
@@ -173,17 +600,24 @@ pub fn begin(
     let per_run = session.is_some();
     let now = now_iso();
     let seat = item.claimed_by.clone().unwrap_or_default();
-    let runtime = crate::state::load_instance(paths, instance)
+    let known = crate::state::load_instance(paths, instance)
         .ok()
-        .and_then(|state| state.seats.into_iter().find(|known| known.address == seat))
-        .map(|known| known.runtime);
+        .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
+    let setup = known
+        .map(|known| setup(paths, instance, item, &known, per_run))
+        .transpose()?
+        .unwrap_or_default();
     let run = Run {
         id,
         item: item.id.clone(),
         ticket: item.ticket.clone(),
         phase: item.phase.clone(),
         seat,
-        runtime,
+        runtime: setup.runtime,
+        model: setup.model,
+        effort: setup.effort,
+        fallback: setup.fallback,
+        fallback_set: setup.fallback_set,
         session,
         per_run,
         started_at: now.clone(),
@@ -275,13 +709,121 @@ pub fn attempts(
 ) -> u32 {
     list(paths, instance)
         .iter()
-        .filter(|run| {
-            run.ticket.as_deref() == Some(ticket)
-                && run.phase.as_deref() == Some(phase)
-                && run.answers_seen >= answers_recorded
-                && run.outcome.as_deref() != Some("launch-failed")
-        })
+        .filter(|run| is_attempt(run, ticket, phase, answers_recorded))
         .count() as u32
+}
+
+fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
+    is_of(run, ticket, phase, answers_recorded) && run.outcome.as_deref() != Some("launch-failed")
+}
+
+/// A run of the ticket's phase that saw so many answers.
+fn is_of(run: &Run, ticket: &str, phase: &str, answers: u32) -> bool {
+    run.ticket.as_deref() == Some(ticket)
+        && run.phase.as_deref() == Some(phase)
+        && run.answers_seen >= answers
+}
+
+/// What came of the runs of a ticket's phase since the latest answer, per
+/// harness, for the person who is asked: `Tried: claude-code: 2 taken back;
+/// codex: 1 failed start`. `None` when the role had no fallback. It is worded
+/// from the run records alone, so it stays the same while nothing runs.
+pub(crate) fn tried(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers: u32,
+) -> Option<String> {
+    let mut runs = list(paths, instance);
+    runs.retain(|run| is_of(run, ticket, phase, answers));
+    in_words(&runs, builder(paths, instance, ticket).ok().flatten())
+}
+
+/// `tried` for the work of `item`: the ticket's phase or, when it is none, the
+/// item itself. `ending` is a run that is just being taken back.
+pub(crate) fn tried_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    ending: Option<&str>,
+) -> Option<String> {
+    let mut runs = list(paths, instance);
+    let mut built = None;
+    match (item.ticket.as_deref(), item.phase.as_deref()) {
+        (Some(ticket), Some(phase)) => {
+            let answers = tickets::load_ticket(paths, instance, ticket)
+                .map_or(0, |ticket| ticket.answers_released());
+            runs.retain(|run| is_of(run, ticket, phase, answers));
+            built = builder(paths, instance, ticket).ok().flatten();
+        }
+        _ => runs.retain(|run| run.item == item.id),
+    }
+    for run in runs
+        .iter_mut()
+        .filter(|run| Some(run.id.as_str()) == ending)
+    {
+        run.outcome = Some("stalled".to_string());
+    }
+    in_words(&runs, built)
+}
+
+/// `built` is the ticket's latest build: a judge does not get its harness.
+fn in_words(runs: &[Run], built: Option<(String, String)>) -> Option<String> {
+    if !runs.iter().any(|run| run.fallback_set) {
+        return None;
+    }
+    let judges = matches!(runs[0].phase.as_deref(), Some("verify" | "review"));
+    let barred = built
+        .filter(|_| judges)
+        .map(|(harness, run)| {
+            format!(". {harness} built the code (run {run}), so it may not judge it")
+        })
+        .unwrap_or_default();
+    // Harnesses and outcomes in the order they first came up.
+    let mut harnesses: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
+    for run in runs {
+        let harness = run.runtime.as_deref().unwrap_or("unknown harness");
+        let outcome = run.outcome.as_deref().unwrap_or("at work");
+        let at = harnesses
+            .iter()
+            .position(|(known, _)| *known == harness)
+            .unwrap_or_else(|| {
+                harnesses.push((harness, Vec::new()));
+                harnesses.len() - 1
+            });
+        let outcomes = &mut harnesses[at].1;
+        match outcomes.iter_mut().find(|(known, _)| *known == outcome) {
+            Some((_, count)) => *count += 1,
+            None => outcomes.push((outcome, 1)),
+        }
+    }
+    let harnesses: Vec<String> = harnesses
+        .iter()
+        .map(|(harness, outcomes)| {
+            let outcomes: Vec<String> = outcomes
+                .iter()
+                .map(|(outcome, count)| match *outcome {
+                    "launch-failed" if *count == 1 => "1 failed start".to_string(),
+                    "launch-failed" => format!("{count} failed starts"),
+                    "stalled" => format!("{count} taken back"),
+                    "done" => format!("{count} finished"),
+                    "handoff" => format!("{count} handed off"),
+                    other => format!("{count} {other}"),
+                })
+                .collect();
+            format!("{harness}: {}", outcomes.join(", "))
+        })
+        .collect();
+    Some(format!("Tried: {}{barred}", harnesses.join("; ")))
+}
+
+/// `reason`, with what was tried when there is anything to say.
+pub(crate) fn with_tried(reason: String, tried: Option<String>) -> String {
+    match tried {
+        Some(tried) => format!("{reason}. {tried}"),
+        None => reason,
+    }
 }
 
 /// The session of an ended run of the ticket that is still there. Its agent
@@ -393,4 +935,868 @@ pub fn heartbeat_held(
         }
     }
     Ok(renewed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::RunTemplate;
+    use crate::queue::{self, NewQueueItem, QueueStatus};
+    use crate::state::{load_instance, save_instance, InstanceState};
+    use serde_json::json;
+
+    /// An instance `demo` with a per-run build seat and a review seat that has
+    /// its own session.
+    /// A home of its own for every call: a test may ask for several with one
+    /// tag within the same second.
+    fn fixture(tag: &str) -> FactoryPaths {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let home = std::env::temp_dir().join(format!(
+            "sdlc-factory-runs-{tag}-{}-{}-{}",
+            std::process::id(),
+            now_iso().replace(':', "-"),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let paths = FactoryPaths::with_home(&home);
+        fs::create_dir_all(paths.instance_dir("demo")).unwrap();
+        let seat = |pod: &str, role: &str, runtime: &str| {
+            json!({
+                "address": format!("{pod}-{role}@demo"), "pod": pod, "member": role,
+                "role": role, "runtime": runtime, "model": "seat-model", "effort": "low",
+                "cwd": ".", "session": format!("factory-demo-{role}"),
+                "startup_path": "startup.md", "status": "running",
+            })
+        };
+        let mut build = seat("delivery", "build", "claude-code");
+        build["run_template"] = json!({
+            "runtime": "claude-code", "yolo": true, "model": "small", "effort": "medium",
+            "retry_model": "large", "retry_effort": "high", "capacity": 1,
+        });
+        let state: InstanceState = serde_json::from_value(json!({
+            "name": "demo", "spec_name": "sdlc-factory", "cwd": home, "host": "test-host",
+            "created_at": now_iso(), "updated_at": now_iso(), "status": "running",
+            "seats": [build, seat("assurance", "review", "codex")],
+        }))
+        .unwrap();
+        save_instance(&paths, &state).unwrap();
+        paths
+    }
+
+    fn template(paths: &FactoryPaths, change: impl FnOnce(&mut RunTemplate)) {
+        let mut state = load_instance(paths, "demo").unwrap();
+        change(state.seats[0].run_template.as_mut().unwrap());
+        save_instance(paths, &state).unwrap();
+    }
+
+    fn item(paths: &FactoryPaths, seat: &str, phase: &str) -> QueueItem {
+        queue::create_item(
+            paths,
+            "demo",
+            NewQueueItem {
+                destination: seat.to_string(),
+                summary: "work".to_string(),
+                ticket: Some("t-1".to_string()),
+                phase: Some(phase.to_string()),
+                ..NewQueueItem::default()
+            },
+        )
+        .unwrap()
+    }
+
+    fn reserve(paths: &FactoryPaths, id: &str) -> Run {
+        queue::reserve_for_run(paths, "demo", id, "delivery-build@demo", 1)
+            .unwrap()
+            .unwrap()
+            .1
+    }
+
+    /// Harness, model, and effort of a run.
+    fn used(run: &Run) -> [Option<&str>; 3] {
+        [&run.runtime, &run.model, &run.effort].map(Option::as_deref)
+    }
+
+    #[test]
+    fn a_run_records_what_its_session_is_started_with() {
+        let paths = fixture("setup");
+        let build = item(&paths, "delivery-build", "build");
+        // The record as it is when the item is reserved counts, not a copy
+        // the dispatcher read before.
+        template(&paths, |template| template.model = Some("new".to_string()));
+        let first = reserve(&paths, &build.id);
+        assert_eq!(
+            used(&first),
+            [Some("claude-code"), Some("new"), Some("medium")]
+        );
+        assert_eq!(
+            used(&load(&paths, "demo", &first.id).unwrap()),
+            used(&first)
+        );
+        // Another try uses the retry values.
+        queue::take_back(&paths, "demo", &build.id, &first.id, "gone", 9, None).unwrap();
+        let second = reserve(&paths, &build.id);
+        assert_eq!(
+            used(&second),
+            [Some("claude-code"), Some("large"), Some("high")]
+        );
+        queue::take_back(&paths, "demo", &build.id, &second.id, "gone", 9, None).unwrap();
+        // What is left to the harness is not recorded.
+        template(&paths, |template| {
+            template.retry_model = None;
+            template.model = Some(" ".to_string());
+        });
+        assert_eq!(
+            used(&reserve(&paths, &build.id)),
+            [Some("claude-code"), None, Some("high")]
+        );
+    }
+
+    #[test]
+    fn rework_is_a_retry_and_a_failed_start_is_none() {
+        let paths = fixture("retry");
+        let first = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &first.id);
+        queue::release_launch(&paths, "demo", &first.id, &run.id).unwrap();
+        let run = reserve(&paths, &first.id);
+        assert_eq!(run.model.as_deref(), Some("small"));
+        queue::complete_item(&paths, "demo", &first.id, None, Some("delivery-build")).unwrap();
+        let rework = item(&paths, "delivery-build", "build");
+        assert_eq!(reserve(&paths, &rework.id).model.as_deref(), Some("large"));
+    }
+
+    #[test]
+    fn a_claim_by_hand_records_what_is_known() {
+        let paths = fixture("by-hand");
+        let claim = |seat: &str, phase: &str| {
+            let item = item(&paths, seat, phase);
+            let claimed = queue::claim_item(&paths, "demo", &item.id, Some(seat)).unwrap();
+            assert_eq!(claimed.status, QueueStatus::Claimed);
+            load(&paths, "demo", &claimed.run.unwrap()).unwrap()
+        };
+        assert_eq!(
+            used(&claim("assurance-review", "review")),
+            [Some("codex"), Some("seat-model"), Some("low")]
+        );
+        assert_eq!(
+            used(&claim("delivery-build", "build")),
+            [Some("claude-code"), None, None]
+        );
+    }
+
+    #[test]
+    fn records_from_before_still_load() {
+        let run: Run = serde_json::from_value(json!({
+            "id": "q-0001-r1", "item": "q-0001", "seat": "delivery-build@demo",
+            "runtime": "codex", "started_at": now_iso(), "heartbeat_at": now_iso(),
+        }))
+        .unwrap();
+        assert_eq!(used(&run), [Some("codex"), None, None]);
+        let seat: SeatState = serde_json::from_value(json!({
+            "address": "a-b@demo", "pod": "a", "member": "b", "role": "b", "cwd": ".",
+            "runtime": "codex", "session": "s", "startup_path": "s.md", "status": "running",
+            "run_template": {"runtime": "codex", "yolo": true, "capacity": 1},
+        }))
+        .unwrap();
+        assert!(seat.effort.is_none());
+    }
+
+    /// A run of the same work: its harness, and how it ended.
+    fn ended(number: usize, runtime: &str, outcome: &str) -> Run {
+        Run {
+            id: format!("r{number}"),
+            runtime: Some(runtime.to_string()),
+            outcome: Some(outcome.to_string()),
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn the_harness_changes_when_it_cannot_run_the_work() {
+        const FAILED: &str = "launch-failed";
+        const DEAD: &str = "stalled";
+        let next = |runs: &[(&str, &str)]| {
+            let mut earlier: Vec<Run> = runs
+                .iter()
+                .enumerate()
+                .map(|(at, (runtime, outcome))| ended(at + 1, runtime, outcome))
+                .collect();
+            earlier.reverse();
+            fallback_reason("claude-code", "codex", &earlier)
+        };
+        let (main, other) = ("claude-code", "codex");
+        assert_eq!(next(&[]), None);
+        // A failed start counts the second time, a take-back at once.
+        assert_eq!(next(&[(main, FAILED)]), None);
+        assert_eq!(
+            next(&[(main, FAILED), (main, FAILED)]).as_deref(),
+            Some("claude-code failed to start twice in a row")
+        );
+        assert_eq!(
+            next(&[(main, DEAD)]).as_deref(),
+            Some("run r1 on claude-code was taken back")
+        );
+        assert!(next(&[(main, FAILED), (main, DEAD)]).is_some());
+        // The fallback gets the same two chances, then the main is next.
+        let twice = [(main, FAILED), (main, FAILED), (other, FAILED)];
+        assert!(next(&twice).is_some());
+        assert_eq!(next(&[&twice[..], &[(other, FAILED)]].concat()), None);
+        assert_eq!(next(&[(main, DEAD), (other, DEAD)]), None);
+        assert!(next(&[(main, DEAD), (other, FAILED)]).is_some());
+        // An earlier failure on the other harness is no second one in a row.
+        assert_eq!(
+            next(&[(other, FAILED), (other, FAILED), (main, FAILED)]),
+            None
+        );
+        // Settings that changed in between: neither of the two is the main.
+        assert_eq!(next(&[("gone", DEAD)]), None);
+        assert_eq!(next(&[("gone", FAILED), ("gone", FAILED)]), None);
+
+        // Failing by turns: two starts each, up to the sixth.
+        let mut runs: Vec<Run> = Vec::new();
+        let mut order = Vec::new();
+        for number in 1..=6 {
+            let why = fallback_reason(main, other, &runs);
+            let runtime = if why.is_some() { other } else { main };
+            order.push(runtime);
+            let run = Run {
+                fallback: why,
+                ..ended(number, runtime, FAILED)
+            };
+            runs.insert(0, run);
+        }
+        assert_eq!(order, [main, main, other, other, main, main]);
+        // The second try on the fallback says why it is there.
+        assert_eq!(runs[2].fallback, runs[3].fallback);
+        assert!(runs[2].fallback.is_some());
+    }
+
+    fn with_fallback(tag: &str) -> FactoryPaths {
+        let paths = fixture(tag);
+        template(&paths, |template| {
+            template.fallback = Some(crate::specs::Fallback {
+                runtime: "codex".to_string(),
+                model: Some("other".to_string()),
+                effort: None,
+            })
+        });
+        paths
+    }
+
+    fn take_back(paths: &FactoryPaths, run: &Run) {
+        queue::take_back(paths, "demo", &run.item, &run.id, "gone", 9, None).unwrap();
+    }
+
+    #[test]
+    fn a_fallback_run_uses_only_the_fallbacks_values() {
+        let paths = with_fallback("values");
+        let build = item(&paths, "delivery-build", "build");
+        let first = reserve(&paths, &build.id);
+        assert_eq!(first.fallback, None);
+        take_back(&paths, &first);
+        // A retry too, but the retry values are the main's.
+        let second = reserve(&paths, &build.id);
+        assert_eq!(used(&second), [Some("codex"), Some("other"), None]);
+        assert_eq!(
+            second.fallback.as_deref(),
+            Some("run q-0001-r1 on claude-code was taken back")
+        );
+        take_back(&paths, &second);
+        let third = reserve(&paths, &build.id);
+        assert_eq!(
+            used(&third),
+            [Some("claude-code"), Some("large"), Some("high")]
+        );
+        assert_eq!(third.fallback, None);
+        // The settings read under the lock decide, also when they just changed.
+        take_back(&paths, &third);
+        template(&paths, |template| template.fallback = None);
+        let fourth = reserve(&paths, &build.id);
+        assert_eq!(fourth.runtime.as_deref(), Some("claude-code"));
+    }
+
+    #[test]
+    fn other_work_starts_on_the_main() {
+        // What came between the taken-back run and the next one.
+        let next = |case: &str, between: &dyn Fn(&FactoryPaths, &Run) -> QueueItem| {
+            let paths = with_fallback(case);
+            let build = item(&paths, "delivery-build", "build");
+            let run = reserve(&paths, &build.id);
+            take_back(&paths, &run);
+            let on_fallback = reserve(&paths, &build.id);
+            assert_eq!(on_fallback.runtime.as_deref(), Some("codex"), "{case}");
+            let item = between(&paths, &on_fallback);
+            reserve(&paths, &item.id).runtime.unwrap()
+        };
+        let close = |paths: &FactoryPaths, run: &Run, fail: bool| {
+            let by = Some("delivery-build");
+            if fail {
+                queue::fail_item(paths, "demo", &run.item, None, by).unwrap();
+            } else {
+                queue::complete_item(paths, "demo", &run.item, None, by).unwrap();
+            }
+        };
+        assert_eq!(
+            next("control", &|paths, run| {
+                queue::release_launch(paths, "demo", &run.item, &run.id).unwrap();
+                queue::get_item(paths, "demo", &run.item).unwrap()
+            }),
+            "codex"
+        );
+        for (case, fail) in [("done", false), ("failed", true)] {
+            assert_eq!(
+                next(case, &|paths, run| {
+                    close(paths, run, fail);
+                    item(paths, "delivery-build", "build")
+                }),
+                "claude-code",
+                "{case}"
+            );
+        }
+        assert_eq!(
+            next("blocked", &|paths, run| {
+                let by = Some("delivery-build");
+                queue::block_item(paths, "demo", &run.item, None, None, by).unwrap();
+                queue::unblock(paths, "demo", &run.item, "woken", None)
+                    .unwrap()
+                    .unwrap()
+            }),
+            "claude-code"
+        );
+        assert_eq!(
+            next("handoff", &|paths, run| {
+                let seat = "delivery-build";
+                queue::handoff_item(paths, "demo", &run.item, seat, None, Some(seat)).unwrap()
+            }),
+            "claude-code"
+        );
+        // Another phase of the ticket ran in between.
+        assert_eq!(
+            next("phase", &|paths, run| {
+                take_back(paths, run);
+                let plan = item(paths, "delivery-build", "plan");
+                let failed = reserve(paths, &plan.id);
+                assert_eq!(failed.runtime.as_deref(), Some("claude-code"));
+                queue::release_launch(paths, "demo", &plan.id, &failed.id).unwrap();
+                item(paths, "delivery-build", "build")
+            }),
+            "claude-code"
+        );
+        // An answer came: the next item delivers it.
+        assert_eq!(
+            next("answer", &|paths, run| {
+                queue::release_launch(paths, "demo", &run.item, &run.id).unwrap();
+                queue::create_item(
+                    paths,
+                    "demo",
+                    NewQueueItem {
+                        destination: "delivery-build".to_string(),
+                        summary: "work".to_string(),
+                        ticket: Some("t-1".to_string()),
+                        phase: Some("build".to_string()),
+                        answers_delivered: Some(1),
+                        ..NewQueueItem::default()
+                    },
+                )
+                .unwrap()
+            }),
+            "claude-code"
+        );
+    }
+
+    #[test]
+    fn work_goes_on_over_items_and_work_without_a_phase_within_one() {
+        let paths = with_fallback("items");
+        let first = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &first.id);
+        take_back(&paths, &run);
+        // The router replaced the item of the dead run.
+        let second = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &second.id);
+        assert_eq!(run.runtime.as_deref(), Some("codex"));
+        queue::complete_item(&paths, "demo", &second.id, None, Some("delivery-build")).unwrap();
+
+        let plain = || {
+            let new = NewQueueItem {
+                destination: "delivery-build".to_string(),
+                summary: "other work".to_string(),
+                ..NewQueueItem::default()
+            };
+            queue::create_item(&paths, "demo", new).unwrap()
+        };
+        let (one, two) = (plain(), plain());
+        take_back(&paths, &reserve(&paths, &one.id));
+        let other = reserve(&paths, &two.id);
+        assert_eq!(other.runtime.as_deref(), Some("claude-code"));
+        queue::complete_item(&paths, "demo", &two.id, None, Some("delivery-build")).unwrap();
+        assert_eq!(reserve(&paths, &one.id).runtime.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn cancelling_a_ticket_says_nothing_about_its_harness() {
+        let paths = with_fallback("cancelled");
+        let build = item(&paths, "delivery-build", "build");
+        take_back(&paths, &reserve(&paths, &build.id));
+        let again = queue::get_item(&paths, "demo", &build.id).unwrap();
+        assert_eq!(same_work(&paths, "demo", &again).len(), 1);
+        let ticket: tickets::Ticket = serde_json::from_value(json!({
+            "id": "t-1", "title": "x", "state": "ready-for-agent", "repo": paths.home,
+            "created_at": now_iso(), "updated_at": now_iso(),
+            "history": [{"at": now_iso(), "actor": "operator", "state": "wontfix"}],
+        }))
+        .unwrap();
+        tickets::save_ticket(&paths, "demo", &ticket).unwrap();
+        assert!(same_work(&paths, "demo", &again).is_empty());
+    }
+
+    #[test]
+    fn a_person_learns_what_was_tried_on_each_harness() {
+        let paths = with_fallback("tried");
+        let build = item(&paths, "delivery-build", "build");
+        let words = |ending: Option<&str>| {
+            let now = queue::get_item(&paths, "demo", &build.id).unwrap();
+            tried_for(&paths, "demo", &now, ending)
+        };
+        assert_eq!(words(None), None);
+        for _ in 0..3 {
+            let run = reserve(&paths, &build.id);
+            queue::release_launch(&paths, "demo", &build.id, &run.id).unwrap();
+        }
+        assert_eq!(
+            words(None).unwrap(),
+            "Tried: claude-code: 2 failed starts; codex: 1 failed start"
+        );
+        take_back(&paths, &reserve(&paths, &build.id));
+        // The limit counts both harnesses; the note says so at once.
+        let last = reserve(&paths, &build.id);
+        let taken = queue::take_back(&paths, "demo", &build.id, &last.id, "gone", 2, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(taken.destination, "human@demo");
+        let said = "Tried: claude-code: 2 failed starts, 1 taken back; codex: 1 failed start, 1 taken back";
+        assert_eq!(
+            taken.blocked_reason.unwrap(),
+            format!("stalled: taken back 2 times (gone). {said}")
+        );
+        assert_eq!(words(None).unwrap(), said);
+        assert_eq!(tried(&paths, "demo", "t-1", "build", 0).unwrap(), said);
+        // Runs that saw no later answer are not counted after it.
+        assert_eq!(tried(&paths, "demo", "t-1", "build", 1), None);
+
+        // A role without a fallback reads as before.
+        let paths = fixture("tried-none");
+        let build = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &build.id);
+        let taken = queue::take_back(&paths, "demo", &build.id, &run.id, "gone", 1, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            taken.blocked_reason.as_deref(),
+            Some("stalled: taken back 1 times (gone)")
+        );
+    }
+
+    #[test]
+    fn a_judge_gets_the_harness_that_did_not_build() {
+        let paths = fixture("judge");
+        let seat = "assurance-review@demo";
+        let change = |change: &dyn Fn(&mut SeatState)| {
+            let mut state = load_instance(&paths, "demo").unwrap();
+            change(&mut state.seats[1]);
+            save_instance(&paths, &state).unwrap();
+        };
+        let judge = |fallback: Option<&str>| {
+            let template: RunTemplate = serde_json::from_value(json!({
+                "runtime": "codex", "yolo": true, "capacity": 9,
+                "fallback": fallback.map(|runtime| json!({"runtime": runtime})),
+            }))
+            .unwrap();
+            change(&|seat| seat.run_template = Some(template.clone()));
+        };
+        let start = |id: &str| {
+            queue::reserve_for_run(&paths, "demo", id, seat, 9)
+                .map(|started| started.unwrap().1)
+                .map_err(|error| error.to_string())
+        };
+        let built_on = |runtime: &str| {
+            let mut run = ended(1, runtime, "done");
+            (run.ticket, run.phase) = (Some("t-1".to_string()), Some("build".to_string()));
+            run.started_at = "2026-01-01T00:00:00Z".to_string();
+            save(&paths, "demo", &run).unwrap();
+        };
+        let review = item(&paths, seat, "review");
+
+        // Its main built the code: the fallback, and never anything else.
+        judge(Some("claude-code"));
+        built_on("codex");
+        for _ in 0..3 {
+            let run = start(&review.id).unwrap();
+            assert_eq!(run.runtime.as_deref(), Some("claude-code"));
+            assert_eq!(
+                run.fallback.as_deref(),
+                Some("codex built the code (run r1)")
+            );
+            queue::release_launch(&paths, "demo", &review.id, &run.id).unwrap();
+        }
+        // The fallback did: the main, however often it fails.
+        built_on("claude-code");
+        for _ in 0..3 {
+            let run = start(&review.id).unwrap();
+            assert_eq!(run.runtime.as_deref(), Some("codex"));
+            assert_eq!(run.fallback, None);
+            take_back(&paths, &run);
+        }
+        let said = tried(&paths, "demo", "t-1", "review", 0).unwrap();
+        assert_eq!(
+            said,
+            "Tried: claude-code: 3 failed starts; codex: 3 taken back. claude-code built the code (run r1), so it may not judge it"
+        );
+
+        // Nobody is left: refused, and nothing is written.
+        built_on("codex");
+        judge(None);
+        let runs = list(&paths, "demo").len();
+        let why = start(&review.id).unwrap_err();
+        assert!(why.starts_with("review has no harness"), "{why}");
+        let state = load_instance(&paths, "demo").unwrap();
+        let known = no_judge(&paths, "demo", &state.seats[1], "t-1", "review");
+        assert_eq!(known.as_ref(), Some(&why));
+        change(&|seat| seat.run_template = None);
+        assert!(queue::claim_item(&paths, "demo", &review.id, Some(seat)).is_err());
+        assert_eq!(list(&paths, "demo").len(), runs);
+        let untouched = queue::get_item(&paths, "demo", &review.id).unwrap();
+        assert_eq!(untouched.status, QueueStatus::Queued);
+
+        // The phase alone does not make a judge, nor a failed start a builder.
+        let own = item(&paths, "delivery-build", "review");
+        assert!(queue::claim_item(&paths, "demo", &own.id, Some("delivery-build")).is_ok());
+        let mut failed = ended(2, "claude-code", "launch-failed");
+        (failed.ticket, failed.phase) = (Some("t-1".to_string()), Some("build".to_string()));
+        failed.started_at = "2026-01-02T00:00:00Z".to_string();
+        save(&paths, "demo", &failed).unwrap();
+        assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r1");
+    }
+
+    #[test]
+    fn a_judge_does_not_start_while_the_builder_is_not_known() {
+        let paths = fixture("unknown-builder");
+        let seat = "assurance-review@demo";
+        let known = |id: &str| builder(&paths, "demo", id);
+        let write = |id: &str, text: &str| {
+            let file = run_path(&paths, "demo", id).unwrap();
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        // Nothing was built: that is known.
+        assert_eq!(known("t-1"), Ok(None));
+        let build = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &build.id);
+        queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+        let by_claude = Ok(Some(("claude-code".to_string(), run.id.clone())));
+        assert_eq!(known("t-1"), by_claude);
+
+        // The unreadable record of another phase says nothing about the build,
+        // nor does the build's about another ticket.
+        let review = item(&paths, seat, "review");
+        write(&format!("{}-r9", review.id), "{");
+        assert_eq!(known("t-1"), by_claude);
+        let intact = fs::read_to_string(run_path(&paths, "demo", &run.id).unwrap()).unwrap();
+        write(&run.id, "{");
+        assert_eq!(known("t-2"), Ok(None));
+
+        let start = || queue::reserve_for_run(&paths, "demo", &review.id, seat, 9);
+        let mut nameless: serde_json::Value = serde_json::from_str(&intact).unwrap();
+        nameless.as_object_mut().unwrap().remove("runtime");
+        let on = |runtime: &str| {
+            let mut record: serde_json::Value = serde_json::from_str(&intact).unwrap();
+            record["runtime"] = json!(runtime);
+            record.to_string()
+        };
+        for (text, why) in [
+            ("{".to_string(), "cannot be read"),
+            (nameless.to_string(), "names no harness"),
+            (on(""), "names an unknown harness"),
+            (on("unknown"), "names an unknown harness"),
+        ] {
+            write(&run.id, &text);
+            let said = start().unwrap_err().to_string();
+            assert!(said.contains(&format!("run {} {why}", run.id)), "{said}");
+            let claimed = queue::claim_item(&paths, "demo", &review.id, Some(seat));
+            assert!(claimed.is_err());
+            let untouched = queue::get_item(&paths, "demo", &review.id).unwrap();
+            assert_eq!(untouched.status, QueueStatus::Queued);
+        }
+        // A record nobody can place may be the ticket's latest build.
+        write(&run.id, &intact);
+        write("q-9999-r1", "{");
+        assert!(known("t-1").unwrap_err().contains("q-9999-r1"));
+        fs::remove_file(run_path(&paths, "demo", "q-9999-r1").unwrap()).unwrap();
+        assert!(start().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_build_whose_record_is_missing_is_noticed() {
+        let paths = fixture("missing-builder");
+        let known = || builder(&paths, "demo", "t-1");
+        let file = |run: &Run| run_path(&paths, "demo", &run.id).unwrap();
+        let by = |run: &Run| Ok(Some(("claude-code".to_string(), run.id.clone())));
+        let lost = |run: &Run| {
+            let why = known().unwrap_err();
+            assert!(why.contains(&format!("run {} is missing", run.id)), "{why}");
+        };
+        let build = item(&paths, "delivery-build", "build");
+        let review = item(&paths, "assurance-review@demo", "review");
+        let judge = || {
+            queue::reserve_for_run(&paths, "demo", &review.id, "assurance-review@demo", 9)
+                .map(|run| run.is_some())
+        };
+
+        // A start that failed built nothing, with or without its record.
+        let failed = reserve(&paths, &build.id);
+        queue::release_launch(&paths, "demo", &build.id, &failed.id).unwrap();
+        assert_eq!(known(), Ok(None));
+        fs::remove_file(file(&failed)).unwrap();
+        assert_eq!(known(), Ok(None));
+
+        let first = reserve(&paths, &build.id);
+        queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+        assert_eq!(known(), by(&first));
+        let intact = fs::read_to_string(file(&first)).unwrap();
+        fs::remove_file(file(&first)).unwrap();
+        lost(&first);
+        assert!(judge().is_err());
+        assert_eq!(builder(&paths, "demo", "t-2"), Ok(None));
+        // Not even the folder is left.
+        fs::rename(runs_dir(&paths, "demo"), paths.home.join("away")).unwrap();
+        lost(&first);
+        fs::rename(paths.home.join("away"), runs_dir(&paths, "demo")).unwrap();
+        // The archive says it as well as the queue.
+        assert_eq!(queue::archive_closed(&paths, "demo", -1).unwrap(), 1);
+        lost(&first);
+        // A record that is there, but not of this build, is no record of it.
+        fs::write(file(&first), intact.replace("\"t-1\"", "\"t-2\"")).unwrap();
+        lost(&first);
+
+        // An older build says nothing about a later one that is missing; the
+        // other way round, the later one is known to be the latest.
+        let mut older: Run = serde_json::from_str(&intact).unwrap();
+        older.started_at = "2026-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &older).unwrap();
+        let rework = item(&paths, "delivery-build", "build");
+        let second = reserve(&paths, &rework.id);
+        assert_eq!(known(), by(&second));
+        let latest = fs::read_to_string(file(&second)).unwrap();
+        fs::remove_file(file(&second)).unwrap();
+        lost(&second);
+        let mut later: Run = serde_json::from_str(&latest).unwrap();
+        later.started_at = "2999-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &later).unwrap();
+        fs::remove_file(file(&first)).unwrap();
+        assert_eq!(known(), by(&second));
+        assert!(judge().unwrap());
+    }
+
+    /// The factory gave a start back, and could not write that on its record.
+    #[test]
+    fn a_released_start_is_no_build_while_its_record_does_not_say_so() {
+        for (withdrawn, archived) in [(false, false), (true, false), (true, true)] {
+            let paths = fixture("released-builder");
+            let known = || builder(&paths, "demo", "t-1");
+            let build = item(&paths, "delivery-build", "build");
+            let first = reserve(&paths, &build.id);
+            queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+            let by_first = Ok(Some(("claude-code".to_string(), first.id.clone())));
+            let rework = item(&paths, "delivery-build", "build");
+            let failed = reserve(&paths, &rework.id);
+            let mut open = load(&paths, "demo", &failed.id).unwrap();
+            open.started_at = "2999-01-01T00:00:00Z".to_string();
+            queue::release_launch(&paths, "demo", &rework.id, &failed.id).unwrap();
+            save(&paths, "demo", &open).unwrap();
+            assert_eq!(known(), by_first);
+            // Nor does it hide an earlier build whose record is missing.
+            let file = run_path(&paths, "demo", &first.id).unwrap();
+            let intact = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let why = known().unwrap_err();
+            assert!(
+                why.contains(&format!("run {} is missing", first.id)),
+                "{why}"
+            );
+            fs::write(&file, intact).unwrap();
+
+            if withdrawn {
+                let gone =
+                    queue::withdraw_stale_for_ticket(&paths, "demo", "t-1", None, None, "obsolete")
+                        .unwrap();
+                assert_eq!(gone, std::slice::from_ref(&rework.id));
+            }
+            if archived {
+                queue::archive_closed(&paths, "demo", -1).unwrap();
+            }
+            let closed = queue::close_orphan_runs(&paths, "demo").unwrap();
+            assert_eq!(closed, std::slice::from_ref(&failed.id));
+            let record = load(&paths, "demo", &failed.id).unwrap();
+            assert_eq!(record.outcome.as_deref(), Some("launch-failed"));
+            assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
+            assert_eq!(known(), by_first);
+            // An older version closed it with another word.
+            for word in ["done", "stalled"] {
+                let mut record = record.clone();
+                record.outcome = Some(word.to_string());
+                save(&paths, "demo", &record).unwrap();
+                assert_eq!(known(), by_first);
+            }
+        }
+    }
+
+    /// A session that was lost before it showed any life may never have
+    /// started. Whoever built before it may then be the author.
+    #[test]
+    fn a_build_that_may_not_have_started_is_not_taken_for_the_builder() {
+        let known = |paths: &FactoryPaths| builder(paths, "demo", "t-1");
+        for how in ["stalled", "handoff"] {
+            let paths = fixture("unsure-builder");
+            let change = |id: &str, change: &dyn Fn(&mut Run)| {
+                let mut record = load(&paths, "demo", id).unwrap();
+                change(&mut record);
+                save(&paths, "demo", &record).unwrap();
+            };
+            let by = |harness: &str, run: &Run| Ok(Some((harness.to_string(), run.id.clone())));
+            let build = item(&paths, "delivery-build", "build");
+            let first = reserve(&paths, &build.id);
+            queue::complete_item(&paths, "demo", &build.id, None, Some("delivery-build")).unwrap();
+            let rework = item(&paths, "delivery-build", "build");
+            let lost = reserve(&paths, &rework.id);
+            if how == "stalled" {
+                take_back(&paths, &lost);
+            } else {
+                let seat = "delivery-build@demo";
+                queue::handoff_item(&paths, "demo", &rework.id, seat, None, Some("operator"))
+                    .unwrap();
+            }
+            change(&lost.id, &|run| {
+                run.started_at = "2999-01-01T00:00:00Z".to_string();
+                run.heartbeat_at = run.started_at.clone();
+            });
+            assert_eq!(
+                load(&paths, "demo", &lost.id).unwrap().outcome.as_deref(),
+                Some(how)
+            );
+            // Either way the same harness built the code.
+            assert_eq!(known(&paths), by("claude-code", &lost));
+            change(&first.id, &|run| run.runtime = Some("codex".to_string()));
+            let unsure = || {
+                let why = known(&paths).unwrap_err();
+                let expected = format!(
+                    "the record of run {} does not show that its session started",
+                    lost.id
+                );
+                assert!(why.contains(&expected), "{why}");
+            };
+            unsure();
+            change(&lost.id, &|run| {
+                run.startup = Some("failed: tmux session exited during startup".to_string())
+            });
+            unsure();
+            // The run before it is needed now, so its record is missed too.
+            let file = run_path(&paths, "demo", &first.id).unwrap();
+            let intact = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            let why = known(&paths).unwrap_err();
+            assert!(why.contains(&first.id) && why.contains("missing"), "{why}");
+            fs::write(&file, intact).unwrap();
+            // A session that came up, or an agent that renewed its run, ran.
+            for startup in ["ready", "unconfirmed"] {
+                change(&lost.id, &|run| run.startup = Some(startup.to_string()));
+                assert_eq!(known(&paths), by("claude-code", &lost));
+            }
+            change(&lost.id, &|run| {
+                run.startup = None;
+                run.heartbeat_at = "2999-01-01T00:05:00Z".to_string();
+            });
+            assert_eq!(known(&paths), by("claude-code", &lost));
+        }
+    }
+
+    /// The queue decides whether a start failed: the record alone may be stale.
+    #[test]
+    fn a_failed_start_counts_only_when_the_queue_shows_it() {
+        let paths = fixture("stale-builder");
+        let known = || builder(&paths, "demo", "t-1");
+        let file = |run: &Run| run_path(&paths, "demo", &run.id).unwrap();
+        let by = |run: &Run| Ok(Some(("claude-code".to_string(), run.id.clone())));
+        let review = item(&paths, "assurance-review@demo", "review");
+        let judge = || {
+            queue::reserve_for_run(&paths, "demo", &review.id, "assurance-review@demo", 9)
+                .map(|run| run.is_some())
+        };
+        let stale = |run: &Run| {
+            let mut record = load(&paths, "demo", &run.id).unwrap();
+            record.outcome = Some("launch-failed".to_string());
+            save(&paths, "demo", &record).unwrap();
+        };
+        let refused = |run: &Run| {
+            let why = known().unwrap_err();
+            let expected = format!("the record of run {} says it did not start", run.id);
+            assert!(why.contains(&expected), "{why}");
+        };
+
+        // The factory died between writing the record and saving the claim: the
+        // record is no build, and the next claim gets the same id.
+        let build = item(&paths, "delivery-build", "build");
+        let before = fs::read(paths.queue_file("demo")).unwrap();
+        let orphan = reserve(&paths, &build.id);
+        fs::write(paths.queue_file("demo"), before).unwrap();
+        queue::close_orphan_runs(&paths, "demo").unwrap();
+        assert_eq!(known(), Ok(None));
+        let left = fs::read(file(&orphan)).unwrap();
+        let first = reserve(&paths, &build.id);
+        assert_eq!(first.id, orphan.id);
+        // A note a caller chose is no release by the factory.
+        let note = queue::did_not_start(&first.id);
+        queue::complete_item(
+            &paths,
+            "demo",
+            &build.id,
+            Some(&note),
+            Some("delivery-build"),
+        )
+        .unwrap();
+        assert_eq!(known(), by(&first));
+        let intact = fs::read(file(&first)).unwrap();
+        fs::write(file(&first), left).unwrap();
+        refused(&first);
+        assert!(judge().is_err());
+        assert_eq!(queue::archive_closed(&paths, "demo", -1).unwrap(), 1);
+        refused(&first);
+        fs::write(file(&first), &intact).unwrap();
+        assert_eq!(known(), by(&first));
+
+        // A start that did fail is no build, whatever is left of its record.
+        let rework = item(&paths, "delivery-build", "build");
+        let failed = reserve(&paths, &rework.id);
+        queue::release_launch(&paths, "demo", &rework.id, &failed.id).unwrap();
+        assert_eq!(known(), by(&first));
+        fs::write(file(&failed), "{").unwrap();
+        assert_eq!(known(), by(&first));
+        let second = reserve(&paths, &rework.id);
+        assert_eq!(known(), by(&second));
+        // Nor does an unreadable record from before the latest build matter.
+        let mut later = load(&paths, "demo", &second.id).unwrap();
+        later.started_at = "2999-01-01T00:00:00Z".to_string();
+        save(&paths, "demo", &later).unwrap();
+        fs::write(file(&first), "{").unwrap();
+        assert_eq!(known(), by(&second));
+        // It does when it may be the latest.
+        fs::write(file(&second), "{").unwrap();
+        let why = known().unwrap_err();
+        assert!(why.contains("cannot be read"), "{why}");
+        // A stale older record beside a later build says nothing either.
+        fs::write(file(&first), &intact).unwrap();
+        stale(&first);
+        save(&paths, "demo", &later).unwrap();
+        assert_eq!(known(), by(&second));
+        stale(&second);
+        refused(&second);
+        save(&paths, "demo", &later).unwrap();
+        assert!(judge().unwrap());
+    }
 }
