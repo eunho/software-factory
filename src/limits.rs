@@ -701,6 +701,8 @@ struct Harness {
     pause: Option<Pause>,
     /// The last pause whose reset time was not known.
     unknown: Option<Unknown>,
+    /// When a person last ended a pause: stops from before do not pause again.
+    ended_by_person_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -891,6 +893,9 @@ fn after_stop(
     worked_since: impl FnOnce(DateTime<Utc>) -> bool,
 ) -> Harness {
     let reset = stop.until.filter(|reset| can_be_reset(stop.at, *reset));
+    if harness.ended_by_person_at.is_some_and(|at| stop.at <= at) {
+        return harness;
+    }
     // One that still held when the session stopped.
     let holding = harness.pause.take().filter(|pause| pause.until > stop.at);
     let until = match (reset, &holding) {
@@ -953,6 +958,37 @@ fn worked_since(paths: &FactoryPaths, name: &str, time: DateTime<Utc>) -> bool {
                 )
                 && ended(&run) == Some(true)
         })
+}
+
+/// A person ends the pause of a harness: waiting work starts in the next round.
+pub(crate) fn resume(paths: &FactoryPaths, name: &str) -> Result<()> {
+    let ended = change(paths, |record| {
+        let now = Utc::now();
+        let Some(harness) = record.harnesses.get_mut(name) else {
+            return false;
+        };
+        if harness.pause.take().is_none_or(|pause| pause.until <= now) {
+            return false;
+        }
+        harness.ended_by_person_at = Some(now);
+        if let Some(unknown) = &mut harness.unknown {
+            unknown.until = unknown.until.min(now);
+        }
+        true
+    })?;
+    if !ended {
+        bail!("{name} is not paused now; look again");
+    }
+    let _ = emit_event(
+        paths,
+        NewEvent {
+            event: "harness-resumed",
+            detail: Some(name),
+            message: &format!("a person ended the pause of {name}"),
+            ..NewEvent::default()
+        },
+    );
+    Ok(())
 }
 
 /// Pause the harness of a run that stopped at a usage limit.

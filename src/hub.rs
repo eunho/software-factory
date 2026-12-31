@@ -93,6 +93,8 @@ pub struct Board {
     pub instances: Vec<InstanceBoard>,
     pub attention: Vec<AttentionItem>,
     pub proposals: Vec<Proposal>,
+    /// The harnesses that are paused at a usage limit now.
+    pub pauses: Vec<crate::limits::Held>,
     pub events: Vec<state::EventRecord>,
     /// The dispatcher's last tick, so a stopped dispatcher is visible.
     pub dispatcher: Option<TickHealth>,
@@ -182,6 +184,7 @@ pub fn build_board(paths: &FactoryPaths) -> Result<Board> {
         instances,
         attention,
         proposals,
+        pauses: crate::limits::held(paths),
         events: read_events(paths, 30)?,
         dispatcher: read_tick_health(paths),
     })

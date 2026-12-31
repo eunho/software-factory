@@ -51,7 +51,7 @@ button { font: inherit; color: inherit; }
 .crumb { color: var(--dim); font-size: 13px; margin-bottom: 8px; }
 .crumb a:hover { color: var(--blue); }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
-.card.ask { border-color: var(--yellow); }
+.card.ask, .card.paused { border-color: var(--yellow); }
 .card > h2, .label { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--yellow); margin-bottom: 10px; }
 .empty { color: var(--dim); padding: 6px 0; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); padding: 14px 0; }

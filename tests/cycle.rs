@@ -7413,3 +7413,89 @@ fn limits_lead_without_a_session_is_started_after_the_pause() {
     cycle.tick();
     assert!(!cycle.lead_is_live());
 }
+
+#[test]
+fn limits_page_shows_the_pause_and_a_person_can_end_it() {
+    let Some(cycle) = limits_tries_cycle("lim-page") else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    let reset = from_now(60);
+    let stop = claude_refusal("seven_day", reset);
+    let hub = Hub::start(&cycle);
+    cycle.session_adds(&run, std::slice::from_ref(&stop));
+    let read = |target: &str| -> Value {
+        let (status, body) = hub.get(target);
+        assert_eq!(status, 200, "{target}");
+        serde_json::from_slice(&body).unwrap()
+    };
+    let started_again = |cycle: &Cycle| {
+        eventually("the build starts again", || {
+            let items = cycle.json(None, &["queue", "list", "--status", "claimed"]);
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["destination"] == BUILD)
+        })
+    };
+    eventually("the pause is on the board", || {
+        read("/api/board")["pauses"][0]["harness"] == "claude-code"
+    });
+    let waits = || read("/api/ticket?instance=demo&ticket=t-1")["work"]["waits_for"].clone();
+    eventually("the ticket says what it waits for", || {
+        waits().as_array().is_some_and(|waits| waits.len() == 1)
+    });
+    let pauses = read("/api/board")["pauses"].clone();
+    assert_eq!(waits(), pauses);
+    let pause = &pauses[0];
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("weekly"), &json!(true))
+    );
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+    assert!(pause["since"].is_string(), "{pause}");
+    let ticket = read("/api/ticket?instance=demo&ticket=t-1");
+    assert_eq!(ticket["work"]["attempts"], 0, "{ticket}");
+    let runs = ticket["runs"].as_array().unwrap();
+    assert!(
+        runs.iter().any(|one| one["outcome"] == "usage-limit"),
+        "{ticket}"
+    );
+    assert!(!ticket.to_string().contains("SECRET-TEXT"));
+
+    // Only a person with the page's key ends it, and only one that holds.
+    let resume = |harness: &str| json!({"harness": harness, "to": "resume"});
+    let (code, refused) = cycle.act(Some(BUILD), "harness", &resume("claude-code"));
+    assert_ne!(code, 0, "{refused}");
+    let stranger = Hub {
+        child: Command::new("true").spawn().unwrap(),
+        port: hub.port,
+        key: String::new(),
+    };
+    assert_eq!(stranger.post("harness", resume("claude-code")).0, 403);
+    assert_eq!(hub.post("harness", resume("codex")).0, 400);
+    assert_eq!(read("/api/board")["pauses"], pauses);
+    hub.done("harness", resume("claude-code"));
+    assert_eq!(read("/api/board")["pauses"], json!([]));
+    started_again(&cycle);
+    assert!(cycle.events().contains("harness-resumed"));
+
+    // A stop from before that moment does not pause again; a new one does.
+    let run = claims_build(&cycle, 2);
+    cycle.session_adds(&run, &[stop]);
+    eventually("the old stop is dealt with", || {
+        cycle.run_record(&run)["outcome"] == "usage-limit"
+    });
+    started_again(&cycle);
+    assert_eq!(read("/api/board")["pauses"], json!([]));
+    let run = claims_build(&cycle, 3);
+    cycle.session_adds(&run, &[claude_refusal("seven_day", reset)]);
+    eventually("the new stop pauses", || {
+        read("/api/board")["pauses"][0]["harness"] == "claude-code"
+    });
+    eventually("without using up a try", || {
+        read("/api/ticket?instance=demo&ticket=t-1")["work"]["attempts"] == 0
+    });
+}

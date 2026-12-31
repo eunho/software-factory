@@ -444,8 +444,8 @@ fn setup(
     }))
 }
 
-/// The pauses that keep `item` from starting on its per-run `seat`. None: it
-/// may start, or something else decides.
+/// The pauses that keep `item` from starting on its per-run or on-demand
+/// `seat`. None: it may start, or something else decides.
 pub(crate) fn waits_for(
     paths: &FactoryPaths,
     instance: &str,
@@ -453,6 +453,10 @@ pub(crate) fn waits_for(
     seat: &SeatState,
 ) -> Vec<crate::limits::Held> {
     let mut paused = crate::limits::held(paths);
+    if seat.launch.is_some() {
+        paused.retain(|held| held.harness == seat.runtime);
+        return paused;
+    }
     if paused.is_empty() || seat.run_template.is_none() {
         return Vec::new();
     }

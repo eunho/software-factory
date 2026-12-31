@@ -286,6 +286,12 @@ struct ProjectMove {
 }
 
 #[derive(Deserialize)]
+struct HarnessMove {
+    harness: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
 struct NewTicket {
     project: String,
     #[serde(default)]
@@ -444,6 +450,14 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown update action"),
             }
             json!({"project": project})
+        }
+        "harness" => {
+            let HarnessMove { harness, to } = parse(body)?;
+            match to.as_str() {
+                "resume" => crate::limits::resume(paths, &harness)?,
+                _ => bail!("unknown harness action"),
+            }
+            json!({"harness": harness})
         }
         "agents" => {
             let TeamChange { project, roles } = parse(body)?;
