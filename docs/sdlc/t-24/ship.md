@@ -10,7 +10,11 @@ operator end it.
 
 [Human answer 3](answers.md) approves PR #32 after fresh clearance with
 r4 and r5 open as minor findings. No further operator action is required.
-Ship will merge only the commit cleared by this run.
+Run q-0331-r1 repeated `cargo test` with 398 passes and no failures or
+ignored tests. After fetching main, `factory ship-check T-24` returned
+`cleared 552060604adceb5794cfeb0a9a99d1f9b70c27e3: merge exactly this commit`.
+GitHub merged that commit as `f42352aa978410980b277faada4d62008f137c7e`.
+Ship fetched main and verified the second parent and identical trees.
 
 ## Checks
 

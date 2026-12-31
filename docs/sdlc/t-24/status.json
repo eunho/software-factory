@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 3 authorizes PR #32 after fresh clearance.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #32 merged after fresh clearance. 398 tests passed. Two minor findings remain open per answer 3.",
   "artifact": "docs/sdlc/t-24/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T05:24:56Z",
-    "heartbeat_at": "2026-12-31T05:24:56Z"
+    "heartbeat_at": "2026-12-31T05:32:08Z"
   },
   "findings": [
     {
@@ -87,5 +87,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 3
+  "answers_consumed": 3,
+  "merged_sha": "f42352aa978410980b277faada4d62008f137c7e"
 }
