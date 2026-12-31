@@ -26,3 +26,4 @@ date	phase	decision	why	authority
 2026-12-29	build	No build for v4 without a new answer	The one build a person allowed was for v3 and is used; the attempt counter does not widen it	answers 1 and 4
 2026-12-29	build	The tracing of check files is removed; A6 and A7 are changed in spec.md, and v4 is closed as no longer applying	A person asked for a smaller change	answer 5
 2026-12-29	verify	Keep v1–v4 closed and retain high risk	Script tracing was withdrawn. The merge step still controls writes to the base.	Answer 5 and A6, A7, A14
+2026-12-31	review	takeover q-0293-r1 by q-0318-r1, reset review and count attempt 1	Interrupted before a verdict and a new human answer arrived	q-0318 packet and answer 6

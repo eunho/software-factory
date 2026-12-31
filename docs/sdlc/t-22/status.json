@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Independent review in progress",
+  "summary": "Review takeover for the merge conflict check under answer 6.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -14,10 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0293-r1",
+    "id": "q-0318-r1",
     "agent": "codex",
-    "started_at": "2026-12-29T20:22:42Z",
-    "heartbeat_at": "2026-12-29T20:22:42Z"
+    "model": "GPT-6",
+    "started_at": "2026-12-31T01:58:25Z",
+    "heartbeat_at": "2026-12-31T01:58:25Z"
   },
   "findings": [
     {
@@ -50,6 +51,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 5,
+  "answers_consumed": 6,
   "risk": "high"
 }

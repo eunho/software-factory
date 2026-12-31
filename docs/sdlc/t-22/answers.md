@@ -43,3 +43,11 @@ Source: factory answer inbox `005.md`.
 <!-- factory:human-answer -->
 
 Allow one more build, to make this smaller. Remove the tracing of check files: checkfiles.rs, the check_files setting, and what depends on them. With "Merge it when it is proven", a person is asked when the ticket changes the policy file or a path in the project's protected_paths, and in the other cases of the spec. A6, A7 and A14 are changed to that; v4 no longer applies. State under Known limits in docs/DESIGN.md that a changed test or check script does not ask a person unless its path is protected. Everything else stays. This also covers the verify and review that follow.
+
+Source: factory answer inbox `006.md`.
+
+## Answer 6: a person at 2026-12-31T01:56:26Z
+
+<!-- factory:human-answer -->
+
+T-18 and T-20 are merged and conflict with this branch, so do not review yet: end the review run as fail with next build and one finding, that the branch conflicts with main. Build then merges origin/main into the branch and resolves the conflicts, keeping what both sides do and test, and adds one line under Known limits in docs/DESIGN.md for T-20's open finding v2 (docs/sdlc/t-20/status.json). It adds nothing else. The verify and review that follow judge the whole ticket as it is after the merge, since no review has given a verdict on it yet. Judge findings by the AGENTS.md rules. This answer covers one build, one verify, and one review.
