@@ -1,0 +1,29 @@
+#!/bin/sh
+# Stand-in for tmux, put first on PATH by orders.py. Every call goes on to the
+# real one ($T26_TMUX). On the session $T26_SESSION it forces one order, once:
+#   late-kill   the kill waits until somebody else has ended the session
+#   late-start  the session starts only after its run was marked closed
+#   gone-first  the session ends just before the kill
+#   odd-words   the same, and the kill fails with other words
+#   kill-fails  the kill fails and the session stays
+#   no-answer   the same, and for 2 seconds tmux cannot be asked about it
+once() { mkdir "$T26_STATE/once" 2>/dev/null; }
+wait_for() { n=0; until "$@" || [ $n -ge 400 ]; do n=$((n + 1)); sleep 0.05; done; }
+gone() { ! "$T26_TMUX" has-session -t "=$T26_SESSION" 2>/dev/null; }
+closed() { grep -q '"session_closed": *true' "$T26_RUN" 2>/dev/null; }
+case "$*" in *"=$T26_SESSION" | *"=$T26_SESSION "* | *" $T26_SESSION "*)
+  case "$T26_ORDER:$1" in
+    late-kill:kill-session) once && wait_for gone ;;
+    late-start:new-session) once && wait_for closed ;;
+    gone-first:kill-session) once && "$T26_TMUX" "$@" ;;
+    odd-words:kill-session)
+      once && "$T26_TMUX" "$@" && { echo "server exited unexpectedly" >&2; exit 1; } ;;
+    kill-fails:kill-session) once && { echo "made to fail" >&2; exit 1; } ;;
+    no-answer:kill-session)
+      once && { date +%s > "$T26_STATE/at"; echo "made to fail" >&2; exit 1; } ;;
+    no-answer:has-session)
+      [ $(($(date +%s) - $(cat "$T26_STATE/at" 2>/dev/null || echo 0))) -le 2 ] &&
+        { echo "error connecting to socket (Permission denied)" >&2; exit 1; } ;;
+  esac ;;
+esac
+exec "$T26_TMUX" "$@"
