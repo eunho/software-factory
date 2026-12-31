@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build takeover from q-0307-r1",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Build passed lint and locked tests. Independent verification due.",
   "artifact": "docs/sdlc/t-24/build.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T00:47:35Z",
-    "heartbeat_at": "2026-12-31T00:49:47Z"
+    "heartbeat_at": "2026-12-31T01:00:16Z"
   },
   "findings": [],
   "questions": [],
