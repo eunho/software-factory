@@ -3,6 +3,43 @@
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
 removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed.
 
+## Tenth run: blocked, no product code changed
+
+r2, r3, r4 and r5 need a build that nobody has allowed. Answer 7 (`answers.md`) allows one build for v5,
+v6 and v7 only, and `df7cd75` used it. The other build it allows may only merge main, and main is still
+at `f42352a`, which this branch contains. The ticket is high risk, so the question is in `status.json` (`b3`).
+
+Causes, from reading the code at `72e5409`; review's probes and the tests were not run again:
+
+- **r2**: `merging::run` starts the command as ship wrote it. Nothing compares the commit it names with
+  the one that was proven; the base is read only afterwards.
+- **r3**: `branch::changed_paths` runs `git diff` without `--ignore-submodules=none`, so a repository's
+  `ignore = all` hides the change. `branch::same_paths` and `branch::code_equivalent` run `git diff`
+  without it too, so scope, gate reuse and the landing check need the same change.
+- **r4**: `proof::merge_route` leaves ship's own questions alone only when no approval covers the commit.
+  With one, it takes the older clearance as the reason for the block and makes ship due again.
+- **r5**: `merging::judge` drops an approval that does not cover the new code and keeps no trace of it.
+  `needs_person` wants a case, and the approval has reset the tries, so none may be left.
+- **r6** (minor): `src/merging.rs` calls `gate::stop_group` and `branch::own_session`, which exist on Unix only.
+
+Proposed fix, if allowed, each part with a test seen red first:
+
+- r2: refuse before the start unless the command is tied to the proven commit: `git push` pushes exactly
+  that commit to the base, `gh pr merge` has `--match-head-commit` with it, and any other command names
+  it in full. The ship skill says so. A test checks that the remote is unchanged after a refusal.
+- r3: `--ignore-submodules=none` in all three comparisons, and a test with a protected submodule.
+- r4: an approval ends only the wait for the merge it was given for; a question ship asks later stays
+  open. Tests for both orders, before and after a new `ship-check`.
+- r5: a standing approval that does not cover the commit is itself a reason to ask. One from before a
+  cancellation is not. A test of the whole way with automatic merging.
+- r6: one line under Known limits.
+
+When the ticket's worktree was brought to the pushed head, uncommitted edits of an earlier run to
+`decisions.tsv`, `status.json` and `verify.md` in it were dropped unread. Its untracked `q245` logs and
+`verify-case.py` are still there and are not committed.
+
+What follows is the record of the earlier runs.
+
 ## Ninth run: main with T-24 is merged in, and v5, v6 and v7 are fixed
 
 A person allowed this run and named its scope (`answers.md`, answer 7).

@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build run on findings r2 to r6",
+  "status": "blocked",
+  "next": "human",
+  "summary": "r2 to r5 need another build, which no answer allows: answer 7 covers one build for v5 to v7, and it is used. No product code changed.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T09:45:07Z",
-    "heartbeat_at": "2026-12-31T09:45:07Z"
+    "heartbeat_at": "2026-12-31T09:45:09Z"
   },
   "findings": [
     {
@@ -113,7 +113,14 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "b3",
+      "question": "May T-22 have one more build to fix r2, r3, r4 and r5, with the verify and review that follow? Review showed each one in a test repository. r2: a merge command that names an older commit by mistake puts unchecked code on the base. r3: a change to a protected submodule merges without asking you when the repository tells git to ignore submodule changes. r4: after you approved a merge, a new and different question from ship can be closed without your answer. r5: when you were asked only because the tries were used up, code changed after your approval can merge without asking you again.",
+      "recommendation": "Yes. Allow one more build that fixes only r2, r3, r4 and r5, each with a regression test, and the verify and review that follow. The merge command must name exactly the checked commit, or it is not started. Submodule changes always count when the factory compares commits. An approval settles only the merge question it was given for. Code that changed after an approval always asks you again. r6 (minor, systems other than macOS and Linux) becomes one line under Known limits. If main moves before the merge, one further build may do only that merge.",
+      "why_human": "The ticket is high risk. Answer 7 allowed one build for v5, v6 and v7 only and says that nothing else is added; that build is used. Its other build may only merge main, and main has not moved. No other written authority covers a fix for these four."
+    }
+  ],
   "answers_consumed": 7,
   "risk": "high"
 }
