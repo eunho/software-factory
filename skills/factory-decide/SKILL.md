@@ -64,7 +64,10 @@ Rules:
 - One decision per question. No compound questions.
 - Each has a recommended answer and the consequence of the main alternatives.
 - No issue text or secrets in the question sent to an event or attention item.
-- The same block gets one attention item, not one per question or poll.
+- The same block gets one attention item, not one per question or poll. The
+  factory opens it. The lead leaves it to the person with a note and a
+  recommended answer (`factory queue leave <item> --note-file <file>
+  --recommend-file <file>`), and files a new one only when none is open.
 
 ## Recording the answer
 

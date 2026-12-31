@@ -1,0 +1,24 @@
+$ bash docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T07:06:15Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. None
+rejected 
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+route exit 0
+
+$ SEND=1 bash docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T07:10:41Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. None
+rejected 
+offline leave accepted: False
+q-0001 The define step is blocked, but it wrote no question. None
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+exit 0

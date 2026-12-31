@@ -1,0 +1,9 @@
++zsh:10> sh docs/sdlc/t-20/evidence/q288-upgrade.sh
+Legacy item without record q-0001
+q-0001 The factory needs your decision on this ticket. None
+valid T-1 [{'id': 'scope', 'question': 'Prefer the smaller scope?', 'recommendation': 'Use the smaller scope', 'why_human': 'Scope'}]
+q-0001 The factory needs your decision on this ticket. None
+only ticket changed, before routing [{'id': 'scope', 'question': 'Prefer the smaller scope?', 'recommendation': 'Use the smaller scope', 'why_human': 'Scope'}]
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'wrong ticket', 'ticket_state': 'ready-for-human'}
+q-0002 The define step pushed a result that the factory cannot follow. None
+status.json names ticket 't-2', not T-1 []

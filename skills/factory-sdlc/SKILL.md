@@ -57,8 +57,9 @@ The factory is built to run without a person. Clean work always continues.
   choice matters, or when it needs a credential, account, access, or a step only
   a person can do.
 - The lead answers a blocked question from written authority when possible.
-  Otherwise it opens **one** attention item for a person with the exact
-  question, a recommendation, and the result of each choice.
+  Otherwise it leaves the open question to the person with a note and a
+  recommended answer (`factory queue leave`). It files a new one only when
+  none is open.
 - The factory stops for a person when: a phase reaches its attempt cap; the
   ticket is high risk and no written authority answers the question; a person's
   action is required; the merge or environment cannot be repaired; or a loop

@@ -253,21 +253,36 @@ function nearest([r, g, b]) {
 const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null, h('h1', null, title), h('p.sub', null, sub)), rest);
 const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text', null, w.title), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
-function questionCard(item) {
-  const instance = instanceOf(item), ref = String(item.ticket || '').toUpperCase(), detail = extra[instance + '/' + ref];
-  const asks = ((detail && detail.status && detail.status.status !== 'pass' && detail.status.questions) || []);
+// Words of an agent or the factory's finding, under who said them, as written.
+const said = (who, text, tone) => text && text.trim() && h('div.said', null, h('span.' + (tone || 'dim'), null, who), h('p', null, text));
+const filed = (who, part) => part && [said(who, part.text), part.cut && h('p.sub', null, 'This text goes on. Only its first 8,000 characters are shown.')];
+const advised = q => (q.recommendation || '').trim() ? q.recommendation : '';
+const leadSays = q => q.note && q.note.recommendation || '';
+// One open question, as `/api/questions` and `/api/ticket` give it.
+function questionCard(q) {
+  const ref = q.ticket || '', asks = q.questions, lead = leadSays(q), by = q.step ? ' by the ' + q.step + ' step' : '';
+  const none = !lead && h('p.sub', null, q.looking ? 'No recommended answer yet.' : 'No recommended answer was given.');
   return h('div.card.ask', null,
-    h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || item.summary), when(item.created_at)),
-    asks.map(q => h('div', null, h('h3', null, q.question), q.recommendation && h('p.sub', null, h('span.green', null, 'Recommended: '), q.recommendation), q.why_human && h('p.sub', null, 'Why you: ' + q.why_human))),
-    detail && detail.status && detail.status.summary && h('p.sub', null, detail.status.summary),
-    ref ? reply(instance, ref, item.id, asks) : command('factory --instance ' + instance + ' queue show ' + item.id));
+    h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(q.instance) + '/' + ref}, ref), h('span.text', null, titleOf(q.instance, ref) || q.summary), when(q.created_at)),
+    h('p.why', null, q.reason),
+    said('What the factory found', q.finding),
+    q.findings.map(f => h('div.row', null, pill(f.severity || 'note'), h('span.text.wrap', null, f.title || f.id))),
+    said('Latest word', q.status_summary),
+    asks.map(a => h('div', null, h('h3', null, a.question), said('Recommended' + by, advised(a), 'green'), said('Why you', a.why_human), asks.length > 1 && !advised(a) && none && none.cloneNode(true))),
+    filed('What it says', q.body), filed('From its file', q.file),
+    q.note && [said('Note from the lead, ' + seatName(q.note.seat), q.note.text), said('Recommended by the lead, ' + seatName(q.note.seat), lead, 'green')],
+    lead && ref && asks.some(advised) && h('p.sub', null, 'The buttons use what the lead recommends.'),
+    q.looking && h('p.sub', null, 'The lead is still looking at this. You can answer now all the same.'),
+    asks.length > 1 || asks.some(advised) ? null : none,
+    ref ? reply(q) : command('factory --instance ' + q.instance + ' queue show ' + q.id));
 }
-function reply(instance, ref, id, asks) {
-  const name = 'answer-' + instance + '-' + id;
+function reply(q) {
+  const {instance, ticket: ref, id, questions: asks} = q, lead = leadSays(q), name = 'answer-' + instance + '-' + id;
   const send = text => async () => { if (!text.trim()) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
-  const advice = asks.length && asks.every(q => q.recommendation) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
+  // What the lead recommends answers everything that is asked here.
+  const advice = lead ? 'Go with the recommendation: ' + lead : asks.length && asks.every(advised) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
   // Into the field, to change and send. Line ends as a field has them.
-  const text = asks.map(q => (asks.length > 1 ? q.question + '\n' : '') + q.recommendation).join('\n\n').replace(/\r\n?/g, '\n');
+  const text = (lead || asks.map(q => (asks.length > 1 ? q.question + '\n' : '') + q.recommendation).join('\n\n')).replace(/\r\n?/g, '\n');
   const edit = () => {
     const el = $('f-' + name);
     if (el.value !== text) {
@@ -339,8 +354,10 @@ const PAGES = {
       h('div.card', null, h('h2', null, 'Recent activity'), data.board.events.length ? [...data.board.events].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12).map(e => h('div.row', null, h('span.text', null, e.message), when(e.at))) : h('p.empty', null, 'Nothing has happened yet.'))];
   },
   needs() {
+    const got = extra.questions;
+    const questions = () => got && got.error ? h('div.card.wrong', {role: 'status'}, got.error) : got ? got.questions.map(questionCard) : data.board.attention.length ? h('p.empty', null, 'Loading…') : null;
     return [heading('Needs you', needs() ? many(needs(), 'thing') + ' waiting for you.' : 'Nothing is waiting for you.'),
-      needs() ? unlock() : null, data.board.attention.map(questionCard), data.board.proposals.map(proposalCard)];
+      needs() ? unlock() : null, questions(), data.board.proposals.map(proposalCard)];
   },
   work([, project]) {
     const mine = data.work.filter(w => !project || w.instance === project), several = !project && data.board.instances.length > 1;
@@ -433,7 +450,7 @@ const PAGES = {
       const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
       body = [
         d.questions.length || w.column === 'proposed' ? unlock() : null,
-        d.questions.length ? questionCard({id: d.questions[0].id, created_at: d.questions[0].created_at, ticket: ref, destination: 'human@' + instance, summary: ''}) : null,
+        d.questions.map(questionCard),
         w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
         s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
         h('div.cols', null,
@@ -638,7 +655,7 @@ async function details() {
   else if (page === 'settings') ask('agents', '/api/agents');
   else if (page === 'machines') ask('machines', '/api/machines');
   else if (page === 'projects' || page === 'add') ask('projects', '/api/projects');
-  else if (page === 'needs') for (const a of data.board.attention) if (a.ticket) { const ref = a.ticket.toUpperCase(); ask(instanceOf(a) + '/' + ref, '/api/ticket?' + query({instance: instanceOf(a), ticket: ref})); }
+  else if (page === 'needs') ask('questions', '/api/questions');
   const got = {};
   for (const [key, value] of Object.entries(want)) got[key] = await value;
   return got;

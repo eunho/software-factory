@@ -56,6 +56,7 @@ the truth.
 | `src/specs.rs` | factory/agent spec parsing, resolution, validation |
 | `src/state.rs` | home paths, config, instances, seats, events |
 | `src/queue.rs` | queue lifecycle, locking, counts, human items |
+| `src/questions.rs` | why a person is asked, the lead's note, and what a question's card shows |
 | `src/tickets.rs` | local tickets, ticket files, answers |
 | `src/branch.rs` | prompt-free, bounded git reads; `status.json` from the pushed ticket branch |
 | `src/checkout.rs` | fast-forward of the checkout before a triage run, and the packet note |
@@ -103,6 +104,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
     tickets/                       # <id>.json, <id>.md, .next, .<id>.advance.lock
     tickets/<id>.answers/<n>.md    # the answer inbox, one file per answer
     packets/                       # task and attention packets (paths only)
+    questions/<item-id>.json       # one record per question to a person
     runs/<run-id>.json             # one record per claim
     gates/<ticket>/<oid>.json      # factory gate result per commit (+ logs)
     gate-worktrees/<ticket>/       # detached checkout while a gate runs
@@ -590,7 +592,9 @@ projection, never proof.
 plus Enter. It is a nudge, not custody. `nudge_item` is a best-effort short
 message naming a queue item; it returns false when tmux or the session is
 absent and never fails the caller. An item for `human@<instance>` (from the
-router, the watchdog, or `queue create --to human`) nudges the lead seat.
+router, the watchdog, or `queue create --to human`) nudges the lead seat. That
+line names `factory queue leave` with the item; once it is typed, the question's
+record notes when the lead was told.
 
 `whoami` resolves `--seat` or `FACTORY_SEAT`, checks `FACTORY_INSTANCE` for a
 conflict, and reports address, instance, cwd, liveness, queue depth per status,
@@ -774,6 +778,70 @@ Rules:
 Human attention items use destination `human@<instance>`. `answer_and_advance`
 closes open human items for that ticket with outcome "answered by person" or
 "answered by factory".
+
+### Questions to a person
+
+`questions.rs` keeps what a question's card shows and the queue may not carry,
+in `instances/<i>/questions/<item-id>.json`: when the person was asked, the
+reason, the factory's finding, what a seat wrote, the lead's note, and when the
+lead was told. It is written under the queue lock before the queue names the
+person: when an item is created for a person, handed over to one, taken back too
+often, or blocked for good. An item that comes back to a person starts a new
+record, so an old note never shows on a later question.
+
+- **Reason.** Callers name facts (`Why`: which step, how many tries, how many
+  minutes, which seat), and the sentence is made when it is read. It holds only
+  fixed words, names of steps and seats, and counts. The router's exact reason
+  may quote a status, so it is kept apart as the *finding* and shown as text
+  below the reason, only for a changed lane, a judgment that does not count, a
+  result that cannot be followed, a replaced history, checks that cannot run, an
+  unproven end, and any reason without a sentence of its own. A question without
+  a readable record has the general reason.
+- **Filed text.** `queue create` for a person keeps the body and the body file
+  as they are at that moment, each up to 8,000 characters; a handoff keeps its
+  note. A caller that is not a seat is not named.
+- **Note.** `queue leave <item>` records the lead's note and, if given, a
+  recommended answer, each up to 8,000 characters. It replaces both together.
+  Only the lead seat of the instance may call it: the card shows its name. The
+  router runs first, so a question that the branch replaced is refused and the
+  open ones are named. It writes one `question-left` event with references only.
+- **Outdated advice.** The record of a router's question keeps what the router
+  saw when it last asked or kept it: the pushed status, the head of the branch,
+  and the head of its base. Most questions rest on checks that a page cannot
+  repeat without a remote (what a step changed, whether a merge or split is
+  proven), so when any of the three differs from what was last fetched, advice
+  waits: `queue leave` is refused without a record or an event, and the card
+  holds the note and its recommendation back, also when a refresh fails. Once
+  the router looks again it replaces the question, or keeps it and records what
+  it saw, and the note is back on the card. A question that the status asks
+  itself can be compared at once: its note stays while the status gives the same
+  `basis` and names the same ticket and answers, and the branch still shares
+  history with its base. So a new finding or a moved base does not hide it. A
+  router's question without such a record takes advice only when the status
+  gives its `basis`, or once the router has kept it. Work of a step
+  that came to a person, handed over by a seat or taken back from its agents, is
+  never what the router itself asks. Advice on it holds for the branch the
+  router last read without asking a person anything, and waits on any other. So
+  a handoff takes no advice before the router has looked, nor once the branch
+  asks a question of its own. When nothing that was seen has changed, the lead
+  may leave a note offline. The branch is read as the router reads it, also
+  after it was deleted at its merge. Answers a person sends are taken offline as
+  before.
+- **A step's questions** belong to the item whose `basis` the pushed status
+  gives, and to no other: not to one the factory asked for its own reasons, not
+  to one a seat filed, and not to an older one. They are held back when advice
+  on that item is outdated.
+- **Still looking.** The lead is looking while it left no note, its session
+  exists, and it was told less than 10 minutes ago: by the nudge, or because its
+  session started after the question came. A question the lead filed or handed
+  over itself is not looked at.
+
+The lead's note and recommended answer, a step's questions, the titles of
+findings, and the words of a status are for the card and the lead's brief. They
+are never on a queue item, in an event, on the board, in the hub's log, in the
+nudge, or in an issue comment. Outcomes and events name where a route goes ("a
+person", a step), not why, since the reason may quote a status. What a seat
+files or hands over is on its queue item too, as before.
 
 ### Runs
 
@@ -1263,8 +1331,9 @@ passphrase question. One update runs at a time per instance.
    - **human**: reuse an open human item that asks the same (its `basis`:
      reason, questions, and summary);
      one that asks something else is closed as replaced; otherwise write a brief
-     packet with reason, repo, artifact/status paths, and questions with
-     recommendations, create one `T-<n> needs a person` human item, set ticket
+     packet with reason, repo, artifact/status paths, questions with
+     recommendations, and the `queue leave` command with the item's id, write
+     the question's record (see Questions to a person), create one `T-<n> needs a person` human item, set ticket
      `ready-for-human`, emit `needs-you`, and nudge the lead if live;
    - **triage**: with an answer pending, supersede a `blocked` triage item
      whose packet did not carry it, and withdraw a queued one that misses
@@ -1501,7 +1570,8 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, and current run |
-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions` |
+| `/api/questions` | every open question to a person, each with all its card shows |
 | `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
 | `/api/projects` | projects (repository, base, what keeps tickets from finishing) and the teams to choose from |
 | `/api/machines` | this computer and each added machine with its stored check results (see Machines); runs nothing |
@@ -1517,11 +1587,14 @@ It is plain JavaScript without a build step or a library. It puts agent,
 ticket, and terminal text on the page only as text nodes, and its CSP allows
 no inline script.
 
-`/api/work`, `/api/ticket`, and `/api/terminal` do carry ticket titles, ticket
-text, and terminal output: they are for the person at the page. The terminal
+`/api/work`, `/api/ticket`, `/api/questions`, and `/api/terminal` do carry ticket
+titles, ticket text, questions, findings, notes, filed text, and terminal output:
+they are for the person at the page. The terminal
 endpoint takes a seat, never a tmux session name; the session comes from the
-factory's own records. These endpoints read what the dispatcher last fetched
-and never contact a remote.
+factory's own records. These endpoints, and `/api/artifact`, read what the
+dispatcher last fetched and never contact a remote. For a ticket without a
+pinned base they use the default branch the clone recorded, else `main`, only
+to find the artifact directory (`sdlc::shown_artifact_dir`).
 
 #### Locked and unlocked
 
@@ -1546,11 +1619,22 @@ A browser without a valid page key is locked: it can read, not change.
   unlocked; locked, they are switched off. A question without a ticket shows a
   command instead, since no button answers it. Other controls are hidden while
   locked.
+- There is one card per open question, the same on Needs you and on the ticket's
+  page. From the top: the reason, the finding, the open findings of the status
+  (blockers first), its summary, the step's questions with their
+  recommendations, what a seat wrote, and the lead's note and recommended answer
+  under its name. Each recommendation names its author. All of it is shown as
+  written, line breaks included, and never as markup.
+- When nobody recommends an answer, the card says so: "none yet" while the lead
+  is still looking, which it says too. A person can answer all the while.
+- The lead's recommended answer covers everything the question asks. When there
+  is one, both recommendation buttons use it, once; when the step recommends too,
+  the card says whose they use.
 - "Go with the recommendation" sends the recommendation as it is. "Edit the
   recommendation" puts it in the answer field and sends nothing; with several
   questions, each question stands above its recommendation. It asks before it
-  replaces other text. Both are offered only when every question has a
-  recommendation.
+  replaces other text. Both are offered only when the lead recommends an
+  answer or every question has a recommendation.
 - "Send my answer" sends the field as it was written, blank space at the ends
   included; recording an answer drops that space. A redraw keeps the field's
   text, selection, scroll position, and height. Loading the page anew does not.
@@ -1816,7 +1900,9 @@ another run).
 - `queue list [--destination D] [--status S]`, `show <id>`, `claim <id> [--by A]`,
   `complete <id> [--outcome O] [--actor A]`, `fail ...`,
   `block <id> [--reason R] [--on X] [--actor A]`,
-  `handoff <id> --to D [--note N] [--actor A]`, `transitions <id>`.
+  `handoff <id> --to D [--note N] [--actor A]`, `transitions <id>`,
+  `leave <id> --note N|--note-file F [--recommend R|--recommend-file F]` (the
+  lead seat only; the question stays open).
 - `ticket list|show <ref>|state <ref> <state> [--note N]|category <ref> bug|enhancement`
 - `add "<idea>" [--title T] [--repo DIR] [--parent T]`
 - `advance <ticket> [--force]`, `route <ticket>`
@@ -2032,6 +2118,8 @@ with `check` has no round to start: a running hub covers it in its next one.
 - `actions::tests` — the guards of an action and of the unlock request, its
   places, address, 30 seconds, and openers that fail or stay, with a stand-in
   opener;
+- `questions::tests` — when the lead counts as looking, and reasons without any
+  agent's text;
 - `hub::tests` — endpoints, security headers, token checks, artifact path
   restrictions, queue API;
 - `tests/cli_flow.rs` — first-run skill install for both agent targets, conflict
@@ -2069,7 +2157,12 @@ with `check` has no round to start: a running hub covers it in its next one.
   a proposal sent back, and code from before triage told apart from it; a
   reply after the ticket was made ready read by triage, a triage item an
   earlier version queued beside a result withdrawn, and a proposal's triage
-  that only started made due again; and, with a stand-in for each harness, a
+  that only started made due again; the `card_` tests: the reason of each kind of question, filed
+  and handed-over text, whose questions a card shows, who may leave a note and
+  on what, a note that ends with its question or once the branch asks something else,
+  each end of "still looking", and
+  a marker word of an agent that is on the card and nowhere else;
+  and, with a stand-in for each harness, a
   fallback after two failed starts and after a take-back, both harnesses
   failing up to a person, judges that change harness with the builder up to
   ship and after rework, a judge whose fallback built the code, a judge
@@ -2079,6 +2172,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   judges after rework that never started, when its release is not on its record,
   a forced `down` came first, or its reservation could not be logged; and a
   person asked at the sixth failed start when its record was written late.
+
+`docs/sdlc/t-20/evidence/page.mjs` drives the question cards in headless Chrome;
+it is run by hand.
 
 `docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
 page in headless Chrome. It is run by hand.
@@ -2159,6 +2255,28 @@ Checkout update:
   switches branches in between has the new branch fast-forwarded, if it can be.
 - With unusually slow local git and a stalled remote, the note can say no
   remote base commit is known although one was fetched earlier.
+
+Questions to a person:
+
+- Their records are kept after the question closes, as run records are.
+- "Still looking" is a guess from the lead's session and the time. A lead that
+  is busy with other work counts as looking for up to 10 minutes.
+- An item blocked on something that is no ticket shows no text of its block
+  reason, only that the factory cannot follow it.
+- Advice is tied to the branch and its base, not to the factory's own records.
+  When only those change the router's reason (a ticket named by a split is filed,
+  for one), the note stays on the card until the router looks again.
+- The router does not replace triage work that is with a person when the branch
+  asks something else. That card then takes and shows no advice; the person
+  answers it without.
+- The first triage item of a ticket is filed by intake, not by the router. When
+  its seat hands it to a person, its card is a question of its own, and advice on
+  it stays when the branch asks something else.
+- In a partial clone, git itself may fetch a missing object when a card or a
+  ticket's page reads the pushed status, so that read can contact the remote.
+- `factory queue leave --note-file` and `--recommend-file` read the whole file
+  before its length is checked, and wait when the file is a pipe that nobody
+  writes to.
 
 The hub's machine checks:
 

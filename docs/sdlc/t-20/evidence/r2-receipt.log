@@ -1,0 +1,13 @@
+$ cat "$FACTORY_HOME/instances/software-factory/gates/t-20/db2e9ca968a86f2c80a583c6bba8e328eb55f95e.json"
+{
+  "ticket": "t-20",
+  "oid": "db2e9ca968a86f2c80a583c6bba8e328eb55f95e",
+  "passed": true,
+  "policy": "main@979e77388a87b084df16f4a14e604d2e780f6416",
+  "policy_digest": "92fe9fe4f5fc0bf5",
+  "checks": [
+    "lint",
+    "test"
+  ],
+  "at": "2026-12-28T03:05:29Z"
+}

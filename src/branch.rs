@@ -514,16 +514,20 @@ pub fn default_branch(repo: &Path) -> Option<String> {
                 .and_then(|rest| rest.split_whitespace().next())
                 .map(str::to_string)
         });
-    remote.or_else(|| {
-        git_output(
-            repo,
-            &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-        )
-        .map(text)
-        .and_then(|name| {
-            name.strip_prefix("refs/remotes/origin/")
-                .map(str::to_string)
-        })
+    remote.or_else(|| recorded_default_branch(repo))
+}
+
+/// The default branch of `origin` as this clone recorded it; no remote is
+/// asked.
+pub fn recorded_default_branch(repo: &Path) -> Option<String> {
+    git_output(
+        repo,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )
+    .map(text)
+    .and_then(|name| {
+        name.strip_prefix("refs/remotes/origin/")
+            .map(str::to_string)
     })
 }
 

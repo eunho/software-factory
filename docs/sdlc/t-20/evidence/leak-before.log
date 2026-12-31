@@ -1,0 +1,15 @@
+The test of AC20 on the code before slice 5, without its check of the item's outcome, which would have stopped it first.
+[1] cycle card_text_of_agents: test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 133 filtered out; finished in 10.87s
+failures:
+
+---- card_text_of_agents_is_on_the_card_alone stdout ----
+
+thread 'card_text_of_agents_is_on_the_card_alone' (380545936) panicked at tests/cycle.rs:6832:5:
+an agent's text is in ["events", "the board", "/api/queue", "queue list --json", "queue show", "queue show --json"]
+
+
+failures:
+    card_text_of_agents_is_on_the_card_alone
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 133 filtered out; finished in 10.87s
+

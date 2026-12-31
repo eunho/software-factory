@@ -1,0 +1,40 @@
+$ cargo test --locked --test machines && cargo test --locked --doc
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running tests/machines.rs (target/debug/build/sdlc-factory/3a421e8519275301/out/machines-3a421e8519275301)
+
+running 18 tests
+test clean_env::inherited_variables_reach_no_test_or_child ... ok
+added m4 (h)
+test machine_entries_edited_by_hand_are_held_to_the_rules ... ok
+added m1 (h)
+added m2 (h)
+test machine_agents_read_but_do_not_change ... ok
+added m7 (h)
+test machine_unsafe_stored_names_are_refused_and_left_for_the_file ... ok
+added m0 (h)
+test machine_refusals_change_nothing ... ok
+test machine_api_answers_from_stored_results_alone ... ok
+added m5 (h)
+test machine_list_add_and_remove ... ok
+added m3 (h)
+test machine_names_starting_with_a_dash_are_refused_like_any_unknown_name ... ok
+added m6 (h)
+test machine_file_survives_two_writers_and_is_never_overwritten_when_broken ... ok
+test machine_check_reports_and_exits_by_what_is_missing ... ok
+test machine_serve_once_checks_nothing ... ok
+test unlock_over_a_connection ... ok
+test unlock_leads_to_the_port_the_system_chose ... ok
+test machine_removed_during_its_check_stays_removed ... ok
+test machine_hub_checks_by_itself_and_keeps_findings_of_an_offline_machine ... ok
+test machine_actions_add_check_and_remove_under_the_page_key ... ok
+test unlock_leads_to_the_listening_address_of_localhost ... ok
+test machine_timed_out_check_of_this_computer_leaves_nothing_running ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.94s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+   Doc-tests sdlc_factory
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -1115,6 +1115,10 @@ pub fn respond(
             Err(error) => HttpResponse::json(500, &json!({"error": format!("{error:#}")})),
         },
         "/api/machines" => HttpResponse::json(200, &json!(crate::machines::view(&context.paths))),
+        "/api/questions" => match crate::questions::open(&context.paths) {
+            Ok(questions) => HttpResponse::json(200, &json!({"questions": questions})),
+            Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
         "/api/ticket" => ticket_response(context, &params),
         "/api/terminal" => terminal_response(context, &params),
         _ => HttpResponse::json(404, &json!({"error": "not found"})),
@@ -1202,9 +1206,7 @@ fn artifact_response(context: &HubContext, params: &[(String, String)]) -> HttpR
         return HttpResponse::json(400, &json!({"error": "invalid artifact name"}));
     }
     let repo = PathBuf::from(&ticket.repo);
-    let artifact_dir = sdlc::ticket_config(&ticket)
-        .map(|config| config.artifact_dir)
-        .unwrap_or_else(|_| "docs/sdlc".to_string());
+    let artifact_dir = sdlc::shown_artifact_dir(&ticket);
     // The pushed ticket branch is the truth, and a blob read from it cannot
     // be swapped for a symlink between the check and the read.
     if let Some(bytes) = branch_artifact(&repo, &artifact_dir, &ticket.id, name) {
@@ -1454,7 +1456,12 @@ mod tests {
         }
 
         let locked = context("work-locked", true, Some("secret-token"));
-        for path in ["/api/work", "/api/ticket", "/api/terminal"] {
+        for path in [
+            "/api/work",
+            "/api/ticket",
+            "/api/terminal",
+            "/api/questions",
+        ] {
             assert_eq!(respond("GET", path, None, &locked).status, 401, "{path}");
         }
     }

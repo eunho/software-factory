@@ -1,0 +1,25 @@
+$ SEND= sh docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:42:39Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:42:39Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+offline leave accepted: True
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:42:43Z', 'recommendation': 'still retry define', 'seat': 'control-lead@shop', 'text': 'still retry define'}
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The build step is blocked, but it wrote no question. None
+AC8 FAIL: advice survived a change of step
+exit=1
+$ SEND=1 sh docs/sdlc/t-20/evidence/r3-route.sh
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0001', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0001 The define step is blocked, but it wrote no question. None
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:43:08Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+Build blocked instead of Define. Both omit questions and summary. Origin unavailable.
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:43:08Z', 'recommendation': 'retry define', 'seat': 'control-lead@shop', 'text': 'retry define'}
+offline leave accepted: True
+q-0001 The define step is blocked, but it wrote no question. {'at': '2026-12-28T06:43:11Z', 'recommendation': 'still retry define', 'seat': 'control-lead@shop', 'text': 'still retry define'}
+page answer exit 0
+answer recorded True
+{'ticket': 'T-1', 'action': 'queued', 'phase': 'build', 'seat': 'delivery-build@shop', 'queue_item': 'q-0002', 'reason': 'answer pending for blocked build', 'ticket_state': 'in-progress'}
+AC8 FAIL: advice survived a change of step
+exit=1
