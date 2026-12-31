@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Review takeover of q-0348-r1. Recheck the pushed change on all five axes.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "Review failed on r7 and r8. Further repairs require authorization under answers 8 and 9.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T15:15:59Z",
-    "heartbeat_at": "2026-12-31T15:15:59Z"
+    "heartbeat_at": "2026-12-31T15:28:11Z"
   },
   "findings": [
     {
@@ -111,9 +111,30 @@
       "title": "Non-Unix builds reference unavailable process helpers",
       "evidence": "docs/sdlc/t-22/review.md",
       "open": true
+    },
+    {
+      "id": "r7",
+      "severity": "major",
+      "title": "Rebase recovery rejects a clean final tree after temporary edits",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r8",
+      "severity": "major",
+      "title": "Direct push validation lets force options reach the merge command",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "q1",
+      "question": "May T-22 return to Build for one repair of r7 and r8, followed by Verify and Review?",
+      "recommendation": "Yes. Limit the build to recognizing a faithful completed rebase after temporary edits and refusing force options before launching a direct push. Add regressions for both, including recovery after a command error. Keep r6 as documented.",
+      "why_human": "This high-risk change controls base writes. Answer 8 covered only the completed r2–r5 repair and a possible main integration. Main has not moved. Answer 9 returns a failed review to a person."
+    }
+  ],
   "answers_consumed": 9,
   "risk": "high"
 }

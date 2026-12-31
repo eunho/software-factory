@@ -1,95 +1,83 @@
-# T-22 independent review · q-0335-r1
+# T-22 independent review · q-0350-r1
 
-**Fail → Build. High risk.** The merge step controls writes to the base. The probes below show how unproven code and protected changes reached disposable base branches. No product files were edited.
+**Fail. Two open majors, r7 and r8.** Risk is high because the merge step can write the base branch. Both repairs belong to Build, followed by Verify and Review. Answers 8 and 9 require a person's decision before further repairs. The authorized repair build ended at `6d67c1d`. The remaining permission covers only integrating a moved main.
 
-I reviewed the integrated change from `f42352a` to the routed head `98f05ee` under answers 5–7. Main is an ancestor. Verify's `0f6fe6a` and the review claim `89a9487` have identical trees outside `docs/sdlc/t-22/` (`git diff --exit-code 0f6fe6a 89a9487 -- . ':!docs/sdlc/t-22'` exited 0). The takeover repeats all axes.
+This takeover repeated all five axes on `078439d` from main `f42352a`. The claim is `65d7a26`. Main is an ancestor. Verify passed at `85849a0` on the code of `6d67c1d`. The following check exited 0 with no output.
+
+```sh
+git diff --exit-code 6d67c1d 65d7a26 -- . ':!docs/sdlc/t-22'
+```
 
 ## Findings
 
-These are independent CLI probes using the candidate binary and the `realTicket` fixture from [page.mjs](evidence/page.mjs). Each used its own home, clones and bare remote. The commit prefixes below identify the observed runs and will differ on replay. For r2, r3 and r5 I used `serve --once` between phases and disabled background dispatch. An earlier r5 setup with a polling hub stopped on an extra open question before reaching approval. The r4 pair used the live fixture hub. All pushes were ordinary fast-forwards or merge commits. All approvals and merges took place inside the fixtures.
+I used the candidate binary and the [realTicket fixture](evidence/page.mjs#L326) with separate temporary homes, work clones and local bare remotes. I used `serve --once` to dispatch between phases, automatic merging, low risk and a green test command. Each case went through both judges and a claimed Ship run with running status. Commit prefixes below identify these runs only.
 
-### r2 · Major · A14 allows a stale push to write unproven code to the base
+### r7 · Major · Rebase recovery rejects a clean final tree
 
-**Open.** `src/merging.rs:1028–1043,1097–1106,1126–1136` proves the current pushed head, then releases the supplied command unchanged. The command's target commit is independent of that proof. The base read at lines 919–951 happens after the write.
+**Open.** A14, A18 and the supported rebase method. In `src/proof.rs:244–261`, landing detection looks only at commits touching the paths that differ in the final change. It returns at the first matching snapshot, even if the full comparison calls that snapshot altered. A later cleanup of a temporary file has no net diff, so the search misses it entirely. At `src/merging.rs:966–970,1063–1069` the step record is removed and Ship is sent to a person. A retry reaches the same comparison at lines 1031–1040.
 
-Reproduce on a low-risk ticket with automatic merging. In Build, push an intermediate commit with `// unfinished` in `src/thing.rs`, then finish the file and pass Build, Verify and Review on the finished code. As the claimed Ship run, push running status, run `factory ship-check T-1`, then use the documented bare-remote form from the work clone with the earlier commit by mistake.
+Reproduce with two ordinary Build commits. Add the finished source, its permanent test and a temporary test scaffold in the first. Delete just the scaffold in the second. Pass Build, Verify and Review. In Ship, take the full OID from `factory ship-check T-1`. Use the rebase stand-in from `tests/cycle.rs:6939`, adding `-x` to ensure fresh commit IDs. With the work clone on the base, the merge command receives that OID as `$1` and runs the following.
 
-```text
-ship-check proved ccaeb23b5807   pub fn thing() {}
-factory merge T-1 -- git push origin 5a8cb41975fdd04130bad14a19f8e48fc34941cd:refs/heads/main
-exit 1   "result": "not-merged"
-remote main before 08e5c1615e81
-remote main after  5a8cb41975fd   // unfinished
+```sh
+git cherry-pick -x --allow-empty main..$1 && git push -q origin main && exit 7
 ```
 
-This is an ordinary stale argument in the supported push form. It requires neither force nor editing factory records. Bind the push source to the proven OID before release. Construct or validate the commit argument for supported forge commands too. Test that a mismatched OID leaves the remote unchanged. Keep the post-command read for recovery.
-
-### r3 · Major · A6 misses a protected submodule update
-
-**Open.** `src/merging.rs:595–612,648–652` uses `branch::changed_paths` at `src/branch.rs:558–562`. This shared diff honors submodule display settings, so both the earlier lane check and the merge decision can miss a tracked change.
-
-On the base set `protected_paths` to `["vendor"]`, merge to `auto`, and track a mode 160000 entry at `vendor`. In its existing `.gitmodules` section set `ignore = all`. During the fixture's low-risk Build, update the gitlink with `git update-index --cacheinfo 160000,<new-commit>,vendor` alongside the usual source edit. Leave the policy and submodule settings unchanged. Run through both judges and Ship.
+The bare remote received the whole series. The command deliberately reported an error after the push. I retried with a marker command taking the same OID.
 
 ```text
-git diff --name-only --no-renames origin/main origin/t-1 --
-docs/sdlc/t-1/status.json
-src/thing.rs
-tests/thing.rs
-Adding --ignore-submodules=none also listed vendor.
-factory merge exited 0, merged_sha cec7f4f1eef5
-git ls-tree main vendor on the bare remote
-before  160000 commit 4e17616d5241
-after   160000 commit be67292e20a8
+ship-check 25aa7d178ac1  person=false
+dcad507 build              adds tests/temporary.rs with the permanent files
+1ffb9dc remove scaffold    deletes tests/temporary.rs
+13c4038 ship               final main
+git diff --name-only 25aa7d178ac1 main    (empty)
+merge exit 1, retry exit 1, retry command started false
+"merged_sha dcad507715dd changed tests/temporary.rs beyond merging the ticket branch"
+step.json absent, merged.json absent
 ```
 
-Control with only the submodule setting changed to `ignore = none` stopped at Build with `build changed protected path vendor (protected: vendor)`.
+A command that exited successfully after the same replay also produced factory exit 1 and no mark (checked `ffac2669aa71`, final main `6cb45d8b06c3`, empty diff). Without the scaffold commits the control returned `merged` and wrote the mark. The combined driver timed out after printing both comparisons. The separate exit-7 and retry driver completed.
 
-The unusual setup weakens an explicit protection, making it major under AGENTS.md. Force complete tree comparisons with `--ignore-submodules=none` for scope, approval, gate equivalence and landing checks. Test that the protected gitlink stops the ticket before the merge command.
+This breaks normal rebase delivery after a multi-commit edit and leaves a successful merge without its proof record. Check the full candidate tree at the end of the replay before declaring it altered. Include commits that restore temporary edits and retain rejection of genuinely altered merges. Add a regression for both command outcomes, the mark, retry and closure.
 
-### r4 · Major · An earlier approval suppresses a new Ship question
+### r8 · Major · The direct push check accepts force options
 
-**Open.** `src/proof.rs:845–853,881–901` defers to Ship's own questions only when the covering approval is absent. The previous clearance still says a person was needed. With an approval the router sets `resumed`, and `src/sdlc.rs:2628–2648` completes the new blocked item as superseded.
+**Open.** The spec at lines 185–188 requires a non-forced push. `src/merging.rs:1139–1148` discards every option after `push` while validating. Lines 1099–1110 check the refspec alone. Lines 1060–1061 and 1195–1208 release the original arguments. A correct OID does not protect work another writer adds to the base between proof and push. A forced update can discard that work. Concurrent base advancement is normal and the impact is potential data loss.
 
-With the file set to human, let Ship stop at exit 3 and approve the card over the isolated hub (HTTP 200). Claim the next Ship run and acknowledge answer 1 in running status. Before a new ship-check, push blocked Ship status with `next: human`, `answers_consumed: 1` and a new question asking which release to use. Block the item and advance.
+To test launch without making a forced update, I used an executable named `git` in a temporary directory, passed by absolute path **only** as the merge command. It logged its arguments and exited 1. The factory's own proof and base reads used real Git. With `FACTORY_MERGE_SECONDS=1` and checked commit `2d08a92f913368f98c6df07478aae5da9dbc242e`, the observations were as follows.
 
-```text
-q-0009 ship done    superseded: what it waited for is over; a new item carries it
-q-0010 ship queued  the merge needs no person any more
-/api/questions      {"questions":[]}
-```
+| Arguments after the recorder | Launched |
+| --- | --- |
+| `push --quiet origin HEAD:refs/heads/main` | No |
+| `push --force origin <checked>:refs/heads/main` | Yes |
+| `push -f origin <checked>:refs/heads/main` | Yes |
+| `push --quiet origin <checked>:refs/heads/main` | Yes |
 
-Control with a fresh ship-check immediately before the same block kept q-0009 blocked and queued q-0010 for a person with the release question. Ship can encounter a separate decision before that check. Losing the question restarts work without an answer and breaks the normal block flow. Restrict resumption to the merge wait the approval settled. Preserve later independent questions and test both orderings (A16 and the unchanged question contract).
+All four calls exited 1. Only the first said the command was refused. The recorder saw the other three argument lists verbatim. The base stayed at `f3c98926c76d`. No force push was performed.
 
-### r5 · Major · A11 silently merges changed code after approval resets tries
+Construct the supported fast-forward push from the checked OID and base, or validate the options as well as the refspec and reject any form that can force the update. Extend the stale-command test at `tests/cycle.rs:7580` with a recorder so an unsuccessful command cannot be mistaken for a refusal.
 
-**Open.** `src/merging.rs:541–556` drops approvals that do not cover the new code. `Judged::needs_person` at lines 335–338 requires a nonempty case list. Approval resets the tries count as A13 requires, so when tries were the only case, a later code change can leave that list empty. The changed-code warning at line 457 is computed only for a card the router never creates.
+### r6 · Minor · Non-Unix process support
 
-1. Use automatic merging, low risk and `max_attempts: 3`. Have Verify return to Build twice, then pass both judges. The first merge exited 3 with only `tries` for Build and Verify. Approve commit `4296c2b3c74a` through `api --do approve-merge`.
-2. Acknowledge answer 1, keep that count from here on and have Ship fail to Build. Replace `pub fn thing() {}` with `pub fn different() {}`. Pass Build and both judges once each. Run the merge from the next Ship claim.
-3. Observed exit 0 on `89cc823584ab`, remote main `4d978b6fb7e9` with the new function. The mark had `cases: []` and `approval: null`. With a limit of two and two initial Build and Verify runs, the second post-approval Ship run itself triggered tries and masked the defect.
+**Open, accepted limit under answer 8.** `src/merging.rs:907,1207,1252` calls Unix-only helpers at `src/gate.rs:469–470` and `src/branch.rs:91–92`. DESIGN now records the limitation. Static assessment only.
 
-A11 requires asking again when the approved change is replaced. Make a prior standing approval with no covering approval a reason to ask, independent of the reset. Keep cancelled approvals out of this check. Test the full rework path under automatic merging. The unit test at `src/merging.rs:1460` always uses a human gate.
+## Five axes
 
-### r6 · Minor · Non-Unix builds reference unavailable functions
-
-**Open, static review.** `src/merging.rs:888,1111,1156` unconditionally calls `gate::stop_group` and `branch::own_session`, defined only under `#[cfg(unix)]` at `src/gate.rs:469–470` and `src/branch.rs:91–92`. The regression at `tests/cycle.rs:7497–7498` also imports Unix permissions unconditionally. Guard the platform-specific implementation and test. Where the process guarantees are unavailable, refuse the command before launch. Only the native macOS target was installed. I found no requirement for routine non-Unix operation.
-
-## Review by axis
-
-| Axis | Result | Evidence |
+| Axis | Verdict | Evidence |
 | --- | --- | --- |
-| Correctness | Fail | r2, r4 and r5. The command can move a different commit, a separate decision disappears, and rework can proceed without renewed approval. |
-| Scope | Pass | The 32 files outside the ticket artifacts cover the runtime, page, tests, instructions and design. Main includes T-18, T-20 and T-24. The final fix after integration addresses v5–v7 with three regressions. Answer 5 retired script tracing. The protected-path rule still applies. |
-| Security | Fail | r2, r3 and r5 affect authority to change the base. I also checked the action guards, answer attribution, command release under locks, event contents and rendering of agent text. |
-| Tests | Coverage gaps | The suite adds CLI and hub coverage without removing base tests. The successful merge helpers target the expected branch. The path cases use ordinary files, and the waiting-question test at `tests/cycle.rs:7608` has no approval. These hide the failures above. |
-| Simplicity | Minor | r6. The shared proof comparison and shared card data keep the two consumers consistent. The merge decision needs to distinguish a changed approval from an absent one. |
+| Correctness | Fail | r7. I also traced answer recovery, cancellation, question handling, the final custody check and mark persistence. |
+| Scope | Pass | The 32 files outside the ticket cover runtime, tests, dashboard and guidance. The answer-8 commit `7642048` addresses r2–r5, their regressions and r6 documentation. The base policy is unchanged. |
+| Security | Fail | r8. The review also covered the action and seat checks, fixed event summaries, approval attribution, question/commit binding and rendering of agent text. |
+| Tests | Gaps | Existing tests retain base assertions. The rebase fixture never restores a temporary path. The push tests reject a leading plus and stale sources but omit force flags with the right source. |
+| Simplicity | Pass | Verdicts and approvals share the clean-merge comparison. Both card locations use the same payload. The direct push parser can be narrowed as part of r8. |
 
-## Prior findings and remaining risk
+## Prior findings and evidence
 
-r1 stays closed after integration. v1–v4 stay closed under answer 5. v5–v7 stay closed. The ticket lock now covers answer reconciliation, the queue lock covers the final question check through release, and the cancellation count filters prior approvals. See [Verify's probes](evidence/q333-probes.log) and the regressions at `tests/cycle.rs:7463,7497,7534`.
+r1 stays closed by ancestry. Answer 5 retired v1–v4 and the check-file tracer. The v5–v7 regressions and [answer and question probes](evidence/q342-probes.log) plus the [cancellation retry](evidence/q342-cancel.log) cover the three earlier holds. The first cancellation probe had a fetch error. The fixes reconcile saved answers under the ticket lock, check questions again under the queue lock and filter approvals by cancellation count.
 
-[Verify's gate](evidence/q333-gate.log) records 430 passing tests, formatting, Clippy and preview. [Verify's page log](evidence/q333-page.log) records 68 passing checks. I reviewed that evidence and used isolated CLI and hub probes. I did not repeat the browser suite, run a live forge merge or exercise self-update.
+r2–r5 stay closed for their original cases. The direct stale source is refused, gitlink comparisons include hidden submodules, a separate Ship question stays open and changed code asks again after a tries reset. See `tests/cycle.rs:7580,7613,7649,7706` and [Verify's rerun](evidence/q342-retry.log). r8 concerns a valid source with unsafe push semantics.
 
-My fresh `cargo test` exited 0 with 185 library, 12 CLI, 215 cycle and 18 machine tests passing, none failed or ignored. The v5–v7 regressions all passed. `cargo run -- specs preview sdlc-factory` exited 0 and printed the starter team. These checks did not exercise the four failures above.
+[Verify's first suite](evidence/q342-tests.log) failed one limits test. Its isolated retry and full rerun passed. [Verify's page and lint log](evidence/q342-page.log) records 68 passing browser checks, formatting and Clippy. I did not repeat the browser checks, merge on a live forge, run self-update or edit product code. The factory cannot infer what an arbitrary wrapper does with the supplied OID.
 
-**Handoff.** Return to Build, then Verify and Review again after repairs. Answer 7 covers the completed repair and allows a further base integration if main moves. It grants no additional high-risk feature fixes. The four major findings remain open.
+My fresh `cargo test --locked` exited 0. All 436 tests passed (187 library, 12 CLI, 219 cycle, 18 machine), including the earlier regression cases. None failed or were ignored. `cargo run --locked -- specs preview sdlc-factory` exited 0 and printed the starter team.
+
+**Handoff blocked for authorization.** Review failed on r7 and r8. The repair build allowed by answer 8 is used and main remains at `f42352a`. Per answer 9, a person decides whether to authorize one repair build and its follow-up checks. Keep r6 as documented.
