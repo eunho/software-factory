@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "A1\u2013A24 passed on 0f6fe6a. Confirmed v5\u2013v7 closed. 430 Rust tests and 68 browser checks passed.",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "summary": "Reviewing the integrated candidate under answers 5 to 7.",
+  "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,11 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0333-r1",
+    "id": "q-0334-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T06:03:02Z",
-    "heartbeat_at": "2026-12-31T06:11:13Z"
+    "started_at": "2026-12-31T06:12:20Z",
+    "heartbeat_at": "2026-12-31T06:12:20Z"
   },
   "findings": [
     {
