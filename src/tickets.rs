@@ -113,6 +113,15 @@ impl Ticket {
             .is_some_and(|event| event.state == PROPOSED)
     }
 
+    /// How often it was cancelled or declined. What was decided before the
+    /// last time does not count for a ticket that was reopened.
+    pub fn declines(&self) -> usize {
+        self.history
+            .iter()
+            .filter(|event| event.state == "wontfix")
+            .count()
+    }
+
     /// The answers that let blocked work go on.
     pub fn answers_released(&self) -> u32 {
         self.answers_released.unwrap_or(self.answers_recorded)
@@ -896,7 +905,7 @@ pub(crate) fn write_answer(
 ) -> Result<PathBuf> {
     // An answer file written before a crash that kept the count from being
     // saved is still an answer: count it, and never write over it.
-    let on_disk = answers_on_disk(paths, instance, &ticket.id);
+    let on_disk = answers_on_disk(paths, instance, &ticket.id)?;
     let number = ticket.answers_recorded.max(on_disk) + 1;
     let answer_path = answer_path_for(paths, instance, &ticket.id, number);
     let now = now_iso();
@@ -957,27 +966,26 @@ pub(crate) fn write_answer(
     Ok(answer_path)
 }
 
-/// The newest complete answer file of a ticket.
-fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> u32 {
-    fs::read_dir(answers_dir(paths, instance, id))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.strip_suffix(".md"))
-                .and_then(|number| number.parse::<u32>().ok())
-        })
-        .max()
-        .unwrap_or(0)
+/// The newest complete answer file of a ticket; 0 when it has none.
+fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> Result<u32> {
+    let unreadable = || format!("the saved answers of {id} cannot be read");
+    let entries = match fs::read_dir(answers_dir(paths, instance, id)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        entries => entries.with_context(unreadable)?,
+    };
+    let mut newest = 0;
+    for entry in entries {
+        let name = entry.with_context(unreadable)?.file_name();
+        let number = name.to_str().and_then(|name| name.strip_suffix(".md"));
+        newest = newest.max(number.and_then(|it| it.parse().ok()).unwrap_or(0));
+    }
+    Ok(newest)
 }
 
 /// Count an answer whose file was written before a crash that kept the
 /// ticket from being saved. The caller holds the ticket lock.
 pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket) -> Result<()> {
-    let number = answers_on_disk(paths, instance, &ticket.id);
+    let number = answers_on_disk(paths, instance, &ticket.id)?;
     if number <= ticket.answers_recorded {
         // Finish closing what the last answer settled.
         if !ticket.closing.is_empty() {

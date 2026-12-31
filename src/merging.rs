@@ -318,6 +318,9 @@ pub struct Approval {
     pub at: String,
     pub commit: String,
     pub question: String,
+    /// `Ticket::declines` when it was given: cancelling the ticket ends it.
+    #[serde(default)]
+    pub declines: usize,
 }
 
 /// Whether a commit may be merged without asking (again).
@@ -347,6 +350,14 @@ impl Judged {
 /// Every approval given for a ticket, oldest first.
 pub fn approvals(paths: &FactoryPaths, instance: &str, ticket: &str) -> Result<Vec<Approval>> {
     read_record(&record_path(paths, instance, ticket, "approvals")).map(Option::unwrap_or_default)
+}
+
+/// The approvals that count: none from before the ticket was last cancelled.
+/// Those stay on record only.
+fn standing(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Result<Vec<Approval>> {
+    let mut known = approvals(paths, instance, &ticket.id)?;
+    known.retain(|approval| approval.declines == ticket.declines());
+    Ok(known)
 }
 
 /// A person's "Merge it": for this question and the commit it is about. The
@@ -394,6 +405,7 @@ pub fn approve(
             at: now_iso(),
             commit: commit.to_string(),
             question: question.to_string(),
+            declines: ticket.declines(),
         });
         write_json(
             &record_path(paths, instance, &ticket.id, "approvals"),
@@ -412,7 +424,7 @@ pub fn finish_approval(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket
         return Ok(());
     }
     // One that cannot be read approves nothing.
-    let Some(approval) = approvals(paths, instance, &ticket.id)
+    let Some(approval) = standing(paths, instance, ticket)
         .ok()
         .and_then(|known| known.into_iter().next_back())
     else {
@@ -435,7 +447,7 @@ pub fn card(facts: &Facts<'_>, question: &str, commit: &str) -> Value {
     let clearance = read_json::<Clearance>(&proof::verdict_path(facts, "cleared"))
         .ok()
         .filter(|clearance| clearance.oid == commit);
-    let given = approvals(facts.paths, facts.instance, &facts.ticket.id).unwrap_or_default();
+    let given = standing(facts.paths, facts.instance, facts.ticket).unwrap_or_default();
     json!({
         "question": question,
         "commit": commit,
@@ -531,7 +543,7 @@ pub fn judge(facts: &Facts<'_>, commit: &str) -> Judged {
     let now = in_effect(facts.paths, facts.instance, facts.repo, base);
     let cases = cases(facts, &now, commit);
     // An approval that cannot be read or compared is none.
-    let approval = approvals(facts.paths, facts.instance, &facts.ticket.id)
+    let approval = standing(facts.paths, facts.instance, facts.ticket)
         .unwrap_or_default()
         .into_iter()
         .rev()
@@ -1012,9 +1024,7 @@ pub fn merge(
         if let Some(why) = unread {
             bail!("{why}");
         }
-        if !queue::open_human_items(paths, instance, &facts.ticket.id)?.is_empty() {
-            bail!("a question about this ticket is open; end this run, the answer starts the next one");
-        }
+        no_open_question(facts)?;
         let (mut clearance, _) = proof::prove(facts)?;
         let judged = judge(facts, &clearance.oid);
         clearance.person = Some(judged.needs_person());
@@ -1052,6 +1062,13 @@ pub fn merge(
             )),
         }
     })
+}
+
+fn no_open_question(facts: &Facts<'_>) -> Result<()> {
+    if !queue::open_human_items(facts.paths, facts.instance, &facts.ticket.id)?.is_empty() {
+        bail!("a question about this ticket is open; end this run, the answer starts the next one");
+    }
+    Ok(())
 }
 
 fn altered(why: &str) -> String {
@@ -1104,14 +1121,19 @@ fn run(
             started: supervise::process_started(child.id())?,
             until: chrono::Utc::now().timestamp() + limit.as_secs() as i64,
         };
-        // The queue lock keeps a take-back from ending the run in between.
+        // Until the command starts, the queue lock keeps a take-back from
+        // ending the run and a question from being opened.
         let _queue = queue::lock_queue(facts.paths, facts.instance)?;
         sdlc::ship_custody(facts.paths, facts.instance, facts.ticket)?;
+        no_open_question(facts)?;
         proof::keep_clearance(facts, &step.clearance)?;
         write_json(
             &record_path(facts.paths, facts.instance, &facts.ticket.id, "step"),
             &step,
         )?;
+        if let Some(mut go) = go.take() {
+            let _ = go.write_all(b"go\n");
+        }
         Ok(step)
     })();
     let step = match recorded {
@@ -1122,9 +1144,6 @@ fn run(
             return Err(error);
         }
     };
-    if let Some(mut go) = go.take() {
-        let _ = go.write_all(b"go\n");
-    }
     let begun = Instant::now();
     let passed = loop {
         match child.try_wait() {
@@ -1449,6 +1468,7 @@ mod tests {
             at: now_iso(),
             commit: git(&desk.repo, &["rev-parse", "HEAD"]),
             question: "q-0001".to_string(),
+            declines: 0,
         };
         let path = record_path(&desk.paths, "demo", "t-1", "approvals");
         write_json(&path, &[&approval]).unwrap();

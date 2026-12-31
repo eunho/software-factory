@@ -1594,7 +1594,9 @@ record goes to `approvals.json`, then an answer that starts ship; one that was
 written before a crash is finished by the next advance. An approval covers a later commit
 that differs only by a clean merge of the base and the ticket's own artifacts.
 For another commit the person is asked again, and the card says that the
-code changed. A person's answer in words closes the question and goes to ship; it
+code changed. An approval given before the ticket was cancelled no longer counts once
+the ticket is reopened: each keeps how often the ticket had been cancelled by then
+(`declines`), and stays on record. A person's answer in words closes the question and goes to ship; it
 approves nothing, so the question comes back when ship stops for it again.
 
 **The merge step.** `factory merge <ticket> -- <command>`, inside ship's run:
@@ -1603,10 +1605,14 @@ approves nothing, so the question comes back when ship stops for it again.
    merged;
 2. runs the gate if the head has no green record;
 3. takes `merge.lock`, then the ticket lock, and proves the head as `ship-check`
-   does. It refuses while an answer is unread or a question is open;
+   does. It reads the answer files again first, so one saved just before a crash
+   counts, and refuses while an answer is unread or a question is open, or when
+   the saved answers cannot be read;
 4. ends with exit code 3 when a case holds and no approval covers the commit;
-5. writes `step.json`, runs the command in its own session without input for at
-   most 60 seconds, and reads the base, whatever the command said;
+5. takes the queue lock, refuses if a question was opened meanwhile, writes
+   `step.json`, and lets go of the lock once the command starts. The command runs
+   in its own session without input for at most 60 seconds. Then it reads the base,
+   whatever the command said;
 6. writes `merged.json` when the base has the commit (as it is, squashed, or
    rebased), and removes `step.json`.
 

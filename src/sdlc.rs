@@ -1931,11 +1931,7 @@ fn advance_ticket_locked(
     let pending_key = answer_pending && status.is_some();
     // A ticket reopened after a decline starts anew: its old dispatches are
     // no replay of the same decision.
-    let declines = ticket
-        .history
-        .iter()
-        .filter(|event| event.state == "wontfix")
-        .count();
+    let declines = ticket.declines();
     let key_of = |route: &Route, state: &str| {
         hash_str(&format!(
             "{id}|{}|{}|{state}|{pending_key}|{answers}|{declines}|{}",
@@ -3098,7 +3094,9 @@ pub(crate) fn with_ship_facts<T>(
     reference: &str,
     then: impl FnOnce(&crate::proof::Facts<'_>, Option<String>) -> Result<T>,
 ) -> Result<T> {
-    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    let mut ticket = tickets::load_ticket(paths, instance, reference)?;
+    // An answer saved just before a crash may not be counted yet.
+    tickets::reconcile_answers(paths, instance, &mut ticket)?;
     let head = pushed_head(&ticket)?;
     let config = ticket_config(&ticket)?;
     let repo = PathBuf::from(&ticket.repo);
