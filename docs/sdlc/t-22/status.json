@@ -1,24 +1,24 @@
 {
   "ticket": "t-22",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Review failed on r7 and r8. Answer 10 authorizes Build to integrate main first and fix only these findings with one regression test each.",
-  "artifact": "docs/sdlc/t-22/review.md",
+  "summary": "Build merges main and fixes r7 and r8 under answer 10",
+  "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0355-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-31T18:35:57Z",
-    "heartbeat_at": "2026-12-31T18:44:03Z"
+    "id": "q-0356-r1",
+    "agent": "claude",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-31T18:45:17Z",
+    "heartbeat_at": "2026-12-31T18:45:17Z"
   },
   "findings": [
     {
