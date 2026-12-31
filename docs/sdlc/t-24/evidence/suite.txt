@@ -1,0 +1,47 @@
+# at 78920ff998933265df2af6d2f44cf03999ef760c
+$ cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.95s
+lint exit 0
+$ cargo test --locked
+test limits::tests::a_codex_stop_without_windows_looks_further_back ... ok
+test limits::tests::a_codex_stop_has_the_time_and_kind_of_its_full_window ... ok
+test limits::tests::a_reset_time_counts_only_when_it_can_be_one ... ok
+test limits::tests::a_stop_into_a_pause_that_holds_never_shortens_it ... ok
+test limits::tests::a_file_is_read_on_from_its_last_complete_line ... ok
+test limits::tests::the_wait_for_an_unknown_time_doubles_up_to_two_hours ... ok
+test limits::tests::what_is_no_codex_usage_limit_is_no_stop ... ok
+test limits::tests::nothing_more_is_read_for_a_stop_that_was_handled ... ok
+test limits::tests::a_refused_request_is_a_stop ... ok
+test limits::tests::a_codex_session_is_found_by_the_prompt_it_began_with ... ok
+test limits::tests::a_turn_that_ends_after_the_wrap_up_note_is_a_stop ... ok
+test limits::tests::what_is_no_usage_limit_is_no_stop ... ok
+test runs::tests::limits_fallback_waits_when_no_other_harness_may_do_the_work ... ok
+test runs::tests::limits_fallback_runs_the_work_while_the_other_harness_is_paused ... ok
+test machines::tests::a_hanging_machine_costs_one_limit_and_has_its_connection_closed ... ok
+test result: ok. 174 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.11s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.10s
+test limits_codex_does_not_borrow_a_later_runs_window ... ok
+test limits_codex_pause_until_the_later_full_window_resets ... ok
+test limits_codex_time_comes_from_another_run_when_its_own_file_has_none ... ok
+test limits_fallback_takes_over_until_both_harnesses_are_paused ... ok
+test limits_lead_keeps_its_session_and_is_told_once ... ok
+test limits_go_on_after_a_record_of_pauses_that_cannot_be_read ... ok
+test limits_lead_without_a_session_is_started_after_the_pause ... ok
+test limits_that_are_only_quoted_or_over_pause_nothing ... ok
+test limits_noticed_after_the_reset_lead_to_a_new_run_at_once ... ok
+test limits_of_a_week_pause_the_harness_until_the_reset ... ok
+test limits_page_shows_the_pause_and_a_person_can_end_it ... ok
+test limits_of_five_hours_pause_the_harness_until_the_reset ... ok
+test limits_that_cannot_be_read_are_handled_as_before ... ok
+test limits_wrap_up_ends_the_run_only_while_its_item_is_open ... ok
+test limits_unknown_wait_longer_each_time_until_a_run_ends_otherwise ... ok
+test limits_tries_still_count_runs_that_were_taken_back ... ok
+test limits_tries_are_not_used_up_by_limit_stops has been running for over 60 seconds
+test limits_tries_are_not_used_up_by_limit_stops ... ok
+test result: ok. 144 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 274.84s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.71s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+exit 0
+$ git diff --stat f47765e..HEAD -- skills specs
+(empty: S9)

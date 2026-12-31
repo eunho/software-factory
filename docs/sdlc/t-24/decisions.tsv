@@ -25,3 +25,4 @@ date	phase	decision	why	authority
 2026-12-30	plan	A run that avoided a paused harness is no evidence for the next choice of harness	The work returns to what T-18 would choose once the pause is over	spec AC12, S2
 2026-12-30	plan	factory send to an on-demand seat on a paused harness is refused with the reason	Nothing may be typed into that session; a person can still type there	spec AC11
 2026-12-30	build	Takeover q-0312-r1 replaces q-0307-r1	Resume from pushed a1d2913 and redo final checks	q-0312 takeover packet
+2026-12-31	verify	v1 to v3 are minor	Each only lengthens or shortens a wait, or is a missing test; no try, data, or judge rule is lost	AGENTS.md severity rule

@@ -1,0 +1,4 @@
+# v2, AC4 for the lead (AC11). Codex lead started, then a run; the run records a full window; then the lead stops with empty windows.
+errors []
+window on record resets 2026-12-31T02:48:57.575846Z
+pause {'kind': 'unknown', 'since': '2026-12-31T01:18:58.782311Z', 'until': '2026-12-31T01:23:58.782311Z', 'known': False, 'by': 'control-lead@demo'}

@@ -1,0 +1,4 @@
+# v1, AC5. $ python3 p_second.py
+first unknown pause 5.0
+pause ended 2026-12-31T01:18:05.055032Z | next run started_at 2026-12-31T01:18:05Z
+second unknown pause 5.0 (spec: 10)
