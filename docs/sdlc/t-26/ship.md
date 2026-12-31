@@ -28,8 +28,6 @@ Three proposals await separate approval. T-31 covers triage starting after cance
 
 ## Merge
 
-The branch includes main at `f42352a`. The human merge gate requires approval. Recommend approval and a fresh ship-check immediately before merging the exact cleared head.
+[PR #35](https://github.com/eunho/software-factory/pull/35) includes main at `f42352a`. [Human answer 1](https://github.com/eunho/software-factory/blob/t-26/docs/sdlc/t-26/answers.md) authorized merging after fresh clearance with minor r1 open. No further action is required from the operator.
 
-[PR #35](https://github.com/eunho/software-factory/pull/35) is open and unmerged. GitHub reported it mergeable. `factory ship-check T-26` cleared the running head `9972315a016d76260cf3bc7b30af35545f6d54d7` using the retained gate. That clearance does not authorize a later merge. No approval was recorded for T-26.
-
-Ship also ran `cargo test` with TMUX unset. Exit 0, 412 passed (178 + 12 + 204 + 18), zero failed or ignored.
+The previous Ship run passed `cargo test` with TMUX unset. All 412 tests passed.

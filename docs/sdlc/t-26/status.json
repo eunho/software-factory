@@ -1,9 +1,9 @@
 {
   "ticket": "t-26",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "PR #35 awaits merge approval. All 412 tests passed. One minor finding remains open.",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 1 approved PR #35 with minor r1 open. Fresh clearance pending.",
   "artifact": "docs/sdlc/t-26/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,10 +15,10 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0351-r1",
+    "id": "q-0354-r1",
     "agent": "codex",
-    "started_at": "2026-12-31T15:15:47Z",
-    "heartbeat_at": "2026-12-31T15:26:45Z"
+    "started_at": "2026-12-31T18:27:09Z",
+    "heartbeat_at": "2026-12-31T18:27:09Z"
   },
   "findings": [
     {
@@ -29,13 +29,6 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "merge",
-      "question": "Do you authorize Ship to merge PR #35 after fresh clearance?",
-      "recommendation": "Approve PR #35 and have Ship merge the exact head cleared by a fresh factory ship-check T-26.",
-      "why_human": "The base configuration sets gates.merge to human."
-    }
-  ],
-  "answers_consumed": 0
+  "questions": [],
+  "answers_consumed": 1
 }
