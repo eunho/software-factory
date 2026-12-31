@@ -10,6 +10,7 @@ mod free_port;
 
 use free_port::free_port;
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -3993,11 +3994,16 @@ impl Drop for Hub {
 
 impl Hub {
     fn start(cycle: &Cycle) -> Self {
+        Self::start_with(cycle, 1, &[])
+    }
+
+    /// With another poll time, and more in the hub's environment.
+    fn start_with(cycle: &Cycle, poll_seconds: u64, env: &[(&str, OsString)]) -> Self {
         let tmux = cycle.tmux.clone().unwrap();
         let port = free_port("127.0.0.1".parse().unwrap()).unwrap().port();
         fs::write(
             cycle.home().join("config.json"),
-            json!({"daemon": {"port": port, "poll_seconds": 1}}).to_string(),
+            json!({"daemon": {"port": port, "poll_seconds": poll_seconds}}).to_string(),
         )
         .unwrap();
         // A first start installs the bundled skills before it listens, which
@@ -4027,6 +4033,7 @@ impl Hub {
             // As when a seat's shell started the daemon.
             .env("FACTORY_SEAT", "control-lead@demo")
             .env("FACTORY_RUN", "q-0001-r1")
+            .envs(env.iter().cloned())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
         for (name, value) in [("AUTHOR", "author"), ("COMMITTER", "committer")] {
@@ -4112,6 +4119,384 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     panic!("not within a minute: {what}");
+}
+
+/// Stands in for tmux in one child process. Every call goes on to the real one
+/// ($LATE_TMUX). For the kill of the session $LATE_SESSION it forces one order,
+/// once:
+///   late       the kill waits until somebody else has ended the session
+///   gone       the session ends just before the kill
+///   words      the same, and the kill fails with $LATE_WORDS
+///   unclear    the same, and the next look gets no clear answer
+///   fails      the kill fails and the session stays
+///   no-answer  the same, and no look gets an answer while `silent` is there
+const LATE_TMUX: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+once() { mkdir "$dir/$1" 2>/dev/null; }
+gone() { ! "$LATE_TMUX" has-session -t "=$LATE_SESSION" 2>/dev/null; }
+fail() { echo "$1" >&2; exit 1; }
+case " $* " in *" =$LATE_SESSION "*)
+  case "$LATE_ORDER:$1" in
+    late:kill-session)
+      if once held; then
+        n=0
+        until gone || [ $n -ge 1200 ]; do n=$((n + 1)); sleep 0.05; done
+      fi ;;
+    gone:kill-session) once held && "$LATE_TMUX" "$@" ;;
+    words:kill-session | unclear:kill-session)
+      once held && "$LATE_TMUX" "$@" && fail "$LATE_WORDS" ;;
+    unclear:has-session)
+      [ -d "$dir/held" ] && once looked && fail "server exited unexpectedly" ;;
+    fails:kill-session) once held && fail "made to fail" ;;
+    no-answer:kill-session)
+      once held && { : > "$dir/silent"; fail "made to fail"; } ;;
+    no-answer:has-session)
+      [ -e "$dir/silent" ] && fail "error connecting to socket (Permission denied)" ;;
+  esac ;;
+esac
+exec "$LATE_TMUX" "$@"
+"#;
+
+const LATE_RUN: &str = "q-0001-r1";
+
+/// A ticket whose triage agent is at work, and a stand-in for tmux.
+struct LateStop {
+    cycle: Cycle,
+    bin: PathBuf,
+}
+
+impl LateStop {
+    /// `None` without tmux. `harness` replaces the usual fake agent.
+    fn new(tag: &str, harness: Option<&str>) -> Option<Self> {
+        if !tmux_present() {
+            eprintln!("skipped: tmux is not installed");
+            return None;
+        }
+        let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}}))
+            .with_per_run_seat("intake-triage@demo");
+        let tmux = cycle.tmux.clone().unwrap();
+        if let Some(harness) = harness {
+            fs::write(tmux.join("fake-harness"), harness).unwrap();
+        }
+        let bin = tmux.join("bin");
+        write(&bin, "tmux", LATE_TMUX);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join("tmux"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let repo = cycle.repo().display().to_string();
+        cycle.ok(None, &["add", "Late stop", "--repo", &repo]);
+        cycle.tick();
+        assert!(cycle.has_session(LATE_RUN));
+        if harness.is_none() {
+            cycle.started_with(LATE_RUN);
+        }
+        Some(Self { cycle, bin })
+    }
+
+    /// What puts the stand-in before the real tmux in a child process.
+    fn env(&self, order: &str, words: &str) -> Vec<(&'static str, OsString)> {
+        let path = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&path)
+            .map(|dir| dir.join("tmux"))
+            .find(|file| file.is_file())
+            .unwrap();
+        let dirs = std::iter::once(self.bin.clone()).chain(std::env::split_paths(&path));
+        vec![
+            ("PATH", std::env::join_paths(dirs).unwrap()),
+            ("LATE_TMUX", real.into()),
+            (
+                "LATE_SESSION",
+                format!("factory-demo-run-{LATE_RUN}").into(),
+            ),
+            ("LATE_ORDER", order.into()),
+            ("LATE_WORDS", words.into()),
+        ]
+    }
+
+    /// A hub whose own dispatcher does nothing before an action worked: it
+    /// waits an hour for its first round.
+    fn hub(&self, order: &str, words: &str) -> Hub {
+        Hub::start_with(&self.cycle, 3600, &self.env(order, words))
+    }
+
+    fn cancel(&self, hub: &Hub) -> (u16, Value) {
+        let cancel = json!({"project": "demo", "ticket": "T-1", "to": "cancel"});
+        hub.post("ticket", cancel)
+    }
+
+    /// Cancel looks first, a round of the dispatcher stops the session, and
+    /// then cancel kills. `then` runs right after the answer to cancel.
+    fn cancel_late<T: Send>(&self, then: impl FnOnce() -> T + Send) -> (u16, Value, T) {
+        let hub = self.hub("late", "");
+        std::thread::scope(|scope| {
+            let cancel = scope.spawn(|| {
+                let (status, answer) = self.cancel(&hub);
+                (status, answer, then())
+            });
+            eventually("cancel is about to kill", || self.held());
+            self.cycle.tick();
+            cancel.join().unwrap()
+        })
+    }
+
+    /// One round of the dispatcher with the stand-in.
+    fn tick(&self, order: &str) -> Value {
+        let output = self.factory(order, &["--json", "serve", "--once"]);
+        serde_json::from_slice(&output.stdout).expect("JSON output")
+    }
+
+    fn factory(&self, order: &str, args: &[&str]) -> Output {
+        let mut command = self.cycle.command(None, args);
+        command.envs(self.env(order, "")).output().unwrap()
+    }
+
+    /// The stand-in has forced its order, so the test is about what it says.
+    fn held(&self) -> bool {
+        self.bin.join("held").exists()
+    }
+
+    fn closed(&self) -> bool {
+        self.cycle.run_record(LATE_RUN)["session_closed"] == true
+    }
+
+    fn assert_cancelled(&self, status: u16, answer: &Value) {
+        assert!(self.held());
+        assert_eq!(status, 200, "{answer}");
+        assert!(!self.cycle.has_session(LATE_RUN));
+        assert_eq!(state_of(&self.cycle, "t-1"), "wontfix");
+        let items = self.cycle.json(None, &["queue", "list"]);
+        let items = items.as_array().unwrap();
+        assert!(items.iter().all(|item| item["status"] == "done"));
+        assert!(self.closed());
+    }
+
+    /// The kill failed: the agent is at work, and its run is not closed.
+    fn assert_not_stopped(&self) {
+        assert!(self.held());
+        assert!(self.cycle.has_session(LATE_RUN));
+        assert!(!self.closed());
+    }
+
+    /// The next round of the dispatcher makes up for it.
+    fn assert_stopped_next_round(&self) {
+        let report = self.cycle.tick();
+        assert_eq!(report["errors"], json!([]), "{report}");
+        assert!(!self.cycle.has_session(LATE_RUN));
+        assert!(self.closed());
+    }
+
+    /// Two more agents for `down` to stop after the run's.
+    fn with_seat_sessions(self) -> Self {
+        for seat in ["control-lead", "delivery-build"] {
+            let session = format!("factory-demo-{seat}");
+            let start = ["new-session", "-d", "-s", &session, "sleep 300"];
+            assert!(self.cycle.tmux(&start));
+        }
+        self
+    }
+
+    fn instance_status(&self) -> Value {
+        let file = self.cycle.home().join("instances/demo/instance.json");
+        let state: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        state["status"].clone()
+    }
+
+    fn assert_down(&self) {
+        assert!(self.held());
+        assert_eq!(self.instance_status(), "stopped");
+        assert!(!self.cycle.tmux(&["list-sessions"]), "a session is left");
+        assert_eq!(self.cycle.item_status("q-0001"), "queued");
+    }
+}
+
+#[test]
+fn late_stop_cancel_works_when_the_dispatcher_was_first() {
+    let Some(late) = LateStop::new("late", None) else {
+        return;
+    };
+    let (status, answer, ()) = late.cancel_late(|| ());
+    late.assert_cancelled(status, &answer);
+}
+
+#[test]
+fn late_stop_cancel_works_when_other_sessions_are_left() {
+    let Some(late) = LateStop::new("late-others", None) else {
+        return;
+    };
+    // A name that the run's own is the beginning of.
+    let other = format!("factory-demo-run-{LATE_RUN}0");
+    assert!(late
+        .cycle
+        .tmux(&["new-session", "-d", "-s", &other, "sleep 300"]));
+    let (status, answer, ()) = late.cancel_late(|| ());
+    late.assert_cancelled(status, &answer);
+    assert!(late.cycle.has_session(&format!("{LATE_RUN}0")));
+}
+
+#[test]
+fn late_stop_cancel_works_when_the_session_ended_by_itself() {
+    let Some(late) = LateStop::new("late-gone", None) else {
+        return;
+    };
+    let (status, answer) = late.cancel(&late.hub("gone", ""));
+    late.assert_cancelled(status, &answer);
+}
+
+#[test]
+fn late_stop_cancel_goes_by_the_look_and_not_by_the_words() {
+    for (order, words) in [
+        ("words", "server exited unexpectedly"),
+        ("words", "no current target"),
+        ("unclear", "server exited unexpectedly"),
+    ] {
+        let Some(late) = LateStop::new("late-words", None) else {
+            return;
+        };
+        let (status, answer) = late.cancel(&late.hub(order, words));
+        late.assert_cancelled(status, &answer);
+        assert_eq!(late.bin.join("looked").exists(), order == "unclear");
+    }
+}
+
+#[test]
+fn late_stop_cancel_waits_for_an_agent_that_ignores_the_hangup() {
+    let harness = "#!/bin/sh\ntrap '' HUP TERM\nsleep 120 &\necho $$ $! > \"$(dirname \"$0\")/pids\"\necho 'bypass permissions on'\nwait\nsleep 120\n";
+    let Some(late) = LateStop::new("late-stubborn", Some(harness)) else {
+        return;
+    };
+    let file = late.cycle.tmux.as_ref().unwrap().join("pids");
+    eventually("the agent is at work", || {
+        fs::read_to_string(&file).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let pids = fs::read_to_string(&file).unwrap();
+    // A process that exited but was not collected yet (state Z) runs nothing.
+    let alive = || -> Vec<&str> {
+        pids.split_whitespace()
+            .filter(|pid| {
+                let ps = Command::new("ps")
+                    .args(["-o", "stat=", "-p", pid])
+                    .output()
+                    .unwrap();
+                let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+                !state.is_empty() && !state.starts_with('Z')
+            })
+            .collect()
+    };
+    assert_eq!(alive().len(), 2, "{pids}");
+    let (status, answer, left) = late.cancel_late(alive);
+    late.assert_cancelled(status, &answer);
+    assert!(left.is_empty(), "alive after the answer: {left:?}");
+}
+
+#[test]
+fn late_stop_cancel_fails_while_the_session_is_there() {
+    let Some(late) = LateStop::new("late-fails", None) else {
+        return;
+    };
+    let (status, answer) = late.cancel(&late.hub("fails", ""));
+    assert_eq!(status, 400, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains("made to fail"));
+    late.assert_not_stopped();
+    late.assert_stopped_next_round();
+}
+
+#[test]
+fn late_stop_cancel_fails_while_tmux_cannot_be_asked() {
+    let Some(late) = LateStop::new("late-silent", None) else {
+        return;
+    };
+    let (status, answer) = late.cancel(&late.hub("no-answer", ""));
+    fs::remove_file(late.bin.join("silent")).unwrap();
+    assert_eq!(status, 400, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains("made to fail"));
+    late.assert_not_stopped();
+    late.assert_stopped_next_round();
+}
+
+#[test]
+fn late_stop_is_no_error_for_the_dispatcher() {
+    let Some(late) = LateStop::new("late-round", None) else {
+        return;
+    };
+    let done = ["queue", "complete", "q-0001", "--outcome", "done"];
+    late.cycle.ok(None, &done);
+    let report = late.tick("gone");
+    assert!(late.held());
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert!(!late.cycle.has_session(LATE_RUN));
+    assert!(late.closed());
+}
+
+#[test]
+fn late_stop_is_no_error_for_the_watchdog() {
+    let Some(late) = LateStop::new("late-watchdog", None) else {
+        return;
+    };
+    let mut record = late.cycle.run_record(LATE_RUN);
+    for sign in ["started_at", "heartbeat_at"] {
+        record[sign] = json!("2026-01-01T00:00:00Z");
+    }
+    fs::write(late.cycle.run_file(LATE_RUN), record.to_string()).unwrap();
+    let report = late.tick("gone");
+    assert!(late.held());
+    assert_eq!(report["errors"], json!([]), "{report}");
+    let taken = report["taken_back"].as_array().unwrap();
+    assert_eq!(taken.len(), 1, "{report}");
+    assert!(taken[0].to_string().contains("q-0001"), "{report}");
+    assert!(late.closed());
+}
+
+#[test]
+fn late_stop_does_not_end_down_half_way() {
+    let Some(late) = LateStop::new("late-down", None) else {
+        return;
+    };
+    let late = late.with_seat_sessions();
+    let down = late.factory("gone", &["down", "demo", "--force"]);
+    let why = String::from_utf8_lossy(&down.stderr).into_owned();
+    assert!(down.status.success(), "{why}");
+    late.assert_down();
+}
+
+#[test]
+fn late_stop_does_not_end_stop_on_the_page_half_way() {
+    let Some(late) = LateStop::new("late-page", None) else {
+        return;
+    };
+    let late = late.with_seat_sessions();
+    let stop = json!({"project": "demo", "to": "stop", "force": true});
+    late.hub("gone", "").done("project", stop);
+    late.assert_down();
+}
+
+#[test]
+fn late_stop_dispatcher_tries_again_after_a_failed_kill() {
+    let Some(late) = LateStop::new("late-again", None) else {
+        return;
+    };
+    let done = ["queue", "complete", "q-0001", "--outcome", "done"];
+    late.cycle.ok(None, &done);
+    let report = late.tick("fails");
+    assert!(report["errors"].to_string().contains("made to fail"));
+    late.assert_not_stopped();
+    late.assert_stopped_next_round();
+}
+
+#[test]
+fn late_stop_down_fails_while_a_session_is_there() {
+    let Some(late) = LateStop::new("late-down-fails", None) else {
+        return;
+    };
+    let late = late.with_seat_sessions();
+    let down = late.factory("fails", &["down", "demo", "--force"]);
+    assert_eq!(down.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&down.stderr).contains("made to fail"));
+    late.assert_not_stopped();
+    assert_eq!(late.instance_status(), "stopping");
+    late.cycle.ok(None, &["down", "demo", "--force"]);
+    late.assert_down();
 }
 
 /// A person adds a repository and runs a ticket from the page alone.

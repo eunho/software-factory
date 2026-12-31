@@ -1,0 +1,32 @@
+$ python3 -I docs/sdlc/t-26/prototype/orders.py target/debug/factory
+cancel, dispatcher first
+    cancel 200; agent alive: False; session there: False; ticket: wontfix
+cancel, dispatcher first, other sessions left
+    cancel 200; agent alive: False; session there: False; ticket: wontfix
+cancel, dispatcher first, agent ignores hangup
+    cancel 200; agent alive: False; session there: False; ticket: wontfix
+cancel, session ended by itself
+    cancel 200; agent alive: False; session there: False; ticket: wontfix
+cancel, session ended, other words
+    cancel 200; agent alive: False; session there: False; ticket: wontfix
+cancel, kill fails
+    cancel 400 tmux kill-session failed: made to fail; agent alive: True; session there: True; ticket: wontfix
+    agent gone 1 s after the answer
+cancel, kill fails, tmux cannot be asked
+    cancel 400 tmux kill-session failed: made to fail; agent alive: True; session there: True; ticket: wontfix
+    agent still alive 8 s after the answer
+cancel before the session starts
+    cancel 200; 3 s later agent alive: True; run closed: True
+    down: exit 0; agent alive: True
+dispatcher, session ended by itself
+    errors: []; taken back: []; agent alive: False; run closed: True
+dispatcher, kill fails
+    errors: ['q-0001-r1: tmux kill-session failed: made to fail', 'q-0001-r1: session factory-demo-run-q-0001-r1 did not stop', 'q-0002: waiting for the session of q-0001-r1 to stop']; taken back: []; agent alive: True; run closed: False
+watchdog, session ended by itself
+    errors: []; taken back: ['q-0001']; agent alive: False; run closed: True
+down, session ended by itself
+    down: exit 0 ; instance: stopped; agents left: 0
+down, kill fails
+    down: exit 1 error: tmux kill-session failed: made to fail; instance: stopping; agents left: 3
+    again: exit 0 ; instance: stopped; agents left: 0
+exit 0

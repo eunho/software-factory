@@ -1,0 +1,118 @@
+$ cargo test --locked --manifest-path <temp>/base/Cargo.toml --test cycle late_stop_ -- --nocapture
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling utf8parse v0.2.2
+   Compiling serde v1.0.230
+   Compiling autocfg v1.5.2
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling anstyle v1.0.15
+   Compiling zmij v1.0.23
+   Compiling heck v0.5.0
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.2
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling core-foundation-sys v0.8.7
+   Compiling anstyle-parse v1.0.1
+   Compiling serde_json v1.0.157
+   Compiling anyhow v1.0.105
+   Compiling itoa v1.0.19
+   Compiling sdlc-factory v0.1.0 (<temp>/base)
+   Compiling unsafe-libyaml v0.2.11
+   Compiling iana-time-zone v0.1.65
+   Compiling ryu v1.0.23
+   Compiling memchr v2.8.4
+   Compiling anstream v1.0.1
+   Compiling num-traits v0.2.19
+   Compiling clap_builder v4.6.10
+   Compiling indexmap v2.15.0
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling clap_derive v4.6.9
+   Compiling clap v4.6.10
+   Compiling chrono v0.4.46
+   Compiling serde_yaml v0.9.34+deprecated
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.78s
+     Running tests/cycle.rs (<temp>/base/target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 13 tests
+
+thread 'late_stop_does_not_end_down_half_way' (734403733) panicked at tests/cycle.rs:4459:5:
+error: tmux kill-session failed: can't find session: factory-demo-run-q-0001-r1
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test late_stop_does_not_end_down_half_way ... FAILED
+
+thread 'late_stop_cancel_works_when_the_session_ended_by_itself' (734403731) panicked at tests/cycle.rs:4266:9:
+assertion `left == right` failed: {"error":"tmux kill-session failed: no server running on <socket>"}
+  left: 400
+ right: 200
+test late_stop_cancel_works_when_the_session_ended_by_itself ... FAILED
+
+thread 'late_stop_cancel_goes_by_the_look_and_not_by_the_words' (734403727) panicked at tests/cycle.rs:4266:9:
+assertion `left == right` failed: {"error":"tmux kill-session failed: server exited unexpectedly"}
+  left: 400
+ right: 200
+test late_stop_cancel_goes_by_the_look_and_not_by_the_words ... FAILED
+test late_stop_cancel_fails_while_tmux_cannot_be_asked ... ok
+test late_stop_down_fails_while_a_session_is_there ... ok
+
+thread 'late_stop_cancel_works_when_other_sessions_are_left' (734403729) panicked at tests/cycle.rs:4266:9:
+assertion `left == right` failed: {"error":"tmux kill-session failed: can't find session: factory-demo-run-q-0001-r1"}
+  left: 400
+ right: 200
+test late_stop_cancel_works_when_other_sessions_are_left ... FAILED
+
+thread 'late_stop_does_not_end_stop_on_the_page_half_way' (734403734) panicked at tests/cycle.rs:4108:9:
+assertion `left == right` failed: project: {"error":"tmux kill-session failed: can't find session: factory-demo-run-q-0001-r1"}
+  left: 400
+ right: 200
+test late_stop_does_not_end_stop_on_the_page_half_way ... FAILED
+test late_stop_cancel_fails_while_the_session_is_there ... ok
+
+thread 'late_stop_cancel_works_when_the_dispatcher_was_first' (734403730) panicked at tests/cycle.rs:4266:9:
+assertion `left == right` failed: {"error":"tmux kill-session failed: no server running on <socket>"}
+  left: 400
+ right: 200
+test late_stop_cancel_works_when_the_dispatcher_was_first ... FAILED
+
+thread 'late_stop_cancel_waits_for_an_agent_that_ignores_the_hangup' (734403728) panicked at tests/cycle.rs:4266:9:
+assertion `left == right` failed: {"error":"tmux kill-session failed: no server running on <socket>"}
+  left: 400
+ right: 200
+test late_stop_cancel_waits_for_an_agent_that_ignores_the_hangup ... FAILED
+
+thread 'late_stop_is_no_error_for_the_watchdog' (734403737) panicked at tests/cycle.rs:4444:5:
+assertion `left == right` failed: {"errors":["q-0001: tmux kill-session failed: no server running on <socket>"],"escalated":[],"gates":[],"instances":1,"limited":[],"queued":[],"runs_started":["factory-demo-run-q-0001-r2"],"taken_back":["q-0001"],"tickets":1}
+  left: Array [String("q-0001: tmux kill-session failed: no server running on <socket>")]
+ right: Array []
+test late_stop_is_no_error_for_the_watchdog ... FAILED
+
+thread 'late_stop_is_no_error_for_the_dispatcher' (734403736) panicked at tests/cycle.rs:4427:5:
+assertion `left == right` failed: {"errors":["q-0001-r1: tmux kill-session failed: no server running on <socket>"],"escalated":[],"gates":[],"instances":1,"limited":[],"queued":[{"action":"queued","phase":"triage","queue_item":"q-0002","reason":"new ticket","seat":"intake-triage@demo","ticket":"T-1","ticket_state":"needs-triage"}],"runs_started":["factory-demo-run-q-0002-r1"],"taken_back":[],"tickets":1}
+  left: Array [String("q-0001-r1: tmux kill-session failed: no server running on <socket>")]
+ right: Array []
+test late_stop_is_no_error_for_the_dispatcher ... FAILED
+test late_stop_dispatcher_tries_again_after_a_failed_kill ... ok
+
+failures:
+
+failures:
+    late_stop_cancel_goes_by_the_look_and_not_by_the_words
+    late_stop_cancel_waits_for_an_agent_that_ignores_the_hangup
+    late_stop_cancel_works_when_other_sessions_are_left
+    late_stop_cancel_works_when_the_dispatcher_was_first
+    late_stop_cancel_works_when_the_session_ended_by_itself
+    late_stop_does_not_end_down_half_way
+    late_stop_does_not_end_stop_on_the_page_half_way
+    late_stop_is_no_error_for_the_dispatcher
+    late_stop_is_no_error_for_the_watchdog
+
+test result: FAILED. 4 passed; 9 failed; 0 ignored; 0 measured; 191 filtered out; finished in 34.71s
+
+error: test failed, to rerun pass `--test cycle`
+exit 101

@@ -591,8 +591,11 @@ projection, never proof.
   claims, so the release cannot miss a claim made after its snapshot;
 - stops each live seat session and every open per-run session, and returns
   only when the processes they started are gone (killed after 5 seconds); the
-  watchdog and the dispatcher stop sessions the same way, so a retry never
-  starts beside an old writer;
+  watchdog, the dispatcher, and a cancel stop sessions the same way, so a retry
+  never starts beside an old writer. A session counts as stopped when it is gone,
+  whoever ended it, and the processes listed before the kill are gone too. When
+  the kill fails, tmux is asked again: a session that is gone meanwhile is no
+  error; one that is still there, or no clear answer within 2 seconds, is;
 - `--force` then re-reads the queue and releases every claim still held by
   handing it back to the same destination as queued, naming `operator` and a
   note, so dropped custody is visible; it verifies none remain, and otherwise
@@ -893,9 +896,9 @@ limits). Older records lack them.
   answer), except runs that ended `launch-failed` (no harness ran) or
   `usage-limit`. The agent-written `attempts` map still routes, but cannot hide
   runs.
-- `session_closed` marks a per-run run whose session the dispatcher stopped
-  after it ended, so the stop happens once; a session that did not stop is a
-  tick error and is tried again.
+- `session_closed` marks a per-run run whose session was stopped (see `down`
+  for what counts) after it ended, so the stop happens once; a session that did
+  not stop is a tick error and is tried again.
 - `startup: failed` with the session gone means the agent never came up: the
   item is given back like a failed launch, without using an attempt. A forced
   `down` does the same before it stops any session; it hands off every other
@@ -1919,7 +1922,9 @@ through the same function, as the operator:
   an action is never taken for an agent's.
 - Each ticket move names the state it is for; one that comes late is refused.
 - `cancel` closes the ticket as `wontfix`, takes its item back, withdraws it,
-  closes its open questions, and stops its per-run session. The branch stays.
+  closes its open questions, and stops its per-run session (what counts as
+  stopped is under `down`); it fails when that agent could not be stopped. The
+  branch stays.
 - `pause` starts nothing new; agents finish what they are on. It is held on
   the instance (`paused`) and ends with `resume` or the next `up`.
 - An action wakes the dispatcher instead of waiting for the next poll.
@@ -2056,7 +2061,7 @@ HTTP call and works from the records on disk, with or without a running hub.
      `limits.stale_minutes` is taken back: `queue::take_back` re-checks the
      lease under the lock, ends the run `stalled`, and requeues the item as a
      takeover (or to a person once the phase used its `max_attempts` runs);
-     then a per-run session is killed. The run id is
+     then a per-run session is stopped (as under `down`). The run id is
      the fencing token, so the old process can no longer close the item. A
      per-run session gets 60 seconds to appear before its absence counts;
    - an open run that holds no claim is ended (`close_orphan_runs`);
@@ -2070,7 +2075,8 @@ HTTP call and works from the records on disk, with or without a running hub.
    The sweep runs before launches, so an item taken back from a dead run
    starts again on the same tick.
 4. `runner::dispatch`: stop, once, the session of each per-run run that
-   ended (`session_closed`); for each per-run seat, start sessions for its
+   ended (`session_closed`; what counts as stopped is under `down`); for each
+   per-run seat, start sessions for its
    queued items. An item whose harnesses are paused is passed over without an
    error. Each launch first passes admission (see Queue; an unreadable
    repository is asked once per tick), updates the checkout for a triage item
@@ -2376,7 +2382,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   the last judge of built work kept, also while the builder is not known,
   repair one judge at a time;
 - `agent::tests` — launch plan, YOLO flags, per-run commands and retry model;
-- `supervise::tests` — session names, dry-run up, startup packet, ps projection;
+- `supervise::tests` — session names, which words of tmux say that a session is
+  gone, dry-run up, startup packet, ps projection;
 - `actions::tests` — the guards of an action and of the unlock request, its
   places, address, 30 seconds, and openers that fail or stay, with a stand-in
   opener;
@@ -2443,7 +2450,10 @@ with `check` has no round to start: a running hub covers it in its next one.
   kinds on both harnesses, another project, quoted records, unreadable files,
   wrap-up, unknown times, tries, what a stopped run pushed, the fallback and the
   judges, both harnesses paused, the lead, also after a change of its harness,
-  and a person who ends the pause.
+  and a person who ends the pause; and (`late_stop_…`), with a stand-in for tmux
+  that forces the order, a session that goes away while cancel, the dispatcher,
+  the watchdog, `down`, or Stop on the page stops it, an agent that ignores the
+  hangup, and a kill that fails with the session still there or without an answer.
 
 `docs/sdlc/t-20/evidence/page.mjs` drives the question cards in headless Chrome;
 it is run by hand.
@@ -2472,6 +2482,14 @@ Not handled yet; each needs a crash, a failed cleanup, or unlucky timing:
   lacks the restore command.
 - When a session's processes outlive its tmux session, or tmux cannot be
   asked, a replacement run may start beside them.
+- When two parts of the factory stop the same session at once and its agent
+  ignores the hangup, the later one can return about 5 seconds before the agent
+  is gone, if it came after the session had closed or had no time to list the
+  processes. The other one still ends the agent.
+- A ticket cancelled in the instant between the reservation of its triage run and
+  the start of the session leaves the agent running, also after `down`: its run
+  is already marked closed. It cannot close its item. A person has to end the
+  session.
 - When processes cannot be listed as a gate check starts, a crash right after
   may leave that check running.
 - Two instances may both take a repository when one starts while a ticket for
