@@ -1,24 +1,24 @@
 {
   "ticket": "t-22",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Four major findings on merge authority and routing, plus one minor portability finding. See review.md.",
-  "artifact": "docs/sdlc/t-22/review.md",
+  "summary": "Build run on findings r2 to r6",
+  "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1,
+    "build": 2,
     "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "q-0335-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2026-12-31T09:35:57Z",
-    "heartbeat_at": "2026-12-31T09:43:53Z"
+    "id": "q-0336-r1",
+    "agent": "claude-code",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-31T09:45:07Z",
+    "heartbeat_at": "2026-12-31T09:45:07Z"
   },
   "findings": [
     {
