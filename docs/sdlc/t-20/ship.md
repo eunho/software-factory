@@ -1,6 +1,6 @@
 # T-20 shipment
 
-[PR #30](https://github.com/eunho/software-factory/pull/30) is open against
+[PR #30](https://github.com/eunho/software-factory/pull/30) merged into
 main for [T-20](ticket.md). Both card views explain why the question is open
 and show findings and advice. Lead notes belong to one question. The person
 can use or edit the recommendation. Lead authority is unchanged.
@@ -17,15 +17,18 @@ The factory gate passed at c78c717 for `cargo fmt --check`,
 `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`.
 The diff from that commit outside docs/sdlc/t-20 is empty.
 `factory ship-check T-20` cleared 5d73b0b72d876cea5b799562d0aa29b0aa1c8f57,
-and GitHub reported PR #30 mergeable at that commit. Later commits on the
-branch hold only this record and the status.
+during the earlier run. Answer 7 authorized a merge after fresh clearance.
+
+Ship also ran `cargo test` (363 passed, zero failed or ignored) and
+`cargo run -- specs preview sdlc-factory` (`Validation: ok`).
 
 ## Merge result
 
-Not merged. `gates.merge` is `human` in main's docs/sdlc/config.json, and no
-recorded answer authorizes this merge. After approval, Ship fetches main,
-obtains fresh clearance and merges exactly the cleared commit. The remote
-branch t-20 stays until the factory closes the ticket.
+`factory ship-check T-20` returned
+`cleared fc8626b8d24f87cf75e636c1fa3bbbc483113cfe: merge exactly this commit`.
+GitHub merged that exact head in [8ab47d1](https://github.com/eunho/software-factory/commit/8ab47d1b0df126743715a418b02aa0a9ed79cbd7).
+After fetching main, the parents were f47765e and fc8626b.
+`git diff --stat fc8626b 8ab47d1` returned no changes.
 
 ## Limits and follow-ups
 
@@ -34,10 +37,8 @@ branch t-20 stays until the factory closes the ticket.
   or loading oversized files.
 - v2 affects legacy questions before routing after a ticket identity change.
   Step advice may persist and a failed refresh can also allow a stale write.
-  Reconnect and advance before using the recommendation. Answer 4 asked for
-  such findings to be listed under Known limits, and v2 is not. Adding it here
-  would change a file the verdicts cover and send the branch back to Verify,
-  so T-27 (proposed) adds it after the merge.
+  Reconnect and advance before using the recommendation. Under answer 7,
+  T-22 will document v2 in Known limits. T-27 was declined. No new ticket was filed.
 - T-21 was split. T-22 covers which merges need a person. A dedicated no-judge sentence is a wording
   refinement. Both views already show the general reason and exact finding.
   Old question records can follow future run retention work. Neither is filed.
@@ -50,4 +51,4 @@ question records and check that pending questions can still be answered.
 
 ## Left for a person
 
-Authorize or decline the merge of PR #30.
+None. Answer 7 satisfied the human merge gate.

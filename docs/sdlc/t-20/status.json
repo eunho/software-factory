@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 7 received. Renewing clearance for PR #30.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #30 merged at 8ab47d1 after fresh clearance. Three minor limits remain.",
   "artifact": "docs/sdlc/t-20/ship.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "id": "q-0317-r1",
     "agent": "codex",
     "started_at": "2026-12-31T01:47:06Z",
-    "heartbeat_at": "2026-12-31T01:47:06Z"
+    "heartbeat_at": "2026-12-31T01:56:16Z"
   },
   "findings": [
     {
@@ -72,5 +72,6 @@
     }
   ],
   "questions": [],
-  "answers_consumed": 7
+  "answers_consumed": 7,
+  "merged_sha": "8ab47d1b0df126743715a418b02aa0a9ed79cbd7"
 }
