@@ -1,6 +1,24 @@
-# T-22 independent review · q-0364-r1
+# T-22 review · q-0366-r1
 
-**Fail on r9. Blocked for repair authority.** r8 is fixed. A rebase that keeps the original feature commit can still close with unchecked code on the base. Risk remains high. [Answer 11](answers.md) authorized one repair build, used at `cb963e9`. The only further Build permission covers integration if main moves. Request one repair of r9 with a regression, then Verify and Review. Keep T-22 out of Ship.
+**Pass → Ship.** [Answer 12](answers.md) resolves q3. Risk remains high. The two open findings are minor. r6 covers non-Unix builds. r9 remains open under the operator's decision. r8 stays closed.
+
+## r9 · Minor · Closure after a manual rebase
+
+Someone outside the factory must manually rebase the ticket branch, keep the feature commit, drop the cleanup commit and push the result to main. The factory can then close the ticket with a temporary file that was absent from the checked tree. The operator accepted this limit because it requires that outside intervention and main already uses the same closing check.
+
+Ship must list r9 as a known limit in the pull request and ask the operator before merging. Answer 12 grants no merge approval or repair build. If main moves and integration requires Build, the operator allows one build solely to merge main, followed by Verify and Review of that merge.
+
+## Evidence retained
+
+This run records the decision only. It relies on [Verify](verify.md) at `247ba5b` and the prior review at `7073497` for all five axes. The command below exited 0 with no output. No product checks or probes were repeated.
+
+```sh
+git diff --exit-code --ignore-submodules=none 8800180 7073497 -- . ':!docs/sdlc/t-22'
+```
+
+## Prior review · q-0364-r1
+
+The observations and axis judgments below are historical. Answer 12 supersedes the previous severity, block and repair recommendation.
 
 ## Scope and candidate
 
@@ -12,9 +30,9 @@ for commit in cb963e9 8800180; do
 done
 ```
 
-## r9 · Major · An intermediate match still certifies an altered replay
+## r9 · Prior evidence · An intermediate match still certifies an altered replay
 
-**Reopened, open: true.** A18, A19 and A21. The outside-merge case required no merge command from Ship. The base carried a Rust file absent from the checked tree. The factory reported the ticket merged, recorded the altered base and closed the ticket without a question. This is the unchecked-code case under answers 10 and 11.
+**Reopened in q-0364-r1, open: true.** A18, A19 and A21. The outside-merge case required no merge command from Ship. The base carried a Rust file absent from the checked tree. The factory reported the ticket merged, recorded the altered base and closed the ticket without a question. This is the unchecked-code case under answers 10 and 11.
 
 ### Reproduction through the CLI
 

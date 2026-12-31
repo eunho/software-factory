@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Recording the disposition of r9 under answer 12.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Answer 12 keeps r9 open as minor alongside r6. Earlier verdicts retained. Ship must list r9 in the pull request and seek human merge approval.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2026-12-31T23:55:03Z",
-    "heartbeat_at": "2026-12-31T23:55:03Z"
+    "heartbeat_at": "2026-12-31T23:55:23Z"
   },
   "findings": [
     {
@@ -128,20 +128,13 @@
     },
     {
       "id": "r9",
-      "severity": "major",
+      "severity": "minor",
       "title": "An intermediate match certifies an altered replay with unchecked code on the base",
       "evidence": "docs/sdlc/t-22/review.md",
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "q3",
-      "question": "May T-22 return to Build for one repair of r9, followed by Verify and Review?",
-      "recommendation": "Yes. Require proof of the final replay when a rebase keeps an original feature commit. Cover the altered and clean cases through ship-check, closure and the merge mark. Keep the scope and stopping rule of answer 11. Otherwise keep T-22 out of Ship.",
-      "why_human": "The factory closed a ticket with unchecked code on the base. Answer 11 authorized one repair build, now used. Further permission covers only integration if main moves."
-    }
-  ],
+  "questions": [],
   "answers_consumed": 12,
   "risk": "high"
 }
