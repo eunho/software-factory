@@ -1,24 +1,24 @@
 {
   "ticket": "t-20",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Merge and handoff review passed. Confirmed r2 and r5 closed. Three minor findings remain open.",
-  "artifact": "docs/sdlc/t-20/review.md",
+  "summary": "Checking T-20 for the human merge gate.",
+  "artifact": "docs/sdlc/t-20/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 2
+    "review": 2,
+    "ship": 1
   },
   "run": {
-    "id": "q-0309-r1",
+    "id": "q-0310-r1",
     "agent": "codex",
-    "model": "gpt-6.3-astra",
-    "started_at": "2026-12-31T00:24:30Z",
-    "heartbeat_at": "2026-12-31T00:32:05Z"
+    "started_at": "2026-12-31T00:33:05Z",
+    "heartbeat_at": "2026-12-31T00:33:05Z"
   },
   "findings": [
     {
