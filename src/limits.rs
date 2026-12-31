@@ -7,21 +7,23 @@
 //! that cannot be read, or has an unknown form, is no stop. Nothing but the
 //! harness, the kind, and times leaves this module.
 
-use crate::queue::QueueItem;
-use crate::runs::Run;
-use crate::state::{emit_event, FactoryPaths, NewEvent};
-use crate::util::{home_dir, read_json, write_json, FileLock};
+use crate::queue::{self, QueueItem};
+use crate::runs::{self, Run};
+use crate::state::{emit_event, FactoryPaths, InstanceState, NewEvent};
+use crate::util::{hash_str, home_dir, read_json, write_json, FileLock};
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 const CLAUDE: &str = "claude-code";
+const CODEX: &str = "codex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -147,7 +149,320 @@ fn refusal(record: &Value) -> Option<Stop> {
     })
 }
 
+// ---- Codex
+
+/// The errors the program ends a turn with at a usage limit.
+const CODEX_LIMIT: &str = "usage_limit_exceeded";
+const CODEX_SPEND_LIMITS: [&str; 4] = [
+    "api_key_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "organization_spend_limit_exceeded",
+    "gateway_spend_limit_exceeded",
+];
+
+/// The usage windows of a `token_count` record that has any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Windows {
+    at: DateTime<Utc>,
+    /// Those used up: their length in minutes, and when they reset.
+    full: Vec<(i64, DateTime<Utc>)>,
+}
+
+/// Where a Codex session stands after the records read so far.
+#[derive(Debug, Default)]
+struct Codex {
+    /// When its last turn ended at a usage limit, and whether the error names
+    /// a spend limit.
+    stopped: Option<(DateTime<Utc>, bool)>,
+    windows: Option<Windows>,
+    /// The newest state of the limits, with or without windows.
+    of_one_model: bool,
+    reached: Option<String>,
+}
+
+impl Codex {
+    fn feed(&mut self, record: &Value) {
+        if record["type"] != "event_msg" {
+            return;
+        }
+        let event = &record["payload"];
+        match event["type"].as_str() {
+            Some("task_started") => self.stopped = None,
+            Some("task_complete" | "turn_complete") => {
+                self.stopped = event["error"]["codex_error_info"]
+                    .as_str()
+                    .filter(|error| *error == CODEX_LIMIT || CODEX_SPEND_LIMITS.contains(error))
+                    .and_then(|error| Some((time_of(record)?, error != CODEX_LIMIT)));
+            }
+            Some("token_count") if event["rate_limits"].is_object() => {
+                let limits = &event["rate_limits"];
+                self.of_one_model = !limits["limit_name"].is_null();
+                self.reached = limits["rate_limit_reached_type"]
+                    .as_str()
+                    .map(str::to_string);
+                let windows = [&limits["primary"], &limits["secondary"]];
+                if self.of_one_model || !windows.iter().any(|window| window.is_object()) {
+                    return;
+                }
+                let full = |window: &&Value| {
+                    window["used_percent"]
+                        .as_f64()
+                        .filter(|used| *used >= 100.0)?;
+                    Some((
+                        window["window_minutes"].as_i64().unwrap_or(0),
+                        unix_time(&window["resets_at"])?,
+                    ))
+                };
+                if let Some(at) = time_of(record) {
+                    self.windows = Some(Windows {
+                        at,
+                        full: windows.iter().filter_map(full).collect(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// When it stopped, if it stands at a usage limit now.
+    fn stopped_at(&self) -> Option<DateTime<Utc>> {
+        self.stopped
+            .filter(|_| !self.of_one_model)
+            .map(|(at, _)| at)
+    }
+
+    /// The stop in full. The stop itself has no time: that stands in the
+    /// newest record with windows, here or else (`earlier`) in the file of
+    /// another run.
+    fn stop(&self, earlier: impl FnOnce() -> Option<Windows>) -> Option<Stop> {
+        let at = self.stopped_at()?;
+        let windows = self.windows.clone().or_else(earlier);
+        // Work goes on once every full window has reset.
+        let last = windows
+            .into_iter()
+            .flat_map(|windows| windows.full)
+            .filter(|(_, reset)| can_be_reset(at, *reset))
+            .max_by_key(|(_, reset)| *reset);
+        let kind = match (&last, self.reached.as_deref()) {
+            (Some((300, _)), _) => Kind::FiveHour,
+            (Some((10080, _)), _) => Kind::Weekly,
+            (Some(_), _) => Kind::Unknown,
+            (None, Some(why)) if why.ends_with("_credits_depleted") => Kind::Credits,
+            (None, Some(why)) if why.ends_with("_usage_limit_reached") => Kind::Spend,
+            _ if self.stopped.is_some_and(|(_, spend)| spend) => Kind::Spend,
+            _ => Kind::Unknown,
+        };
+        Some(Stop {
+            kind,
+            at,
+            until: last.map(|(_, reset)| reset),
+        })
+    }
+}
+
+/// What the beginning of a Codex session file says: whose it is.
+#[derive(Debug, Clone, Default)]
+struct Head {
+    id: String,
+    /// Digests of the user messages before the agent's first own record. The
+    /// program writes one itself before the typed prompt.
+    prompts: Vec<String>,
+}
+
+/// How much of a file is looked through for its prompt.
+const HEAD_BYTES: u64 = 1024 * 1024;
+
+/// The head of a session file, and whether it can still grow. `None`: it is
+/// not a session of its own.
+fn read_head(file: &Path) -> std::io::Result<(Option<Head>, bool)> {
+    let mut lines = BufReader::new(fs::File::open(file)?.take(HEAD_BYTES));
+    let (mut head, mut line, mut read) = (Head::default(), Vec::new(), 0);
+    loop {
+        line.clear();
+        read += lines.read_until(b'\n', &mut line)? as u64;
+        if !line.ends_with(b"\n") {
+            return Ok((Some(head), read < HEAD_BYTES));
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let payload = &record["payload"];
+        match record["type"].as_str() {
+            Some("session_meta") if !payload["forked_from_id"].is_null() => {
+                return Ok((None, false));
+            }
+            Some("session_meta") => {
+                head.id = payload["id"].as_str().unwrap_or_default().to_string();
+            }
+            Some("response_item") => {
+                let role = payload["role"].as_str().unwrap_or_default();
+                if payload["type"] != "message" || !matches!(role, "user" | "developer" | "system")
+                {
+                    return Ok((Some(head), false));
+                }
+                if let Some(text) = payload["content"][0]["text"]
+                    .as_str()
+                    .filter(|_| role == "user")
+                {
+                    head.prompts.push(hash_str(text));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The heads that cannot change any more: each file is looked into once.
+static HEADS: Mutex<Option<HashMap<PathBuf, Option<Head>>>> = Mutex::new(None);
+
+fn head_of(file: &Path) -> Option<Head> {
+    let mut heads = HEADS.lock().unwrap_or_else(PoisonError::into_inner);
+    let heads = heads.get_or_insert_with(HashMap::new);
+    if let Some(known) = heads.get(file) {
+        return known.clone();
+    }
+    let (head, grows) = read_head(file).ok()?;
+    if !grows {
+        heads.insert(file.to_path_buf(), head.clone());
+    }
+    head
+}
+
+/// The session files of the days around `start`, with their last change. The
+/// folders are named by the local date of the start.
+fn codex_files(home: &Path, start: DateTime<Utc>) -> Vec<(SystemTime, PathBuf)> {
+    (-1..=1)
+        .filter_map(|days| {
+            let day = start + Duration::days(days);
+            let day = day.format("sessions/%Y/%m/%d").to_string();
+            fs::read_dir(home.join(day)).ok()
+        })
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.path();
+            file.extension().filter(|end| *end == "jsonl")?;
+            Some((entry.metadata().ok()?.modified().ok()?, file))
+        })
+        .collect()
+}
+
+/// The file of a Codex session, its last change, and its id: the one `known`
+/// names, or else the newest that began with `prompt` and is not older than
+/// `start`. The program cannot be given an id.
+fn codex_file(
+    home: &Path,
+    start: DateTime<Utc>,
+    known: Option<&str>,
+    prompt: impl FnOnce() -> Option<String>,
+) -> Option<(SystemTime, PathBuf, String)> {
+    let mut files = codex_files(home, start);
+    if let Some(id) = known {
+        let end = format!("-{id}.jsonl");
+        return files
+            .into_iter()
+            .find(|(_, file)| file.to_string_lossy().ends_with(&end))
+            .map(|(changed, file)| (changed, file, id.to_string()));
+    }
+    files.retain(|(changed, _)| *changed >= SystemTime::from(start));
+    files.sort_by(|left, right| right.cmp(left));
+    let prompt = hash_str(&prompt()?);
+    files.into_iter().find_map(|(changed, file)| {
+        let head = head_of(&file).filter(|head| head.prompts.contains(&prompt))?;
+        Some((changed, file, head.id))
+    })
+}
+
+fn start_of(run: &Run) -> Option<DateTime<Utc>> {
+    let start = DateTime::parse_from_rfc3339(&run.started_at).ok()?;
+    Some(start.with_timezone(&Utc))
+}
+
+/// The newest usage windows on record in the files of other factory runs on
+/// Codex, in any project.
+fn earlier_windows(paths: &FactoryPaths, home: &Path, except: (&str, &str)) -> Option<Windows> {
+    // No window that was full longer ago can still be waited for.
+    let oldest = Utc::now() - Duration::days(LONGEST_DAYS);
+    let mut files = Vec::new();
+    for state in crate::state::list_instances_lenient(paths).0 {
+        let mut items: Option<Vec<QueueItem>> = None;
+        for run in runs::list(paths, &state.name) {
+            let Some(start) = start_of(&run).filter(|start| *start >= oldest) else {
+                continue;
+            };
+            if !run.per_run
+                || run.runtime.as_deref() != Some(CODEX)
+                || (state.name.as_str(), run.id.as_str()) == except
+            {
+                continue;
+            }
+            // From before the id was kept: found by its prompt.
+            let prompt = || {
+                let items = items.get_or_insert_with(|| {
+                    let mut items = queue::archived_items(paths, &state.name);
+                    items.extend(queue::load_all_items(paths, &state.name).unwrap_or_default());
+                    items
+                });
+                let item = items.iter().rfind(|item| item.id == run.item)?;
+                launch_prompt(&state, item, &run)
+            };
+            files.extend(codex_file(
+                home,
+                start,
+                run.agent_session.as_deref(),
+                prompt,
+            ));
+        }
+    }
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    let mut newest: Option<Windows> = None;
+    for (changed, file, _) in files {
+        if newest
+            .as_ref()
+            .is_some_and(|newest| changed < SystemTime::from(newest.at))
+        {
+            break;
+        }
+        let mut session = Watched::new(file, Session::Codex(Codex::default()));
+        if session.catch_up().is_err() {
+            continue;
+        }
+        if let Session::Codex(Codex {
+            windows: Some(windows),
+            ..
+        }) = session.session
+        {
+            if newest.as_ref().is_none_or(|newest| windows.at > newest.at) {
+                newest = Some(windows);
+            }
+        }
+    }
+    newest
+}
+
 // ---- session files
+
+/// The prompt the run's session was started with.
+fn launch_prompt(state: &InstanceState, item: &QueueItem, run: &Run) -> Option<String> {
+    let seat = state.seats.iter().find(|seat| seat.address == run.seat)?;
+    let packet = crate::agent::packet_of(item);
+    Some(crate::agent::run_prompt(
+        run,
+        &state.name,
+        &packet,
+        &seat.startup_path,
+    ))
+}
+
+/// The folder of Claude Code's own files.
+fn claude_home() -> Option<PathBuf> {
+    folder("CLAUDE_CONFIG_DIR", ".claude")
+}
+
+/// The folder of Codex's own files.
+pub(crate) fn codex_home() -> Option<PathBuf> {
+    folder("CODEX_HOME", ".codex")
+}
 
 fn folder(variable: &str, default: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
@@ -159,7 +474,7 @@ fn folder(variable: &str, default: &str) -> Option<PathBuf> {
 /// The file of the Claude Code session `id`: the program names the folder
 /// after the working directory in a way of its own, so each is looked into.
 fn claude_file(id: &str) -> Option<PathBuf> {
-    let projects = folder("CLAUDE_CONFIG_DIR", ".claude")?.join("projects");
+    let projects = claude_home()?.join("projects");
     let name = format!("{id}.jsonl");
     fs::read_dir(projects)
         .ok()?
@@ -168,19 +483,25 @@ fn claude_file(id: &str) -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
+#[derive(Debug)]
+enum Session {
+    Claude(Claude),
+    Codex(Codex),
+}
+
 /// One session file, read as far as it had complete lines.
 struct Watched {
     file: PathBuf,
     offset: u64,
-    session: Claude,
+    session: Session,
 }
 
 impl Watched {
-    fn new(file: PathBuf) -> Self {
+    fn new(file: PathBuf, session: Session) -> Self {
         Self {
             file,
             offset: 0,
-            session: Claude::default(),
+            session,
         }
     }
 
@@ -188,7 +509,11 @@ impl Watched {
     fn catch_up(&mut self) -> std::io::Result<()> {
         let mut file = fs::File::open(&self.file)?;
         if file.metadata()?.len() < self.offset {
-            *self = Self::new(self.file.clone());
+            self.offset = 0;
+            self.session = match &self.session {
+                Session::Claude(_) => Session::Claude(Claude::default()),
+                Session::Codex(_) => Session::Codex(Codex::default()),
+            };
         }
         file.seek(SeekFrom::Start(self.offset))?;
         let mut lines = BufReader::new(file);
@@ -201,7 +526,10 @@ impl Watched {
             }
             self.offset += read as u64;
             if let Ok(record) = serde_json::from_slice::<Value>(&line) {
-                self.session.feed(&record);
+                match &mut self.session {
+                    Session::Claude(session) => session.feed(&record),
+                    Session::Codex(session) => session.feed(&record),
+                }
             }
         }
     }
@@ -225,10 +553,16 @@ pub(crate) fn watch_only(paths: &FactoryPaths, instance: &str, open: &[&str]) {
     });
 }
 
-fn stop_in(key: WatchKey, find: impl FnOnce() -> Option<PathBuf>) -> Option<Stop> {
+/// The stop a session stands at. `find` gives its file when it is not known
+/// yet, `earlier` the newest usage windows of other Codex runs.
+fn stop_in(
+    key: WatchKey,
+    find: impl FnOnce() -> Option<Watched>,
+    earlier: impl FnOnce() -> Option<Windows>,
+) -> Option<Stop> {
     with_watched(|watched| {
         if !watched.contains_key(&key) {
-            watched.insert(key.clone(), Watched::new(find()?));
+            watched.insert(key.clone(), find()?);
         }
         let session = watched.get_mut(&key)?;
         if session.catch_up().is_err() {
@@ -236,22 +570,45 @@ fn stop_in(key: WatchKey, find: impl FnOnce() -> Option<PathBuf>) -> Option<Stop
             watched.remove(&key);
             return None;
         }
-        session.session.stop()
+        match &session.session {
+            Session::Claude(session) => session.stop(),
+            Session::Codex(session) => session.stop(earlier),
+        }
     })
 }
 
 /// The usage limit the session of this open run now stands at.
 pub(crate) fn stop_of_run(
     paths: &FactoryPaths,
-    instance: &str,
-    _item: &QueueItem,
+    state: &InstanceState,
+    item: &QueueItem,
     run: &Run,
 ) -> Option<Stop> {
+    let instance = state.name.as_str();
     let key = (paths.home.clone(), instance.to_string(), run.id.clone());
+    let known = run.agent_session.as_deref();
     match run.runtime.as_deref()? {
         CLAUDE => {
-            let id = run.agent_session.as_deref()?;
-            stop_in(key, || claude_file(id))
+            let find = || {
+                let session = Session::Claude(Claude::default());
+                Some(Watched::new(claude_file(known?)?, session))
+            };
+            stop_in(key, find, || None)
+        }
+        CODEX => {
+            let home = codex_home()?;
+            let find = || {
+                let prompt = || launch_prompt(state, item, run);
+                let (_, file, id) = codex_file(&home, start_of(run)?, known, prompt)?;
+                if known.is_none() {
+                    let keep = |run: &mut Run| run.agent_session = Some(id);
+                    let _ = runs::update(paths, instance, &run.id, keep);
+                }
+                Some(Watched::new(file, Session::Codex(Codex::default())))
+            };
+            stop_in(key, find, || {
+                earlier_windows(paths, &home, (instance, &run.id))
+            })
         }
         _ => None,
     }
@@ -360,12 +717,15 @@ fn change<T>(paths: &FactoryPaths, work: impl FnOnce(&mut Record) -> T) -> Resul
     Ok(done)
 }
 
+/// Whether a limit that stopped a session at `at` may reset at `reset`.
+fn can_be_reset(at: DateTime<Utc>, reset: DateTime<Utc>) -> bool {
+    reset > at && reset <= at + Duration::days(LONGEST_DAYS)
+}
+
 /// What a limit stop makes of a harness's record. Everything counts from the
 /// stop, not from when it was noticed, so doing it again changes nothing.
 fn after_stop(mut harness: Harness, stop: &Stop, by: &str) -> Harness {
-    let reset = stop
-        .until
-        .filter(|until| *until > stop.at && *until <= stop.at + Duration::days(LONGEST_DAYS));
+    let reset = stop.until.filter(|reset| can_be_reset(stop.at, *reset));
     let new = Pause {
         kind: stop.kind,
         since: stop.at,
@@ -465,9 +825,16 @@ mod tests {
     fn stands(records: &[Value]) -> Option<Stop> {
         let file = scratch("claude").join("s.jsonl");
         fs::write(&file, lines(records)).unwrap();
-        let mut session = Watched::new(file);
+        let mut session = Watched::new(file, Session::Claude(Claude::default()));
         session.catch_up().unwrap();
-        session.session.stop()
+        stop_of(&session)
+    }
+
+    fn stop_of(watched: &Watched) -> Option<Stop> {
+        match &watched.session {
+            Session::Claude(session) => session.stop(),
+            Session::Codex(session) => session.stop(|| None),
+        }
     }
 
     #[test]
@@ -542,20 +909,222 @@ mod tests {
     fn a_file_is_read_on_from_its_last_complete_line() {
         let file = scratch("grows").join("s.jsonl");
         let stop = refused(AT, "five_hour", Some("2026-03-01T12:00:00Z")).to_string();
-        let mut session = Watched::new(file.clone());
+        let mut session = Watched::new(file.clone(), Session::Claude(Claude::default()));
         assert!(session.catch_up().is_err());
         let (start, rest) = stop.split_at(40);
         fs::write(&file, format!("not json\n{start}")).unwrap();
         session.catch_up().unwrap();
         assert_eq!(session.offset, 9);
-        assert_eq!(session.session.stop(), None);
+        assert_eq!(stop_of(&session), None);
         fs::write(&file, format!("not json\n{start}{rest}\n")).unwrap();
         session.catch_up().unwrap();
-        assert!(session.session.stop().is_some());
+        assert!(stop_of(&session).is_some());
         // A shorter file is another one.
         fs::write(&file, "{}\n").unwrap();
         session.catch_up().unwrap();
-        assert_eq!(session.session.stop(), None);
+        assert_eq!(stop_of(&session), None);
+    }
+
+    fn event(at: &str, payload: Value) -> Value {
+        json!({"timestamp": at, "type": "event_msg", "payload": payload})
+    }
+
+    /// Codex's record of a turn that ended with an error.
+    fn ended(at: &str, error: Value) -> Value {
+        event(
+            at,
+            json!({"type": "task_complete", "error": {"message": "x", "codex_error_info": error}}),
+        )
+    }
+
+    fn window(used: f64, minutes: i64, resets: &str) -> Value {
+        json!({"used_percent": used, "window_minutes": minutes, "resets_at": time(resets).timestamp()})
+    }
+
+    fn counts(at: &str, limits: Value) -> Value {
+        event(at, json!({"type": "token_count", "rate_limits": limits}))
+    }
+
+    fn codex(records: &[Value]) -> Codex {
+        let mut session = Codex::default();
+        for record in records {
+            session.feed(record);
+        }
+        session
+    }
+
+    const HOURS: &str = "2026-03-01T12:00:00Z";
+    const WEEK: &str = "2026-03-05T00:00:00Z";
+
+    #[test]
+    fn a_codex_stop_has_the_time_and_kind_of_its_full_window() {
+        let stop = |five: f64, week: f64| {
+            let limits = json!({"primary": window(five, 300, HOURS), "secondary": window(week, 10080, WEEK)});
+            codex(&[counts(AT, limits), ended(AT, json!(CODEX_LIMIT))])
+                .stop(|| None)
+                .unwrap()
+        };
+        let is = |stop: Stop| (stop.kind, stop.until.map(iso));
+        let at = |time: &str| Some(time.to_string());
+        assert_eq!(is(stop(100.0, 20.0)), (Kind::FiveHour, at(HOURS)));
+        assert_eq!(is(stop(20.0, 100.0)), (Kind::Weekly, at(WEEK)));
+        // Both: work goes on after the later one. More than all can be used.
+        assert_eq!(is(stop(104.5, 100.0)), (Kind::Weekly, at(WEEK)));
+        assert_eq!(is(stop(99.9, 20.0)), (Kind::Unknown, None));
+        // By length, not by position.
+        let turned = json!({"primary": window(100.0, 10080, WEEK), "secondary": null});
+        let turned = codex(&[counts(AT, turned), ended(AT, json!(CODEX_LIMIT))]);
+        assert_eq!(is(turned.stop(|| None).unwrap()), (Kind::Weekly, at(WEEK)));
+    }
+
+    #[test]
+    fn a_codex_stop_without_windows_looks_further_back() {
+        let full =
+            json!({"primary": window(100.0, 300, HOURS), "secondary": window(3.0, 10080, WEEK)});
+        let empty = |why: &str| {
+            counts(
+                AT,
+                json!({"limit_name": null, "primary": null, "secondary": null, "rate_limit_reached_type": why}),
+            )
+        };
+        let depleted = "workspace_owner_credits_depleted";
+        let own = codex(&[
+            counts(AT, full),
+            empty(depleted),
+            ended(AT, json!(CODEX_LIMIT)),
+        ]);
+        let own = own.stop(|| panic!("its own file has windows")).unwrap();
+        assert_eq!((own.kind, own.until), (Kind::FiveHour, Some(time(HOURS))));
+
+        let bare = |why: &str, error: &str| codex(&[empty(why), ended(AT, json!(error))]);
+        let other = Windows {
+            at: time(AT),
+            full: vec![(10080, time(WEEK))],
+        };
+        let found = bare(depleted, CODEX_LIMIT).stop(|| Some(other)).unwrap();
+        assert_eq!((found.kind, found.until), (Kind::Weekly, Some(time(WEEK))));
+        // A window that reset before the stop says nothing about it.
+        let over = Windows {
+            at: time(AT),
+            full: vec![(300, time("2026-03-01T09:00:00Z"))],
+        };
+        let stop = bare(depleted, CODEX_LIMIT).stop(|| Some(over)).unwrap();
+        assert_eq!((stop.kind, stop.until), (Kind::Credits, None));
+
+        let kind = |why, error| bare(why, error).stop(|| None).unwrap().kind;
+        assert_eq!(
+            kind("workspace_member_usage_limit_reached", CODEX_LIMIT),
+            Kind::Spend
+        );
+        assert_eq!(kind("something_new", CODEX_LIMIT), Kind::Unknown);
+        for error in CODEX_SPEND_LIMITS {
+            assert_eq!(kind("something_new", error), Kind::Spend, "{error}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_codex_usage_limit_is_no_stop() {
+        let full = |name: Value| {
+            counts(
+                AT,
+                json!({"limit_name": name, "primary": window(100.0, 300, HOURS)}),
+            )
+        };
+        let stop = ended(AT, json!(CODEX_LIMIT));
+        let quoted = stop.to_string();
+        for (what, records) in [
+            ("a full window", vec![full(Value::Null)]),
+            (
+                "worked on",
+                vec![stop.clone(), event(AT, json!({"type": "task_started"}))],
+            ),
+            ("one model's", vec![full(json!("GPT-X")), stop.clone()]),
+            ("short-term", vec![ended(AT, json!("rate_limit_exceeded"))]),
+            (
+                "a budget",
+                vec![ended(AT, json!("session_budget_exceeded"))],
+            ),
+            ("overloaded", vec![ended(AT, json!("server_overloaded"))]),
+            (
+                "an object",
+                vec![ended(AT, json!({"usage_limit_exceeded": {}}))],
+            ),
+            (
+                "no error",
+                vec![event(AT, json!({"type": "task_complete", "error": null}))],
+            ),
+            (
+                "in a message",
+                vec![
+                    json!({"timestamp": AT, "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": quoted}]}}),
+                ],
+            ),
+            (
+                "in a result",
+                vec![json!({"timestamp": AT, "type": "response_item", "payload": stop["payload"]})],
+            ),
+        ] {
+            assert_eq!(codex(&records).stop(|| None), None, "{what}");
+        }
+        // The windows of one model are not the harness's.
+        let session = codex(&[
+            full(json!("GPT-X")),
+            counts(AT, json!({"primary": null})),
+            stop,
+        ]);
+        assert_eq!(session.stop(|| None).unwrap().until, None);
+    }
+
+    #[test]
+    fn a_codex_session_is_found_by_the_prompt_it_began_with() {
+        let home = scratch("codex");
+        let start = Utc::now();
+        let day = home.join(start.format("sessions/%Y/%m/%d").to_string());
+        fs::create_dir_all(&day).unwrap();
+        let says = |role: &str, text: &str| json!({"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]}});
+        let meta = |id: &str, fork: Value| json!({"type": "session_meta", "payload": {"id": id, "forked_from_id": fork}});
+        let write = |id: &str, records: &[Value]| {
+            fs::write(day.join(format!("rollout-x-{id}.jsonl")), lines(records)).unwrap()
+        };
+        let none = Value::Null;
+        // Two that only quote it, before and after the agent's first record.
+        write(
+            "quote",
+            &[meta("quote", none.clone()), says("user", "Look: PROMPT")],
+        );
+        write(
+            "later",
+            &[
+                meta("later", none.clone()),
+                says("assistant", "Hi"),
+                says("user", "PROMPT"),
+            ],
+        );
+        write(
+            "fork",
+            &[meta("fork", json!("own")), says("user", "PROMPT")],
+        );
+        let find = |start, known| {
+            let prompt = || Some("PROMPT".to_string());
+            codex_file(&home, start, known, prompt).map(|(_, _, id)| id)
+        };
+        let start = start - Duration::seconds(2);
+        assert_eq!(find(start, None), None);
+        write("own", &[meta("own", none)]);
+        assert_eq!(find(start, None), None);
+        write(
+            "own",
+            &[
+                meta("own", Value::Null),
+                says("user", "rules"),
+                says("user", "PROMPT"),
+            ],
+        );
+        assert_eq!(find(start, None).as_deref(), Some("own"));
+        assert_eq!(find(start, Some("quote")).as_deref(), Some("quote"));
+        assert_eq!(find(start, Some("gone")), None);
+        // Files from before the start belong to somebody else.
+        assert_eq!(find(start + Duration::minutes(5), None), None);
     }
 
     fn stop(at: &str, until: Option<&str>) -> Stop {

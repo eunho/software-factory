@@ -883,7 +883,7 @@ request goes to a provider.
 
 Only the fields named here count, at the top level of a record; text on the
 screen, in a message, or in a tool's result never does. Checked with Claude Code
-2.1.358.
+2.1.358 and Codex 0.179.0.
 
 - *Claude Code*: `projects/*/<agent_session>.jsonl` in `CLAUDE_CONFIG_DIR` or
   `~/.claude`; the factory chooses the id and passes it as `--session-id`. A stop
@@ -892,6 +892,22 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   `five_hour`, `seven_day`, or `overage` (a spend limit); `resetsAt` is the
   reset. A later `assistant` record means the session worked on. Records of a
   subagent (`isSidechain`) are skipped.
+- *Codex*: `sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` in `CODEX_HOME`
+  or `~/.codex`. It cannot be given an id, so its file is the newest one, not
+  older than the run, in which the user's messages before the agent's first own
+  record include exactly the prompt of the run (`agent::run_prompt`; at most
+  1 MiB is looked through, and a fork is skipped). The id is then kept in
+  `agent_session`. A stop is a `task_complete` or `turn_complete` event whose
+  `error.codex_error_info` is `usage_limit_exceeded` or one of the four
+  `…_spend_limit_exceeded`; a later `task_started` means the session works on. A
+  stop whose newest `token_count` has a `limit_name` is one model's, and none.
+  The reset is the later one of the windows with `used_percent` of 100 or more,
+  and `window_minutes` gives the kind (300 is the 5-hour limit, 10080 the weekly
+  one). They are in the newest `token_count` that has windows: in the run's own
+  file, else in those of the other factory runs on Codex, in any project, of the
+  last 32 days. Files of sessions that are not the factory's are only looked at
+  for their prompt. Without a full window the kind comes from
+  `rate_limit_reached_type`, and the time is not known.
 
 Limits of one model, unknown kinds, short-term rate limits, an overloaded
 server, and a file that is missing or in another form are no stop: such a run is

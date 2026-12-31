@@ -413,11 +413,7 @@ fn launch(
     if supervise::tmux_has_session(&session) {
         let _ = supervise::kill_session(&session);
     }
-    // An item without a packet file carries its task in the item itself.
-    let packet = claimed
-        .body_file
-        .clone()
-        .unwrap_or_else(|| format!("printed by `factory queue show {}`", claimed.id));
+    let packet = agent::packet_of(&claimed);
     let started = agent::run_command(&run, template.yolo, instance, &packet, &seat.startup_path)
         .and_then(|command| supervise::isolated_command(paths, &command))
         .and_then(|command| {

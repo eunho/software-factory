@@ -60,7 +60,8 @@ struct Cycle {
 }
 
 /// Stands in for both programs. As Claude Code it begins the session file of
-/// the id it was given.
+/// the id it was given, as Codex one that begins with a message of the program's
+/// own and then the prompt.
 const FAKE_HARNESS: &str = r#"#!/bin/sh
 before=
 for arg; do
@@ -70,6 +71,16 @@ for arg; do
   fi
   before=$arg
 done
+if [ "$(basename "$0")" = fake-codex ]; then
+  day="$HOME/.codex/sessions/$(date +%Y/%m/%d)"
+  mkdir -p "$day"
+  {
+    echo '{"type":"session_meta","payload":{"id":"id-'$FACTORY_RUN'"}}'
+    for text in rules "$arg"; do
+      echo '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"'"$text"'"}]}}'
+    done
+  } > "$day/rollout-x-id-$FACTORY_RUN.jsonl"
+fi
 echo "$(basename "$0") $*" > "$(dirname "$0")/started-$FACTORY_RUN"
 echo 'bypass permissions on'
 exec sleep 300
@@ -6684,16 +6695,59 @@ fn claude_refusal(kind: &str, resets: chrono::DateTime<chrono::Utc>) -> Value {
     })
 }
 
+/// Codex's record of a turn that ended at a usage limit.
+fn codex_stop() -> Value {
+    json!({"timestamp": from_now(0).to_rfc3339(), "type": "event_msg", "payload": {
+        "type": "task_complete",
+        "error": {"message": "SECRET-TEXT", "codex_error_info": "usage_limit_exceeded"},
+    }})
+}
+
+/// Codex's record of its usage: how much of the 5 hours and of the week is
+/// used up, and when each resets. `None`: it names no windows.
+fn codex_usage(windows: Option<[(f64, chrono::DateTime<chrono::Utc>); 2]>) -> Value {
+    let window = |at: usize, minutes: i64| {
+        windows.map(|windows| {
+            let (used, resets) = windows[at];
+            json!({"used_percent": used, "window_minutes": minutes, "resets_at": resets.timestamp()})
+        })
+    };
+    json!({"timestamp": from_now(0).to_rfc3339(), "type": "event_msg", "payload": {
+        "type": "token_count",
+        "rate_limits": {"limit_name": null, "primary": window(0, 300), "secondary": window(1, 10080),
+            "rate_limit_reached_type": "workspace_owner_credits_depleted"},
+    }})
+}
+
+/// The file of the fake Codex session of a run.
+fn codex_file(home: &Path, run: &str) -> PathBuf {
+    let mut folders = vec![home.join(".codex/sessions")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.ends_with(format!("rollout-x-id-{run}.jsonl")) {
+                return path;
+            }
+        }
+    }
+    panic!("no session file of {run}");
+}
+
 impl Cycle {
-    /// Add records to the session file of a run on Claude Code.
+    /// Add records to the session file of a run.
     fn session_adds(&self, run: &str, records: &[Value]) {
         use std::io::Write as _;
         self.started_with(run);
         let record = self.run_record(run);
-        let id = record["agent_session"].as_str().unwrap();
-        let file = self
-            .root
-            .join(format!("user-home/.claude/projects/x/{id}.jsonl"));
+        let home = self.root.join("user-home");
+        let file = if record["runtime"] == "codex" {
+            codex_file(&home, run)
+        } else {
+            let id = record["agent_session"].as_str().unwrap();
+            home.join(format!(".claude/projects/x/{id}.jsonl"))
+        };
         let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
         for record in records {
             writeln!(file, "{record}").unwrap();
@@ -6898,11 +6952,17 @@ fn limits_that_cannot_be_read_are_handled_as_before() {
     fs::write(broken, b"{\"type\": \xff\n{\n").unwrap();
     assert_eq!(cycle.tick()["taken_back"], json!([id]));
     assert_eq!(cycle.open_item(BUILD)["retries"], 2);
+}
 
+#[test]
+fn limits_go_on_after_a_record_of_pauses_that_cannot_be_read() {
+    let Some((cycle, id)) = limits_cycle("lim-broken") else {
+        return;
+    };
     // A record of the pauses that cannot be read is reported and holds
     // nothing; the next stop writes it anew.
     fs::write(cycle.home().join("state/pauses.json"), "{\"harnesses\": 3").unwrap();
-    let run = format!("{id}-r3");
+    let run = format!("{id}-r1");
     let stop = claude_refusal("five_hour", from_now(60));
     let again = cycle.plain_work("demo", BUILD);
     cycle.edit_seat(BUILD, |seat| seat["run_template"]["capacity"] = json!(2));
@@ -6915,4 +6975,84 @@ fn limits_that_cannot_be_read_are_handled_as_before() {
     cycle.tick();
     assert_eq!(cycle.pause_of("claude-code")["kind"], "five-hour");
     assert_eq!(cycle.tick()["errors"], json!([]));
+}
+
+/// `limits_cycle` with the build seat on Codex.
+fn limits_codex_cycle(tag: &str) -> Option<(Cycle, String)> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["runtime"] = json!("codex");
+        seat["run_template"]["capacity"] = json!(2);
+    });
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    Some((cycle, id))
+}
+
+#[test]
+fn limits_codex_pause_until_the_later_full_window_resets() {
+    let Some((cycle, id)) = limits_codex_cycle("lim-codex") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    // A full window alone is no stop.
+    let (hours, week) = (from_now(60), from_now(3000));
+    cycle.session_adds(&run, &[codex_usage(Some([(100.0, hours), (100.0, week)]))]);
+    assert_eq!(cycle.tick()["limited"], json!([]));
+    // The session was found by its prompt, and is known from now on.
+    assert_eq!(cycle.run_record(&run)["agent_session"], format!("id-{run}"));
+
+    cycle.session_adds(&run, &[codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(cycle.run_record(&run)["outcome"], "usage-limit");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(pause["kind"], "weekly", "{pause}");
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), week.timestamp());
+    // Claude Code is not paused.
+    assert_eq!(cycle.pause_of("claude-code"), Value::Null);
+    assert!(!cycle.events().contains("SECRET-TEXT"));
+
+    cycle.pause_is_over("codex");
+    assert_eq!(cycle.started(&cycle.tick()), 1);
+}
+
+#[test]
+fn limits_codex_time_comes_from_another_run_when_its_own_file_has_none() {
+    let Some((cycle, first)) = limits_codex_cycle("lim-codex-other") else {
+        return;
+    };
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let reset = from_now(60);
+    let windows = Some([(100.0, reset), (4.0, from_now(3000))]);
+    cycle.session_adds(&format!("{first}-r1"), &[codex_usage(windows)]);
+    // A session that is not the factory's says nothing, however new.
+    let home = cycle.root.join("user-home");
+    let mine = codex_file(&home, &format!("{first}-r1"));
+    let own = codex_usage(Some([(100.0, from_now(200)), (100.0, from_now(4000))]));
+    fs::write(
+        mine.with_file_name("rollout-x-person.jsonl"),
+        format!("{own}\n"),
+    )
+    .unwrap();
+
+    cycle.session_adds(&format!("{id}-r1"), &[codex_usage(None), codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(
+        (&pause["kind"], &pause["known"]),
+        (&json!("five-hour"), &json!(true)),
+        "{pause}"
+    );
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+    assert!(cycle.has_session(&format!("{first}-r1")));
 }

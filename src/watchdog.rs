@@ -129,7 +129,7 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
         };
         let run = runs::load(paths, instance, run_id).ok();
         if let Some(run) = run.as_ref().filter(|run| run.per_run && run.is_open()) {
-            if let Some(stop) = limits::stop_of_run(paths, instance, item, run) {
+            if let Some(stop) = limits::stop_of_run(paths, state, item, run) {
                 match give_back_limited(paths, instance, item, run, &stop) {
                     Ok(()) => {
                         if let Some(error) = stop_session(paths, instance, run, tmux) {

@@ -194,6 +194,24 @@ pub fn run_template(seat: &ResolvedSeat) -> Result<RunTemplate> {
     })
 }
 
+/// The prompt a run's session starts with. `limits` finds a Codex session by
+/// it, so the words must be the same for the launch and later.
+pub(crate) fn run_prompt(run: &Run, instance: &str, packet: &str, startup: &str) -> String {
+    let (address, item) = (&run.seat, &run.item);
+    format!(
+        "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
+        run.id
+    )
+}
+
+/// Where a run finds its task. An item without a packet file carries it in the
+/// item itself.
+pub(crate) fn packet_of(item: &crate::queue::QueueItem) -> String {
+    item.body_file
+        .clone()
+        .unwrap_or_else(|| format!("printed by `factory queue show {}`", item.id))
+}
+
 /// The shell command for one run: the harness, model, and effort on its
 /// record, with `FACTORY_RUN` set and a prompt naming the claimed item and its
 /// packet.
@@ -207,7 +225,7 @@ pub fn run_command(
     let Some(runtime) = run.runtime.as_deref() else {
         bail!("no harness is on record for run {}", run.id);
     };
-    let (address, item) = (&run.seat, &run.item);
+    let address = &run.seat;
     let (program, mut args, mut env) = harness(
         runtime,
         run.model.as_deref(),
@@ -228,10 +246,7 @@ pub fn run_command(
     {
         args.extend(["--session-id".to_string(), id.clone()]);
     }
-    args.push(format!(
-        "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
-        run.id
-    ));
+    args.push(run_prompt(run, instance, packet, startup));
     Ok(build_shell_command(&program, &args, &env))
 }
 
