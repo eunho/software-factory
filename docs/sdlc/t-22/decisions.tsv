@@ -45,3 +45,5 @@ date	phase	decision	why	authority
 2026-12-31	review	takeover q-0348-r1 by q-0350-r1, attempt 3	Interrupted review had no verdict. Repeat all five axes.	q-0350 packet and answers 8 and 9
 2026-12-31	review	Fail on r7 and r8, block for repair authority, risk high	A completed rebase went unmarked and direct push validation accepted force options. The authorized repair build is used.	A14, A18, spec lines 185-188, answers 8 and 9, AGENTS.md
 2026-12-31	review	Reset Review to attempt 1 and route fail to Build for r7 and r8	Answer 10 resolves q1. The reviewed code is unchanged. Build integrates main with T-26 first and adds a regression for each fix.	Human answer 10 to q-0353, review q-0350-r1
+2026-12-31	build	Measure a rebase from the first commit that touches any path the ticket's commits touched	The end of the replay counts, and a kept temporary file is seen. The cost is a rare needless question.	Human answer 10
+2026-12-31	build	Allow a short list of git push options instead of refusing known force options	A new or abbreviated option cannot slip through	Human answer 10, spec lines 185-188

@@ -2,7 +2,53 @@
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
 removed on a person's word. `origin/main` with T-18, T-20 and T-24 is merged in. v5, v6 and v7 are fixed,
-and r2, r3, r4 and r5 after them.
+r2, r3, r4 and r5 after them, and now r7 and r8.
+
+## Twelfth run: main with T-26 is merged in, and r7 and r8 are fixed
+
+A person allowed this run and named its scope (`answers.md`, answer 10).
+
+**The merge**, commit `8258505`, contains main at `b706f98`. Nothing conflicted.
+
+**The fixes**, commit `04eaf7d`. Each test was seen red first.
+
+- **r7**: `proof::landing` looked only at commits on the base that touch the paths of the net change, and
+  stopped at the first one with the right content. It now follows every path the ticket's commits touched
+  (`branch::touched_paths`), and looks on when a commit holds more than the ticket. It reports an altered
+  merge only when no commit there holds just the ticket. Closure measures from the same paths.
+  This is also stricter: a rebase that keeps a temporary file the branch had removed was taken for
+  faithful when that file came in a commit of its own. It is refused now.
+  Test: `merging_step_takes_a_rebase_that_cleaned_up_after_itself`. The command passes, or fails after its
+  push; the mark, the retry and closure are checked. Two altered replays stay refused: an added file, and
+  a temporary file left behind.
+- **r8**: `git push` may have only the options in `PUSH_OPTIONS` (output, `--atomic`, the hook switch);
+  every other one is refused before the start. A forced or deleting push written out in another command
+  (`sh -c`, `env`, a git alias on the command line) is refused too.
+  Tests: `merging_step_never_starts_a_push_that_could_force`, where a recorder named `git` shows that
+  nothing was started, and that the allowed push is; and more cases in
+  `merging_commands_must_name_the_checked_commit`.
+
+`docs/DESIGN.md` says both. No existing check was changed.
+
+Run on the tree of `04eaf7d` (`evidence/q356-gate.log`):
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+  `specs preview sdlc-factory`: exit 0.
+- All test programs, `cycle` in three parts: library 188 passed, `cli_flow` 12, `cycle` 234,
+  `machines` 18; none failed or ignored.
+
+Not run: `page.mjs` and the other page drivers (the fixes do not touch the page), review's own probes,
+and a merge on a real forge.
+
+Limits, for the judges:
+
+- When someone else changes, between the clearance and the rebase, a file the ticket touched only for a
+  while, the merge counts as altered and a person is asked, though nothing is wrong.
+- As before, a commit that lands after the ticket's code is complete counts as somebody else's push. That
+  holds too for something added to the last replayed commit when that commit has only the ticket's notes.
+- As before, what a script calls without writing it out is not seen.
+
+What follows is the record of the earlier runs.
 
 ## Eleventh run: r2, r3, r4 and r5 are fixed
 

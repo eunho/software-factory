@@ -1,15 +1,15 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build merges main and fixes r7 and r8 under answer 10",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Main with T-26 is merged in; r7 and r8 are fixed, each with a regression test. All checks pass.",
   "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 1,
     "verify": 1,
     "review": 1
   },
@@ -18,7 +18,7 @@
     "agent": "claude",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T18:45:17Z",
-    "heartbeat_at": "2026-12-31T18:45:17Z"
+    "heartbeat_at": "2026-12-31T19:00:22Z"
   },
   "findings": [
     {
@@ -117,14 +117,14 @@
       "severity": "major",
       "title": "Rebase recovery rejects a clean final tree after temporary edits",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r8",
       "severity": "major",
       "title": "Direct push validation lets force options reach the merge command",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],
