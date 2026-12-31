@@ -1,22 +1,23 @@
 {
   "ticket": "t-26",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
-  "summary": "A failed kill is followed by one more look: a session that is gone counts as stopped, for every caller; 13 forced-order tests, 40 of 40 page runs, full suite green",
-  "artifact": "docs/sdlc/t-26/build.md",
+  "summary": "Checking AC1 through AC11 on 6b83808",
+  "artifact": "docs/sdlc/t-26/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 1
+    "build": 1,
+    "verify": 1
   },
   "run": {
-    "id": "q-0345-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T12:48:35Z",
-    "heartbeat_at": "2026-12-31T13:02:09Z"
+    "id": "q-0346-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-31T13:09:56Z",
+    "heartbeat_at": "2026-12-31T13:09:56Z"
   },
   "findings": [],
   "questions": [],
