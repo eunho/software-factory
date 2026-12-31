@@ -31,9 +31,10 @@ seat.
 - Find blocked items and check whether the answer already exists in the spec, an
   ADR, the config, or a safe default. If yes, record the factory's answer and
   continue.
-- If a real question remains, open one attention item for a person with the
-  question, recommendation, and consequence. Do not open a second item for the
-  same block.
+- If a real question remains, leave the open item to the person:
+  `factory queue leave <item> --note-file <file> --recommend-file <file>`, with
+  what you found, the consequence, and the answer you recommend. File a new item
+  only when none is open.
 - Catch a seat that finished and went idle without handing off. First send a
   correction naming the missing handoff. Take over only if the seat is gone or
   failed twice.

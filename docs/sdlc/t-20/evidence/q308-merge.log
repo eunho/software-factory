@@ -1,0 +1,63 @@
++zsh:1> git rev-parse c78c717 origin/main
+c78c717a48836b861b58076e3c83d4d2b4558817
+f47765e57e1f5b55c4e5e564072ebeafe7e32bc2
++zsh:1> git merge-base --is-ancestor origin/main c78c717
++zsh:1> git merge-tree --write-tree origin/main c78c717
+575bc10fa2dba1ea2131159676e1ac999c056efe
++zsh:1> git rev-parse 'c78c717^{tree}'
+575bc10fa2dba1ea2131159676e1ac999c056efe
++zsh:1> git diff --stat 480d33e c915176 -- :!docs/sdlc
+ docs/DESIGN.md   |  23 +++++++---
+ src/questions.rs |  67 +++++++++++++++++++----------
+ src/sdlc.rs      |  15 ++++---
+ tests/cycle.rs   | 125 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 198 insertions(+), 32 deletions(-)
++zsh:1> git show --remerge-diff '--format=' c903da8 -- :!docs/sdlc
++zsh:1> grep '^diff'
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+diff --git a/src/proof.rs b/src/proof.rs
+diff --git a/src/runner.rs b/src/runner.rs
+diff --git a/src/runs.rs b/src/runs.rs
+diff --git a/src/sdlc.rs b/src/sdlc.rs
+diff --git a/tests/cycle.rs b/tests/cycle.rs
++zsh:1> git diff --exit-code c903da8 c78c717 -- :!docs/sdlc
++zsh:1> command -v tmux
+/opt/homebrew/bin/tmux
++zsh:1> grep -nE 'open questions as in|fallback after two|page.mjs|handed over by a seat' docs/DESIGN.md
+822:  that came to a person, handed over by a seat or taken back from its agents, is
+1573:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions` |
+2166:  fallback after two failed starts and after a take-back, both harnesses
+2176:`docs/sdlc/t-20/evidence/page.mjs` drives the question cards in headless Chrome;
+2179:`docs/sdlc/t-18/evidence/page.mjs` checks the settings and the run list on the
++zsh:1> sh docs/sdlc/t-20/evidence/build7-handoff.sh
+q-0001 The delivery-define seat handed this work over to you. None
+online Which export format?
+rejected
+accepted False events 0 changed False
+q-0002 The define step is blocked and waits for your answer. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'define is blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+replace Which export format?
+rejected
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+send Which export format?
+rejected
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+q-0001 The delivery-define seat handed this work over to you. {'at': '2026-12-31T00:17:13Z', 'recommendation': 'Keep this scope.', 'seat': 'control-lead@shop', 'text': 'Scope'}
+prior Which export format?
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]

@@ -1,0 +1,142 @@
++zsh:1> grep -n -C2 'queue leave' skills/agent-browser/SKILL.md skills/agent-startup/SKILL.md skills/backlog-capture/SKILL.md skills/context-builder/SKILL.md skills/context-engineering/SKILL.md skills/development-team/SKILL.md skills/dogfood/SKILL.md skills/exec-summary/SKILL.md skills/factory-architect/SKILL.md skills/factory-build/SKILL.md skills/factory-decide/SKILL.md skills/factory-define/SKILL.md skills/factory-git/SKILL.md skills/factory-guide/SKILL.md skills/factory-human/SKILL.md skills/factory-lifecycle/SKILL.md skills/factory-plan/SKILL.md skills/factory-queue/SKILL.md skills/factory-retro/SKILL.md skills/factory-review/SKILL.md skills/factory-sdlc-contract/SKILL.md skills/factory-sdlc/SKILL.md skills/factory-seats/SKILL.md skills/factory-ship/SKILL.md skills/factory-skills/SKILL.md skills/factory-specs/SKILL.md skills/factory-triage/SKILL.md skills/factory-verify/SKILL.md skills/frontend-design/SKILL.md skills/office-hours/SKILL.md skills/orchestration-team/SKILL.md skills/oversight-team/SKILL.md skills/plan-review/SKILL.md skills/requirements-writer/SKILL.md skills/review-team/SKILL.md skills/systematic-debugging/SKILL.md skills/test-driven-development/SKILL.md skills/ui-mockup/SKILL.md skills/verification-before-completion/SKILL.md specs/agents/lead/guidance/role.md docs/DESIGN.md
+skills/factory-decide/SKILL.md-67-- The same block gets one attention item, not one per question or poll. The
+skills/factory-decide/SKILL.md-68-  factory opens it. The lead leaves it to the person with a note and a
+skills/factory-decide/SKILL.md:69:  recommended answer (`factory queue leave <item> --note-file <file>
+skills/factory-decide/SKILL.md-70-  --recommend-file <file>`), and files a new one only when none is open.
+skills/factory-decide/SKILL.md-71-
+--
+skills/factory-human/SKILL.md-48-```bash
+skills/factory-human/SKILL.md-49-factory queue list --destination human
+skills/factory-human/SKILL.md:50:factory queue leave <item> --note-file <note-file> --recommend-file <answer-file>
+skills/factory-human/SKILL.md-51-```
+skills/factory-human/SKILL.md-52-
+--
+skills/factory-queue/SKILL.md-60-# The lead leaves an open question to the person, with a note and a
+skills/factory-queue/SKILL.md-61-# recommended answer. The question stays open.
+skills/factory-queue/SKILL.md:62:factory queue leave <id> --note-file /tmp/note.md --recommend-file /tmp/answer.md
+skills/factory-queue/SKILL.md-63-
+skills/factory-queue/SKILL.md-64-# See history
+--
+skills/factory-queue/SKILL.md-80-- One open item per unit of work. Before creating, search for an existing open
+skills/factory-queue/SKILL.md-81-  item for the same ticket and phase. When a question to a person is open,
+skills/factory-queue/SKILL.md:82:  the lead leaves that one with `factory queue leave`; file a new one only when
+skills/factory-queue/SKILL.md-83-  none is open.
+skills/factory-queue/SKILL.md-84-- Claim only what you will work now. Do not hold a claimed item while idle.
+--
+skills/factory-sdlc/SKILL.md-59-- The lead answers a blocked question from written authority when possible.
+skills/factory-sdlc/SKILL.md-60-  Otherwise it leaves the open question to the person with a note and a
+skills/factory-sdlc/SKILL.md:61:  recommended answer (`factory queue leave`). It files a new one only when
+skills/factory-sdlc/SKILL.md-62-  none is open.
+skills/factory-sdlc/SKILL.md-63-- The factory stops for a person when: a phase reaches its attempt cap; the
+--
+skills/orchestration-team/SKILL.md-33-  continue.
+skills/orchestration-team/SKILL.md-34-- If a real question remains, leave the open item to the person:
+skills/orchestration-team/SKILL.md:35:  `factory queue leave <item> --note-file <file> --recommend-file <file>`, with
+skills/orchestration-team/SKILL.md-36-  what you found, the consequence, and the answer you recommend. File a new item
+skills/orchestration-team/SKILL.md-37-  only when none is open.
+--
+specs/agents/lead/guidance/role.md-13-     the factory's), then run `factory advance <ticket>`.
+specs/agents/lead/guidance/role.md-14-   - Otherwise leave the question that is open to the person, with a note and
+specs/agents/lead/guidance/role.md:15:     your recommended answer: `factory queue leave <item> --note-file <file>
+specs/agents/lead/guidance/role.md-16-     --recommend-file <file>`. File a new one only when none is open.
+specs/agents/lead/guidance/role.md-17-   - The factory opens most questions itself and names the item in its message
+--
+docs/DESIGN.md-570-absent and never fails the caller. An item for `human@<instance>` (from the
+docs/DESIGN.md-571-router, the watchdog, or `queue create --to human`) nudges the lead seat. That
+docs/DESIGN.md:572:line names `factory queue leave` with the item; once it is typed, the question's
+docs/DESIGN.md-573-record notes when the lead was told.
+docs/DESIGN.md-574-
+--
+docs/DESIGN.md-773-  as they are at that moment, each up to 8,000 characters; a handoff keeps its
+docs/DESIGN.md-774-  note. A caller that is not a seat is not named.
+docs/DESIGN.md:775:- **Note.** `queue leave <item>` records the lead's note and, if given, a
+docs/DESIGN.md-776-  recommended answer, each up to 8,000 characters. It replaces both together.
+docs/DESIGN.md-777-  Only the lead seat of the instance may call it: the card shows its name. The
+--
+docs/DESIGN.md-783-  repeat without a remote (what a step changed, whether a merge or split is
+docs/DESIGN.md-784-  proven), so when any of the three differs from what was last fetched, advice
+docs/DESIGN.md:785:  waits: `queue leave` is refused without a record or an event, and the card
+docs/DESIGN.md-786-  holds the note and its recommendation back, also when a refresh fails. Once
+docs/DESIGN.md-787-  the router looks again it replaces the question, or keeps it and records what
+--
+docs/DESIGN.md-1235-     one that asks something else is closed as replaced; otherwise write a brief
+docs/DESIGN.md-1236-     packet with reason, repo, artifact/status paths, questions with
+docs/DESIGN.md:1237:     recommendations, and the `queue leave` command with the item's id, write
+docs/DESIGN.md-1238-     the question's record (see Questions to a person), create one `T-<n> needs a person` human item, set ticket
+docs/DESIGN.md-1239-     `ready-for-human`, emit `needs-you`, and nudge the lead if live;
+--
+docs/DESIGN.md-2118-- In a partial clone, git itself may fetch a missing object when a card or a
+docs/DESIGN.md-2119-  ticket's page reads the pushed status, so that read can contact the remote.
+docs/DESIGN.md:2120:- `factory queue leave --note-file` and `--recommend-file` read the whole file
+docs/DESIGN.md-2121-  before its length is checked, and wait when the file is a pipe that nobody
+docs/DESIGN.md-2122-  writes to.
++zsh:1> grep -nE 'still looking|Still looking|/api/questions|Outdated advice|questions/<item|Reason\.' docs/DESIGN.md
+107:    questions/<item-id>.json       # one record per question to a person
+757:in `instances/<i>/questions/<item-id>.json`: when the person was asked, the
+764:- **Reason.** Callers name facts (`Why`: which step, how many tries, how many
+780:- **Outdated advice.** The record of a router's question keeps what the router
+806:- **Still looking.** The lead is looking while it left no note, its session
+1474:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs, pushed status, branch files, gate records, verdicts, open questions as in `/api/questions` |
+1475:| `/api/questions` | every open question to a person, each with all its card shows |
+1491:`/api/work`, `/api/ticket`, `/api/questions`, and `/api/terminal` do carry ticket
+1530:  is still looking, which it says too. A person can answer all the while.
+2051:  each end of "still looking", and
+2105:- "Still looking" is a guess from the lead's session and the time. A lead that
++zsh:1> python3 docs/sdlc/t-20/evidence/verify-question-api.py target/debug/factory
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS for a legacy ticket: /api/questions called [].
+AC18 PASS for a legacy ticket: /api/ticket?instance=shop&ticket=T-1 called [].
+Edge case PASS: an unreadable pushed status leaves the filed question cards intact.
++zsh:1> sh docs/sdlc/t-20/evidence/q265-ticket.sh
+q-0001 The define step is blocked and waits for your answer. {'at': '2026-12-29T20:03:39Z', 'recommendation': 'lead choice', 'seat': 'control-lead@shop', 'text': 'original'}
+valid T-1 [{'id': 'scope', 'question': 'Prefer the smaller scope?', 'recommendation': 'Use the smaller scope', 'why_human': 'Scope'}]
+q-0001 The define step is blocked and waits for your answer. None
+only ticket changed, before routing []
+{'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'wrong ticket', 'ticket_state': 'ready-for-human'}
+q-0002 The define step pushed a result that the factory cannot follow. None
+status.json names ticket 't-2', not T-1 []
++zsh:1> sh docs/sdlc/t-20/evidence/build7-handoff.sh
+q-0001 The delivery-define seat handed this work over to you. None
+online Which export format?
+rejected
+accepted False events 0 changed False
+q-0002 The define step is blocked and waits for your answer. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'define is blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+replace Which export format?
+rejected
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+send Which export format?
+rejected
+accepted False events 0 changed False
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
+q-0001 The delivery-define seat handed this work over to you. None
+q-0001 The delivery-define seat handed this work over to you. {'at': '2026-12-29T20:04:31Z', 'recommendation': 'Keep this scope.', 'seat': 'control-lead@shop', 'text': 'Scope'}
+prior Which export format?
+q-0001 The delivery-define seat handed this work over to you. None
+replaced: something else is asked now {'ticket': 'T-1', 'action': 'human', 'phase': 'answer', 'seat': 'human', 'queue_item': 'q-0002', 'reason': 'blocked', 'ticket_state': 'ready-for-human'}
+q-0002 The define step is blocked and waits for your answer. None
+[{'id': 'q1', 'question': 'Which export format?', 'recommendation': 'Use CSV', 'why_human': 'Public contract'}]
++zsh:1> sh docs/sdlc/t-20/evidence/r3-isolate.sh cycle
+Recorder control passed
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 1 test
+test card_text_of_agents_is_on_the_card_alone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 150 filtered out; finished in 38.76s
+
+Zero recorded calls

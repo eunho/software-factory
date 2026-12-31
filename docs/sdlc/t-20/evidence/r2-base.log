@@ -1,0 +1,5 @@
+$ sh docs/sdlc/t-20/evidence/r2-base.sh
+AC12 PASS: two seat-filed ticket questions did not inherit the pushed step questions.
+AC18 PASS: three open questions across two instances; ticket cards equal their global cards.
+AC18 PASS for a pinned ticket: no remote git calls with an unavailable origin.
+AC18 PASS: origin/HEAD -> trunk -> stable -> records. Read the expected status and file list, unchanged cards, zero fetch or ls-remote calls.

@@ -1,3 +1,4 @@
+use crate::questions::{step, Asked, Why};
 use crate::state::{self, emit_event, load_instance, NewEvent, ResolvedDestination};
 use crate::util::{is_safe_name, now_iso, read_json, write_json, FileLock};
 use anyhow::{bail, Context, Result};
@@ -150,6 +151,9 @@ pub struct NewQueueItem {
     pub answers_delivered: Option<u32>,
     pub basis: Option<String>,
     pub head: Option<String>,
+    /// For an item that waits for a person: why. Kept in the question's own
+    /// file, never on the item, which every queue output prints.
+    pub asked: Option<Asked>,
 }
 
 fn acquire_lock(paths: &state::FactoryPaths, instance: &str) -> Result<FileLock> {
@@ -308,6 +312,9 @@ pub fn create_item_once(
         retries: 0,
     };
     queue.items.push(item.clone());
+    if destination.starts_with("human@") {
+        crate::questions::begin(paths, instance, &id, new_item.asked.unwrap_or_default())?;
+    }
     save_queue_unlocked(paths, instance, &queue)?;
     drop(lock);
     let seat = destination
@@ -495,7 +502,7 @@ fn is_seat_actor(actor: &str) -> bool {
 
 /// The calling seat's canonical address, when the call comes from a seat
 /// process (`FACTORY_SEAT` set).
-fn calling_seat(instance_state: &state::InstanceState) -> Result<Option<String>> {
+pub(crate) fn calling_seat(instance_state: &state::InstanceState) -> Result<Option<String>> {
     match seat_env() {
         Some(seat) => canonical_for(instance_state, &seat)
             .map(Some)
@@ -1268,6 +1275,25 @@ pub fn handoff_item(
             bail!("{destination} is not a {phase} seat; create a new item for other work");
         }
     }
+    if destination.starts_with("human@") {
+        crate::questions::begin(
+            paths,
+            instance,
+            id,
+            Asked {
+                // Without a name, a person did it at a terminal.
+                why: if checked && is_seat_actor(&actor) {
+                    Why::HandedOver {
+                        seat: actor.clone(),
+                    }
+                } else {
+                    Why::Other
+                },
+                body: note.map(str::to_string),
+                ..Asked::default()
+            },
+        )?;
+    }
     let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
@@ -1364,6 +1390,18 @@ pub fn take_back(
         format!("taken back from {run}: {why}; the next claim is a takeover")
     };
     if to_human {
+        crate::questions::begin(
+            paths,
+            instance,
+            id,
+            Asked {
+                why: Why::TakenBack {
+                    step: step(item.phase.as_deref().unwrap_or_default()),
+                    times: item.retries,
+                },
+                ..Asked::default()
+            },
+        )?;
         item.destination = format!("human@{instance}");
         item.blocked_reason = Some(note.clone());
     }
@@ -1405,14 +1443,14 @@ pub fn take_back(
 /// Note prefix of an item queued again because what it waited for is over.
 pub const WOKEN: &str = "woken: ";
 
-/// Queue a blocked item again (`to_human`: for a person instead), only while
-/// it is still blocked.
+/// Queue a blocked item again (`to_human`: for a person instead, and why),
+/// only while it is still blocked.
 pub fn unblock(
     paths: &state::FactoryPaths,
     instance: &str,
     id: &str,
     note: &str,
-    to_human: bool,
+    to_human: Option<Why>,
 ) -> Result<Option<QueueItem>> {
     let lock = acquire_lock(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
@@ -1424,9 +1462,15 @@ pub fn unblock(
         return Ok(None);
     };
     let now = now_iso();
+    let asks = to_human.is_some();
     item.status = QueueStatus::Queued;
     item.claimed_by = None;
-    if to_human {
+    if let Some(why) = to_human {
+        let asked = Asked {
+            why,
+            ..Asked::default()
+        };
+        crate::questions::begin(paths, instance, id, asked)?;
         item.destination = format!("human@{instance}");
     } else {
         item.blocked_reason = None;
@@ -1446,7 +1490,7 @@ pub fn unblock(
     emit_event(
         paths,
         NewEvent {
-            event: if to_human { "needs-you" } else { "queue-woken" },
+            event: if asks { "needs-you" } else { "queue-woken" },
             instance: Some(instance),
             seat: Some(&result.destination),
             ticket: result.ticket.as_deref(),

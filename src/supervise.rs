@@ -53,6 +53,17 @@ pub fn tmux_has_session(session: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// When exactly this session started, in seconds since 1970. `None`: there is
+/// no such session, which tmux answers with an empty line and success.
+pub(crate) fn tmux_session_created(session: &str) -> Option<i64> {
+    let output = Command::new("tmux")
+        .args(["display-message", "-p", "-t", &exact_pane(session)])
+        .arg("#{session_created}")
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
 /// Whether a session may still be working: yes when tmux cannot be asked.
 pub(crate) fn session_alive(session: &str) -> bool {
     match Command::new("tmux")
@@ -1417,7 +1428,7 @@ fn nudge_text(item: &queue::QueueItem, seat_address: &str) -> String {
             .map(|ticket| ticket.to_ascii_uppercase())
             .unwrap_or_else(|| "<ticket>".to_string());
         format!(
-            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory --question {id} \"<answer>\"`; otherwise leave it for a person. Do not claim it."
+            "Attention item {id} needs a decision. Read `factory queue show {id}` and its packet. If written authority covers it, answer with `factory answer {ticket} --factory --question {id} \"<answer>\"`; otherwise leave it to a person with what is open and what you recommend: `factory queue leave {id} --note-file <file> --recommend-file <file>`. Do not claim it."
         )
     } else {
         format!(
@@ -1453,6 +1464,10 @@ pub fn nudge_item(
     let item = queue::get_item(paths, instance, item_id)?;
     let message = nudge_text(&item, &seat.address);
     tmux_send(&seat.session, &message)?;
+    if item.destination.starts_with("human@") {
+        // Its card says that the lead is looking.
+        let _ = crate::questions::told(paths, instance, item_id);
+    }
     Ok(true)
 }
 

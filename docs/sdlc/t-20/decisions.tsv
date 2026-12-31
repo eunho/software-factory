@@ -1,0 +1,48 @@
+date	phase	decision	why	authority
+2026-12-27	triage	Ready for an agent, category enhancement	Confirmed in code and on the T-18 question: the card has no reason and no lead note	factory default
+2026-12-27	triage	Not blocked on T-18 or T-21	They touch the same files or can use the result, but this work does not need them	code
+2026-12-27	triage	The note is bound to one question item and is not read from the brief file	The brief file has one name per ticket and is rewritten, so it cannot say which question a note is for	ticket: a recommendation belongs to its question
+2026-12-27	define	The lead's note is tied to the question's id and recorded with a new command, `factory queue leave`	Two questions in a row had the same fingerprint, and the brief file is rewritten	records, ticket.md
+2026-12-27	define	Only the lead seat may leave a note	It answers for the operator today, and its name on the card is then always true	ticket.md, code
+2026-12-27	define	The buttons use the lead's recommendation when the step gave one too	It is the later one and was written knowing the step's; both are shown	factory default
+2026-12-27	define	"Still looking" ends after 10 minutes at the latest	The slowest case on record took 36 seconds, and the person can answer meanwhile	records, factory default
+2026-12-27	define	The reason holds fixed words only; the router's exact finding is shown apart	The router's reason has held an agent's own text (T-10)	records
+2026-12-27	define	Card data comes from /api/questions and /api/ticket; the board and queue outputs carry no agents' text	A question can have no ticket, and the board has no text by design	ticket.md, docs/DESIGN.md
+2026-12-27	define	No question for a person	Every open point is reversible and settled by the ticket, the code, or the records	factory default
+2026-12-27	plan	A question's reason, filed text, and note are in a file of their own, not on the queue item	The queue's outputs print the whole item, and AC20 keeps agents' text out of them	code
+2026-12-27	plan	A step's questions are shown when they give the item's `basis`	The router already makes it from them; no new state, and it works for older questions	code
+2026-12-27	plan	The router's reason texts stay as they are; `why` is added beside them	They are part of the route key and the `basis`; a change would ask open questions again	code, spec.md
+2026-12-27	plan	A result no run of the step reported has the reason for a result that cannot be followed	The table has no row of its own for it, and the finding says the rest	factory default
+2026-12-27	plan	The card does not say that the lead is looking at a question the lead filed	It has already said what it has; AC14 only limits when the card may say so	factory default
+2026-12-27	plan	The text of a withdrawn item no longer holds the router's reason	It puts a status's `next` into events and the queue today, against AC20	code
+2026-12-27	build	Slices 3 and 4 are one commit	Both change the same record and the same lines of the nudge	factory default
+2026-12-27	build	The lead's recommended answer enables both buttons even when some questions of the step have none	It is one answer for all of them	spec.md AC9
+2026-12-27	build	A filed body stays on its queue item as before	AC20 does not list it, and factory queue show is how the lead reads it	spec.md AC20, code
+2026-12-27	build	/api/artifact finds its directory without a remote too	Same call and same cause as v1; one function for all three pages	verify.md v1, code
+2026-12-27	verify	Accept AC24 after repeating the machine suite	One connection reset did not recur in the full suite of 18 machine tests and the candidate gate passed	evidence/r2-receipt.log and evidence/r2-repeat.log
+2026-12-27	review	Return to Build for r1 and r2, record r3 and r4 as minor limits	Ordinary tests can invoke host sign-in tools and stale advice can answer a different question. The other cases require a partial clone or unusual file input.	AGENTS.md, spec.md AC8 and AC18, review.md
+2026-12-28	build	Hold back the lead's whole note, not only its recommendation, once the branch asks something else	The note is about the old question as well	review.md r2, answers.md 1
+2026-12-28	build	The lead may still leave a note when a refresh fails and nothing known has changed	The question is still the open one, and the card drops the note when a fetch shows another	answers.md 1, review.md r2
+2026-12-28	verify	Reopen r2 as major and return to Build	A recommendation for Define was recorded as the answer for blocked Build	spec.md AC8, answers.md 1, evidence/r3-route.log
+2026-12-28	build	Hold advice back when any part of the status that can be in the router's reason changed, and show it again once the router keeps the question	The full route needs proof checks that may contact a remote, which a page must not do	AC8, AC18, r2
+2026-12-28	verify	Confirm r2 fixed and route to review on the first attempt after Answer 2	Both APIs hid superseded advice and offline leave was refused, including on a legacy item	answers.md 1 and 2, evidence/q244-checks.log, evidence/q244-legacy.log
+2026-12-28	review	Take over q-0250-r1 with q-0257-r1 and reset Review to attempt 1 after Answer 3	The interrupted run left no verdict. Repeat the review on the verified code.	answers.md 3, takeover packet, factory-sdlc-contract
+2026-12-28	review	Reopen r2 as major and route to Build, then Verify and Review	The original recommendation for T-2 reached Define after the split changed to T-3. Both card reads and the offline write missed the replacement.	spec.md AC8, answers.md 1 and 3, review.md
+2026-12-28	build	Tie advice on a question that rests on checks to the status, branch head, and base head the router saw	A list of status fields missed what proof reads, and a page must not contact a remote to repeat it	review.md r2, AC8, AC18
+2026-12-28	build	Hold advice back when the status cannot be read	It cannot be shown to be about the same question, and the next look brings it back	review.md r2, factory default
+2026-12-28	build	Count this run as build attempt 2, not 4	Answer 3 is newer than the build run before q-0261, so the counter restarts there; q-0261 had not reset it. The factory counts two build runs since that answer too	factory-sdlc-contract, answers.md 3
+2026-12-28	build	Take the connection fix of T-18 (ee39b81) as it is	The gate failed on a fault that is also on the base, and one shared fix merges cleanly	gate log at a47596d, build.md
+2026-12-29	verify	Record v2 as minor and advance to Review	Only a wrong ticket with unchanged question and basis reproduced it. Recording required offline refresh failure. Reset Verify attempts after Answer 3.	AGENTS.md, AC12, answers.md 3, factory-sdlc-contract
+2026-12-29	review	Take over q-0274-r1 with q-0277-r1 as Review attempt 3	The interrupted run left only a claim. Repeat all five axes from 4b712bc.	T-20 takeover packet, factory-sdlc-contract
+2026-12-29	review	Reopen r2 as major and route to Build, then Verify and Review	A router item handed to a person still offered advice for a different decision. A failed refresh let the lead write it and the page answer reached Define.	spec.md AC8, answers.md 1, review.md
+2026-12-29	build	Advice on a step's work that is with a person holds only for the branch the router last read without asking anything	The status alone misses questions the router asks for its own reasons, and a page must not contact a remote	review.md r2, AC8, AC18
+2026-12-29	build	Fix v2 in the same change	It is the same comparison, and the review names the repair	review.md v2, AC12
+2026-12-29	verify	Reset Verify to attempt 1 and route to Review with v2 reopened only for legacy questions	Current records passed. The legacy write required both a wrong ticket and an unavailable remote. No further handling requested.	Answer 4, verify.md AC8 and AC12
+2026-12-30	review	Defer product review and route r5 to Build for the merge only	Answer 6 supersedes the timing in Answer 5. Two content conflicts prevent a clean merge. Review starts at 1 and the three Build attempts predate the authorized run, so Build restarts at 0 before its claim.	answers.md 5 and 6, review.md r5, factory-sdlc-contract
+2026-12-30	build	Give T-18's question that no harness may judge the general reason with its finding	The last row of the spec's table covers it, and answer 6 allows no additions. A row of its own stays a follow-up	spec.md, answers.md 6
+2026-12-30	build	Change the setup of one card test the way T-18 changed its own	T-18 refuses the claim that the old setup relied on. The assertion is the same	tests/cycle.rs, build.md
+2026-12-30	verify	Verify the merge and changes since 480d33e, carrying forward unchanged verdicts	Answer 6 renews Verify at attempt 1. The intervening review addressed only r5.	answers.md 6, factory-sdlc-contract
+2026-12-30	review	Pass to Ship with r2 and r5 closed and r3, r4 and v2 retained as minor	The merge preserves both sides and the stale handoff reproductions now refuse advice. Prior verdicts cover unchanged work.	answers.md 1, 4 and 6, AGENTS.md, review.md q-0309-r1
+2026-12-31	ship	Take over ship from interrupted run q-0310-r1 and redo its unfinished step	Its session ended with only the claim pushed; its uncommitted ship.md draft is rechecked, not trusted	factory-sdlc-contract, task packet
+2026-12-31	ship	Hold the merge for a person and leave the missing v2 entry in Known limits to T-27	The merge gate is human. Editing docs/DESIGN.md now would void the verdicts for a documentation line	config.json gates.merge, answers.md 4, factory-ship
+2026-12-31	ship	Restart Ship at attempt 1 and renew clearance for PR #30	The operator approved the merge and assigned the v2 entry to T-22. T-27 was declined.	answers.md 7

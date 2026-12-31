@@ -1,0 +1,76 @@
+{
+  "ticket": "t-20",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 7 received. Renewing clearance for PR #30.",
+  "artifact": "docs/sdlc/t-20/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 2,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0317-r1",
+    "agent": "codex",
+    "started_at": "2026-12-31T01:47:06Z",
+    "heartbeat_at": "2026-12-31T01:47:06Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Question API reads contact the remote for existing unpinned tickets",
+      "evidence": "docs/sdlc/t-20/evidence/verify-question-api.log",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "Offline hub tests can run host sign-in commands",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "The lead can leave actionable advice for a superseded question",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": false
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "A partial clone can fetch during a card read",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "File options can wait on a pipe or read an entire oversized file",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "minor",
+      "title": "Legacy question retains step advice and accepts offline lead advice after a ticket ID change",
+      "evidence": "docs/sdlc/t-20/evidence/q288-legacy-write.log",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "blocker",
+      "title": "T-20 conflicts with main in docs/DESIGN.md and src/runner.rs",
+      "evidence": "docs/sdlc/t-20/review.md",
+      "open": false
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 7
+}

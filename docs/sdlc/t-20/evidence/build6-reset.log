@@ -1,0 +1,12 @@
+## before the fix
+one piece {'HTTP/1.1 403 Forbidden': 500}
+two writes {'HTTP/1.1 403 Forbidden': 500}
+late body {'HTTP/1.1 403 Forbidden': 491, 'ConnectionResetError': 9}
+lost answers: 9
+exit 1
+## after
+one piece {'HTTP/1.1 403 Forbidden': 500}
+two writes {'HTTP/1.1 403 Forbidden': 500}
+late body {'HTTP/1.1 403 Forbidden': 500}
+lost answers: 0
+exit 0

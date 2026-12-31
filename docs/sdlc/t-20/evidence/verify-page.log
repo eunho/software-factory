@@ -1,0 +1,61 @@
+$ cargo build --locked && node docs/sdlc/t-20/evidence/page.mjs src/web target/debug/factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
+ok    T-17 unlocked cards can be used, #/needs
+ok    T-17 AC13 AC14 locked cards have the same controls, #/needs
+ok    T-17 AC13 AC14 all are switched off, no command, #/needs
+ok    T-17 unlocked cards can be used, #/work/shop/T-1
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-1
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-1
+ok    T-17 unlocked cards can be used, #/work/shop/T-9
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-9
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-9
+ok    T-17 Edge: a question without a ticket keeps its command
+ok    T-17 AC2 notice, #/needs
+ok    T-17 AC2 notice, #/new/shop
+ok    T-17 AC2 notice, #/add
+ok    T-17 AC2 notice, #/machines
+ok    T-17 AC2 notice, #/settings/shop
+ok    T-17 AC2 notice, #/work/shop/T-1
+ok    T-17 AC2 notice, #/work/shop/T-9
+ok    T-17 AC2 notice, #/work/shop/T-1/files
+ok    T-17 AC2 notice, #/work/shop/T-1/files/spec.md
+ok    T-17 AC2 notice, #/work/shop/T-5/files/spec.md
+ok    T-17 AC1 one click on a real hub, #/new/shop
+ok    T-17 AC1 Unlock beside a file, ticket with a question
+ok    T-17 unlocked, a file page has no notice, ticket 1
+ok    T-17 AC1 one click on a real hub, #/needs
+ok    T-17 AC1 one click on a real hub, #/settings/shop
+ok    T-17 AC1 Unlock beside a file, ticket without a question
+ok    T-17 unlocked, a file page has no notice, ticket 5
+ok    T-17 AC2 after an action was refused as locked
+ok    T-17 AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
+FAIL  T-17 AC3 what a click that worked says  -> "This browser is locked, and nothing was changed.Projects1 repositoryAdd a repositoryThis browser is locked: nothing can be changed here until it is unlocked.UnlockWorking…\"Unlock\" opens this page, unlocked, in the default browser of the computer the factory runs on. For another browser, run this in a terminal there and open the file it prints in that browser:factory open --printCopyshoprunning6 op"
+ok    T-17 AC4 no browser: the page says so, and Unlock can be clicked again
+ok    T-17 AC15 offered only where the recommendation is
+ok    T-17 AC15 one question: the recommendation alone, focus, nothing sent
+ok    T-17 AC15 several questions: each with its answer
+ok    T-17 AC16 the same text again asks nothing
+ok    T-17 AC16 refusing keeps the text
+ok    T-17 AC16 agreeing replaces it
+ok    T-17 AC16 blank space is replaced without asking
+ok    T-17 AC18 only blank space is not sent
+ok    T-17 AC18 sent unchanged, ends included
+ok    T-17 AC18 the recommendation is sent as today, whatever the field holds
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    T-17 AC17 a redraw keeps the selection of each answer
+ok    T-17 AC17 news does not end a drag of the corner
+ok    T-17 AC3 the message stays when the page that asked unlocks too
+ok    T-17 AC5 another page gets the key: this one unlocks in place
+ok    T-17 AC5 text selected on the page does not hold back the unlock, only other news
+ok    AC9 the lead answers one question: name, line breaks, both buttons
+ok    AC9 AC10 several questions and a step that recommends too: both shown, the lead's sent once
+ok    AC9 a note without a recommended answer leaves the step's
+ok    AC13 a question without a ticket: reason, note, answer, command, no buttons
+ok    AC14 AC15 nobody recommends, and while the lead looks
+ok    AC15 several questions: each one that lacks a recommendation, unless the lead's covers them
+ok    AC16 a note that arrives while a person writes
+ok    AC1 tries used up, on a real hub, until the build step is queued again
+ok    AC17 the ticket's page: a card for each question, as on Needs you, locked or not
+ok    AC19 markup is shown as it is, and nothing runs
+1 failed

@@ -1405,7 +1405,7 @@ mod tests {
             next("blocked", &|paths, run| {
                 let by = Some("delivery-build");
                 queue::block_item(paths, "demo", &run.item, None, None, by).unwrap();
-                queue::unblock(paths, "demo", &run.item, "woken", false)
+                queue::unblock(paths, "demo", &run.item, "woken", None)
                     .unwrap()
                     .unwrap()
             }),

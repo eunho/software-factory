@@ -2,6 +2,7 @@ use crate::branch;
 use crate::branch::read_ticket_status;
 #[cfg(test)]
 use crate::branch::{git_output, git_status_at};
+use crate::questions::{self, Asked, Why};
 use crate::queue::{self, NewQueueItem};
 use crate::state::{
     emit_event, load_instance, seat_for_role, FactoryPaths, InstanceState, NewEvent,
@@ -148,6 +149,48 @@ pub(crate) fn ticket_base(ticket: &Ticket) -> Result<String> {
     }
 }
 
+/// A ticket's config, for a page that shows it: from what was last fetched, so
+/// nobody who looks waits for a remote. A ticket without a pinned base gets
+/// the base its clone knows. Never for a decision: those use `ticket_config`.
+pub(crate) fn shown_config(ticket: &Ticket) -> ProjectConfig {
+    let repo = Path::new(&ticket.repo);
+    let config = if ticket.base_branch.is_none() && branch::has_origin(repo) {
+        let default =
+            branch::recorded_default_branch(repo).unwrap_or(ProjectConfig::default().base_branch);
+        base_named_on(repo, default).and_then(|base| {
+            ticket_config(&Ticket {
+                base_branch: Some(base),
+                ..ticket.clone()
+            })
+        })
+    } else {
+        // Pinned, or with no remote to ask.
+        ticket_config(ticket)
+    };
+    config.unwrap_or_default()
+}
+
+/// Where a ticket's artifacts are, for a page (`shown_config`).
+pub(crate) fn shown_artifact_dir(ticket: &Ticket) -> String {
+    shown_config(ticket).artifact_dir
+}
+
+/// The base branch that the config on `default`, as last fetched, names; else
+/// `default` itself.
+fn base_named_on(repo: &Path, default: String) -> Result<String> {
+    let head = branch::base_head(repo, &default)
+        .with_context(|| format!("origin has no branch '{default}'"))?;
+    Ok(match branch::show_at(repo, &head, CONFIG_RELATIVE) {
+        None => default,
+        Some(text) => serde_json::from_str::<serde_json::Value>(&text)
+            .with_context(|| format!("parse {CONFIG_RELATIVE} on {default}"))?
+            .get("base_branch")
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .unwrap_or(default),
+    })
+}
+
 /// The base branch of a repository, from a source a seat working in the
 /// checkout does not control: the remote's default branch, or the
 /// `base_branch` its own config names. Without an `origin` (or without git)
@@ -166,17 +209,7 @@ pub fn trusted_base(repo: &Path) -> Result<String> {
                 repo.display()
             );
         }
-        let head = branch::base_head(repo, &default)
-            .with_context(|| format!("origin has no branch '{default}'"))?;
-        match branch::show_at(repo, &head, CONFIG_RELATIVE) {
-            None => default,
-            Some(text) => serde_json::from_str::<serde_json::Value>(&text)
-                .with_context(|| format!("parse {CONFIG_RELATIVE} on {default}"))?
-                .get("base_branch")
-                .and_then(|value| value.as_str())
-                .map(str::to_string)
-                .unwrap_or(default),
-        }
+        base_named_on(repo, default)?
     } else {
         read_config(repo)?.base_branch
     };
@@ -288,7 +321,7 @@ pub fn ticket_head(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Opt
 /// `read_ticket_status`, with the head of a cleared ticket kept: merging may
 /// delete the branch before the router has seen the ticket finish, and that
 /// must not read as a ticket nobody started.
-fn read_status_kept(
+pub(crate) fn read_status_kept(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &Ticket,
@@ -696,7 +729,10 @@ pub enum RouteKind {
         takeover: bool,
     },
     Human {
+        /// The exact finding. It may quote a status, and with it an agent.
         reason: String,
+        /// The same as facts, for the card.
+        why: Why,
     },
     Waiting {
         reason: String,
@@ -741,10 +777,22 @@ impl Route {
                 if *takeover { " takeover" } else { "" },
                 self.reason
             ),
-            RouteKind::Human { reason } => format!("human: {reason}"),
+            RouteKind::Human { reason, .. } => format!("human: {reason}"),
             RouteKind::Waiting { reason } => format!("waiting: {reason}"),
             RouteKind::Gate { head } => format!("gate pending at {}", &head[..head.len().min(12)]),
             RouteKind::Done => "done".to_string(),
+        }
+    }
+
+    /// Where the ticket goes, without the reason: `label` may quote a status,
+    /// and this gets into queue items and events.
+    fn place(&self) -> &str {
+        match &self.kind {
+            RouteKind::Human { .. } => "a person",
+            RouteKind::Waiting { .. } => "waiting",
+            RouteKind::Gate { .. } => "the gate",
+            RouteKind::Done => "done",
+            RouteKind::Triage | RouteKind::Phase { .. } => self.seat_role(),
         }
     }
 
@@ -754,7 +802,7 @@ impl Route {
             RouteKind::Phase { phase, takeover } => {
                 format!("phase:{phase}:{takeover}:{}", self.reason)
             }
-            RouteKind::Human { reason } => format!("human:{reason}"),
+            RouteKind::Human { reason, .. } => format!("human:{reason}"),
             RouteKind::Waiting { reason } => format!("waiting:{reason}"),
             RouteKind::Gate { head } => format!("gate:{head}"),
             RouteKind::Done => "done".to_string(),
@@ -929,6 +977,87 @@ pub(crate) fn completion_refusal(
     ))
 }
 
+/// The question a status asks a person itself: its step is blocked, or leaves
+/// what comes next to a person.
+fn asks_a_step(status: &Status) -> Option<Route> {
+    let phase = normalized(&status.phase);
+    let step = questions::step(&phase);
+    let (label, state, why) = match (
+        normalized(&status.status).as_str(),
+        normalized(&status.next).as_str(),
+    ) {
+        ("running", _) => return None,
+        ("blocked", _) => (
+            "blocked",
+            "blocked",
+            if status
+                .questions
+                .iter()
+                .all(|question| question.question.trim().is_empty())
+            {
+                Why::Silent { step }
+            } else {
+                Why::Asks { step }
+            },
+        ),
+        (_, "human") => (
+            "human gate",
+            "waiting for a person",
+            Why::LeavesNext { step },
+        ),
+        _ => return None,
+    };
+    Some(Route {
+        kind: RouteKind::Human {
+            reason: format!("{phase} is {state}"),
+            why,
+        },
+        reason: label.to_string(),
+    })
+}
+
+/// What the router's item for a person asks (`QueueItem::basis`). What the
+/// phase asks is part of it: a later block of the same phase asks something
+/// else.
+fn question_basis(label: &str, reason: &str, status: Option<&Status>) -> String {
+    let asks = status.map(asks_of);
+    hash_str(&format!("{label}|{reason}|{asks:?}"))
+}
+
+/// The part of a status that makes a question another one.
+fn asks_of(status: &Status) -> (String, Option<String>) {
+    (
+        serde_json::to_string(&status.questions).unwrap_or_default(),
+        status.summary.clone(),
+    )
+}
+
+/// What the status text of a branch asks a person itself, to tell whether that
+/// has changed since: its question as the router tells it apart, and the
+/// ticket and the answers it names, for which the router can refuse it.
+pub(crate) fn asks_digest(raw: Option<&str>) -> String {
+    let asks = raw.map(|raw| {
+        let status = serde_json::from_str::<Status>(raw).ok()?;
+        Some((
+            normalized(&status.ticket),
+            status.answers_consumed,
+            question_of(&status),
+        ))
+    });
+    hash_str(&format!("{asks:?}"))
+}
+
+/// The `basis` of the item this status causes, when it asks a person itself.
+pub(crate) fn question_of(status: &Status) -> Option<String> {
+    let route = asks_a_step(status)?;
+    match &route.kind {
+        RouteKind::Human { reason, .. } => {
+            Some(question_basis(&route.reason, reason, Some(status)))
+        }
+        _ => None,
+    }
+}
+
 /// `attempts` is what the agents wrote (see `without_limit_stops`).
 pub fn route_status(
     status: Option<&Status>,
@@ -956,6 +1085,7 @@ pub fn route_status(
             "ready-for-human" | "blocked" => Route {
                 kind: RouteKind::Human {
                     reason: "ticket is blocked".to_string(),
+                    why: Why::TicketWaits,
                 },
                 reason: "ticket is blocked".to_string(),
             },
@@ -976,12 +1106,16 @@ pub fn route_status(
     let status_value = normalized(&status.status);
     let phase_value = normalized(&status.phase);
     let next_value = normalized(&status.next);
+    let unfollowable = || Why::Unfollowable {
+        step: questions::step(&phase_value),
+    };
 
     if status_value == "running" {
         if !valid_phase(&phase_value) {
             return Ok(Route {
                 kind: RouteKind::Human {
                     reason: format!("status.json has invalid running phase '{phase_value}'"),
+                    why: unfollowable(),
                 },
                 reason: "invalid phase".to_string(),
             });
@@ -994,6 +1128,10 @@ pub fn route_status(
                         "{phase_value} reached the attempt cap ({}/{}) while running",
                         attempts, config.limits.max_attempts
                     ),
+                    why: Why::TriesUsedUp {
+                        step: questions::step(&phase_value),
+                        tries: attempts,
+                    },
                 },
                 reason: "attempt-cap".to_string(),
             });
@@ -1007,7 +1145,7 @@ pub fn route_status(
         });
     }
 
-    if status_value == "blocked" || next_value == "human" {
+    if let Some(asks) = asks_a_step(status) {
         if answer_pending && phase_value == "triage" {
             // The reporter replied to a triage question: triage reads it.
             return Ok(Route {
@@ -1037,23 +1175,7 @@ pub fn route_status(
                 reason: "waiting on reporter".to_string(),
             });
         }
-        return Ok(Route {
-            kind: RouteKind::Human {
-                reason: format!(
-                    "{phase_value} is {}",
-                    if status_value == "blocked" {
-                        "blocked"
-                    } else {
-                        "waiting for a person"
-                    }
-                ),
-            },
-            reason: if status_value == "blocked" {
-                "blocked".to_string()
-            } else {
-                "human gate".to_string()
-            },
-        });
+        return Ok(asks);
     }
 
     let next_phase = match finished_step(&phase_value, &status_value, &next_value) {
@@ -1062,6 +1184,7 @@ pub fn route_status(
             return Ok(Route {
                 kind: RouteKind::Human {
                     reason: format!("status.json has unrecognized status '{status_value}'"),
+                    why: unfollowable(),
                 },
                 reason: "invalid status".to_string(),
             });
@@ -1072,6 +1195,7 @@ pub fn route_status(
                     reason: format!(
                         "status.json routes {phase_value} {status_value} to '{next_phase}', which the routing table does not allow"
                     ),
+                    why: unfollowable(),
                 },
                 reason: "invalid transition".to_string(),
             });
@@ -1089,6 +1213,7 @@ pub fn route_status(
                 reason: format!(
                     "status.json routes {phase_value} {status_value} to unknown next '{next_phase}'"
                 ),
+                why: unfollowable(),
             },
             reason: "invalid next".to_string(),
         });
@@ -1101,6 +1226,10 @@ pub fn route_status(
                     "{next_phase} reached the attempt cap ({}/{})",
                     attempts, config.limits.max_attempts
                 ),
+                why: Why::TriesUsedUp {
+                    step: questions::step(&next_phase),
+                    tries: attempts,
+                },
             },
             reason: "attempt-cap".to_string(),
         });
@@ -1548,6 +1677,7 @@ pub fn escalate_ticket(
     paths: &FactoryPaths,
     instance: &str,
     reference: &str,
+    why: Why,
     reason: &str,
 ) -> Result<AdvanceResult> {
     let _lock = tickets::lock_ticket(paths, instance, reference)?;
@@ -1558,6 +1688,7 @@ pub fn escalate_ticket(
         false,
         false,
         Some(Escalation {
+            why,
             reason,
             only_if_idle: false,
         }),
@@ -1572,6 +1703,7 @@ pub fn escalate_idle_ticket(
     instance: &str,
     reference: &str,
     seen_key: Option<&str>,
+    why: Why,
     reason: &str,
 ) -> Result<Option<AdvanceResult>> {
     let _lock = tickets::lock_ticket(paths, instance, reference)?;
@@ -1589,6 +1721,7 @@ pub fn escalate_idle_ticket(
         false,
         false,
         Some(Escalation {
+            why,
             reason,
             only_if_idle: true,
         }),
@@ -1598,6 +1731,7 @@ pub fn escalate_idle_ticket(
 
 /// Why a ticket is held for a person.
 struct Escalation<'a> {
+    why: Why,
     reason: &'a str,
     /// Only while the decision is still the one last dispatched: when new
     /// work was pushed meanwhile, the ticket simply advances.
@@ -1641,6 +1775,9 @@ fn advance_ticket_locked(
         });
     }
     let config = ticket_config(&ticket)?;
+    // Before anything is decided from it: when another fetch moves the base
+    // meanwhile, advice waits for the next look, and is never too old.
+    let base_seen = questions::shown_base(&ticket, &shown_config(&ticket));
     let ticket_status = read_status_kept(paths, instance, &ticket, &config, fetch, true);
     if ticket_status.unavailable {
         // A failed read is not "no status yet": change nothing and let the
@@ -1703,6 +1840,9 @@ fn advance_ticket_locked(
         Route {
             kind: RouteKind::Human {
                 reason: "status.json is missing or is not valid JSON".to_string(),
+                why: Why::Unfollowable {
+                    step: String::new(),
+                },
             },
             reason: "malformed status".to_string(),
         }
@@ -1769,10 +1909,11 @@ fn advance_ticket_locked(
                 == Some(key_of(&checked.route, &ticket.state).as_str())
     });
     let hold_before = ticket.hold.clone();
-    if let Some(Escalation { reason, .. }) = escalation {
+    if let Some(Escalation { why, reason, .. }) = escalation {
         ticket.hold = Some(tickets::Hold {
             generation: generation.clone(),
             reason: reason.to_string(),
+            why: Some(why),
         });
     } else if ticket
         .hold
@@ -1781,11 +1922,12 @@ fn advance_ticket_locked(
     {
         ticket.hold = None;
     }
-    if let (None, RouteKind::Human { reason }) = (&ticket.hold, &checked.route.kind) {
+    if let (None, RouteKind::Human { reason, why }) = (&ticket.hold, &checked.route.kind) {
         if checked.route.reason == crate::proof::NO_JUDGE {
             ticket.hold = Some(tickets::Hold {
                 generation: generation.clone(),
                 reason: reason.clone(),
+                why: Some(why.clone()),
             });
         }
     }
@@ -1809,6 +1951,7 @@ fn advance_ticket_locked(
         Some(hold) => Route {
             kind: RouteKind::Human {
                 reason: hold.reason.clone(),
+                why: hold.why.clone().unwrap_or_default(),
             },
             reason: "stalled".to_string(),
         },
@@ -1851,6 +1994,16 @@ fn advance_ticket_locked(
     // already recorded.
     let mut outdated = false;
 
+    let asks = questions::Asks::of(
+        raw_status.as_deref(),
+        ticket_status.head.as_deref(),
+        base_seen.as_deref(),
+    );
+    // A ticket that only waits keeps whatever question is open.
+    if !matches!(route.kind, RouteKind::Human { .. }) || route.reason == "ticket is blocked" {
+        questions::work_stays(paths, instance, &ticket.id, &asks)?;
+    }
+
     // Queued work the route no longer wants is withdrawn before anything new
     // is queued: an unclaimed item never runs on a decision that moved on.
     match &route.kind {
@@ -1861,7 +2014,7 @@ fn advance_ticket_locked(
                 &ticket.id,
                 None,
                 None,
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
         }
         RouteKind::Gate { .. } => {
@@ -1873,7 +2026,7 @@ fn advance_ticket_locked(
                 &ticket.id,
                 None,
                 None,
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
             if !withdrawn.is_empty() {
                 ticket.last_route_key = None;
@@ -1912,7 +2065,7 @@ fn advance_ticket_locked(
                     paths,
                     instance,
                     &blocked.id,
-                    Some(&format!("superseded: the route moved to {}", route.label())),
+                    Some(&format!("superseded: the route moved to {}", route.place())),
                     Some("factory"),
                 )?;
             }
@@ -1938,7 +2091,7 @@ fn advance_ticket_locked(
                 } else {
                     (route_changed && !force).then_some(exact.as_str())
                 },
-                &format!("the route moved to {}", route.label()),
+                &format!("the route moved to {}", route.place()),
             )?;
         }
         _ => {}
@@ -2018,18 +2171,10 @@ fn advance_ticket_locked(
             reason: route.reason,
             ticket_state: ticket.state,
         }),
-        RouteKind::Human { reason } => {
+        RouteKind::Human { reason, why } => {
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
-            // What the phase asks is part of the question: a later block of
-            // the same phase asks something else.
-            let asks = status.as_ref().map(|status| {
-                (
-                    serde_json::to_string(&status.questions).unwrap_or_default(),
-                    status.summary.clone(),
-                )
-            });
-            let question = hash_str(&format!("{}|{reason}|{asks:?}", route.reason));
+            let question = question_basis(&route.reason, reason, status.as_ref());
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
@@ -2055,6 +2200,9 @@ fn advance_ticket_locked(
             if let Some(existing) = asked()?
                 .filter(|item| !unsaved_dispatch(&ticket, item, &format!("human:{route_key}")))
             {
+                if existing.basis.as_ref() == Some(&question) {
+                    questions::kept(paths, instance, &existing, asks)?;
+                }
                 ticket.last_route_key = Some(route_key);
                 // Its run made the ticket ready after the router had asked:
                 // the ticket waits for the person all the same.
@@ -2109,10 +2257,20 @@ fn advance_ticket_locked(
                     seat.address
                 ));
             }
-            brief.push_str(&format!(
-                "A person answers with: `factory answer {reference_display} \"<answer>\"`\n"
-            ));
-            write_text(&packet_path, &brief)?;
+            let brief = |question: Option<&str>| {
+                let mut brief = brief.clone();
+                if let (Some(_), Some(id)) = (&seat, question) {
+                    brief.push_str(&format!(
+                        "Otherwise it leaves this question to the person, with what is open and the answer it recommends: `factory queue leave {id} --note-file <file> --recommend-file <file>`. A note in this file is not shown.\n\n"
+                    ));
+                }
+                brief.push_str(&format!(
+                    "A person answers with: `factory answer {reference_display} \"<answer>\"`\n"
+                ));
+                brief
+            };
+            // The item needs its file, and the file names the item.
+            write_text(&packet_path, &brief(None))?;
             let (item, created) = queue::create_item_once(
                 paths,
                 instance,
@@ -2128,6 +2286,12 @@ fn advance_ticket_locked(
                     dedup_key: (!force).then(|| format!("human:{route_key}")),
                     answers_delivered: None,
                     basis: Some(question),
+                    asked: Some(Asked {
+                        why: why.clone(),
+                        finding: Some(reason.clone()),
+                        asks: Some(asks),
+                        ..Asked::default()
+                    }),
                     // The branch as it is, which the answer accepts.
                     head: ticket_status
                         .head
@@ -2149,6 +2313,7 @@ fn advance_ticket_locked(
                     ticket_state: ticket.state,
                 });
             }
+            write_text(&packet_path, &brief(Some(&item.id)))?;
             ticket.state = "ready-for-human".to_string();
             ticket.queued_phase = Some("answer".to_string());
             ticket.queue_item = Some(item.id.clone());
@@ -2303,6 +2468,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: None,
                     head: None,
+                    asked: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2480,6 +2646,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: Some(basis_now),
                     head: ticket_status.head.clone(),
+                    asked: None,
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2646,6 +2813,9 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
             Route {
                 kind: RouteKind::Human {
                     reason: "status.json is missing or is not valid JSON".to_string(),
+                    why: Why::Unfollowable {
+                        step: String::new(),
+                    },
                 },
                 reason: "malformed status".to_string(),
             },
@@ -2690,6 +2860,7 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
         Some(hold) => Route {
             kind: RouteKind::Human {
                 reason: hold.reason.clone(),
+                why: hold.why.clone().unwrap_or_default(),
             },
             reason: "stalled".to_string(),
         },
@@ -4327,7 +4498,7 @@ mod tests {
             ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
         queue::complete_item(&paths, &instance, &triage.id, Some("ok"), None).unwrap();
         tickets::set_ticket_state(&paths, &instance, "T-1", "ready-for-agent", None).unwrap();
-        let asked = escalate_ticket(&paths, &instance, "T-1", "stalled: test")
+        let asked = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: test")
             .unwrap()
             .queue_item
             .unwrap();
@@ -4341,8 +4512,8 @@ mod tests {
         let item = queue::get_item(&paths, &instance, &asked).unwrap();
         assert_eq!(item.outcome.as_deref(), Some("answered"));
         // A new question replaces the brief of an old one.
-        let first = escalate_ticket(&paths, &instance, "T-1", "stalled: one").unwrap();
-        let second = escalate_ticket(&paths, &instance, "T-1", "stalled: two").unwrap();
+        let first = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: one").unwrap();
+        let second = escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: two").unwrap();
         assert_ne!(first.queue_item, second.queue_item);
         // Answering the old one is refused; the open one is accepted.
         let answer = |question: &str| {
@@ -4365,7 +4536,16 @@ mod tests {
         let seen = tickets::load_ticket(&paths, &instance, "T-1")
             .unwrap()
             .last_route_key;
-        let idle = || escalate_idle_ticket(&paths, &instance, "T-1", seen.as_deref(), "stalled");
+        let idle = || {
+            escalate_idle_ticket(
+                &paths,
+                &instance,
+                "T-1",
+                seen.as_deref(),
+                Why::Other,
+                "stalled",
+            )
+        };
         fs::create_dir_all(repo.join("docs/sdlc/t-1")).unwrap();
         write_json(
             &status_path(&repo, "docs/sdlc", "t-1"),
@@ -4496,7 +4676,7 @@ mod tests {
             ticket_add(&paths, &instance, Some("Title"), "Body", Some(&repo)).unwrap();
         queue::complete_item(&paths, &instance, &triage.id, Some("ok"), None).unwrap();
         tickets::set_ticket_state(&paths, &instance, "T-1", "ready-for-agent", None).unwrap();
-        escalate_ticket(&paths, &instance, "T-1", "stalled: test").unwrap();
+        escalate_ticket(&paths, &instance, "T-1", Why::Other, "stalled: test").unwrap();
         // The answer file is complete; the ticket was never saved.
         let dir = tickets::answers_dir(&paths, &instance, &ticket.id);
         fs::create_dir_all(&dir).unwrap();
@@ -4526,7 +4706,8 @@ mod tests {
             &status("define", "pass", "plan"),
         )
         .unwrap();
-        let held = escalate_ticket(&paths, &instance, &reference, "stalled: test").unwrap();
+        let held =
+            escalate_ticket(&paths, &instance, &reference, Why::Other, "stalled: test").unwrap();
         assert_eq!(held.action, "human");
         // Unchanged status: still held, nothing dispatched beside the person.
         let again = advance_ticket(&paths, &instance, &reference, false).unwrap();
@@ -4617,6 +4798,22 @@ mod tests {
         assert_eq!(resumed.phase.as_deref(), Some("define"));
         let resolved = queue::get_item(&paths, &instance, &human_item.id).unwrap();
         assert_eq!(resolved.status, QueueStatus::Done);
+    }
+
+    /// What the version before the reasons asked with. Another value would
+    /// ask every open question anew after the update.
+    #[test]
+    fn card_basis_is_what_it_was_before_the_reasons() {
+        let mut blocked = status("define", "blocked", "human");
+        blocked.questions.push(Question {
+            id: "q1".to_string(),
+            question: "Which export format?".to_string(),
+            recommendation: "CSV".to_string(),
+            why_human: "Public output".to_string(),
+        });
+        assert_eq!(question_of(&blocked).as_deref(), Some("f8a079cd2939b558"));
+        assert_eq!(question_of(&status("verify", "fail", "build")), None);
+        assert_eq!(question_of(&status("build", "running", "human")), None);
     }
 
     #[test]
