@@ -1,24 +1,24 @@
 {
   "ticket": "t-24",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "r1: a usage limit of Codex is never noticed, because no real Codex session file is matched to its run",
-  "artifact": "docs/sdlc/t-24/review.md",
+  "summary": "Fixing review finding r1 and the open minor findings",
+  "artifact": "docs/sdlc/t-24/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 1,
     "review": 1
   },
   "run": {
-    "id": "q-0315-r1",
+    "id": "q-0316-r1",
     "agent": "claude",
     "model": "claude-opus-5-6",
-    "started_at": "2026-12-31T01:21:14Z",
-    "heartbeat_at": "2026-12-31T01:41:38Z"
+    "started_at": "2026-12-31T01:42:26Z",
+    "heartbeat_at": "2026-12-31T01:42:26Z"
   },
   "findings": [
     {
