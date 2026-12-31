@@ -1,0 +1,91 @@
+{
+  "ticket": "t-24",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 3 authorizes PR #32 after fresh clearance.",
+  "artifact": "docs/sdlc/t-24/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0331-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2026-12-31T05:24:56Z",
+    "heartbeat_at": "2026-12-31T05:24:56Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "minor",
+      "title": "Unknown-time delay does not grow when the next run starts in the second the pause ended",
+      "evidence": "docs/sdlc/t-24/evidence/v1-same-second.txt",
+      "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "minor",
+      "title": "A Codex lead's stop ignores a reset time recorded by a run that started after the lead's session",
+      "evidence": "docs/sdlc/t-24/evidence/v2-lead-window.txt",
+      "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "minor",
+      "title": "No test that the scope and answer checks count a limit-stopped run",
+      "evidence": "docs/sdlc/t-24/evidence/s3-scope.txt",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "blocker",
+      "title": "No real Codex session file is matched to its run, so a usage limit of Codex is never noticed",
+      "evidence": "src/limits.rs:299; docs/sdlc/t-24/evidence/r1-codex-heads.txt",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "Unknown-time delay does not grow while the lead's session stays open",
+      "evidence": "src/limits.rs:930; docs/sdlc/t-24/evidence/r2-lead-delay.txt",
+      "open": false
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "After a change of its harness, the lead follows the pause of the old one",
+      "evidence": "src/runner.rs:121; docs/sdlc/t-24/evidence/r3-switched-lead.txt",
+      "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "blocker",
+      "title": "T-24 conflicts with main",
+      "evidence": "docs/sdlc/t-24/evidence/v4-merge.txt",
+      "open": false
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "Two dispatchers can tell a live lead to resume twice",
+      "evidence": "src/runner.rs:115-130, src/limits.rs:859-874 and docs/sdlc/t-24/review.md (r4)",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "title": "A completion in the first second of a pause can be missed",
+      "evidence": "src/limits.rs:969-984, src/runs.rs:819 and docs/sdlc/t-24/review.md (r5)",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 3
+}

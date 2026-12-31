@@ -11,6 +11,7 @@
 //! that cleanup never reaches it.
 
 use crate::agent;
+use crate::limits;
 use crate::questions::{step, Why};
 use crate::queue::{self, QueueStatus};
 use crate::runs;
@@ -97,26 +98,45 @@ pub fn cancel(paths: &FactoryPaths, instance: &str, reference: &str) -> anyhow::
 
 /// Start each `on-demand` seat that has work and no session: the lead when a
 /// question is open, any other when an item waits for it. Once per newest
-/// item, so a session that ends is not started again for the same work.
+/// item, so a session that ends is not started again for the same work. While
+/// its harness is paused at a usage limit, nothing is started or typed; what was
+/// held back is made good once afterwards, for the same item too.
 fn start_on_demand(paths: &FactoryPaths, state: &InstanceState, report: &mut Launches) {
     let instance = state.name.as_str();
     for seat in state.seats.iter().filter(|seat| seat.launch.is_some()) {
         let Ok(items) = queue::load_all_items(paths, instance) else {
             return;
         };
-        let Some(newest) = items.iter().rev().find(|item| {
+        let newest = items.iter().rev().find(|item| {
             item.status == QueueStatus::Queued
                 && (item.destination == seat.address
                     || seat.role == "lead" && item.destination.starts_with("human@"))
-        }) else {
-            continue;
-        };
-        if seat.started_for.as_deref() == Some(newest.id.as_str())
-            || supervise::tmux_has_session(&seat.session)
-        {
+        });
+        let live = supervise::tmux_has_session(&seat.session);
+        let to_tell = limits::is_to_tell(paths, seat);
+        let due = newest
+            .is_some_and(|newest| !live && seat.started_for.as_deref() != Some(newest.id.as_str()));
+        if !to_tell && !due {
             continue;
         }
-        match supervise::start_seat(paths, instance, &seat.address, &newest.id) {
+        let Some(newest) = newest.filter(|_| !live) else {
+            let go_on = || -> anyhow::Result<()> {
+                if limits::hold_back(paths, seat)?.is_some() {
+                    return Ok(());
+                }
+                limits::told(paths, seat)?;
+                if newest.is_some() {
+                    supervise::tmux_send(&seat.session, supervise::GO_ON)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = go_on() {
+                report.errors.push(format!("{}: {error:#}", seat.address));
+            }
+            continue;
+        };
+        // It asks about a pause itself, once it knows the harness.
+        match supervise::start_seat(paths, instance, &seat.address, &newest.id, to_tell) {
             Ok(Some(watcher)) => {
                 report.watchers.push(watcher);
                 report.started.push(seat.session.clone());
@@ -216,6 +236,10 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             if !spent && launch_backoff(&earlier) {
                 continue;
             }
+            // Not an error: it starts by itself once the pause is over.
+            if !spent && !runs::waits_for(paths, instance, item, seat).is_empty() {
+                continue;
+            }
             // The ticket lock is held from the decision to the reservation.
             let _ticket = match admitted(paths, instance, item, &mut unreadable) {
                 Ok(Some(lock)) => lock,
@@ -238,7 +262,8 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     report.watchers.push(watcher);
                     report.started.push(session);
                 }
-                // Taken by another dispatcher, or the seat is full.
+                // Taken by another dispatcher, the seat is full, or its harness
+                // was paused just now.
                 Ok(None) => {}
                 Err(error) => {
                     drop(_ticket);
@@ -389,11 +414,7 @@ fn launch(
     let instance = state.name.as_str();
     // An earlier run's agent that has not stopped yet may still push,
     // whichever item it had.
-    if let Some(run) = item
-        .ticket
-        .as_deref()
-        .and_then(|ticket| runs::still_running(paths, instance, ticket))
-    {
+    if let Some(run) = runs::still_running(paths, instance, item) {
         anyhow::bail!("waiting for the session of {run} to stop");
     }
     // Before the reservation, so the prompt names the packet as written and
@@ -417,11 +438,7 @@ fn launch(
     if supervise::tmux_has_session(&session) {
         let _ = supervise::kill_session(&session);
     }
-    // An item without a packet file carries its task in the item itself.
-    let packet = claimed
-        .body_file
-        .clone()
-        .unwrap_or_else(|| format!("printed by `factory queue show {}`", claimed.id));
+    let packet = agent::packet_of(&claimed);
     let started = agent::run_command(&run, template.yolo, instance, &packet, &seat.startup_path)
         .and_then(|command| supervise::isolated_command(paths, &command))
         .and_then(|command| {

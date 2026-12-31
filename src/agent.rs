@@ -57,6 +57,19 @@ fn ensure_factory_binary_on_path(env: &mut Vec<(String, String)>) {
     env.push(("PATH".to_string(), value));
 }
 
+/// The prompt a seat's own session starts with. As with `run_prompt`, `limits`
+/// finds a Codex session by it.
+pub(crate) fn seat_prompt(
+    address: &str,
+    member: &str,
+    instance: &str,
+    startup_path: &str,
+) -> String {
+    format!(
+        "You are {address}, the {member} seat of factory {instance}. Read {startup_path} and follow it before any work. Use the `factory` CLI to read your queue, claim work, and hand off. Never wait at a prompt."
+    )
+}
+
 pub fn build_launch_plan_with_env(
     seat: &ResolvedSeat,
     instance: &str,
@@ -67,10 +80,7 @@ pub fn build_launch_plan_with_env(
     let yolo = yolo_enabled_with(yolo_env, policy);
     let runtime = seat.runtime.as_str();
     let address = seat.address(instance);
-    let startup_prompt = format!(
-        "You are {address}, the {} seat of factory {instance}. Read {startup_path} and follow it before any work. Use the `factory` CLI to read your queue, claim work, and hand off. Never wait at a prompt.",
-        seat.member.id
-    );
+    let startup_prompt = seat_prompt(&address, &seat.member.id, instance, startup_path);
     let (program, mut args, env) = harness(
         runtime,
         seat.member.model.as_deref(),
@@ -194,6 +204,24 @@ pub fn run_template(seat: &ResolvedSeat) -> Result<RunTemplate> {
     })
 }
 
+/// The prompt a run's session starts with. `limits` finds a Codex session by
+/// it, so the words must be the same for the launch and later.
+pub(crate) fn run_prompt(run: &Run, instance: &str, packet: &str, startup: &str) -> String {
+    let (address, item) = (&run.seat, &run.item);
+    format!(
+        "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
+        run.id
+    )
+}
+
+/// Where a run finds its task. An item without a packet file carries it in the
+/// item itself.
+pub(crate) fn packet_of(item: &crate::queue::QueueItem) -> String {
+    item.body_file
+        .clone()
+        .unwrap_or_else(|| format!("printed by `factory queue show {}`", item.id))
+}
+
 /// The shell command for one run: the harness, model, and effort on its
 /// record, with `FACTORY_RUN` set and a prompt naming the claimed item and its
 /// packet.
@@ -207,7 +235,7 @@ pub fn run_command(
     let Some(runtime) = run.runtime.as_deref() else {
         bail!("no harness is on record for run {}", run.id);
     };
-    let (address, item) = (&run.seat, &run.item);
+    let address = &run.seat;
     let (program, mut args, mut env) = harness(
         runtime,
         run.model.as_deref(),
@@ -221,10 +249,14 @@ pub fn run_command(
         "FACTORY_RUN_SESSION".to_string(),
         run.session.clone().unwrap_or_default(),
     ));
-    args.push(format!(
-        "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
-        run.id
-    ));
+    if let Some(id) = run
+        .agent_session
+        .as_ref()
+        .filter(|_| runtime == "claude-code")
+    {
+        args.extend(["--session-id".to_string(), id.clone()]);
+    }
+    args.push(run_prompt(run, instance, packet, startup));
     Ok(build_shell_command(&program, &args, &env))
 }
 

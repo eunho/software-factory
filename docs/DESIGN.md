@@ -64,6 +64,7 @@ the truth.
 | `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
 | `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
+| `src/limits.rs` | usage limits: what the harnesses record of them, and the pauses they lead to |
 | `src/watchdog.rs` | custody recovery: take back silent or dead runs, escalate stalls |
 | `src/runner.rs` | per-run execution: one fresh session per queue item |
 | `src/agent.rs` | harness launch plans and startup prompts |
@@ -112,6 +113,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
   state/hub.pid                    # daemon pid
   state/tick.json                  # dispatcher health: last tick, errors
   state/page.key                   # guards the page's actions (0600)
+  state/pauses.json                # harnesses paused at a usage limit; pauses.lock guards it
   state/open.html                  # sends the browser to the page with the key (0600)
   projects/<name>/                 # repositories added by address
   events.jsonl                     # append-only event stream (+ .lock)
@@ -589,7 +591,8 @@ projection, never proof.
 - keeps queue, tickets, packets, and events.
 
 `send` resolves the seat, requires a live tmux session, and types the message
-plus Enter. It is a nudge, not custody. `nudge_item` is a best-effort short
+plus Enter, unless it is an on-demand seat whose harness is paused at a usage
+limit. It is a nudge, not custody. `nudge_item` is a best-effort short
 message naming a queue item; it returns false when tmux or the session is
 absent and never fails the caller. An item for `human@<instance>` (from the
 router, the watchdog, or `queue create --to human`) nudges the lead seat. That
@@ -681,8 +684,9 @@ Rules:
   is missing or not the ticket's current one is refused at admission and
   replaced by the next advance, so a retry never starts on the packet of the
   run that died. The item's `head` becomes the run's `start_sha`.
-- One writer per ticket: while the session of an ended run of the ticket is
-  still there (`runs::still_running`), no other item of the ticket starts.
+- One writer per ticket: while the session of an ended run of the ticket, or of
+  the same item, is still there (`runs::still_running`), no other run of it
+  starts.
 - Admission (`sdlc::not_admitted`): a queued or blocked phase item the router
   created starts, by claim or by dispatcher launch, only while the router's decision
   still names its phase. The decision is made again from freshly fetched
@@ -705,6 +709,9 @@ Rules:
   session did not start, without a retry and with the run ended
   `launch-failed`. A reservation whose event cannot be written is given back the
   same way, and nothing is started for it.
+- `release_limited` (the watchdog) gives back an item whose run stopped at a
+  usage limit, only while that run holds it: no retry, and the run ends
+  `usage-limit` (see Usage limits).
 - Custody (`check_custody`), for `complete`, `fail`, `block`, and `handoff`:
   - a per-run process (`FACTORY_RUN` set) acts only while its run is the
     item's `run`: a run the watchdog took back is fenced out (checked first,
@@ -745,7 +752,8 @@ Rules:
 - `close_orphan_runs` (the watchdog) ends open runs that hold no claim: the
   factory died between a queue save and the run record. A run whose claim was
   never saved, or that the factory gave back (`queue::is_release`), ends
-  `launch-failed`, also when its item was withdrawn or archived since.
+  `launch-failed`, also when its item was withdrawn or archived since; one
+  given back at a usage limit ends `usage-limit`.
 - A phase item the router created is handed only to a seat of that role or to
   a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
@@ -848,13 +856,16 @@ files or hands over is on its queue item too, as before.
 `runs.rs` keeps one record per claim, `instances/<i>/runs/<run-id>.json`:
 item, ticket, phase, seat, session (a per-run session), `started_at`,
 `heartbeat_at`, `ended_at`, `outcome` (`done`, `failed`, `blocked`,
-`handoff`, `stalled`, `launch-failed`), `start_sha` and `end_sha` (the
+`handoff`, `stalled`, `launch-failed`, `usage-limit`), `start_sha` and `end_sha` (the
 ticket branch head at claim and at close), `answers_seen` (the answers its
 packet delivered, the item's `answers_delivered`, else the ticket's
 `answers_recorded` at claim), and `startup` for a per-run session. `runtime`,
 `model`, and `effort` are what the session was started with (a value left to
 the harness is not there); `fallback` is the reason when that is the seat's
-fallback, and `fallback_set` says the seat had one. Older records lack them.
+fallback, `fallback_set` says the seat had one, and `paused` names the harness it
+avoided because of a usage limit. `agent_session` is the
+harness's own id of a per-run session, which names its session file (see Usage
+limits). Older records lack them.
 
 - `factory heartbeat [item]` renews, under the queue lock, the runs the
   calling seat holds; a per-run process (`FACTORY_RUN` set) renews its own
@@ -864,8 +875,9 @@ fallback, and `fallback_set` says the seat had one. Older records lack them.
   outside a queue operation), so a late write never reopens an ended run.
 - Attempts are the factory's count: runs of a phase for a ticket whose
   `answers_seen` equals the ticket's `answers_recorded` (since the latest
-  answer), except runs that ended `launch-failed` (no harness ran). The
-  agent-written `attempts` map still routes, but cannot hide runs.
+  answer), except runs that ended `launch-failed` (no harness ran) or
+  `usage-limit`. The agent-written `attempts` map still routes, but cannot hide
+  runs.
 - `session_closed` marks a per-run run whose session the dispatcher stopped
   after it ended, so the stop happens once; a session that did not stop is a
   tick error and is tried again.
@@ -891,10 +903,19 @@ so the record is right also when the settings change meanwhile. For each run:
    fallback, until the same is true of it; then the main again.
 
 The same work is an unbroken row of runs of a ticket's phase that did not
-start or were taken back, on the same answers, whatever queue item they had
+start, were taken back, or stopped at a usage limit, on the same answers, whatever queue item they had
 (for work without a ticket phase: the item's runs). A run that ended in any
 other way, an answer, or a cancelled ticket starts anew on the main, so rework
 starts on the main.
+
+When the chosen harness is paused at a usage limit (see Usage limits), the run
+starts on the role's other one, if it has one that is neither barred nor paused.
+A build does so only when every verify and review seat has a harness besides that
+one (paused or not), so that somebody can judge it. Otherwise the item waits. The
+run names the avoided harness in `paused`, and on the fallback `fallback` holds
+the reason too. Runs with `paused`, and runs that a usage limit stopped, say
+nothing about whether a harness can run the work, but do not end the same work:
+once the pause is over, the two rules choose as if they had not been there.
 
 A run on the fallback uses only the fallback's model and effort. A run on the
 main uses `retry_model` and `retry_effort` on a retry. The limits (attempts,
@@ -932,6 +953,111 @@ judge may start, on either harness: the ticket is held for a person in the same 
 the record. A judge that ran already does not count
 until the record is repaired, nor while its own record names no such harness. A
 ticket with no build on record and no claim of one is not such a case.
+
+### Usage limits
+
+A harness that reached a usage limit ends the turn and goes silent.
+`limits.rs` notices that in the session file of the run and pauses the harness
+for every project of this factory home. Nothing is asked of an agent, and no
+request goes to a provider.
+
+Only the fields named here count, at the top level of a record; text on the
+screen, in a message, or in a tool's result never does. Checked with Claude Code
+2.1.358 and Codex 0.179.0.
+
+- *Claude Code*: `projects/*/<agent_session>.jsonl` in `CLAUDE_CONFIG_DIR` or
+  `~/.claude`; the factory chooses the id and passes it as `--session-id`. A stop
+  is an `assistant` record with `isApiErrorMessage`, `error: "rate_limit"`,
+  `apiError: "usage_limit_reached"`, and a `quotaLimits.rateLimitType` of
+  `five_hour`, `seven_day`, or `overage` (a spend limit); `resetsAt` is the
+  reset. A later `assistant` record means the session worked on. When the 5-hour
+  limit is reached in the middle of a turn, a record with `isMeta` and
+  `usageLimitNote: "wrap_up"` tells the agent to finish soon. The end of that turn
+  (`system`, `turn_duration`) is a stop too, without a reset time, unless
+  `usageLimitNote: "release"` came or the item is closed. Records of a subagent
+  (`isSidechain`) are skipped.
+- *Codex*: `sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` in `CODEX_HOME`
+  or `~/.codex`. It cannot be given an id, so its file is the newest one, not
+  older than the run, in which the user's messages before the agent's first own
+  record include exactly the prompt of the run (`agent::run_prompt`; at most
+  1 MiB is looked through, and a fork is skipped). The program's own records
+  before it, such as `additional_tools` with the role `developer`, are passed
+  over. The id is then kept in
+  `agent_session`. A stop is a `task_complete` or `turn_complete` event whose
+  `error.codex_error_info` is `usage_limit_exceeded` or one of the four
+  `…_spend_limit_exceeded`; a later `task_started` means the session works on. A
+  stop whose newest `token_count` has a `limit_name` is one model's, and none.
+  The reset is the later one of the windows with `used_percent` of 100 or more,
+  and `window_minutes` gives the kind (300 is the 5-hour limit, 10080 the weekly
+  one). They are in the newest `token_count` that has windows: in the run's own
+  file, else in those of earlier factory runs on Codex in any project over the
+  last 32 days. Runs starting in the same recorded second can share windows.
+  For an on-demand seat, whose session stays open, runs that began up to its stop
+  count.
+  Other sessions are checked only for their launch prompt. Without a full
+  window the kind comes from
+  `rate_limit_reached_type`, and the time is not known.
+
+Limits of one model, unknown kinds, short-term rate limits, an overloaded
+server, and a file that is missing or in another form are no stop: such a run is
+taken back when it is silent, as any other. Each round reads only what was
+added to the files of the open runs.
+
+On a stop the watchdog writes the pause, gives the item back
+(`release_limited`), and ends the session, in that order; a crash in between
+repeats it with the same result. After a stop it is always a new run that goes
+on, never the old session, also when the program would go on by itself.
+
+`state/pauses.json` holds, for each harness, the pause: `kind`, `since`,
+`until`, `known`, and the run that showed it (`by`). It survives a restart and
+an update. It has its own lock, always taken after a queue lock. A pause is over
+once `until` has passed; nobody has to end it. The reset time counts when it is
+later than the stop and at most 32 days after it; otherwise it is not known, and
+the pause lasts 5 minutes, and then waiting work is the next try. When a run that
+started after such a pause stops again without a time, the next one is twice as
+long, up to 2 hours; runs stopped by the same limit lengthen it once. For an
+on-demand seat the try starts when it is told to go on (`told_at`). It is 5
+minutes again after a run on the harness ended in any other way (not
+`launch-failed`) since the last such pause began. All of it counts from the stop,
+so one that is noticed late holds nothing up. Into a pause that holds, a known time replaces an unknown one
+and a later one an earlier one. A record that cannot be read is a tick error and
+counts as no pause; the next stop writes it anew.
+
+While a harness is paused no per-run session starts on it. `runs::begin` decides
+under the queue lock and writes nothing when the run has to wait; the dispatcher
+asks the same question first, to spare the git reads. Waiting is no error.
+Sessions at work go on until a stop of their own.
+
+An `on-demand` seat, such as the lead, waits too. `start_seat` keeps the harness,
+the id, and the start of its latest session on the seat (`agent`), and the
+watchdog reads that session's file as it does a run's. A stop there pauses the
+harness and queues the items the seat had claimed again, but the session stays,
+since a person may be using it. Each stop is handled once (`seats.<address>` in
+the pause record). While the harness is paused the seat is not started, no line
+about a new item is typed into its session, and `send` is refused with the
+reason. What was held back is made good once after the pause, when an item waits
+for the seat (for the lead also one for a person): it is started, also for the
+item it was started for before, or one fixed line is typed into its session.
+A seat without a session follows the harness its settings name now: `start_seat`
+takes them over before it asks about a pause.
+
+The page shows each pause on Home, says so when both harnesses are paused, and
+says on Home and on the ticket's page what a queued ticket waits for
+(`Work.waits_for`, from the same decision as the start). A person can end a pause
+there (action `harness`): limit stops from before that moment do not pause again
+(`ended_by_person_at`), a new one does. A project that a person paused stays
+paused either way.
+
+Events (`harness-paused`, `harness-resumed`, `run-limited`), run records, and the
+page hold the harness, the kind, times, and references only. Nothing else from a
+session file is copied.
+
+A limit stop is no attempt, no retry, and no failed start. The router takes the
+limit stops of a phase since the latest answer off the `attempts` that agents
+wrote (`sdlc::without_limit_stops`), and the next packet says how many there
+were and which number to write. In every other way the run counts like one that
+was taken back: it may have pushed work, so it can be the builder, its changes
+are checked, and the answers it saw were seen.
 
 ## 9. Tickets and the SDLC contract
 
@@ -1532,8 +1658,8 @@ Tests enforce this for ticket creation and queue events. Events include
 `up`, `down`, `message`, `ticket-created`, `ticket-state`, `ticket-category`,
 `answer-recorded`, `queue-created`, `queue-claimed`, `queue-blocked`,
 `queue-handoff`, `queue-done`, `queue-failed`, `step-queued`, `needs-you`,
-`run-started`, `run-taken-back`, `gate-green`, `gate-red`, `gate-error`, and
-`done`. `run-started` names the harness, and for a fallback the reason: fixed
+`run-started`, `run-taken-back`, `run-limited`, `harness-paused`,
+`harness-resumed`, `gate-green`, `gate-red`, `gate-error`, and `done`. `run-started` names the harness, and for a fallback the reason: fixed
 text with harness names and run ids.
 
 ## 11. Hub and daemon
@@ -1565,11 +1691,11 @@ except `POST /api/do/<action>`, see Actions):
 | --- | --- |
 | `/`, `/app.js`, `/app.css` | the embedded dashboard |
 | `/healthz` | `{ok, service, product, version, host, yolo_default}` |
-| `/api/status`, `/api/board` | board JSON |
+| `/api/status`, `/api/board` | board JSON; `pauses` are the harnesses paused now (`harness`, `kind`, `since`, `until`, `known`) |
 | `/api/queue?instance=&status=` | queue items (optionally one instance/status) |
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
-| `/api/work` | every ticket's title, place in the cycle, activity, and current run |
+| `/api/work` | every ticket's title, place in the cycle, activity, current run, and the pauses it waits for (`waits_for`) |
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions` |
 | `/api/questions` | every open question to a person, each with all its card shows |
 | `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
@@ -1652,6 +1778,7 @@ through the same function, as the operator:
 | `add-ticket` | `project, title, text` | `factory add` |
 | `answer` | `project, ticket, question, text` | `factory answer --question` |
 | `issues` | `project, on` | take GitHub issues, or stop (see GitHub issues) |
+| `harness` | `harness, to: resume` | end the pause of a harness (see Usage limits) |
 | `update` | `project, to: on\|off\|now` | `now` is `factory update` (see Updating itself) |
 | `agents` | `project?, roles: {role: setting or null}` | edit `agents.json` and apply it |
 | `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
@@ -1803,6 +1930,9 @@ HTTP call and works from the records on disk, with or without a running hub.
    and advances again).
 2. `queue::archive_closed(7 days)`.
 3. `watchdog::sweep` (skipped for a paused, stopping, or stopped instance):
+   - a run, or the session of an on-demand seat, that stopped at a usage limit
+     pauses its harness, and its item is queued again (see Usage limits). This
+     comes first, so such a run is not taken for a silent one;
    - a claimed work item whose run's session is gone (when tmux can be
      asked) or whose latest sign of life (start or heartbeat) is older than
      `limits.stale_minutes` is taken back: `queue::take_back` re-checks the
@@ -1823,7 +1953,8 @@ HTTP call and works from the records on disk, with or without a running hub.
    starts again on the same tick.
 4. `runner::dispatch`: stop, once, the session of each per-run run that
    ended (`session_closed`); for each per-run seat, start sessions for its
-   queued items. Each launch first passes admission (see Queue; an unreadable
+   queued items. An item whose harnesses are paused is passed over without an
+   error. Each launch first passes admission (see Queue; an unreadable
    repository is asked once per tick), updates the checkout for a triage item
    (see Checkout update), then reserves the item (`reserve_for_run`:
    atomic, bounded by `capacity`; nothing starts when another dispatcher got
@@ -2071,6 +2202,8 @@ with `check` has no round to start: a running hub covers it in its next one.
 - Closing needs proof, moving to verify or ship needs a factory gate on the
   current code, and a phase stays in its lane: the router checks evidence
   the factory can see, not only what an agent wrote.
+- A usage limit never uses up a try and never sends work to a person. Every
+  pause has an end.
 - Custody is fenced: only the claimant closes a work item, and a run that was
   taken back cannot.
 - The hub is read-only, binds loopback by default, requires a token beyond
@@ -2110,6 +2243,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   failed starts, a take-back, both harnesses failing, answers, rework, and a
   judge after a build on either harness, or while the builder is not known;
   what a person is told;
+- `limits::tests` — what is and is not a stop in the records of both programs,
+  reading on from the last complete line, finding a Codex session by its
+  prompt, which reset time counts, merging into a pause, and the growing wait;
 - `team::tests` — settings over the spec, checks of a setting and its fallback,
   the last judge of built work kept, also while the builder is not known,
   repair one judge at a time;
@@ -2171,7 +2307,12 @@ with `check` has no round to start: a running hub covers it in its next one.
   or names no known harness, nor while the judge's own names none; the same
   judges after rework that never started, when its release is not on its record,
   a forced `down` came first, or its reservation could not be logged; and a
-  person asked at the sixth failed start when its record was written late.
+  person asked at the sixth failed start when its record was written late; and
+  (`limits_…`), with stand-ins that write session files, usage limits: both
+  kinds on both harnesses, another project, quoted records, unreadable files,
+  wrap-up, unknown times, tries, what a stopped run pushed, the fallback and the
+  judges, both harnesses paused, the lead, also after a change of its harness,
+  and a person who ends the pause.
 
 `docs/sdlc/t-20/evidence/page.mjs` drives the question cards in headless Chrome;
 it is run by hand.
@@ -2240,6 +2381,21 @@ Fallback harness:
   real builder's, a judge claimed by hand before the sweep can run on the
   builder's harness, and its pass counts until then. After the sweep the router
   refuses that pass. The dispatcher sweeps before it starts a judge itself.
+
+Usage limits:
+
+- An isolation wrapper that hides the session files, a harness folder the hub
+  does not know, or a new version that changes the records: the stop is not
+  noticed, and the run is taken back as a silent one.
+- An agent that blocks its item itself while it wraps up asks a person, as any
+  block does.
+- With `CLAUDE_CODE_RETRY_WATCHDOG` set, Claude Code waits inside a request and
+  records no stop.
+- In a project that a person paused, a stop is noticed when it is resumed.
+- After `/clear` in the lead's session its records go to another file, and its
+  stops are not noticed.
+- Seats of custom teams that keep one session for all items (`execution: seat`)
+  are not covered.
 
 Checkout update:
 

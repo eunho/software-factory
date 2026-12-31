@@ -1,0 +1,42 @@
+date	phase	decision	why	authority
+2026-12-28	define	One ticket, not split	The parts need each other, each merge needs a person, and the size is like T-18	factory default
+2026-12-28	define	Source is the run's own session file, structured fields only	A hook fires on errors only and misses the wrap-up form; screen or message text can be quoted	ticket; session files of Claude Code 2.1.358 and Codex 0.179.0
+2026-12-28	define	The wrap-up form of Claude Code counts as a limit stop	It ends the turn with no error record, so the item would sit until stale_minutes	session file of q-0202-r1; program docs
+2026-12-28	define	After a limit stop always a new run; the stopped session is ended first	Going on by itself is not dependable (24 hours, repeated hits, a setting) and Codex does not do it	ticket leaves it open
+2026-12-28	define	Spend limits and used-up credits count as usage limits	All 19 Codex stops on record have that form, also while a window was full	session files; triage question
+2026-12-28	define	Limits of one model and unknown kinds never pause	The ticket excludes the first; a wrong pause would stop all projects	ticket; triage assumption
+2026-12-28	define	The Codex reset time may come from an earlier factory run's session	For eight of nine runs it stands nowhere else	session files; triage question
+2026-12-28	define	A reset time counts only if later than the stop and at most 32 days after it	The longest limits seen are monthly; anything else is treated as not known	triage question
+2026-12-28	define	Unknown time: 5 minutes, doubled up to 2 hours	A refused start costs little and two hours is short next to a week	ticket; factory default
+2026-12-28	define	Limit stops leave both counts of tries alone, the one in status.json included	The router sends a ticket to a person on either count	ticket; base code src/sdlc.rs
+2026-12-28	define	A limit stop still counts in the checks of who built and what changed	The run may have pushed work	base code src/proof.rs
+2026-12-28	define	Sessions at work on a paused harness are left alone	They may finish on their allowance or on credits	triage question
+2026-12-28	define	The lead is not started or typed to during a pause and its session is kept	A person may be using it; lines typed into the stopped session hit the limit again	triage question; the lead's session file
+2026-12-28	define	A build waits when a switch would leave no harness that may judge	T-18 would then send the ticket to a person	ticket
+2026-12-28	define	Ending a pause ignores older stops; a new stop pauses again without a try	The person's word counts until the program says otherwise	ticket; triage question
+2026-12-28	define	An unreadable record of the pauses is reported and counts as no pause	Nothing may wait without end; the next stop writes it anew	ticket
+2026-12-28	define	Seats that keep one session for all items stay as today	Only custom teams have them; they need another way to end and go on	factory default
+2026-12-28	define	Plan waits for T-18 on the base	This builds on its fallback, judge rule, and run records	triage
+2026-12-30	plan	Pauses live in one file for the factory home, with their own lock	They hold for all projects and must survive a restart; the queue is per project	factory default
+2026-12-30	plan	A Codex session is found by a user message equal to the launch prompt, before the agent's first record	43 files of 0.179.0 hold no user_message event, and the program writes a user message of its own first	session files, field names only
+2026-12-30	plan	A pause of unknown length counts from the stop, not from when it was noticed	A stop noticed late then leads to a new run at once	spec AC9
+2026-12-30	plan	A failed start does not bring the delay back to 5 minutes	No harness ran, so it says nothing about the limit	factory default
+2026-12-30	plan	Limit stops are taken off attempts in status.json by the router, and the packet names the number to write	Agents raise that count and would block on it; bundled skills must not change	spec AC10, S9
+2026-12-30	plan	A run that avoided a paused harness is no evidence for the next choice of harness	The work returns to what T-18 would choose once the pause is over	spec AC12, S2
+2026-12-30	plan	factory send to an on-demand seat on a paused harness is refused with the reason	Nothing may be typed into that session; a person can still type there	spec AC11
+2026-12-30	build	Takeover q-0312-r1 replaces q-0307-r1	Resume from pushed a1d2913 and redo final checks	q-0312 takeover packet
+2026-12-31	verify	v1 to v3 are minor	Each only lengthens or shortens a wait, or is a missing test; no try, data, or judge rule is lost	AGENTS.md severity rule
+2026-12-31	review	r1 is a blocker	Half of the ticket has no effect in normal use: the bundled judges run on Codex	AGENTS.md severity rule
+2026-12-31	review	r2 and r3 are minor	Each needs an unusual moment and only shifts when the lead goes on; no work or try is lost	AGENTS.md severity rule
+2026-12-31	review	The lookup was checked on real session files, structure and counts only	Every earlier proof used stand-ins, which could not show a difference from the program	factory-review step 3
+2026-12-31	review	Reviewed on the model that wrote most of the code, and said so in review.md	The latest build run, on Codex, decides who may judge	docs/DESIGN.md known limits
+2026-12-31	build	The open minor findings were fixed together with r1	Each fix is a few lines in the same code, and review named the fix for r2 and r3	review.md; factory-build step 2
+2026-12-31	build	A lead on Codex uses windows of runs begun up to its stop; runs keep to those begun before them	Its session stays open for days, a run's does not	finding v2; spec AC4
+2026-12-31	verify	Reset Verify to attempt 1 and return to Build with v4	The candidate conflicts with main and the operator deferred acceptance checks	Human answer 1, t-24.answers/001.md
+2026-12-31	build	Reset Build to attempt 1	The answer is newer than the last build run, and authorizes one build	Answers 1 and 2
+2026-12-31	build	The test constant LEAD of T-24 became LEAD_SEAT	Both sides defined LEAD with different types; the tests of main stay as they are	Answer 1
+2026-12-31	verify	Reset Verify to attempt 1 after answer 2	Answer 2 followed the previous Verify and authorizes this post-merge run	Answers 1 and 2 and phase contract
+2026-12-31	review	Reset Review to attempt 1	Both answers came after the previous Review and authorize this single review of the fixes and merge	Answers 1 and 2 and phase contract
+2026-12-31	review	Keep r4 and r5 open as minor findings	Overlapping dispatchers can duplicate a reminder and a same-second completion can lengthen a bounded delay. Neither changes custody or attempt counts.	AGENTS.md severity rule and review probes
+2026-12-31	ship	Hold PR #32 for operator approval	Clearance passed but answers 1 and 2 do not authorize merge	main docs/sdlc/config.json gates.merge and answers.md
+2026-12-31	ship	Reset Ship to attempt 1 and merge after fresh clearance	Operator accepted open minors r4 and r5 and declined T-28	Human answer 3, t-24.answers/003.md

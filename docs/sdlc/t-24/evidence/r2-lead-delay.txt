@@ -1,0 +1,12 @@
+# r2: the delay for an unknown time when only the lead stops. Scratch copy, stand-in lead on Claude Code.
+# Each round: the lead stops with a reset time in the past (so not known), one tick, then the pause is
+# set to be over and the next tick tells the lead to go on.
+
+Session begun an hour before the first stop and kept open, as a lead's session is:
+round 1: pause 5 minutes, known false, by "control-lead@demo"   told so far: 1
+round 2: pause 5 minutes, known false, by "control-lead@demo"   told so far: 2
+round 3: pause 5 minutes, known false, by "control-lead@demo"   told so far: 3
+round 4: pause 5 minutes, known false, by "control-lead@demo"   told so far: 4
+
+Same rounds, with each pause's end set before the session began:
+round 1: 5 minutes   round 2: 10 minutes   round 3: 20 minutes   round 4: 40 minutes

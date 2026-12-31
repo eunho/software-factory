@@ -1,0 +1,9 @@
+# S3 on the artifact: serve --once ticks, stand-ins
+## verify run pushed product code, stopped by a limit; the next verify run passes
+stopped run q-0005-r1 usage-limit
+next run q-0006-r1
+complete exit 0 
+open items [('human@demo', 'answer', 'queued', 'T-1 needs a person')]
+## control: no code pushed, no stop
+complete exit 0 
+open items [('assurance-review@demo', 'review', 'claimed', 'T-1 review')]

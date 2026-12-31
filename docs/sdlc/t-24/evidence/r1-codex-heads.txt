@@ -1,0 +1,42 @@
+# r1: the launch prompt is never found in a real Codex session file. Code at 4d95911 (same as 78920ff).
+# Real session files were read on this computer for structure only. Counts are all that was printed or kept.
+
+## 1. What a real file holds and the stand-ins do not
+Codex 0.179.0, 197 session files. The first `response_item` in 197 of 197, before any message:
+  {"type":"response_item","payload":{"type":"additional_tools","role":"developer",...}}
+In the 168 files whose launch prompt is a factory's, it ends at byte 138354 (median), 157691 at most.
+
+## 2. The product's own code on the real files
+A test in a scratch copy called `read_head` for each file, and `stop_of_run` for each past Codex run of
+this factory, on a copy of its run records.
+
+                                            as on the branch    with the change in 4
+files (3 of 197 are forks and skipped)
+  a user message found before the end       0 of 194            194 of 194
+past Codex runs, session file found         0 of 130            130 of 130
+limit stops noticed in them                 0                   29
+  with a reset time / without                                   21 / 8
+The 29 runs ended `stalled` (27) or `blocked` (2). An independent count of the stop records in the
+files also gave 29.
+
+## 3. The repository's own tests, with that one record in the stand-in
+Added after the `session_meta` line of FAKE_HARNESS (tests/cycle.rs:78):
+  echo '{"type":"response_item","payload":{"type":"additional_tools","role":"developer","tools":[]}}'
+
+`cargo test --locked --test cycle limits_`, product code as on the branch: 13 passed, 4 failed
+  limits_codex_pause_until_the_later_full_window_resets          agent_session: left Null, right "id-q-0001-r1"
+  limits_codex_does_not_borrow_a_later_runs_window               limited: left [], right ["q-0001"]
+  limits_codex_time_comes_from_another_run_when_its_own_file_has_none   limited: left [], right ["q-0002"]
+  limits_fallback_takes_over_until_both_harnesses_are_paused     limited: left [], right ["q-0001"]
+With the change in 4: all 17 pass, and so do the 12 unit tests in src/limits.rs. A lead on Codex
+that stops at a full 5-hour window then pauses Codex until the reset, and its session stays.
+
+## 4. The change tried, in the scratch copy only (src/limits.rs, read_head)
+-                if payload["type"] != "message" || !matches!(role, "user" | "developer" | "system")
+-                {
++                if !matches!(role, "user" | "developer" | "system") {
+                     return Ok((Some(head), false));
+                 }
++                if payload["type"] != "message" {
++                    continue;
++                }

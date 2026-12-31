@@ -441,9 +441,7 @@ pub fn change(
 
 /// Model names to suggest. Any other name the harness knows can be typed.
 fn known_models() -> Value {
-    let codex = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| crate::util::home_dir().ok().map(|home| home.join(".codex")))
+    let codex = crate::limits::codex_home()
         .and_then(|dir| read_json::<Value>(&dir.join("models_cache.json")).ok())
         .and_then(|cache| {
             let listed = cache.get("models")?.as_array()?.iter();

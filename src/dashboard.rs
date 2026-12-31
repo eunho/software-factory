@@ -31,6 +31,8 @@ pub struct Work {
     pub column: String,
     /// `working`, `queued`, `checking` (the factory gate), or `waiting`.
     pub activity: &'static str,
+    /// The paused harnesses that a queued ticket waits for.
+    pub waits_for: Vec<crate::limits::Held>,
     /// The seat at work or next.
     pub seat: Option<String>,
     pub run: Option<Run>,
@@ -96,6 +98,15 @@ fn place(
     } else {
         "waiting"
     };
+    let waits_for = open
+        .filter(|_| activity == "queued" && !crate::limits::held(paths).is_empty())
+        .and_then(|item| {
+            let state = state::load_instance(paths, instance).ok()?;
+            let mut seats = state.seats.iter();
+            let seat = seats.find(|seat| seat.address == item.destination)?;
+            Some(runs::waits_for(paths, instance, item, seat))
+        })
+        .unwrap_or_default();
     let since = run
         .as_ref()
         .map(|run| run.started_at.clone())
@@ -113,10 +124,17 @@ fn place(
         issue: ticket.issue.clone(),
         repo: ticket.repo.clone(),
         attempts: runs_of(runs, &ticket.id)
-            .filter(|run| run.phase == phase && run.outcome.as_deref() != Some("launch-failed"))
+            .filter(|run| run.phase == phase)
+            .filter(|run| {
+                !matches!(
+                    run.outcome.as_deref(),
+                    Some("launch-failed" | "usage-limit")
+                )
+            })
             .count(),
         column,
         activity,
+        waits_for,
         seat: run
             .as_ref()
             .map(|run| run.seat.clone())

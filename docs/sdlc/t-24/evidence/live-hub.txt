@@ -1,0 +1,38 @@
+# Real hub (factory daemon), default poll time, stand-in harnesses, private home and tmux. AC1 AC2 AC8 AC9 AC10 AC19 S7
+# The first driver then waited for a run of item q-0004; the router had queued takeover item q-0006 instead, so it timed out.
+# The restarts are read from the run records below: 2 s (claude-code) and 5 s (codex) after the resets.
+01:08:25Z poll time: default (config.json holds only a port)
+01:08:52Z hub started: http://127.0.0.1:58064/ (pid 77992)
+log: <scratch>/live/one/home/logs/hub.log
+01:09:08Z runs started q-0004-r1 claude-code q-0005-r1 codex
+01:09:11Z stops written; claude 5-hour resets 2026-12-31T01:12:11.566368Z  codex weekly resets 2026-12-31T01:13:11.566389Z
+01:09:24Z q-0004-r1: outcome usage-limit within 12.5s; session alive=False; pause={'kind': 'five-hour', 'since': '2026-12-31T01:09:11.566395Z', 'until': '2026-12-31T01:12:11Z', 'known': True, 'by': 'q-0004-r1'}
+01:09:24Z q-0005-r1: outcome usage-limit within 12.7s; session alive=False; pause={'kind': 'weekly', 'since': '2026-12-31T01:09:11.567072Z', 'until': '2026-12-31T01:13:11Z', 'known': True, 'by': 'q-0005-r1'}
+01:09:24Z item q-0001 intake-triage@demo done retries None
+01:09:24Z item q-0002 delivery-define@demo done retries None
+01:09:24Z item q-0003 delivery-plan@demo done retries None
+01:09:24Z item q-0004 delivery-build@demo queued retries None
+01:09:24Z item q-0005 assurance-verify@demo queued retries None
+01:09:24Z both paused: browser may look
+01:09:33Z hub stopped
+01:09:36Z hub started: http://127.0.0.1:58064/ (pid 76246)
+log: <scratch>/live/one/home/logs/hub.log
+01:09:36Z hub restarted, record of pauses unchanged; runs ['q-0002-r1', 'q-0003-r1', 'q-0004-r1', 'q-0005-r1']
+timed out after 300s: <function <lambda> at 0x1007ffe20>
+
+claude-code reset 2026-12-31T01:12:11Z
+codex reset 2026-12-31T01:13:11Z
+{'id': 'q-0002-r1', 'item': 'q-0002', 'ticket': 't-1', 'phase': 'define', 'runtime': 'claude-code', 'started_at': '2026-12-31T01:08:33Z', 'ended_at': '2026-12-31T01:08:35Z', 'outcome': 'done', 'session_closed': None}
+{'id': 'q-0003-r1', 'item': 'q-0003', 'ticket': 't-1', 'phase': 'plan', 'runtime': 'claude-code', 'started_at': '2026-12-31T01:08:37Z', 'ended_at': '2026-12-31T01:08:39Z', 'outcome': 'done', 'session_closed': None}
+{'id': 'q-0004-r1', 'item': 'q-0004', 'ticket': 't-1', 'phase': 'build', 'runtime': 'claude-code', 'started_at': '2026-12-31T01:08:41Z', 'ended_at': '2026-12-31T01:09:23Z', 'outcome': 'usage-limit', 'session_closed': True}
+{'id': 'q-0005-r1', 'item': 'q-0005', 'ticket': None, 'phase': None, 'runtime': 'codex', 'started_at': '2026-12-31T01:09:08Z', 'ended_at': '2026-12-31T01:09:24Z', 'outcome': 'usage-limit', 'session_closed': True}
+{'id': 'q-0005-r2', 'item': 'q-0005', 'ticket': None, 'phase': None, 'runtime': 'codex', 'started_at': '2026-12-31T01:13:16Z', 'ended_at': None, 'outcome': None, 'session_closed': None}
+{'id': 'q-0006-r1', 'item': 'q-0006', 'ticket': 't-1', 'phase': 'build', 'runtime': 'claude-code', 'started_at': '2026-12-31T01:12:13Z', 'ended_at': None, 'outcome': None, 'session_closed': None}
+human items []
+t-1-build.md | - A usage limit of the harness stopped earlier runs of this phase (1). They are no attempts: when you claim, set `attempts.build` to 1, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.
+t-1-build.md | 5. This is a takeover: the previous run was interrupted. Count attempts as said above, use `takeover`, and redo the in-flight step.
+SECRET in events, runs, queue, pauses: False
+{"at":"2026-12-31T01:09:23Z","host":"<host>","event":"harness-paused","detail":"claude-code","message":"claude-code paused (5-hour limit): until 2026-12-31T01:12:11Z"}
+{"at":"2026-12-31T01:09:23Z","host":"<host>","event":"run-limited","instance":"demo","seat":"delivery-build@demo","ticket":"t-1","queue_item":"q-0004","detail":"build","message":"q-0004 waits again: run q-0004-r1 stopped at a usage limit"}
+{"at":"2026-12-31T01:09:24Z","host":"<host>","event":"harness-paused","detail":"codex","message":"codex paused (weekly limit): until 2026-12-31T01:13:11Z"}
+{"at":"2026-12-31T01:09:24Z","host":"<host>","event":"run-limited","instance":"demo","seat":"assurance-verify@demo","queue_item":"q-0005","message":"q-0005 waits again: run q-0005-r1 stopped at a usage limit"}

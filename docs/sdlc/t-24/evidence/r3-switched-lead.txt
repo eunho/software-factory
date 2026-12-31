@@ -1,0 +1,5 @@
+# r3: the lead's harness on record is claude-code, the settings already say codex, no session is open.
+# Scratch copy, stand-ins. One harness is paused for two hours, an item waits for the lead, one tick.
+
+claude-code paused, codex free:   errors []   lead live false   harness on record "claude-code"
+codex paused, claude-code free:   errors []   lead live true    harness on record "codex"

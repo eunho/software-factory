@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,10 +58,7 @@ pub fn page_key(paths: &FactoryPaths) -> Result<String> {
             return Ok(key.trim().to_string());
         }
     }
-    let mut bytes = [0u8; 32];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut source| source.read_exact(&mut bytes))
-        .context("read random bytes for the page key")?;
+    let bytes = crate::util::random_bytes::<32>().context("read random bytes for the page key")?;
     let key: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     write_private(&path, &key)?;
     Ok(key)
@@ -289,6 +286,12 @@ struct ProjectMove {
 }
 
 #[derive(Deserialize)]
+struct HarnessMove {
+    harness: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
 struct NewTicket {
     project: String,
     #[serde(default)]
@@ -447,6 +450,14 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown update action"),
             }
             json!({"project": project})
+        }
+        "harness" => {
+            let HarnessMove { harness, to } = parse(body)?;
+            match to.as_str() {
+                "resume" => crate::limits::resume(paths, &harness)?,
+                _ => bail!("unknown harness action"),
+            }
+            json!({"harness": harness})
         }
         "agents" => {
             let TeamChange { project, roles } = parse(body)?;

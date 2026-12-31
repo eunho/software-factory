@@ -14,6 +14,7 @@ pub mod dashboard;
 pub mod gate;
 pub mod hub;
 pub mod issues;
+pub mod limits;
 pub mod machines;
 pub mod private;
 pub mod projects;
