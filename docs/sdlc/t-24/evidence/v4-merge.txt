@@ -1,0 +1,28 @@
+$ git merge-tree --write-tree --name-only 8b51b31fad8ec99f4b3d803472a1b4cfc51f2f6c 8ab47d1b0df126743715a418b02aa0a9ed79cbd7
+dca0c5ecee2cf8a104c980b3325931205c7f1845
+docs/DESIGN.md
+src/runner.rs
+src/sdlc.rs
+src/watchdog.rs
+tests/cycle.rs
+
+Auto-merging docs/DESIGN.md
+CONFLICT (content): Merge conflict in docs/DESIGN.md
+Auto-merging src/dashboard.rs
+Auto-merging src/hub.rs
+Auto-merging src/lib.rs
+Auto-merging src/queue.rs
+Auto-merging src/runner.rs
+CONFLICT (content): Merge conflict in src/runner.rs
+Auto-merging src/runs.rs
+Auto-merging src/sdlc.rs
+CONFLICT (content): Merge conflict in src/sdlc.rs
+Auto-merging src/supervise.rs
+Auto-merging src/tickets.rs
+Auto-merging src/watchdog.rs
+CONFLICT (content): Merge conflict in src/watchdog.rs
+Auto-merging src/web/app.css
+Auto-merging src/web/app.js
+Auto-merging tests/cycle.rs
+CONFLICT (content): Merge conflict in tests/cycle.rs
+exit 1

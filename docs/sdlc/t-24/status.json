@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking merge conflicts under answer 1",
+  "status": "fail",
+  "next": "build",
+  "summary": "v4 blocks integration with main in five files. Acceptance checks deferred per answer 1.",
   "artifact": "docs/sdlc/t-24/verify.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "id": "q-0319-r1",
     "agent": "codex",
     "started_at": "2026-12-31T02:06:11Z",
-    "heartbeat_at": "2026-12-31T02:06:11Z"
+    "heartbeat_at": "2026-12-31T02:06:27Z"
   },
   "findings": [
     {
@@ -61,6 +61,13 @@
       "title": "After a change of its harness, the lead follows the pause of the old one",
       "evidence": "src/runner.rs:121; docs/sdlc/t-24/evidence/r3-switched-lead.txt",
       "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "blocker",
+      "title": "T-24 conflicts with main",
+      "evidence": "docs/sdlc/t-24/evidence/v4-merge.txt",
+      "open": true
     }
   ],
   "questions": [],
