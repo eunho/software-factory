@@ -8,11 +8,9 @@ operator end it.
 
 ## Merge decision
 
-Open and held for the operator. Main sets `gates.merge` to `human` and
-[answers 1 and 2](answers.md) cover the repair and judgments only. Recommend
-approval with r4 and r5 open. After approval, Ship must fetch main again,
-repeat clearance and merge exactly the newly cleared commit. Keep t-24 on
-the remote through closure.
+[Human answer 3](answers.md) approves PR #32 after fresh clearance with
+r4 and r5 open as minor findings. No further operator action is required.
+Ship will merge only the commit cleared by this run.
 
 ## Checks
 
@@ -32,9 +30,9 @@ the remote through closure.
   2e8f53a430736dbdee4e2ea922293ca71a80c893. This records the check only.
   Later Ship commits change ticket records alone.
 
-## Proposed follow-ups
+## Known limits and follow-ups
 
-- T-28 covers r4 (concurrent dispatchers can repeat a lead reminder) and r5
+- The operator declined T-28. No new ticket will be filed for r4 (concurrent dispatchers can repeat a lead reminder) and r5
   (a completion in the first second of a pause can prolong the next wait).
   Neither changes custody or attempt counts.
 - T-29 extends coverage to persistent seats.

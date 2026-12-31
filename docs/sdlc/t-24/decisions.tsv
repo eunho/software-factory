@@ -39,3 +39,4 @@ date	phase	decision	why	authority
 2026-12-31	review	Reset Review to attempt 1	Both answers came after the previous Review and authorize this single review of the fixes and merge	Answers 1 and 2 and phase contract
 2026-12-31	review	Keep r4 and r5 open as minor findings	Overlapping dispatchers can duplicate a reminder and a same-second completion can lengthen a bounded delay. Neither changes custody or attempt counts.	AGENTS.md severity rule and review probes
 2026-12-31	ship	Hold PR #32 for operator approval	Clearance passed but answers 1 and 2 do not authorize merge	main docs/sdlc/config.json gates.merge and answers.md
+2026-12-31	ship	Reset Ship to attempt 1 and merge after fresh clearance	Operator accepted open minors r4 and r5 and declined T-28	Human answer 3, t-24.answers/003.md
