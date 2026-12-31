@@ -9,7 +9,7 @@
 
 use crate::queue::{self, QueueItem};
 use crate::runs::{self, Run};
-use crate::state::{emit_event, FactoryPaths, InstanceState, NewEvent, SeatState};
+use crate::state::{emit_event, AgentSession, FactoryPaths, InstanceState, NewEvent, SeatState};
 use crate::util::{hash_str, home_dir, read_json, write_json, FileLock};
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -378,16 +378,23 @@ fn start_of(run: &Run) -> Option<DateTime<Utc>> {
     Some(start.with_timezone(&Utc))
 }
 
-/// The newest usage windows on record in the files of other factory runs on
+/// The newest usage windows on record in the files of earlier factory runs on
 /// Codex, in any project.
-fn earlier_windows(paths: &FactoryPaths, home: &Path, except: (&str, &str)) -> Option<Windows> {
+fn earlier_windows(
+    paths: &FactoryPaths,
+    home: &Path,
+    except: (&str, &str),
+    latest_start: DateTime<Utc>,
+) -> Option<Windows> {
     // No window that was full longer ago can still be waited for.
     let oldest = Utc::now() - Duration::days(LONGEST_DAYS);
     let mut files = Vec::new();
     for state in crate::state::list_instances_lenient(paths).0 {
         let mut items: Option<Vec<QueueItem>> = None;
         for run in runs::list(paths, &state.name) {
-            let Some(start) = start_of(&run).filter(|start| *start >= oldest) else {
+            let Some(start) =
+                start_of(&run).filter(|start| *start >= oldest && *start <= latest_start)
+            else {
                 continue;
             };
             if !run.per_run
@@ -594,9 +601,11 @@ pub(crate) fn stop_of_run(
     stop_of(
         paths,
         (&state.name, &run.id),
-        run.runtime.as_deref()?,
-        start_of(run)?,
-        known,
+        &AgentSession {
+            runtime: run.runtime.clone()?,
+            started_at: start_of(run)?,
+            id: run.agent_session.clone(),
+        },
         None,
         || launch_prompt(state, item, run),
         |id| {
@@ -624,9 +633,7 @@ pub(crate) fn stop_of_seat(
     stop_of(
         paths,
         (&state.name, &watched_as(seat)?),
-        &session.runtime,
-        session.started_at,
-        session.id.as_deref(),
+        session,
         handled,
         || {
             Some(crate::agent::seat_prompt(
@@ -646,22 +653,21 @@ pub(crate) fn watched_as(seat: &SeatState) -> Option<String> {
     Some(format!("{} {}", seat.address, session.started_at))
 }
 
-/// The stop of the session that `runtime` began at `start`. `known` is its id
+/// The stop of this session. Its id is kept on the session
 /// when there is one; `found` gets that of a Codex session. A stop up to
 /// `handled` is none.
-#[allow(clippy::too_many_arguments)]
 fn stop_of(
     paths: &FactoryPaths,
     (instance, name): (&str, &str),
-    runtime: &str,
-    start: DateTime<Utc>,
-    known: Option<&str>,
+    session: &AgentSession,
     handled: Option<DateTime<Utc>>,
     prompt: impl FnOnce() -> Option<String>,
     found: impl FnOnce(String),
 ) -> Option<Stop> {
     let key = (paths.home.clone(), instance.to_string(), name.to_string());
-    match runtime {
+    let start = session.started_at;
+    let known = session.id.as_deref();
+    match session.runtime.as_str() {
         CLAUDE => {
             let find = || {
                 let session = Session::Claude(Claude::default());
@@ -677,7 +683,7 @@ fn stop_of(
                 Some(Watched::new(file, Session::Codex(Codex::default())))
             };
             stop_in(key, handled, find, || {
-                earlier_windows(paths, &home, (instance, name))
+                earlier_windows(paths, &home, (instance, name), start)
             })
         }
         _ => None,

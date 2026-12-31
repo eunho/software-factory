@@ -7024,6 +7024,26 @@ fn limits_codex_pause_until_the_later_full_window_resets() {
 }
 
 #[test]
+fn limits_codex_does_not_borrow_a_later_runs_window() {
+    let Some((cycle, first)) = limits_codex_cycle("lim-codex-later") else {
+        return;
+    };
+    let run = format!("{first}-r1");
+    let mut record = cycle.run_record(&run);
+    record["started_at"] = json!(from_now(-30));
+    fs::write(cycle.run_file(&run), record.to_string()).unwrap();
+    let later = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    let windows = Some([(100.0, from_now(600)), (4.0, from_now(3000))]);
+    cycle.session_adds(&format!("{later}-r1"), &[codex_usage(windows)]);
+    cycle.session_adds(&run, &[codex_usage(None), codex_stop()]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([first]), "{report}");
+    let pause = cycle.pause_of("codex");
+    assert_eq!(pause["known"], false, "{pause}");
+}
+
+#[test]
 fn limits_codex_time_comes_from_another_run_when_its_own_file_has_none() {
     let Some((cycle, first)) = limits_codex_cycle("lim-codex-other") else {
         return;

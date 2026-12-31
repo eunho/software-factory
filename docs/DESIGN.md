@@ -920,9 +920,10 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   The reset is the later one of the windows with `used_percent` of 100 or more,
   and `window_minutes` gives the kind (300 is the 5-hour limit, 10080 the weekly
   one). They are in the newest `token_count` that has windows: in the run's own
-  file, else in those of the other factory runs on Codex, in any project, of the
-  last 32 days. Files of sessions that are not the factory's are only looked at
-  for their prompt. Without a full window the kind comes from
+  file, else in those of earlier factory runs on Codex in any project over the
+  last 32 days. Runs starting in the same recorded second can share windows.
+  Other sessions are checked only for their launch prompt. Without a full
+  window the kind comes from
   `rate_limit_reached_type`, and the time is not known.
 
 Limits of one model, unknown kinds, short-term rate limits, an overloaded
