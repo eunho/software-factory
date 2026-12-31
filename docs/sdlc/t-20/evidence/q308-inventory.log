@@ -1,0 +1,7 @@
+$ python3 docs/sdlc/t-20/evidence/q308-inventory.py
+979e773 270
+c915176 318
+f47765e 314
+c78c717 360
+retired on main before merge [('src/agent.rs', 'a_run_command_names_its_run_and_retries_with_the_retry_model')]
+missing [] extra []

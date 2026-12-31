@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking merge and changes since 480d33e under answer 6",
+  "status": "pass",
+  "next": "review",
+  "summary": "Answer 6 merge and handoff checks passed. Confirmed r5 and r2 closed. 363 tests passed. Three minor limits remain.",
   "artifact": "docs/sdlc/t-20/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T00:16:13Z",
-    "heartbeat_at": "2026-12-31T00:16:13Z"
+    "heartbeat_at": "2026-12-31T00:23:22Z"
   },
   "findings": [
     {

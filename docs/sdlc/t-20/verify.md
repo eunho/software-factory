@@ -1,5 +1,28 @@
 # Verify T-20
 
+## q-0308-r1 on c78c717
+
+**Pass to Review.** r5 and r2 are confirmed closed. No new findings. The three minor limits r3, r4 and v2 remain open.
+
+Answer 6 limits this run to the merge and the delta since the last substantive
+Review, 480d33e. The intervening Review checked only conflicts. The prior
+criterion table below supplies the unchanged verdicts, including the browser
+checks. This run used disposable repositories, fake harnesses and the real CLI.
+It did not repeat the browser runs or qualify live harnesses.
+
+| Scope | Verdict | Evidence |
+| --- | --- | --- |
+| r5 and AC23 | Pass | [Merge](evidence/q308-merge.log). Main f47765e is an ancestor. Merging it yields exactly the candidate tree. Both sets of API fields and both page checks appear in DESIGN. Only ticket artifacts changed after c903da8. |
+| AC1–3, AC18 | Pass for the merge | [Paired probe](evidence/q308-pair.log) and [script](evidence/q308-pair.sh). A disposable copy of the CLI fixture compares both card APIs on the same runs that check the brief. Six failed starts split 4 and 2. Three takebacks split 2 and 1. Both cards retained the step and total. |
+| AC4, AC8, AC11–12, r2 | Pass for handoffs | [Four cases](evidence/q308-merge.log). All three stale writes were refused with zero added events and unchanged records. Previously valid advice disappeared before replacement. The new question retained only its own recommendation. The separate v2 legacy exception remains. |
+| AC22 | Pass for inventory | [Comparison](evidence/q308-inventory.log) and [script](evidence/q308-inventory.py). Every explicit Rust test name on main and every addition on T-20 survived. Main had already replaced the retry-model test. The merged agent.rs matches main exactly. |
+| AC2–3, AC5, AC22, AC24 | Pass | [Rust suite and checks](evidence/q308-tests.log). Format, locked Clippy, spec preview and cargo test passed. 363 tests passed, none failed or ignored. The no-harness case showed the general reason and exact finding in both session modes without starting a judge. The invalid-judge test still checks the card after changing the claimed run. |
+
+The merge log trims a trailing space on each rejection line. Commands appear
+in the logs. The paired probe uses the local Cargo build outputs.
+
+## Earlier verification on 1cc431c
+
 **Pass to Review.** All 321 Rust tests and 58 Chrome checks passed. The independent upgrade probes found a minor exception affecting AC8 and AC12. No major or blocker remains open.
 
 Run `q-0288-r1` on `1cc431c7ba24ddc9cc55af6393dad07574092de9`.
