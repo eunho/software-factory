@@ -359,9 +359,46 @@ fn wait_for_exit(mut left: Vec<Process>, limit: Duration) -> Vec<Process> {
     left
 }
 
+/// Whether the error of a failed `has-session` says that the session is not
+/// there. Any other error says nothing about it.
+fn says_gone(error: &str) -> bool {
+    let error = error.trim();
+    error.starts_with("can't find session")
+        || error.starts_with("no server running on")
+        // Without its socket file there is no server either.
+        || (error.starts_with("error connecting to")
+            && error.ends_with("(No such file or directory)"))
+}
+
+/// Whether a session whose kill failed is gone: it ended by itself, or
+/// somebody else stopped it first. The words of the kill do not tell. A server
+/// that is just ending may give no clear answer, so tmux is asked again for up
+/// to 2 seconds; without one the session counts as still there.
+fn gone_after_failed_kill(session: &str) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Ok(look) = Command::new("tmux")
+            .args(["has-session", "-t", &exact_session(session)])
+            .output()
+        {
+            if look.status.success() {
+                return false;
+            }
+            if says_gone(&String::from_utf8_lossy(&look.stderr)) {
+                return true;
+            }
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Stop a session and everything it started. Returns once the processes are
 /// gone: an agent that outlives its session could still write or push. Those
-/// that ignore the hangup for 5 seconds are killed.
+/// that ignore the hangup for 5 seconds are killed. A session that went away
+/// meanwhile is stopped too, and its processes are waited for all the same.
 fn tmux_kill_session(session: &str) -> Result<bool> {
     if !tmux_has_session(session) {
         return Ok(false);
@@ -371,7 +408,7 @@ fn tmux_kill_session(session: &str) -> Result<bool> {
         .args(["kill-session", "-t", &exact_session(session)])
         .output()
         .context("kill tmux session")?;
-    if !output.status.success() {
+    if !output.status.success() && !gone_after_failed_kill(session) {
         bail!(
             "tmux kill-session failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
@@ -1614,6 +1651,27 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn only_a_clear_answer_says_that_a_session_is_gone() {
+        for (error, gone) in [
+            ("can't find session: factory-demo-run-q-0001-r1\n", true),
+            ("no server running on /tmp/tmux-501/default\n", true),
+            (
+                "error connecting to /tmp/tmux-501/default (No such file or directory)\n",
+                true,
+            ),
+            (
+                "error connecting to /tmp/tmux-501/default (Permission denied)\n",
+                false,
+            ),
+            ("server exited unexpectedly\n", false),
+            ("no current target\n", false),
+            ("", false),
+        ] {
+            assert_eq!(says_gone(error), gone, "{error}");
+        }
     }
 
     #[test]

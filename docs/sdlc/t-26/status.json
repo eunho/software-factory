@@ -1,0 +1,34 @@
+{
+  "ticket": "t-26",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 1 approved PR #35 with minor r1 open. Fresh clearance pending.",
+  "artifact": "docs/sdlc/t-26/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0354-r1",
+    "agent": "codex",
+    "started_at": "2026-12-31T18:27:09Z",
+    "heartbeat_at": "2026-12-31T18:27:09Z"
+  },
+  "findings": [
+    {
+      "id": "r1",
+      "severity": "minor",
+      "title": "A single tmux lookup can exceed the two-second limit",
+      "evidence": "docs/sdlc/t-26/review.md",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1
+}

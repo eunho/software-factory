@@ -1,0 +1,17 @@
+date	phase	decision	why	authority
+2026-12-31	define	A session that is gone when the kill fails counts as stopped, whoever ended it	Its end is what the caller wanted	triage assumption
+2026-12-31	define	Every caller of the stop is covered: cancel, dispatcher, watchdog, down	They share the fault, and a failed down leaves the other agents at work	triage brief; prototype/orders.py on the base
+2026-12-31	define	A look after the failed kill decides, not the words of the kill	10 of 240 late kills of a server's last session had other words	measured with tmux 3.8a
+2026-12-31	define	Gone needs a clear answer from tmux; no answer stays an error	Otherwise cancel says 200 while the agent works on	triage assumption; prototype/orders.py on a trial
+2026-12-31	define	A late caller waits for the processes it listed, not for ones it had no time to list	The one that ended the session waits for them and kills them; it matters only when the agent also ignores the hangup	AGENTS.md severity rule
+2026-12-31	define	A session that went away during the stop is reported as stopped, not missing	It was there when the stop began	factory default
+2026-12-31	define	Cancel between the reservation and the start of a triage run is a known limit and a follow-up	A fault of its own, older than this ticket, that needs a click within a fraction of a second	AGENTS.md severity rule; factory-define step 5
+2026-12-31	define	The forced orders are kept in prototype/	Later steps can repeat them on the changed binary	factory default
+2026-12-31	plan	The tests run the competing dispatcher round as a second process, beside a hub that polls once an hour	It fixes the order without timing; 9 of 9 on the base	tried with a changed copy of prototype/orders.py
+2026-12-31	plan	A missing tmux socket file counts as no server; any other failed look is asked again for up to 2 seconds	tmux 3.8a says so when no server was started; a server that is ending can be unclear for an instant	measured with tmux 3.8a; spec note for plan and build
+2026-12-31	plan	The dispatcher and the watchdog still mark a run closed when tmux cannot be asked	Unchanged behaviour under an existing known limit; a follow-up	spec AC8 (as today); docs/DESIGN.md known limits
+2026-12-31	verify	Route to review	All 11 criteria passed. The two reproduced follow-ups remain outside this fix.	spec AC8 and Follow-ups, plan Follow-ups, evidence/orders.log
+2026-12-31	review	Take over q-0347-r1 as q-0349-r1 and repeat review at attempt 1	Usage limit interrupted the previous review	T-26 review packet and phase contract
+2026-12-31	review	Pass to Ship with r1 open as minor	A failed kill followed by an unusually slow lookup exceeded the deadline but returned the correct session state	AGENTS.md severity rule and factory-review
+2026-12-31	ship	Hold PR #35 for approval and renew clearance before merge	No T-26 merge answer recorded	main docs/sdlc/config.json gates.merge human
+2026-12-31	ship	Resume PR #35 with r1 open as minor	Merge only after fresh clearance	Human answer 1, q-0352

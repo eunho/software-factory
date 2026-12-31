@@ -1,0 +1,5 @@
+$ env -u TMUX python3 -I docs/sdlc/t-26/evidence/timing.py <temp>/base/target/debug/factory
+cancel, dispatcher first, agent ignores hangup
+    HTTP 400 tmux kill-session failed: no server running on <socket> after 1.074s, alive at response: True
+    cancel 400 tmux kill-session failed: no server running on <socket>; agent alive: True; session there: False; ticket: wontfix
+    agent gone 5 s after the answer

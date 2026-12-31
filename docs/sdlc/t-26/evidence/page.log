@@ -1,0 +1,282 @@
+$ bash -ec $'\nT=$(cargo test --locked --test cycle --no-run 2>&1 | sed -n "s/.*(\\(.*\\))$/\\1/p")\nL=$(mktemp -d)\nexport T L\nseq 40 | xargs -P 20 -I{} bash -c "\\"\\$T\\" --exact a_person_runs_a_project_from_the_page --nocapture >\\"\\$L/{}\\" 2>&1 || echo failed-{}"\nfor i in $(seq 40); do echo run-$i; cat "$L/$i"; done\ntest "$(grep -l "test result: ok. 1 passed" "$L"/* | wc -l)" -eq 40'
+run-1
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.62s
+
+run-2
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.65s
+
+run-3
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.89s
+
+run-4
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.59s
+
+run-5
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 34.14s
+
+run-6
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 29.44s
+
+run-7
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.20s
+
+run-8
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.66s
+
+run-9
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.44s
+
+run-10
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.40s
+
+run-11
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 28.50s
+
+run-12
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.70s
+
+run-13
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.42s
+
+run-14
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 33.55s
+
+run-15
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.99s
+
+run-16
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.26s
+
+run-17
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.78s
+
+run-18
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.67s
+
+run-19
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.72s
+
+run-20
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 32.40s
+
+run-21
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 22.83s
+
+run-22
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 23.72s
+
+run-23
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 29.15s
+
+run-24
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.57s
+
+run-25
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 27.63s
+
+run-26
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 29.07s
+
+run-27
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 28.87s
+
+run-28
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 28.43s
+
+run-29
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 29.56s
+
+run-30
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.57s
+
+run-31
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 29.76s
+
+run-32
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.89s
+
+run-33
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.98s
+
+run-34
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.87s
+
+run-35
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.98s
+
+run-36
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.59s
+
+run-37
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.81s
+
+run-38
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.27s
+
+run-39
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 31.03s
+
+run-40
+
+running 1 test
+test a_person_runs_a_project_from_the_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 203 filtered out; finished in 30.61s
+
+exit 0
