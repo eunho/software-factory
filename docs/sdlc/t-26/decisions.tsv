@@ -7,3 +7,6 @@ date	phase	decision	why	authority
 2026-12-31	define	A session that went away during the stop is reported as stopped, not missing	It was there when the stop began	factory default
 2026-12-31	define	Cancel between the reservation and the start of a triage run is a known limit and a follow-up	A fault of its own, older than this ticket, that needs a click within a fraction of a second	AGENTS.md severity rule; factory-define step 5
 2026-12-31	define	The forced orders are kept in prototype/	Later steps can repeat them on the changed binary	factory default
+2026-12-31	plan	The tests run the competing dispatcher round as a second process, beside a hub that polls once an hour	It fixes the order without timing; 9 of 9 on the base	tried with a changed copy of prototype/orders.py
+2026-12-31	plan	A missing tmux socket file counts as no server; any other failed look is asked again for up to 2 seconds	tmux 3.8a says so when no server was started; a server that is ending can be unclear for an instant	measured with tmux 3.8a; spec note for plan and build
+2026-12-31	plan	The dispatcher and the watchdog still mark a run closed when tmux cannot be asked	Unchanged behaviour under an existing known limit; a follow-up	spec AC8 (as today); docs/DESIGN.md known limits

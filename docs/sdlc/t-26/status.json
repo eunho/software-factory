@@ -1,10 +1,10 @@
 {
   "ticket": "t-26",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Planning",
-  "artifact": "docs/sdlc/t-26/spec.md",
+  "status": "pass",
+  "next": "build",
+  "summary": "Three slices: the shared stop with cancel, the other callers, then documents and the 40-run check; the forced order was tried on the base",
+  "artifact": "docs/sdlc/t-26/plan.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -15,7 +15,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T12:43:27Z",
-    "heartbeat_at": "2026-12-31T12:43:27Z"
+    "heartbeat_at": "2026-12-31T12:47:58Z"
   },
   "findings": [],
   "questions": [],
