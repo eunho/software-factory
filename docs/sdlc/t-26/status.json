@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Independent review of fed5616 in progress.",
+  "summary": "Takeover of q-0347-r1. Reviewing 4fbd336 from the pushed branch.",
   "artifact": "docs/sdlc/t-26/review.md",
   "attempts": {
     "triage": 1,
@@ -14,11 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0347-r1",
+    "id": "q-0349-r1",
     "agent": "codex",
     "model": "gpt-6.3-astra",
-    "started_at": "2026-12-31T13:21:49Z",
-    "heartbeat_at": "2026-12-31T13:22:27Z"
+    "started_at": "2026-12-31T15:06:59Z",
+    "heartbeat_at": "2026-12-31T15:07:37Z"
   },
   "findings": [],
   "questions": [],

@@ -11,3 +11,4 @@ date	phase	decision	why	authority
 2026-12-31	plan	A missing tmux socket file counts as no server; any other failed look is asked again for up to 2 seconds	tmux 3.8a says so when no server was started; a server that is ending can be unclear for an instant	measured with tmux 3.8a; spec note for plan and build
 2026-12-31	plan	The dispatcher and the watchdog still mark a run closed when tmux cannot be asked	Unchanged behaviour under an existing known limit; a follow-up	spec AC8 (as today); docs/DESIGN.md known limits
 2026-12-31	verify	Route to review	All 11 criteria passed. The two reproduced follow-ups remain outside this fix.	spec AC8 and Follow-ups, plan Follow-ups, evidence/orders.log
+2026-12-31	review	Take over q-0347-r1 as q-0349-r1 and repeat review at attempt 1	Usage limit interrupted the previous review	T-26 review packet and phase contract
