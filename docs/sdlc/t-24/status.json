@@ -1,10 +1,10 @@
 {
   "ticket": "t-24",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 20 criteria and 9 invariants pass. 398 tests passed, 134 distinct Codex sessions matched. No open findings.",
-  "artifact": "docs/sdlc/t-24/verify.md",
+  "summary": "Reviewing the fixes and base merge under answers 1 and 2.",
+  "artifact": "docs/sdlc/t-24/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -14,10 +14,11 @@
     "review": 1
   },
   "run": {
-    "id": "q-0324-r1",
+    "id": "q-0326-r1",
     "agent": "codex",
-    "started_at": "2026-12-31T04:35:34Z",
-    "heartbeat_at": "2026-12-31T04:42:32Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-31T04:43:39Z",
+    "heartbeat_at": "2026-12-31T04:43:39Z"
   },
   "findings": [
     {
