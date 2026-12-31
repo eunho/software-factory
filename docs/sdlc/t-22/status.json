@@ -3,7 +3,7 @@
   "phase": "review",
   "status": "running",
   "next": "review",
-  "summary": "Independent review of the integrated change under answers 8 and 9.",
+  "summary": "Takeover of interrupted review. Repeat all five axes on the pushed candidate.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 1,
     "verify": 1,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0344-r1",
+    "id": "q-0348-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T12:44:20Z",
-    "heartbeat_at": "2026-12-31T12:44:20Z"
+    "started_at": "2026-12-31T14:36:08Z",
+    "heartbeat_at": "2026-12-31T14:36:08Z"
   },
   "findings": [
     {
