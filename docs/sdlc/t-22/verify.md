@@ -1,20 +1,28 @@
-# T-22 verification · q-0342-r1
+# T-22 verification · q-0357-r1
 
-**Pass → Review.** All 24 criteria passed on `6d67c1d48f1ec0228aceac777fe1cd40bac5a823`, including main `f42352a`. The claim changed ticket records only. Risk remains high because the merge step writes to the base. Answers 8 and 9 authorize this verification and the following review.
+Candidate `2f49eb2d42186c03887429344c949d08e5eed7f1` includes main at `b706f98`. Claim `504e3b5` changed only status. Risk remains high. [Answer 10](answers.md) confines fresh judgment to r7, r8, integration and their effects.
 
-## Findings
+## Integration
 
-No new findings. The [full rerun](evidence/q342-retry.log) confirms all four repairs in the candidate binary and library.
+[Commands and results](evidence/q357-integration.log) show that the first parent of `8258505` matches the previously verified product at `6d67c1d`. Its second parent is fetched main. Git reproduced the recorded merge tree exactly. The candidate retains main's supervisor byte for byte. After integration, the product diff is confined to branch history, merge command validation, landing and closure proof, their tests and DESIGN. The new cycle tests add coverage without removing existing tests.
 
-- **r2 closed.** `merging_step_starts_only_a_command_for_the_checked_commit` refused a stale fast-forward, branch and HEAD, left main unchanged, then pushed the checked commit. `merging_commands_must_name_the_checked_commit` covered forge arguments.
-- **r3 closed.** `merging_never_reaches_a_hidden_change_of_a_protected_submodule` stopped the protected gitlink at Build despite ignore=all. `merging_sees_a_submodule_the_repository_hides` checked the comparisons and case.
-- **r4 closed.** `merging_approval_leaves_a_later_question_of_ship_open` kept the separate Ship question pending across four orderings.
-- **r5 closed.** `merging_asks_again_when_the_code_changed_after_an_approval` required a new approval on changed code after tries reset. Main stayed put until approval.
-- r1 remains resolved. Answer 5 retired tracing for v1–v4. R and C below confirm v5–v7.
+## Fresh verdicts
 
-## Known limits
+[T · cargo test --locked](evidence/q357-tests.log) drives the candidate CLI against isolated local repositories. [I · integration and checks](evidence/q357-integration.log) includes formatting, Clippy and the spec preview. Both logs abbreviate the checkout path to `.`.
 
-**r6 open, minor.** The merge process helpers are available only on macOS and Linux, as documented in DESIGN under Known limits and accepted in answer 8.
+| Criterion | Verdict | Proof |
+|---|---|---|
+| A14 · r8 | Pass | T `merging_step_never_starts_a_push_that_could_force` used a recorder. All eight disallowed argument lists returned 1 without starting it. The permitted quiet push started it despite also returning 1. `merging_commands_must_name_the_checked_commit` and `merging_step_starts_only_a_command_for_the_checked_commit` passed. |
+| A14, A18, A19 · r7 | Pass | T `merging_step_takes_a_rebase_that_cleaned_up_after_itself` accepted temporary files added before or with the feature and removed later. Success and exit 7 after push produced a mark, stable retry and closure. Adding an extra file or retaining the temporary file failed without a mark. No retry launched a second command. The dead-step and forge-method cases also passed. |
+| A21 · closure | Pass | T `merging_by_hand_is_marked_as_outside` and `a_squash_that_adds_unjudged_code_closes_nothing` passed. |
+| T-26 integration | Pass | I confirms both parents. T passed all 13 `late_stop_` cases, including dispatcher races, an already absent session, a surviving session and an inconclusive tmux check. |
+| A24 | Pass | T exited 0 with 188 library, 12 CLI, 234 cycle and 18 machine tests passed. I exited 0 with preview validation ok. DESIGN describes restored paths and the direct push option limits. |
+
+**Pass → Review.** r7 and r8 remain closed. No new findings. r6 remains open as an accepted minor for non-Unix process support. The existing limits in Build still apply, including unrelated edits to temporary paths and the contents of external scripts. No live forge merge, forced update or new browser run was performed.
+
+## Retained proof
+
+Under answer 10, the following prior results cover unchanged behavior. Fresh verdicts above govern the affected portions.
 
 ## Proof record
 
