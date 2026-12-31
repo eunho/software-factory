@@ -1,9 +1,9 @@
 {
   "ticket": "t-20",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Reviewing the merge and changes since 480d33e under Answer 6.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Merge and handoff review passed. Confirmed r2 and r5 closed. Three minor findings remain open.",
   "artifact": "docs/sdlc/t-20/review.md",
   "attempts": {
     "triage": 1,
@@ -16,9 +16,9 @@
   "run": {
     "id": "q-0309-r1",
     "agent": "codex",
-    "model": "gpt-6",
+    "model": "gpt-6.3-astra",
     "started_at": "2026-12-31T00:24:30Z",
-    "heartbeat_at": "2026-12-31T00:24:30Z"
+    "heartbeat_at": "2026-12-31T00:32:05Z"
   },
   "findings": [
     {

@@ -1,5 +1,98 @@
 # T-20 independent review
 
+## q-0309-r1 on 6d332f3
+
+**Pass to Ship.** Confirmed r2 and r5 closed. No new findings. Three minor
+limits remain open. [Answer 6](answers.md) covers the merge and the delta
+since the last substantive review at `480d33e`. The intervening verdict
+`2a17a20` covered only conflicts. I relied on prior verdicts for unchanged
+work, including browser behavior.
+
+### Coverage
+
+Build ran on Claude Code. Verify and Review ran on Codex. The factory's
+green lint and test record covers `c78c717` under main `f47765e`. Its Verify
+receipt names `q-0308-r1` at `6d332f38b8e9c0b39cbb5d940323773f6d12b75d`.
+These checks at the review claim returned 0 with empty output.
+
+```sh
+git diff --exit-code c903da8 HEAD -- . ':(exclude)docs/sdlc/t-20'
+git diff --exit-code c78c717 6d332f3 -- . ':(exclude)docs/sdlc/t-20'
+git diff --exit-code 6d332f3 HEAD -- . ':(exclude)docs/sdlc/t-20'
+```
+
+| Axis | Verdict | Evidence |
+| --- | --- | --- |
+| Correctness | Pass | The router records which branch a handoff still applies to. The lead write and both card reads use the same comparison. See r2 and the merged judge probe below. |
+| Scope | Pass | Reviewed `git diff 480d33e c915176` outside ticket artifacts, both parents and `git show --remerge-diff c903da8`. The merge preserved the union of changed paths outside SDLC artifacts. Of 19 paths changed on just one side, only `src/runs.rs:1258` needed adaptation, replacing `false` with `None` in the unblock test. No new policy, dependency or authority. |
+| Security | Pass | `src/questions.rs:398-416,478-516,535-545` keeps lead authorization, checks the open item under the queue lock and emits only references. The added freshness check precedes mutation. The merged judge still excludes the builder. |
+| Tests | Pass | `tests/cycle.rs:7351-7492,7694-7720,7901-7938` exercises replacement, retained advice, both APIs and rejected writes. At lines 2614–2675 and 6768–6785 the no-harness test adds a card check and the invalid judge fixture changes the recorded runtime after admission while retaining its assertion. |
+| Simplicity | Pass | `src/questions.rs:604-642,654-659,690` separates router ownership, step work and displaying status text. Both APIs share the card and the same freshness decision. `work_stays` reuses the locked update through `kept`. |
+
+### r2 closed — handoff advice
+
+`sh docs/sdlc/t-20/evidence/build7-handoff.sh` exited 0. All three stale
+writes printed `accepted False events 0 changed False`. In the fourth case
+advice already on the handoff disappeared from both APIs after the new
+question was fetched. No old recommendation reached the inbox. The new
+item had only its own step recommendation.
+
+I also varied the same disposable fixture. Before the router's first look,
+an offline write failed. Once it kept the handoff, an offline repeat succeeded.
+I then pushed an empty commit to main alone and disconnected the remote.
+Both cards hid the note and the write failed without changing the record
+or adding an event. Reconnecting and advancing kept the same ID and
+restored the note. Pushing a blocked status then hid the note again.
+After reconnection the new question had a different ID and no lead note.
+This matches `src/sdlc.rs:1959-1967,2136-2167`.
+
+### r5 closed — merge with T-18
+
+`git merge-base --is-ancestor origin/main HEAD` exited 0. At `28b761b`,
+`git merge-tree --write-tree HEAD origin/main` and `git rev-parse 'HEAD^{tree}'`
+both printed `6ae57f6de163a2b2e6ac570503edff9dbc431e26`.
+The API table and both page checks survived in `docs/DESIGN.md:1573-1575,2176-2180`.
+The runner keeps the step and count alongside the detailed harness report
+(`src/runner.rs:316-325`). The attempt cap preserves its reason type.
+When no harness may judge, the hold preserves the exact finding with
+the general card reason (`src/proof.rs:375-397,642-644`, `src/sdlc.rs:1887-1895`).
+
+I used the compilation setup in [the paired probe](evidence/q308-pair.sh)
+on a disposable copy of `fallback_judge_that_built_the_code_is_never_started`
+(`tests/cycle.rs:2589`). I checked the card on both APIs, the ticket history,
+the command in the brief and a lead recommendation across another tick.
+The test passed. Both cards counted six failed Verify starts. The brief
+and history named six Codex failures and Claude Code as builder. The same
+question kept the recommendation and had no step questions. The per-harness
+breakdown remains in the brief and history. The card shows the step and total.
+
+### Checks and residual risk
+
+- `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`
+  exited 0. `FACTORY_SKILLS_AUTO=0 cargo run -- specs preview sdlc-factory`
+  ended with `Validation: ok`.
+- `python3 docs/sdlc/t-20/evidence/q308-inventory.py` reported
+  `missing [] extra []` for 360 explicit test names.
+- `cargo test --quiet` passed all 363 tests (163 unit, 12 CLI, 170 cycle,
+  18 machine), with zero failures or ignored tests.
+- **v2, minor, open.** I repeated [current](evidence/q265-ticket.sh) and
+  [legacy](evidence/q288-legacy-write.sh) cases. Changing only the ticket
+  ID cleared current step and lead advice. Without the question record,
+  the same basis kept step advice and the offline write printed
+  `accepted offline True`. Routing replaced the item on reconnection.
+  This needs an old record format and a wrong ticket with unchanged
+  question content. Writing also needs a refresh failure. Retain the
+  [Verify](verify.md) classification under Answer 4 and AGENTS.md.
+- **r3 and r4, minor, open.** Partial clones can fetch missing objects.
+  File inputs can wait for a pipe or read a large file in full. Retained
+  per Answer 1 and `docs/DESIGN.md:2275-2279`. v1 and r1 remain closed.
+  The documented triage exceptions at lines 2269–2274 remain. These
+  checks used temporary repositories and stand-in harnesses.
+
+---
+
+## Historical conflict review at `2a17a20`
+
 **Fail → Build.** Answer 6 defers product review until Build merges main.
 Run `q-0305-r1` checked mergeability only. The five review axes and
 confirmation of earlier fixes remain for the post-merge review.
