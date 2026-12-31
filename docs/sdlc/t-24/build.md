@@ -44,3 +44,28 @@ The original ticket quotation retains its trailing spaces.
 - `cargo test --locked` exited 0 with 348 passed (174 library, 12 CLI, 144 cycle, 18 machine), 0 failed, 0 ignored.
 
 Build passes. The factory gate and independent Verify remain due.
+
+# Rework after review (run q-0316-r1, on Claude Code)
+
+All code changes are in 5305ba1. Each check was red before its fix, unless noted.
+
+| Finding | Cause | Fix | Check |
+| --- | --- | --- | --- |
+| r1 | `read_head` ended at the first `response_item` that was no message, which Codex writes before any prompt | Only a record of the agent's own ends the search; other `user`, `developer`, and `system` records are passed over, and prompts come only from messages | Both stand-ins write `additional_tools`. Without the fix 4 older cycle tests and `a_codex_session_is_found_by_the_prompt_it_began_with` failed |
+| r2 | The lead's try counted from the start of its session | `told_at` in the pause record: its try starts when it is told to go on | `limits_lead_waits_longer_each_time_in_one_session` (5, 10, 20 minutes) |
+| r3 | The pause was asked about before changed settings were taken over | `start_seat` takes them over first, then asks. A seat with an open session is asked about as before | `limits_lead_follows_the_harness_it_starts_on_next`, both directions |
+| v1 | Whole seconds of a run's start were compared with a finer end of the pause | Compared in whole seconds | `the_wait_for_an_unknown_time_doubles_up_to_two_hours` |
+| v2 | Only runs older than the lead's session were looked at | For an on-demand seat, runs that began up to its stop count. For runs nothing changes | `limits_lead_on_codex_learns_the_time_from_a_run_begun_after_it` |
+| v3 | Missing test; the code was right | No code change | `limits_never_hide_what_the_stopped_run_pushed` and a case in `reserving_a_retry_reads_nothing`. Both fail when the code is changed to leave such runs out |
+
+The empty `///` line in `src/sdlc.rs` is gone. `docs/DESIGN.md` is updated.
+
+On real files, read only: all 131 past Codex runs of this factory are found, with
+29 stops, 21 of them with a reset time (`evidence/build-3-codex-lookup.txt`).
+Verify should repeat this, as review asked. A live limit was not tried.
+
+## Final checks at 5305ba1
+
+- `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings`: exit 0.
+- `cargo test --locked`, its test binaries run side by side: 174 library, 12 CLI,
+  148 cycle, 18 machine = 352 passed, 0 failed, 0 ignored.

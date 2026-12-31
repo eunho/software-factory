@@ -30,3 +30,5 @@ date	phase	decision	why	authority
 2026-12-31	review	r2 and r3 are minor	Each needs an unusual moment and only shifts when the lead goes on; no work or try is lost	AGENTS.md severity rule
 2026-12-31	review	The lookup was checked on real session files, structure and counts only	Every earlier proof used stand-ins, which could not show a difference from the program	factory-review step 3
 2026-12-31	review	Reviewed on the model that wrote most of the code, and said so in review.md	The latest build run, on Codex, decides who may judge	docs/DESIGN.md known limits
+2026-12-31	build	The open minor findings were fixed together with r1	Each fix is a few lines in the same code, and review named the fix for r2 and r3	review.md; factory-build step 2
+2026-12-31	build	A lead on Codex uses windows of runs begun up to its stop; runs keep to those begun before them	Its session stays open for days, a run's does not	finding v2; spec AC4
