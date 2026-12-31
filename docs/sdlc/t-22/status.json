@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "review",
-  "status": "blocked",
-  "next": "human",
-  "summary": "Review failed. A continued push can force the base (r8) and an altered replay closes with unchecked code (r9). A further repair needs authorization.",
+  "status": "running",
+  "next": "review",
+  "summary": "Review resumed to apply answer 11 to the r8 and r9 handoff.",
   "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
@@ -11,14 +11,14 @@
     "plan": 1,
     "build": 1,
     "verify": 2,
-    "review": 3
+    "review": 1
   },
   "run": {
-    "id": "q-0359-r1",
+    "id": "q-0361-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2026-12-31T19:53:39Z",
-    "heartbeat_at": "2026-12-31T20:02:09Z"
+    "started_at": "2026-12-31T22:46:15Z",
+    "heartbeat_at": "2026-12-31T22:46:15Z"
   },
   "findings": [
     {
@@ -142,6 +142,6 @@
       "why_human": "This high-risk change can lose base work or certify unchecked code. Answer 10 authorized one repair, now used. Its only further build permission is to integrate a moved main. Review has used three attempts."
     }
   ],
-  "answers_consumed": 10,
+  "answers_consumed": 11,
   "risk": "high"
 }
