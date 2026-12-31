@@ -197,6 +197,8 @@ pub struct TickReport {
     /// Items the watchdog took back or sent to a person.
     pub taken_back: Vec<String>,
     pub escalated: Vec<String>,
+    /// Items whose run stopped at a usage limit, queued again.
+    pub limited: Vec<String>,
     /// Per-run sessions started this tick.
     pub runs_started: Vec<String>,
     pub errors: Vec<String>,
@@ -243,9 +245,11 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
         gates: Vec::new(),
         taken_back: Vec::new(),
         escalated: Vec::new(),
+        limited: Vec::new(),
         runs_started: Vec::new(),
         errors,
     };
+    report.errors.extend(crate::limits::problem(paths));
     let mut watchers = Vec::new();
     // Per repository: fetched this tick (true) or unreadable (false).
     let mut fetched: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
@@ -359,6 +363,7 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
             Ok(sweep) => {
                 report.taken_back.extend(sweep.taken_back);
                 report.escalated.extend(sweep.escalated);
+                report.limited.extend(sweep.limited);
                 report.errors.extend(sweep.errors);
             }
             Err(error) => report

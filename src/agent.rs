@@ -221,6 +221,13 @@ pub fn run_command(
         "FACTORY_RUN_SESSION".to_string(),
         run.session.clone().unwrap_or_default(),
     ));
+    if let Some(id) = run
+        .agent_session
+        .as_ref()
+        .filter(|_| runtime == "claude-code")
+    {
+        args.extend(["--session-id".to_string(), id.clone()]);
+    }
     args.push(format!(
         "You are {address}, run {} of factory {instance}. Read {startup} for your seat's guidance and skills. Queue item {item} is already claimed for you. Read the task packet {packet} and do exactly that item. Do not claim other work. Run `factory heartbeat` during long work. When the item is complete, blocked, or handed off, stop: this session ends with the run. Never wait at a prompt.",
         run.id

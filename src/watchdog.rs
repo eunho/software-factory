@@ -9,10 +9,14 @@
 //! goes to a person. A per-run session gets `STARTUP_GRACE_SECONDS` to
 //! appear before its absence counts.
 //!
+//! A per-run session that stopped at a usage limit (`limits`) is no silent run:
+//! its harness is paused, and its item is queued again without counting a try.
+//!
 //! A ticket with no open item that stays `in-progress` without a new status
 //! for `stale_minutes` (a seat closed its item without pushing a status)
 //! goes to a person as well.
 
+use crate::limits;
 use crate::queue::{self, QueueItem, QueueStatus};
 use crate::runs;
 use crate::sdlc::{self, Limits};
@@ -89,6 +93,8 @@ fn stall_reason(
 #[derive(Debug, Default, serde::Serialize)]
 pub struct Sweep {
     pub taken_back: Vec<String>,
+    /// Items queued again because their run stopped at a usage limit.
+    pub limited: Vec<String>,
     /// Blocked items queued again because what they waited for is over.
     pub woken: Vec<String>,
     pub escalated: Vec<String>,
@@ -110,6 +116,11 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             .push(format!("{instance}: closing orphan runs: {error}"));
     }
     let items = queue::load_all_items(paths, instance)?;
+    let open: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item.run.as_deref())
+        .collect();
+    limits::watch_only(paths, instance, &open);
     for item in items.iter().filter(|item| {
         item.status == QueueStatus::Claimed && !item.destination.starts_with("human@")
     }) {
@@ -117,6 +128,22 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             continue;
         };
         let run = runs::load(paths, instance, run_id).ok();
+        if let Some(run) = run.as_ref().filter(|run| run.per_run && run.is_open()) {
+            if let Some(stop) = limits::stop_of_run(paths, instance, item, run) {
+                match give_back_limited(paths, instance, item, run, &stop) {
+                    Ok(()) => {
+                        if let Some(error) = stop_session(paths, instance, run, tmux) {
+                            report.errors.push(format!("{}: {error}", item.id));
+                        }
+                        report.limited.push(item.id.clone());
+                        continue;
+                    }
+                    // Handled as any other silent run, so nothing waits
+                    // without end.
+                    Err(error) => report.errors.push(format!("{}: {error:#}", item.id)),
+                }
+            }
+        }
         if tmux && run.as_ref().is_some_and(never_started) {
             // The agent never came up, so the phase loses no attempt.
             match queue::release_launch(paths, instance, &item.id, run_id) {
@@ -151,22 +178,8 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             Ok(Some(taken)) => {
                 // The run no longer holds the item; now stop its session.
                 if let Some(run) = run.as_ref().filter(|run| run.per_run) {
-                    if let Some(session) = run.session.as_deref().filter(|_| tmux) {
-                        if let Err(error) = supervise::kill_session(session) {
-                            report.errors.push(format!("{}: {error:#}", item.id));
-                        }
-                        if supervise::tmux_has_session(session) {
-                            // The run is fenced by its id either way; a
-                            // process still alive is reported, not ignored.
-                            report.errors.push(format!(
-                                "{}: session {session} of taken-back run {run_id} is still running",
-                                item.id
-                            ));
-                        } else {
-                            let _ = runs::update(paths, instance, run_id, |ended| {
-                                ended.session_closed = true
-                            });
-                        }
+                    if let Some(error) = stop_session(paths, instance, run, tmux) {
+                        report.errors.push(format!("{}: {error}", item.id));
                     }
                 }
                 if taken.destination.starts_with("human@") {
@@ -189,6 +202,47 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
         &mut report.errors,
     ));
     Ok(report)
+}
+
+/// Pause the harness of a run that stopped at a usage limit, then queue its
+/// item again without counting a try. Doing it twice changes nothing, so a
+/// crash in between only repeats it.
+fn give_back_limited(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    run: &runs::Run,
+    stop: &limits::Stop,
+) -> Result<()> {
+    limits::pause_for_run(paths, run, stop)?;
+    // Not given back: it closed its item meanwhile.
+    queue::release_limited(paths, instance, &item.id, &run.id).map(|_| ())
+}
+
+/// Stop the per-run session of a run that no longer holds its item. Returns
+/// what went wrong; the run is fenced by its id either way.
+fn stop_session(
+    paths: &FactoryPaths,
+    instance: &str,
+    run: &runs::Run,
+    tmux: bool,
+) -> Option<String> {
+    let session = run.session.as_deref().filter(|_| tmux)?;
+    let failed = supervise::kill_session(session).err();
+    if supervise::tmux_has_session(session) {
+        // A process still alive is reported, not ignored.
+        return Some(format!(
+            "session {session} of ended run {} is still running{}",
+            run.id,
+            failed
+                .map(|error| format!(": {error:#}"))
+                .unwrap_or_default()
+        ));
+    }
+    let _ = runs::update(paths, instance, &run.id, |ended| {
+        ended.session_closed = true
+    });
+    failed.map(|error| format!("{error:#}"))
 }
 
 /// A per-run session that exited before its prompt came up.

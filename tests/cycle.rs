@@ -59,6 +59,22 @@ struct Cycle {
     tmux: Option<PathBuf>,
 }
 
+/// Stands in for both programs. As Claude Code it begins the session file of
+/// the id it was given.
+const FAKE_HARNESS: &str = r#"#!/bin/sh
+before=
+for arg; do
+  if [ "$before" = --session-id ]; then
+    mkdir -p "$HOME/.claude/projects/x"
+    echo '{"type":"user","message":{"role":"user","content":"start"}}' > "$HOME/.claude/projects/x/$arg.jsonl"
+  fi
+  before=$arg
+done
+echo "$(basename "$0") $*" > "$(dirname "$0")/started-$FACTORY_RUN"
+echo 'bypass permissions on'
+exec sleep 300
+"#;
+
 const SEATS: &[(&str, &str, &str)] = &[
     ("control", "lead", "claude-code"),
     ("intake", "triage", "claude-code"),
@@ -238,11 +254,7 @@ impl Cycle {
         fs::create_dir_all(&tmux).unwrap();
         for name in ["fake-harness", "fake-codex"] {
             let fake = tmux.join(name);
-            fs::write(
-                &fake,
-                "#!/bin/sh\necho \"$(basename \"$0\") $*\" > \"$(dirname \"$0\")/started-$FACTORY_RUN\"\necho 'bypass permissions on'\nexec sleep 300\n",
-            )
-            .unwrap();
+            fs::write(&fake, FAKE_HARNESS).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -6652,4 +6664,255 @@ fn fresh_result_that_only_started_never_starts_define() {
     // The run that did not finish has not dealt with the reply.
     assert!(triage_packet(&cycle).contains("001.md"));
     finish("after a reply", 1);
+}
+
+// ---- usage limits
+
+const BUILD: &str = "delivery-build@demo";
+
+fn from_now(minutes: i64) -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now() + chrono::Duration::minutes(minutes)
+}
+
+/// Claude Code's record of a request it was refused at a usage limit.
+fn claude_refusal(kind: &str, resets: chrono::DateTime<chrono::Utc>) -> Value {
+    json!({
+        "type": "assistant", "isSidechain": false, "timestamp": from_now(0).to_rfc3339(),
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "SECRET-TEXT"}]},
+        "isApiErrorMessage": true, "error": "rate_limit", "apiError": "usage_limit_reached",
+        "quotaLimits": {"rateLimitType": kind, "resetsAt": resets.timestamp()},
+    })
+}
+
+impl Cycle {
+    /// Add records to the session file of a run on Claude Code.
+    fn session_adds(&self, run: &str, records: &[Value]) {
+        use std::io::Write as _;
+        self.started_with(run);
+        let record = self.run_record(run);
+        let id = record["agent_session"].as_str().unwrap();
+        let file = self
+            .root
+            .join(format!("user-home/.claude/projects/x/{id}.jsonl"));
+        let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
+        for record in records {
+            writeln!(file, "{record}").unwrap();
+        }
+    }
+
+    /// File work without a ticket for a seat, and return the item's id.
+    fn plain_work(&self, instance: &str, seat: &str) -> String {
+        let args = [
+            "--instance",
+            instance,
+            "queue",
+            "create",
+            "--destination",
+            seat,
+        ];
+        let made = self.json(None, &[&args[..], &["--summary", "work"]].concat());
+        made["id"].as_str().unwrap().to_string()
+    }
+
+    /// Another project of this factory home, with the same seats.
+    fn second_project(&self) {
+        let dir = self.home().join("instances");
+        let text = fs::read_to_string(dir.join("demo/instance.json")).unwrap();
+        fs::create_dir_all(dir.join("other")).unwrap();
+        let text = text
+            .replace("@demo", "@other")
+            .replace("factory-demo-", "factory-other-");
+        let mut other: Value = serde_json::from_str(&text).unwrap();
+        other["name"] = json!("other");
+        for seat in other["seats"].as_array_mut().unwrap() {
+            if seat.get("run_template").is_some() {
+                seat["run_template"]["capacity"] = json!(2);
+            }
+        }
+        fs::write(dir.join("other/instance.json"), other.to_string()).unwrap();
+    }
+
+    fn pauses(&self) -> Value {
+        let file = self.home().join("state/pauses.json");
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    }
+
+    fn pause_of(&self, harness: &str) -> Value {
+        self.pauses()["harnesses"][harness]["pause"].clone()
+    }
+
+    /// The limit has reset meanwhile.
+    fn pause_is_over(&self, harness: &str) {
+        let mut pauses = self.pauses();
+        pauses["harnesses"][harness]["pause"]["until"] = json!(from_now(-1));
+        fs::write(self.home().join("state/pauses.json"), pauses.to_string()).unwrap();
+    }
+
+    fn started(&self, report: &Value) -> usize {
+        report["runs_started"].as_array().unwrap().len()
+    }
+}
+
+/// A per-run build seat on Claude Code with one item, whose run has started.
+fn limits_cycle(tag: &str) -> Option<(Cycle, String)> {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let cycle = Cycle::new(tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    Some((cycle, id))
+}
+
+#[test]
+fn limits_of_five_hours_pause_the_harness_until_the_reset() {
+    a_limit_pauses_the_harness_until_the_reset("five_hour", "five-hour");
+}
+
+#[test]
+fn limits_of_a_week_pause_the_harness_until_the_reset() {
+    a_limit_pauses_the_harness_until_the_reset("seven_day", "weekly");
+}
+
+fn a_limit_pauses_the_harness_until_the_reset(kind: &str, word: &str) {
+    let Some((cycle, id)) = limits_cycle(&format!("lim-{word}")) else {
+        return;
+    };
+    cycle.second_project();
+    let busy = cycle.plain_work("other", "delivery-build@other");
+    cycle.tick();
+    let at_work = format!("=factory-other-run-{busy}-r1");
+    assert!(cycle.tmux(&["has-session", "-t", &at_work]));
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["retry_model"] = json!("large")
+    });
+
+    let run = format!("{id}-r1");
+    let reset = from_now(60);
+    cycle.session_adds(&run, &[claude_refusal(kind, reset)]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    let record = cycle.run_record(&run);
+    assert_eq!(record["outcome"], "usage-limit", "{record}");
+    assert_eq!(record["session_closed"], true, "{record}");
+    assert!(!cycle.has_session(&run));
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["status"], "queued", "{item}");
+    assert!(item.get("retries").is_none(), "{item}");
+    let pause = cycle.pause_of("claude-code");
+    assert_eq!(pause["kind"], word, "{pause}");
+    assert_eq!(pause["known"], true, "{pause}");
+    let until: chrono::DateTime<chrono::Utc> = pause["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(until.timestamp(), reset.timestamp());
+
+    // Nothing starts in either project, and the session at work stays.
+    cycle.plain_work("other", "delivery-build@other");
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert!(cycle.tmux(&["has-session", "-t", &at_work]));
+
+    cycle.pause_is_over("claude-code");
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 2, "{report}");
+    let next = cycle.run_record(&format!("{id}-r2"));
+    // Another session, and no retry.
+    assert_ne!(next["agent_session"], record["agent_session"]);
+    assert!(next.get("model").is_none(), "{next}");
+    let events = cycle.events();
+    assert!(events.contains("harness-paused") && events.contains("run-limited"));
+    assert!(!events.contains("SECRET-TEXT") && !events.contains("run-taken-back"));
+    assert!(!cycle.pauses().to_string().contains("SECRET-TEXT"));
+}
+
+#[test]
+fn limits_noticed_after_the_reset_lead_to_a_new_run_at_once() {
+    let Some((cycle, id)) = limits_cycle("lim-late") else {
+        return;
+    };
+    let mut stop = claude_refusal("five_hour", from_now(-1));
+    stop["timestamp"] = json!(from_now(-9));
+    cycle.session_adds(&format!("{id}-r1"), &[stop]);
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([id]), "{report}");
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(!cycle.has_session(&format!("{id}-r1")));
+    assert!(cycle.has_session(&format!("{id}-r2")));
+    assert!(!cycle.events().contains("harness-paused"));
+}
+
+#[test]
+fn limits_that_are_only_quoted_or_over_pause_nothing() {
+    let Some((cycle, id)) = limits_cycle("lim-quoted") else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let stop = claude_refusal("five_hour", from_now(60));
+    let quoted = stop.to_string();
+    let mut subagent = stop.clone();
+    subagent["isSidechain"] = json!(true);
+    cycle.session_adds(
+        &run,
+        &[
+            json!({"type": "user", "message": {"content": quoted}}),
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": quoted}]}}),
+            json!({"type": "user", "toolUseResult": stop, "message": {"content": quoted}}),
+            claude_refusal("seven_day_opus", from_now(60)),
+            stop.clone(),
+            json!({"type": "assistant", "message": {"content": "on it"}}),
+            subagent,
+        ],
+    );
+    // Another session's file says nothing about this run.
+    let other = cycle.root.join("user-home/.claude/projects/x/other.jsonl");
+    fs::write(other, format!("{stop}\n")).unwrap();
+    let report = cycle.tick();
+    assert_eq!(report["limited"], json!([]), "{report}");
+    assert_eq!(cycle.item_status(&id), "claimed");
+    assert!(!cycle.home().join("state/pauses.json").exists());
+}
+
+#[test]
+fn limits_that_cannot_be_read_are_handled_as_before() {
+    let Some((cycle, id)) = limits_cycle("lim-unread") else {
+        return;
+    };
+    let goes_silent = |run: &str| {
+        cycle.started_with(run);
+        let mut record = cycle.run_record(run);
+        record["started_at"] = json!(from_now(-40));
+        record["heartbeat_at"] = json!(from_now(-40));
+        fs::write(cycle.run_file(run), record.to_string()).unwrap();
+        let session = record["agent_session"].as_str().unwrap().to_string();
+        cycle
+            .root
+            .join(format!("user-home/.claude/projects/x/{session}.jsonl"))
+    };
+    let missing = goes_silent(&format!("{id}-r1"));
+    fs::remove_file(missing).unwrap();
+    assert_eq!(cycle.tick()["taken_back"], json!([id]));
+    let broken = goes_silent(&format!("{id}-r2"));
+    fs::write(broken, b"{\"type\": \xff\n{\n").unwrap();
+    assert_eq!(cycle.tick()["taken_back"], json!([id]));
+    assert_eq!(cycle.open_item(BUILD)["retries"], 2);
+
+    // A record of the pauses that cannot be read is reported and holds
+    // nothing; the next stop writes it anew.
+    fs::write(cycle.home().join("state/pauses.json"), "{\"harnesses\": 3").unwrap();
+    let run = format!("{id}-r3");
+    let stop = claude_refusal("five_hour", from_now(60));
+    let again = cycle.plain_work("demo", BUILD);
+    cycle.edit_seat(BUILD, |seat| seat["run_template"]["capacity"] = json!(2));
+    let report = cycle.tick();
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    assert!(cycle.has_session(&format!("{again}-r1")));
+    let errors = report["errors"].to_string();
+    assert_eq!(errors.matches("counts as no pause").count(), 1, "{errors}");
+    cycle.session_adds(&run, &[stop]);
+    cycle.tick();
+    assert_eq!(cycle.pause_of("claude-code")["kind"], "five-hour");
+    assert_eq!(cycle.tick()["errors"], json!([]));
 }

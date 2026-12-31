@@ -1,12 +1,14 @@
 //! A factory seat session exports `FACTORY_*` variables and a
-//! `GIT_CONFIG_GLOBAL` of its own. Each test binary drops them before `main`,
+//! `GIT_CONFIG_GLOBAL` of its own, and a person may have moved the folders of
+//! the harnesses. Each test binary drops them before `main`,
 //! while it still has one thread, so no test and no child process sees them. A
 //! test that sets one of them afterwards still gets its value.
 
 use std::process::Command;
 
 fn inherited(name: &str) -> bool {
-    name.starts_with("FACTORY_") || name == "GIT_CONFIG_GLOBAL"
+    name.starts_with("FACTORY_")
+        || ["GIT_CONFIG_GLOBAL", "CLAUDE_CONFIG_DIR", "CODEX_HOME"].contains(&name)
 }
 
 #[used]

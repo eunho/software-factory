@@ -49,6 +49,10 @@ pub struct Run {
     pub session: Option<String>,
     #[serde(default)]
     pub per_run: bool,
+    /// The harness's own id of that session, which names its session file
+    /// (see `limits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
     pub started_at: String,
     pub heartbeat_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -281,16 +285,24 @@ struct Setup {
     fallback_set: bool,
 }
 
+/// What becomes of an item that is about to start.
+enum Decision {
+    Start(Setup),
+    /// Every harness it may run on is paused at a usage limit: these.
+    Wait(Vec<String>),
+}
+
 /// The setup of the run that `item` starts on `seat`. A claim by hand on a
 /// per-run seat started no session of the factory's, so only the harness is
-/// known. An error when the run could not judge what it is to judge.
+/// known, and no pause holds it. An error when the run could not judge what it
+/// is to judge.
 fn setup(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     seat: &SeatState,
     per_run: bool,
-) -> Result<Setup> {
+) -> Result<Decision> {
     let work = item.ticket.as_deref().zip(item.phase.as_deref());
     let author = match work {
         Some((ticket, phase)) => {
@@ -356,17 +368,45 @@ fn setup(
         }
         (None, _) => main(&seat.runtime, seat.model.clone(), seat.effort.clone()),
     };
+    if per_run {
+        let paused = crate::limits::held(paths);
+        let runtime = chosen.runtime.as_deref().unwrap_or_default();
+        if paused.iter().any(|held| held.harness == runtime) {
+            return Ok(Decision::Wait(vec![runtime.to_string()]));
+        }
+    }
     // As `agent::harness` reads them: blank is left to the harness.
     let given = |value: Option<String>| {
         value
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
     };
-    Ok(Setup {
+    Ok(Decision::Start(Setup {
         model: given(chosen.model),
         effort: given(chosen.effort),
         ..chosen
-    })
+    }))
+}
+
+/// The pauses that keep `item` from starting on its per-run `seat`. None: it
+/// may start, or something else decides.
+pub(crate) fn waits_for(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+    seat: &SeatState,
+) -> Vec<crate::limits::Held> {
+    let mut paused = crate::limits::held(paths);
+    if paused.is_empty() || seat.run_template.is_none() {
+        return Vec::new();
+    }
+    match setup(paths, instance, item, seat, true) {
+        Ok(Decision::Wait(names)) => {
+            paused.retain(|held| names.contains(&held.harness));
+            paused
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A claim of a ticket's build item, as the queue tells it.
@@ -567,14 +607,15 @@ pub(crate) fn no_judge(
 
 /// Record the start of the run a claim just created (`item.run`). Called under
 /// the queue lock, as is every change of the seat's settings: what is recorded
-/// here is what the session is started with. An error, with nothing written,
-/// when the seat may not judge this code.
+/// here is what the session is started with. `None`, with nothing written: a
+/// session of the dispatcher's would have to wait for a paused harness. An
+/// error, with nothing written, when the seat may not judge this code.
 pub fn begin(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     session: Option<String>,
-) -> Result<Run> {
+) -> Result<Option<Run>> {
     let Some(id) = item.run.clone() else {
         bail!("queue item '{}' has no run", item.id);
     };
@@ -603,10 +644,17 @@ pub fn begin(
     let known = crate::state::load_instance(paths, instance)
         .ok()
         .and_then(|state| state.seats.into_iter().find(|known| known.address == seat));
-    let setup = known
-        .map(|known| setup(paths, instance, item, &known, per_run))
-        .transpose()?
-        .unwrap_or_default();
+    let setup = match known {
+        None => Setup::default(),
+        Some(known) => match setup(paths, instance, item, &known, per_run)? {
+            Decision::Start(setup) => setup,
+            Decision::Wait(_) => return Ok(None),
+        },
+    };
+    // Codex cannot be given one: `limits` finds its file.
+    let agent_session = (per_run && setup.runtime.as_deref() == Some("claude-code"))
+        .then(|| crate::util::new_uuid().ok())
+        .flatten();
     let run = Run {
         id,
         item: item.id.clone(),
@@ -620,6 +668,7 @@ pub fn begin(
         fallback_set: setup.fallback_set,
         session,
         per_run,
+        agent_session,
         started_at: now.clone(),
         heartbeat_at: now,
         ended_at: None,
@@ -634,7 +683,7 @@ pub fn begin(
         startup: None,
     };
     save(paths, instance, &run)?;
-    Ok(run)
+    Ok(Some(run))
 }
 
 /// Change one run record under the queue lock, which every run end and
@@ -668,7 +717,7 @@ pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> 
 }
 
 /// Close a run with an outcome word (`done`, `failed`, `blocked`, `handoff`,
-/// `stalled`). The branch head at the end is recorded for scope checks.
+/// `stalled`, `launch-failed`, `usage-limit`). The branch head at the end is recorded for scope checks.
 pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Result<()> {
     end_with(paths, instance, id, outcome, None)
 }
@@ -826,13 +875,13 @@ pub(crate) fn with_tried(reason: String, tried: Option<String>) -> String {
     }
 }
 
-/// The session of an ended run of the ticket that is still there. Its agent
-/// can still push, so no other run of the ticket starts beside it.
-pub fn still_running(paths: &FactoryPaths, instance: &str, ticket: &str) -> Option<String> {
+/// The session of an ended run of the item, or of its ticket, that is still
+/// there. Its agent can still work, so no other run starts beside it.
+pub fn still_running(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Option<String> {
     list(paths, instance)
         .into_iter()
         .filter(|run| {
-            run.ticket.as_deref() == Some(ticket)
+            (run.item == item.id || (run.ticket.is_some() && run.ticket == item.ticket))
                 && run.per_run
                 && !run.is_open()
                 && !run.session_closed

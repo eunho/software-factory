@@ -215,6 +215,10 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             if !spent && launch_backoff(&earlier) {
                 continue;
             }
+            // Not an error: it starts by itself once the pause is over.
+            if !spent && !runs::waits_for(paths, instance, item, seat).is_empty() {
+                continue;
+            }
             // The ticket lock is held from the decision to the reservation.
             let _ticket = match admitted(paths, instance, item, &mut unreadable) {
                 Ok(Some(lock)) => lock,
@@ -237,7 +241,8 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     report.watchers.push(watcher);
                     report.started.push(session);
                 }
-                // Taken by another dispatcher, or the seat is full.
+                // Taken by another dispatcher, the seat is full, or its harness
+                // was paused just now.
                 Ok(None) => {}
                 Err(error) => {
                     drop(_ticket);
@@ -384,11 +389,7 @@ fn launch(
     let instance = state.name.as_str();
     // An earlier run's agent that has not stopped yet may still push,
     // whichever item it had.
-    if let Some(run) = item
-        .ticket
-        .as_deref()
-        .and_then(|ticket| runs::still_running(paths, instance, ticket))
-    {
+    if let Some(run) = runs::still_running(paths, instance, item) {
         anyhow::bail!("waiting for the session of {run} to stop");
     }
     // Before the reservation, so the prompt names the packet as written and
