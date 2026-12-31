@@ -43,3 +43,4 @@ date	phase	decision	why	authority
 2026-12-30	build	Change the setup of one card test the way T-18 changed its own	T-18 refuses the claim that the old setup relied on. The assertion is the same	tests/cycle.rs, build.md
 2026-12-30	verify	Verify the merge and changes since 480d33e, carrying forward unchanged verdicts	Answer 6 renews Verify at attempt 1. The intervening review addressed only r5.	answers.md 6, factory-sdlc-contract
 2026-12-30	review	Pass to Ship with r2 and r5 closed and r3, r4 and v2 retained as minor	The merge preserves both sides and the stale handoff reproductions now refuse advice. Prior verdicts cover unchanged work.	answers.md 1, 4 and 6, AGENTS.md, review.md q-0309-r1
+2026-12-31	ship	Take over ship from interrupted run q-0310-r1 and redo its unfinished step	Its session ended with only the claim pushed; its uncommitted ship.md draft is rechecked, not trusted	factory-sdlc-contract, task packet

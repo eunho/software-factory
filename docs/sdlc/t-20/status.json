@@ -3,7 +3,7 @@
   "phase": "ship",
   "status": "running",
   "next": "ship",
-  "summary": "Checking T-20 for the human merge gate.",
+  "summary": "Takeover of ship. Refreshing the clearance for the human merge gate.",
   "artifact": "docs/sdlc/t-20/ship.md",
   "attempts": {
     "triage": 1,
@@ -12,13 +12,14 @@
     "build": 1,
     "verify": 1,
     "review": 2,
-    "ship": 1
+    "ship": 2
   },
   "run": {
-    "id": "q-0310-r1",
-    "agent": "codex",
-    "started_at": "2026-12-31T00:33:05Z",
-    "heartbeat_at": "2026-12-31T00:33:05Z"
+    "id": "q-0311-r1",
+    "agent": "claude",
+    "model": "claude-opus-5-6",
+    "started_at": "2026-12-31T00:47:32Z",
+    "heartbeat_at": "2026-12-31T00:47:32Z"
   },
   "findings": [
     {
