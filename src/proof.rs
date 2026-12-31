@@ -247,25 +247,44 @@ pub fn landing(
     if paths.is_empty() {
         return Ok(Landing::No);
     }
-    // A rebase replays every commit: the change can be complete before the
-    // ticket's last commit took a temporary file away again. So look on after
-    // a commit that holds more than the ticket, and report the first such one
-    // only when none holds just the ticket.
-    let touched = replayed_paths(facts, clearance, &paths, &own)?;
-    let mut altered = None;
-    for merged in branch::changes_after(repo, &clearance.base, base_head, &touched)? {
-        match branch::same_paths(repo, &merged, commit, &paths) {
-            None => return Err("could not compare the base with the cleared commit".to_string()),
-            Some(false) => {}
-            Some(true) => {
-                match faithful_squash(facts, &clearance.base, &merged, commit, &touched, &own)? {
-                    None => return Ok(Landing::As(merged)),
-                    Some(why) => altered = altered.or(Some(why)),
-                }
-            }
+    // What the step saw right after its command stays true when others change
+    // the same paths later.
+    if let Some(merged) = seen_by_step(facts, clearance) {
+        if branch::ancestry(repo, &merged, base_head)? {
+            return Ok(Landing::As(merged));
         }
     }
-    Ok(altered.map_or(Landing::No, Landing::Altered))
+    // A rebase replays every commit, so the change can be complete on the way
+    // and altered after that. One commit with the ticket's code says that it
+    // came; what the base holds at the end says whether it is what was checked.
+    let touched = replayed_paths(facts, clearance, &paths, &own)?;
+    let listed = branch::changes_after(repo, &clearance.base, base_head, &touched)?;
+    let uncompared = || "could not compare the base with the cleared commit".to_string();
+    let mut came = false;
+    for merged in &listed {
+        if branch::same_paths(repo, merged, commit, &paths).ok_or_else(uncompared)? {
+            came = true;
+            break;
+        }
+    }
+    let Some(end) = listed.last().filter(|_| came) else {
+        return Ok(Landing::No);
+    };
+    if !branch::same_paths(repo, base_head, commit, &touched).ok_or_else(uncompared)? {
+        return Ok(Landing::Altered(format!(
+            "the base at {} does not hold the checked code on every path the ticket's commits touched",
+            short(base_head)
+        )));
+    }
+    let altered = faithful_squash(facts, &clearance.base, end, commit, &touched, &own)?;
+    Ok(found(end.clone(), altered))
+}
+
+/// The commit the merge step found the cleared commit merged by, if it did.
+fn seen_by_step(facts: &Facts<'_>, clearance: &Clearance) -> Option<String> {
+    crate::merging::merged(facts.paths, facts.instance, &facts.ticket.id)
+        .filter(|known| known.step && known.commit == clearance.oid)
+        .map(|known| known.merged)
 }
 
 /// `paths`, and what else the cleared commits touched on the way outside the
@@ -1136,9 +1155,18 @@ fn merge_evidence(facts: &Facts<'_>, status: &Status) -> Result<(), String> {
     if compared.is_empty() {
         return Err("the ticket branch changed nothing that could have been merged".to_string());
     }
-    match branch::same_paths(facts.repo, &merged, head, &compared) {
+    let touched = replayed_paths(facts, &clearance, &compared, &own)?;
+    match branch::same_paths(facts.repo, &merged, head, &touched) {
         Some(true) => {
-            let touched = replayed_paths(facts, &clearance, &compared, &own)?;
+            // The end of the replay counts, unless the step saw it already.
+            if seen_by_step(facts, &clearance).as_deref() != Some(merged.as_str())
+                && !branch::changes_after(facts.repo, &merged, &base_head, &touched)?.is_empty()
+            {
+                return Err(format!(
+                    "the ticket's paths changed on {base} after merged_sha {}, so it may not be the end of the merge",
+                    short(&merged)
+                ));
+            }
             faithful_squash(facts, &clearance.base, &merged, head, &touched, &own)?
                 .map_or(Ok(()), Err)
         }

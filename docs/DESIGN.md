@@ -1442,7 +1442,9 @@ passphrase question. One update runs at a time per instance.
   rebase merge), and that holds nothing beyond a plain merge of the head into
   the base from before the ticket's first change there, searched from the
   base ship was cleared on. A path that a commit of the ticket changed and a
-  later one restored counts as changed there, so a rebase is judged at its end. Define closes only with `split_into` listing ticket ids
+  later one restored counts as changed there, and none of these paths may have
+  changed on the base after `merged_sha`, unless the merge step recorded that
+  commit: so a rebase is judged at its end. Define closes only with `split_into` listing ticket ids
   (strings) of tickets filed with `factory add --parent <this ticket>`.
   Otherwise → human (`closure unproven: ...`), or `waiting` while the ship run
   is still open. Git history that cannot be read is an error, never a "no".
@@ -1618,16 +1620,19 @@ approves nothing, so the question comes back when ship stops for it again.
 4. ends with exit code 3 when a case holds and no approval covers the commit.
    Otherwise it refuses a command that is not about the checked commit. `git push`
    must push `<commit>:refs/heads/<base>` and nothing else, with no option beyond
-   output, `--atomic` and the hook switch, so it can never force; a forced push
-   written out in another command is refused too. `gh pr merge` needs
-   `--match-head-commit <commit>`, and any other command must name that commit in
-   full and no other. What a script does beyond that is not looked at;
+   output, `--atomic` and the hook switch, so it can never force. `gh pr merge` needs
+   `--match-head-commit <commit>`. Any other command (`sh -c`, `env`, a git alias)
+   must name that commit in full and no other, and is refused when `push` or
+   `send-pack` is written anywhere in it, also inside a name or across line breaks.
+   What a script file does is not looked at;
 5. takes the queue lock, refuses if a question was opened meanwhile, writes
    `step.json`, and lets go of the lock once the command starts. The command runs
    in its own session without input for at most 60 seconds. Then it reads the base,
    whatever the command said;
 6. writes `merged.json` when the base has the commit (as it is, squashed, or
-   rebased), and removes `step.json`.
+   rebased), and removes `step.json`. After a squash or rebase, the base must
+   then hold the checked content on every path the ticket's commits touched: the
+   end of a replay counts, not a commit on the way.
 
 A step that died is settled by the next `factory merge`, advance, or change of
 the choice, so nothing is merged twice and nothing merged is lost. A merge that
@@ -2575,6 +2580,9 @@ Who approves a merge:
   by hand, is marked as merged outside the factory.
 - A changed test or check script does not ask a person, unless its path is in
   `protected_paths`. Verify and review judge such a change.
+- After a squash or rebase, a change that others push to one of the ticket's paths
+  before the factory has read the base makes the merge count as altered, and a
+  person is asked.
 - The merge step calls process helpers that exist on macOS and Linux only, so a
   build for another system lacks them (T-22, finding r6).
 

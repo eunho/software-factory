@@ -7273,14 +7273,20 @@ fn pushed(cycle: &Cycle) -> String {
     listed.split_whitespace().next().unwrap().to_string()
 }
 
-/// `factory merge T-1 -- sh -c <script>` as ship's run, in the work clone.
+/// `factory merge T-1 -- sh <file>` as ship's run, in the work clone. The
+/// file holds the script: a push written out in the command is refused.
 /// `$1` is the pushed commit.
 fn merge_step(cycle: &Cycle, run: &str, script: &str) -> Command {
     let work = cycle.work().display().to_string();
-    let script = format!("cd '{work}' && {script}");
-    let args = ["--run", run, "--json", "merge", "T-1", "--", "sh", "-c"];
+    // Its own file each time: an earlier command may still read its own.
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("step-{number}.sh");
+    write(&cycle.root, &name, &format!("cd '{work}' && {script}\n"));
+    let file = cycle.root.join(name).display().to_string();
+    let args = ["--run", run, "--json", "merge", "T-1", "--", "sh"];
     let mut command = cycle.command(Some(SHIP), &args);
-    command.args([script, "merge".to_string(), pushed(cycle)]);
+    command.args([file, pushed(cycle)]);
     command
 }
 
@@ -7306,6 +7312,15 @@ fn closes(cycle: &Cycle, (id, run): &(String, String), merged: &str) {
     cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
     let report = cycle.tick();
     assert_eq!(state_of(cycle, "T-1"), "done", "{report}");
+}
+
+/// Ship says it merged, and a person is asked instead of closing the ticket.
+fn stays_open(cycle: &Cycle, (id, run): &(String, String), merged: &str) {
+    push_status(cycle, shipped(merged));
+    cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
+    let report = cycle.tick();
+    assert_ne!(state_of(cycle, "T-1"), "done", "{report}");
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
 }
 
 fn main_head(cycle: &Cycle) -> String {
@@ -7370,9 +7385,10 @@ fn merging_step_merges_in_every_way_a_forge_does() {
 /// are on the base for a while. The end of the replay counts.
 #[test]
 fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
-    // The temporary file comes with the change, or before it.
+    // The temporary file comes with the change, before it, or after it.
     let together: &[&[&str]] = &[&["src/feature.rs", "tests/temporary.rs"]];
     let before: &[&[&str]] = &[&["tests/temporary.rs"], &["src/feature.rs"]];
+    let after: &[&[&str]] = &[&["src/feature.rs"], &["tests/temporary.rs"]];
     let replay = format!("{FETCH} && git cherry-pick -x --allow-empty main..$1 >&2");
     // The same, with one commit altered on the way.
     let altering = |which: &str, how: &str| {
@@ -7392,6 +7408,7 @@ fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
             true,
         ),
         ("first", before, format!("{replay} && {PUSH}"), true),
+        ("last", after, format!("{replay} && {PUSH}"), true),
         // What the merge itself adds or leaves behind is still seen.
         (
             "adds",
@@ -7402,6 +7419,16 @@ fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
         (
             "leaves",
             before,
+            altering(
+                "D.*temporary.rs",
+                "git checkout -q HEAD~1 -- tests/temporary.rs",
+            ),
+            false,
+        ),
+        // Its first commit already matches the checked code.
+        (
+            "leaves-last",
+            after,
             altering(
                 "D.*temporary.rs",
                 "git checkout -q HEAD~1 -- tests/temporary.rs",
@@ -7442,8 +7469,67 @@ fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
                 }
                 assert!(on_record(&cycle, "step").is_none(), "{way}");
                 assert!(!cycle.work().join("ran-again").exists(), "{way}");
-                if *whole {
-                    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+                let work = cycle.work();
+                let first = || {
+                    main_head(&cycle);
+                    let listed = ["log", "--format=%H", "origin/main", "--", "src/feature.rs"];
+                    git(&work, &listed).lines().last().unwrap().to_string()
+                };
+                if !*whole {
+                    // Closure does not take the commit that matched on the way.
+                    stays_open(&cycle, &held, &first());
+                    return;
+                }
+                let merged = said["merged_sha"].as_str().unwrap();
+                if *way == "last" {
+                    assert_ne!(merged, first(), "{way}");
+                    // Somebody's later change to a path of the ticket does not
+                    // undo what the step saw.
+                    push_main(&cycle, "tests/temporary.rs", "later\n");
+                    assert_eq!(again(), (0, said.clone()), "{way}");
+                }
+                closes(&cycle, &held, merged);
+            });
+        }
+    });
+}
+
+/// A rebase the step did not make is judged at its end too.
+#[test]
+fn merging_outside_the_step_closes_only_on_the_end_of_the_replay() {
+    std::thread::scope(|scope| {
+        for (way, end) in [("end", true), ("middle", false)] {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-outside-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, |work| {
+                    for path in ["src/feature.rs", "tests/temporary.rs"] {
+                        write(work, path, "pub fn feature() {}\n");
+                        git(work, &["add", "-A"]);
+                        git(work, &["commit", "--quiet", "-m", "part"]);
+                    }
+                    fs::remove_file(work.join("tests/temporary.rs")).unwrap();
+                });
+                cycle.ok(Some(SHIP), &["--run", &held.1, "ship-check", "T-1"]);
+                let commit = pushed(&cycle);
+                main_head(&cycle);
+                let work = cycle.work();
+                git(&work, &["checkout", "-q", "-B", "main", "origin/main"]);
+                let series = format!("main..{commit}");
+                git(&work, &["cherry-pick", "--allow-empty", &series]);
+                git(&work, &["push", "--quiet", "origin", "main"]);
+                let path = if end {
+                    "tests/temporary.rs"
+                } else {
+                    "src/feature.rs"
+                };
+                let merged = git(&work, &["log", "-1", "--format=%H", "main", "--", path]);
+                if end {
+                    closes(&cycle, &held, &merged);
+                } else {
+                    stays_open(&cycle, &held, &merged);
                 }
             });
         }
@@ -8116,6 +8202,25 @@ fn merging_step_never_starts_a_push_that_could_force() {
         assert!(!started.exists(), "{words}: {said}");
         let error = said["error"].as_str().unwrap();
         assert!(error.contains("was not run"), "{words}: {said}");
+    }
+    // Written out in another command, no push starts, whatever its options
+    // and line breaks.
+    for script in [
+        "GIT push --force origin \"$1:refs/heads/main\"",
+        "GIT push \\\n  --force origin \"$1:refs/heads/main\"",
+        "GIT push \\\n  --quiet origin \"$1:refs/heads/main\"",
+        "GIT pu\\\nsh --force origin \"$1:refs/heads/main\"",
+        "GIT push --quiet origin \"$1:refs/heads/main\"",
+    ] {
+        let script = script.replace("GIT", &format!("'{recorder}'"));
+        let args = ["--run", &run, "--json", "merge", "T-1", "--", "sh", "-c"];
+        let mut command = cycle.command(Some(SHIP), &args);
+        command.env("FACTORY_MERGE_SECONDS", "1");
+        let (code, said) = stepped(command.args([&script, "merge", &commit]));
+        assert_eq!(code, 1, "{script}: {said}");
+        assert!(!started.exists(), "{script}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains("was not run"), "{script}: {said}");
     }
     // The recorder does start for the push that is allowed.
     let (code, said) = step("push --quiet origin OID:refs/heads/main");

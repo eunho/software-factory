@@ -1085,18 +1085,15 @@ pub fn merge(
 }
 
 /// Refuse a merge command that is not about the commit that was proven. The
-/// factory cannot know what every command does; it makes sure that a push and
-/// GitHub's merge are tied to the commit, and that any other command names it
-/// and no other. A branch or a short id may be something else by now.
+/// factory cannot know what every command does; it makes sure that a push is a
+/// plain `git push` of the commit, that GitHub's merge is tied to it, and that
+/// any other command writes out no push and names the commit and no other. A branch or a short id may be something else by now.
 fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
     let words: Vec<&str> = command.iter().map(String::as_str).collect();
     let program = words
         .first()
         .and_then(|word| Path::new(word).file_name()?.to_str());
     let hub = program == Some("gh") && words.windows(2).any(|pair| pair == ["pr", "merge"]);
-    if !hub && could_force(&words.join(" ")) {
-        bail!("the command was not run: a push must not be able to force the base: `git push origin {commit}:refs/heads/{base}`");
-    }
     let push = (program == Some("git"))
         .then(|| git_push(&words[1..]))
         .flatten();
@@ -1131,6 +1128,9 @@ fn names_commit(command: &[String], commit: &str, base: &str) -> Result<()> {
         }
         return Ok(());
     }
+    if writes_push(&words) {
+        bail!("the command was not run: a push is started only directly, not through another command: `git push origin {commit}:refs/heads/{base}`");
+    }
     let named: Vec<bool> = words
         .iter()
         .flat_map(|word| full_ids(word))
@@ -1156,21 +1156,17 @@ const PUSH_OPTIONS: [&str; 10] = [
     "--no-verify",
 ];
 
-/// Whether a push written out anywhere in a command, also in a script, asks
-/// to force or delete. What a script only calls is not seen.
-fn could_force(command: &str) -> bool {
-    command.split([';', '&', '|', '\n']).any(|part| {
-        part.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '(' | ')' | '='))
-            .skip_while(|word| !matches!(*word, "push" | "send-pack"))
-            .any(|word| {
-                let short = word.starts_with('-') && !word.starts_with("--");
-                word.starts_with('+')
-                    || (short && word.contains(['f', 'd']))
-                    || ["--forc", "--mirror", "--delete", "--prune"]
-                        .iter()
-                        .any(|option| word.starts_with(option))
-            })
-    })
+/// Whether a push is written out anywhere in a command. Line breaks, quotes
+/// and backslashes can split the word for the eye, not for a shell. What a
+/// script only calls is not seen.
+fn writes_push(words: &[&str]) -> bool {
+    let text: String = words
+        .join(" ")
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '\'' | '"' | '\n' | '\r'))
+        .collect();
+    let text = text.to_ascii_lowercase();
+    text.contains("push") || text.contains("send-pack")
 }
 
 /// The options and the other arguments of `git push`; `None`: not a push.
@@ -1664,7 +1660,7 @@ mod tests {
             "gh -R a/b pr merge 7 --match-head-commit=OID",
             "glab mr merge 7 --sha OID",
             "forge merge sha=OID",
-            "sh -c rm\t-f\tx;git\tpush\t-q\torigin\tOID:main",
+            "sh merge.sh OID",
         ] {
             assert!(allowed(command), "{command}");
         }
@@ -1690,6 +1686,13 @@ mod tests {
             "git -c alias.p=push\t--force p origin OID:main",
             "env git push -f origin OID:main",
             "sh -c cd\twork&&git\tpush\torigin\t+OID:main",
+            "sh -c rm\t-f\tx;git\tpush\t-q\torigin\tOID:main",
+            "sh -c git\tpush\t\\\n--force\torigin\tOID:main",
+            "sh -c git\tpu\\\nsh\torigin\tOID:main",
+            "sh -c git\tp'us'h\torigin\tOID:main",
+            "sh -c git\tsend-pack\t.\tOID:main",
+            "env git push origin OID:main",
+            "git -c alias.p=push p origin OID:main",
             "gh pr merge 7 --squash",
             "gh pr merge 7 --body OID",
             "gh pr merge 7 --match-head-commit OTHER",
