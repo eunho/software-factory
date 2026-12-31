@@ -16,6 +16,9 @@ the remote through closure.
 
 ## Checks
 
+- Ship ran `cargo test`. All 398 passed (177 library, 12 CLI, 191 cycle,
+  18 machine), with zero failures and zero ignored.
+
 - Main 8ab47d1 is an ancestor through 110243d. The factory gate passed at
   c6a355d for formatting, locked Clippy with warnings denied and locked tests.
   Ship found no differences outside this ticket's directory since that gate.

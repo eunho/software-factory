@@ -1,9 +1,9 @@
 {
   "ticket": "t-24",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing PR and checking the reviewed head against main.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "PR #32 cleared. Human merge decision required. All 398 tests passed. Two minor findings remain.",
   "artifact": "docs/sdlc/t-24/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2026-12-31T04:55:22Z",
-    "heartbeat_at": "2026-12-31T04:55:22Z"
+    "heartbeat_at": "2026-12-31T05:02:13Z"
   },
   "findings": [
     {
@@ -86,6 +86,13 @@
       "open": true
     }
   ],
-  "questions": [],
+  "questions": [
+    {
+      "id": "merge",
+      "question": "Do you authorize Ship to merge PR #32 after fresh clearance with r4 and r5 open?",
+      "recommendation": "Approve the merge after fresh clearance. Track duplicate lead reminders and same-second recovery in proposed T-28.",
+      "why_human": "Main sets gates.merge to human. Neither recorded answer authorizes merging."
+    }
+  ],
   "answers_consumed": 2
 }
