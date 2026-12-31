@@ -1,10 +1,10 @@
 {
   "ticket": "t-22",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Merging origin/main into the ticket branch (r1, answer 6)",
-  "artifact": "docs/sdlc/t-22/review.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Merged main (T-18, T-20) and resolved all ten conflicts. All tests, lint, and browser checks pass.",
+  "artifact": "docs/sdlc/t-22/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "claude",
     "model": "claude-opus-5-6",
     "started_at": "2026-12-31T02:07:40Z",
-    "heartbeat_at": "2026-12-31T02:07:40Z"
+    "heartbeat_at": "2026-12-31T02:23:58Z"
   },
   "findings": [
     {
@@ -54,7 +54,7 @@
       "severity": "major",
       "title": "T-22 conflicts with main",
       "evidence": "docs/sdlc/t-22/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

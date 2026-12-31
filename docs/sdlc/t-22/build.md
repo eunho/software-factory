@@ -1,7 +1,46 @@
 # Build: T-22
 
 All eight slices of `plan.md` were built, one commit each. Slice 4 (check files) was then
-removed on a person's word. No finding is open.
+removed on a person's word. `origin/main` with T-18 and T-20 is merged in. No finding is open.
+
+## Seventh run: main is merged in
+
+A person allowed this run and named its scope (`answers.md`, answer 6).
+
+**r1**, fixed in the merge commit `a5c5137`, which contains main at `8ab47d1`. All ten files that
+conflicted keep both sides. No test that either side still has was dropped; a test helper of this
+ticket was renamed (`asking` to `asks_first`), as T-20 has one of the same name.
+
+Where both sides had to meet, beyond placing them next to each other:
+
+- The question whether to merge has a reason of T-20's kind (`Why::Merge`): "The ticket is
+  ready to merge, and the merge needs you."
+- `/api/questions` gives its card in `merge`, since Needs you now reads only that.
+  `/api/ticket` keeps its `merge` field. Both are judged from what was last fetched, as T-20 asks.
+- The lead's note and recommendation are on this card as text. **Merge it** stays the only way
+  to approve, without the two recommendation buttons. The lead is still not told of such a
+  question, so the card never says that it is looking.
+- Ship's own questions stay on this card while ship is blocked.
+- A cap on tries still tells what each harness did, and `open_blocking` gives a list of ids.
+
+`docs/DESIGN.md` says this, and has one entry under Known limits for T-20's open finding v2. A phrase
+in a conflicting line about unknown programs in the checks, left over from slice 4, is gone.
+
+New test: `card_of_a_merge_has_a_reason_the_cases_and_the_note`. It also reads the card with the
+remote gone and no pinned base. It was written after the code, so it was not seen red.
+
+Run on the tree of `a5c5137`:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+  `specs preview sdlc-factory`: exit 0.
+- All programs of `cargo test --locked`, side by side, `cycle` in three parts: library 171
+  passed, `cli_flow` 12, `cycle` 191, `machines` 18; none failed or ignored
+  (`evidence/build-merge-gate.log`).
+- In headless Chrome: `page.mjs` of this ticket 68 checks, of T-20 58, of T-18 35, none failed
+  (`evidence/build-merge-pages.log`). The made-up data of this ticket's script has the new shape
+  of questions, and two checks of the note were added.
+
+What follows is the record of the earlier runs.
 
 ## Sixth run: the tracing of check files is removed
 
