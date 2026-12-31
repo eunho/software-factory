@@ -13,3 +13,4 @@ date	phase	decision	why	authority
 2026-12-31	verify	Route to review	All 11 criteria passed. The two reproduced follow-ups remain outside this fix.	spec AC8 and Follow-ups, plan Follow-ups, evidence/orders.log
 2026-12-31	review	Take over q-0347-r1 as q-0349-r1 and repeat review at attempt 1	Usage limit interrupted the previous review	T-26 review packet and phase contract
 2026-12-31	review	Pass to Ship with r1 open as minor	A failed kill followed by an unusually slow lookup exceeded the deadline but returned the correct session state	AGENTS.md severity rule and factory-review
+2026-12-31	ship	Hold PR #35 for approval and renew clearance before merge	No T-26 merge answer recorded	main docs/sdlc/config.json gates.merge human
