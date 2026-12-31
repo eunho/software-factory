@@ -1,23 +1,24 @@
 {
   "ticket": "t-22",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "Verified r7, r8 and T-26 integration under answer 10. All 452 tests, lint and preview passed. Earlier verdicts cover unchanged behavior.",
-  "artifact": "docs/sdlc/t-22/verify.md",
+  "summary": "Reviewing r7, r8 and integration under answer 10.",
+  "artifact": "docs/sdlc/t-22/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 1,
     "verify": 2,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0357-r1",
+    "id": "q-0358-r1",
     "agent": "codex",
-    "started_at": "2026-12-31T19:09:30Z",
-    "heartbeat_at": "2026-12-31T19:17:54Z"
+    "model": "gpt-6",
+    "started_at": "2026-12-31T19:19:06Z",
+    "heartbeat_at": "2026-12-31T19:19:06Z"
   },
   "findings": [
     {
