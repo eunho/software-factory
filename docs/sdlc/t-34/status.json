@@ -1,24 +1,24 @@
 {
   "ticket": "t-34",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 23 criteria passed. Receipt recovery preserved the Review downgrade and required approval. No open findings.",
-  "artifact": "docs/sdlc/t-34/verify.md",
+  "summary": "Rechecking the corrected receipts and Verify evidence.",
+  "artifact": "docs/sdlc/t-34/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0388-r1",
+    "id": "q-0389-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2027-01-01T11:14:22Z",
-    "heartbeat_at": "2027-01-01T11:30:06Z"
+    "started_at": "2027-01-01T11:31:37Z",
+    "heartbeat_at": "2027-01-01T11:31:37Z"
   },
   "findings": [
     {
