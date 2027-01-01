@@ -8489,9 +8489,23 @@ fn approve(cycle: &Cycle, asked: &Value) {
     assert_eq!(code, 0, "{said}");
 }
 
+/// The lines on the ticket's page.
+fn shown(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["stand_ins"].clone()
+}
+
+/// `ship-check` as text and as JSON.
+fn checked(cycle: &Cycle, run: &str) -> (String, Value) {
+    let args = ["--run", run, "ship-check", "T-1"];
+    (cycle.ok(Some(SHIP), &args), cycle.json(Some(SHIP), &args))
+}
+
 #[test]
 fn merging_stand_in_asks_a_person_first() {
     let cycle = rests_on_a_service("stand-in-asks");
+    assert_eq!(shown(&cycle), json!([]), "verify has not passed yet");
     passes_with(
         &cycle,
         VERIFY,
@@ -8499,17 +8513,29 @@ fn merging_stand_in_asks_a_person_first() {
         &json!({}),
         &replaced(),
     );
+    assert_eq!(shown(&cycle), json!(REPLACED));
     passes_with(&cycle, REVIEW, ("review", "ship"), &json!({}), &all_real());
     let held = ship_claims(&cycle, 0);
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ../ran"));
     assert_eq!(code, 3, "{said}");
     let case = json!([{"kind": "stand-in", "about": REPLACED}]);
     assert_eq!(said["cases"], case);
+    let words = "outside dependencies not proven for real";
+    let pull_request = format!(
+        "for the pull request, not tried for real:\n- {}\n- {}",
+        REPLACED[0], REPLACED[1]
+    );
+    let (text, value) = checked(&cycle, &held.1);
+    let nested = format!("- {words}:\n  - {}\n  - {}\n", REPLACED[0], REPLACED[1]);
+    assert!(text.contains(&nested), "{text}");
+    assert!(text.trim_end().ends_with(&pull_request), "{text}");
+    assert_eq!((&value["person"], &value["cases"]), (&json!(true), &case));
+    assert_eq!(value["stand_ins"], json!(REPLACED));
     let asked = waits(&cycle, &held, 0);
     assert_eq!(card(&cycle)["cases"], case);
+    assert_eq!(shown(&cycle), json!(REPLACED));
 
     // Everywhere else the case has fixed words only.
-    let words = "outside dependencies not proven for real";
     let brief = cycle.home().join("instances/demo/packets/t-1-human.md");
     let brief = fs::read_to_string(brief).unwrap();
     assert!(
@@ -8531,11 +8557,53 @@ fn merging_stand_in_asks_a_person_first() {
 
     approve(&cycle, &asked);
     let held = ship_claims(&cycle, 1);
+    let (text, value) = checked(&cycle, &held.1);
+    assert!(text.contains("no person is needed"), "{text}");
+    assert!(text.trim_end().ends_with(&pull_request), "{text}");
+    assert_eq!(
+        (&value["person"], &value["cases"]),
+        (&json!(false), &json!([]))
+    );
+    assert_eq!(value["stand_ins"], json!(REPLACED));
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
     assert_eq!(code, 0, "{said}");
     let mark = on_record(&cycle, "merged").unwrap();
     assert_eq!(mark["mark"], "approved");
     assert_eq!(mark["judged"]["cases"], case);
+    // After the merge as it was then, whatever the records say later.
+    let (text, value) = checked(&cycle, &held.1);
+    assert!(
+        text.contains("already merged") && text.trim_end().ends_with(&pull_request),
+        "{text}"
+    );
+    assert_eq!(value["stand_ins"], json!(REPLACED));
+    let list = cycle.home().join("instances/demo/merges/t-1/outside.json");
+    fs::remove_file(list).unwrap();
+    assert_eq!(shown(&cycle), json!(REPLACED));
+}
+
+/// Nothing outside: what is said and shown is what it was before this case.
+#[test]
+fn merging_stand_in_says_nothing_when_nothing_counts() {
+    let cycle = Cycle::new("stand-in-none", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let (text, value) = checked(&cycle, &held.1);
+    let commit = value["oid"].as_str().unwrap();
+    let wanted = format!(
+        "{commit} is proven\nno person is needed: `factory merge T-1 -- <command>` merges it"
+    );
+    assert_eq!(text.trim_end(), wanted);
+    assert_eq!(value["stand_ins"], json!([]));
+    assert_eq!(shown(&cycle), json!([]));
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+    // As one merged before this was kept: no list, and no mark either.
+    let records = cycle.home().join("instances/demo/merges/t-1");
+    fs::remove_file(records.join("outside.json")).unwrap();
+    assert_eq!(shown(&cycle), json!([]));
+    fs::remove_file(records.join("merged.json")).unwrap();
+    assert_eq!(shown(&cycle), json!([]));
 }
 
 /// A later verify pass replaces what verify and review said before.
@@ -8551,6 +8619,7 @@ fn merging_stand_in_ends_once_it_is_proven_for_real() {
     back_to_verify(&cycle, &held, 0);
     passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
     passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &all_real());
+    assert_eq!(shown(&cycle), json!([]));
     let held = ship_claims(&cycle, 0);
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
     assert_eq!(code, 0, "{said}");

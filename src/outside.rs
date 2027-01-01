@@ -202,7 +202,7 @@ pub fn record_in(status: Option<&crate::sdlc::Status>) -> Option<Value> {
 
 /// What counts for a ticket, given the verify pass to go by. An error: a
 /// record cannot be read.
-fn of_ticket(
+pub(crate) fn of_ticket(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &str,
@@ -225,7 +225,7 @@ fn of_ticket(
     ))
 }
 
-fn verdict(
+pub(crate) fn verdict(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &str,

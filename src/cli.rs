@@ -538,7 +538,14 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
 fn print_cases(cases: &[crate::merging::Case]) {
     println!("a person is needed before the merge:");
     for case in cases {
-        println!("- {}", case.line());
+        if case.kind == crate::merging::Kind::StandIn {
+            println!("- {}:", case.kind.words());
+            for line in &case.about {
+                println!("  - {line}");
+            }
+        } else {
+            println!("- {}", case.line());
+        }
     }
 }
 
@@ -1123,6 +1130,7 @@ pub fn run(cli: Cli) -> Result<i32> {
                 value["merged"] = json!(checked.merged);
                 value["person"] = json!(!checked.cases.is_empty());
                 value["cases"] = json!(checked.cases);
+                value["stand_ins"] = json!(checked.stand_ins);
                 output_json(&value)?;
             } else if checked.merged {
                 println!(
@@ -1136,6 +1144,12 @@ pub fn run(cli: Cli) -> Result<i32> {
                     );
                 } else {
                     print_cases(&checked.cases);
+                }
+            }
+            if !json && !checked.stand_ins.is_empty() {
+                println!("for the pull request, not tried for real:");
+                for line in &checked.stand_ins {
+                    println!("- {line}");
                 }
             }
             Ok(0)

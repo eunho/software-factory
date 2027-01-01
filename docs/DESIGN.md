@@ -1622,8 +1622,11 @@ pass replaces both. What plan, build, or ship writes in these fields is never re
 case is about one line for each such criterion with its reason, one line for all
 that verify said nothing about, and one when the list is not said. Agents wrote
 the names and reasons, so each is put on one line and cut (40 and 300 characters).
+The ticket's page shows them from the verify pass accepted last, and after the merge
+as `merged.json` has them, until verify passes again; `ship-check` lists them
+too. A ticket closed without `merged.json` shows none.
 Those lines are in `factory api` for the ticket and its question, on the page, and in
-what `merge` prints. Events, queue items and their files, routes, and
+what `ship-check` and `merge` print. Events, queue items and their files, routes, and
 the board have the fixed words of the case only. The factory opens no real data for
 this and does not check that a record is true.
 
@@ -1853,7 +1856,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, current run, and the pauses it waits for (`waits_for`) |
-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), and how it was merged (`merged`) |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), how it was merged (`merged`), and what counts as proven with a stand-in only, one line each (`stand_ins`) |
 | `/api/questions` | every open question to a person, each with all its card shows; one about a merge has its card in `merge` |
 | `/api/merged` | tickets merged without a person's approval, newest first: project, ticket, title, mark, time |
 | `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
@@ -2205,7 +2208,9 @@ another run).
 - `answer <ticket> [--factory] [--question ITEM] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
 - `ship-check <ticket>`: whether the pushed head is proven, and whether its merge
-  needs a person and why (exit 1 with what is missing). It merges nothing.
+  needs a person and why (exit 1 with what is missing). It merges nothing. What
+  counts as proven with a stand-in only is listed for the pull request, also once a
+  person has approved and after the merge (`stand_ins` with `--json`).
 - `merge <ticket> -- <command>`: the only way ship merges (see Who approves a
   merge). Exit 0 merged, 3 a person decides first, 1 not merged or not known
   yet. `--json` prints `result`, `commit`, and `merged_sha` or `cases`.

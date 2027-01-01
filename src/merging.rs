@@ -330,6 +330,12 @@ pub fn kinds(cases: &[Case]) -> String {
     words.join(", ")
 }
 
+/// What counts as proven with a stand-in only, one line each.
+pub fn stand_ins(cases: &[Case]) -> Vec<String> {
+    let ours = cases.iter().filter(|case| case.kind == Kind::StandIn);
+    ours.flat_map(|case| case.about.clone()).collect()
+}
+
 /// A person's "Merge it".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Approval {
@@ -865,6 +871,40 @@ pub fn mark_closed(facts: &Facts<'_>) -> Result<()> {
         commit: clearance.oid,
     };
     keep_mark(facts.paths, facts.instance, &record)
+}
+
+/// What counted for a commit that is on the base: as it was at the merge,
+/// when that is on record.
+pub fn stand_ins_landed(facts: &Facts<'_>, commit: &str) -> Vec<String> {
+    let own = proof::own_dir(facts);
+    match merged(facts.paths, facts.instance, &facts.ticket.id) {
+        Some(known) if branch::code_equivalent(facts.repo, &known.commit, commit, &own) => {
+            stand_ins(&known.judged.cases)
+        }
+        _ => stand_ins(&judge(facts, commit).cases),
+    }
+}
+
+/// What counts for a ticket, for its page: from the last accepted verify pass,
+/// and once that was merged, as it was then. None for a ticket closed before
+/// this was kept.
+pub fn stand_ins_shown(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Vec<String> {
+    let verify = outside::verdict(paths, instance, &ticket.id, "verify")
+        .ok()
+        .flatten();
+    if let Some(known) = merged(paths, instance, &ticket.id) {
+        let same = |verify: &proof::Verdict| {
+            let then = known.proof.verify.as_ref();
+            then.is_some_and(|then| then.at == verify.at && then.run == verify.run)
+        };
+        if verify.as_ref().is_none_or(same) {
+            return stand_ins(&known.judged.cases);
+        }
+    }
+    if verify.is_none() || matches!(ticket.state.as_str(), "done" | "wontfix") {
+        return Vec::new();
+    }
+    outside::of_ticket(paths, instance, &ticket.id, verify).unwrap_or_default()
 }
 
 /// The tickets of every project that were merged without a person's approval,
