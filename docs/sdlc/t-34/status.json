@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking r1 and regression coverage.",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 23 criteria passed. Receipt recovery preserved the Review downgrade and required approval. No open findings.",
   "artifact": "docs/sdlc/t-34/verify.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T11:14:22Z",
-    "heartbeat_at": "2027-01-01T11:14:22Z"
+    "heartbeat_at": "2027-01-01T11:30:06Z"
   },
   "findings": [
     {

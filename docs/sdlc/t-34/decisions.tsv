@@ -20,3 +20,4 @@ date	phase	decision	why	authority
 2027-01-01	verify	Apply AC16 to the complete JSON route output	Consumers receive the status together with the route and the normal carry-forward includes proof reasons	spec AC16 and AC19, DESIGN section 9, evidence/verify-flow.log
 2027-01-01	build	The JSON route leaves out both fields; the pushed status and the ticket API keep them	AC16 allows ids and reasons only on the page, in factory api, ship-check, and merge	spec AC16; finding v1
 2027-01-01	build	A review pass is recorded only when the verify pass it followed can be read; until then the earlier review receipt and the clearance are removed	Without that link its downgrade is lost, and an earlier review could cover the code in its place	spec AC10; finding r1
+2027-01-01	verify	Confirm r1 closed and retain high risk	Both receipt outages preserved the downgrade on recovery and the merge still required a person	AC10 and AC11, evidence/verify-r1.log and verify-r1-check.log
