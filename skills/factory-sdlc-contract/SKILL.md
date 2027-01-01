@@ -168,7 +168,8 @@ The pushed `status.json` is the lock.
 
   A criterion that rests on several outside things gets the weakest. `stand-in`
   with a reason that holds is a pass and no finding, but a person decides about the
-  merge. While something is outside, so does a missing entry or another word.
+  merge. When `outside` names anything, a criterion with no entry, or with another
+  word for `how`, counts as `stand-in` too.
 - Only define writes `outside`. Only verify writes `proofs`, and review may set an entry
   to `stand-in`. Every other phase carries both on unchanged; the factory keeps
   what those three pushed and reads nothing else.

@@ -1,10 +1,10 @@
 {
   "ticket": "t-34",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Build running",
-  "artifact": "docs/sdlc/t-34/plan.md",
+  "status": "pass",
+  "next": "verify",
+  "summary": "Built: a criterion proven with a stand-in only, or not said, asks a person before the merge and is shown on the card, the page, and for the pull request; the skills ask for the real thing",
+  "artifact": "docs/sdlc/t-34/build.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -16,7 +16,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2027-01-01T06:36:22Z",
-    "heartbeat_at": "2027-01-01T06:36:22Z"
+    "heartbeat_at": "2027-01-01T07:09:16Z"
   },
   "findings": [],
   "questions": [],

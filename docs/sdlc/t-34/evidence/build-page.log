@@ -1,0 +1,4 @@
+ok    the binary serves the files of src/web
+ok    AC12 AC14 nothing outside: nobody is asked and nothing is shown
+ok    AC13 AC14 page after verify, card, and page after the merge show the same lines, as text
+all passed

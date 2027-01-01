@@ -15,3 +15,5 @@ date	phase	decision	why	authority
 2027-01-01	plan	The body file of the merge question names the case in fixed words only; criteria and reasons are on the page	It is part of a queue item	spec AC16
 2027-01-01	plan	Reasons are put on one line and cut at 300 characters	An agent wrote them, and they are printed in terminals and on the page	factory default
 2027-01-01	plan	The case is called stand-in, in words: outside dependencies not proven for real	The words must also be true when the list is not said	spec AC11, AC16
+2027-01-01	build	Review counts only for a verify pass that is on record and covers the commit	Without one, a review without `after` matched nothing with nothing	spec AC10
+2027-01-01	build	ship-check judges a commit merged by hand as it is now, when no merged.json is there	The pull request and ship.md still need the lines	spec AC15
