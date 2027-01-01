@@ -1,9 +1,9 @@
 {
   "ticket": "t-35",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review takeover at a009737",
+  "status": "fail",
+  "next": "build",
+  "summary": "One major and four minor findings. External references leave work queued without the required question. Return to Build and verify again.",
   "artifact": "docs/sdlc/t-35/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2027-01-01T11:14:36Z",
-    "heartbeat_at": "2027-01-01T11:14:36Z"
+    "heartbeat_at": "2027-01-01T11:30:45Z"
   },
   "findings": [
     {
@@ -34,6 +34,41 @@
       "title": "Same-second reservation after handback drops the first run from backoff",
       "evidence": "docs/sdlc/t-35/evidence/verify-probe.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "External references never reach a person",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "A reused packet can prescribe the wrong attempt",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "The board counts spent tries after an answer",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r4",
+      "severity": "minor",
+      "title": "Readdressing a queued item clears its wait",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r5",
+      "severity": "minor",
+      "title": "A lost release race still reports a failure",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
     }
   ],
   "questions": [],
