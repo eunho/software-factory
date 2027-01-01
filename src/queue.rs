@@ -843,10 +843,7 @@ pub fn reserve_for_run(
     let Some(index) = queue.items.iter().position(|item| item.id == id) else {
         return Ok(None);
     };
-    if another_phase(paths, instance, &queue.items, &queue.items[index]) {
-        return Ok(None);
-    }
-    let item = &mut queue.items[index];
+    let item = &queue.items[index];
     if item.status != QueueStatus::Queued || item.destination != seat {
         return Ok(None);
     }
@@ -857,6 +854,15 @@ pub fn reserve_for_run(
     {
         return Ok(None);
     }
+    if another_phase(paths, instance, &queue.items, item) {
+        // A manually filed judge without an eligible harness still needs
+        // escalation. Propagate that error without starting a second run.
+        if let Some(known) = instance_state.seats.iter().find(|s| s.address == seat) {
+            crate::runs::next_step(paths, instance, item, known)?;
+        }
+        return Ok(None);
+    }
+    let item = &mut queue.items[index];
     let run = crate::runs::next_run_id(item);
     let session = crate::runner::run_session_name(instance, &run);
     let now = now_iso();
@@ -2004,6 +2010,10 @@ mod tests {
     #[test]
     fn a_claim_and_a_reservation_both_wait_for_another_phase() {
         let (paths, instance, _) = fixture("phase-lock");
+        // Review is eligible, so only the active build should hold it back.
+        let mut state = load_instance(&paths, &instance).unwrap();
+        state.seats[1].runtime = "codex".into();
+        write_json(&paths.instance_file(&instance), &state).unwrap();
         fs::create_dir_all(paths.tickets_dir(&instance)).unwrap();
         fs::write(paths.tickets_dir(&instance).join("t-1.json"), "{}").unwrap();
         let file = |destination: &str, phase: &str| {
@@ -2033,6 +2043,12 @@ mod tests {
         assert_eq!(
             get_item(&paths, &instance, &next.id).unwrap().status,
             QueueStatus::Queued
+        );
+        complete_item(&paths, &instance, &first.id, None, Some(&first.destination)).unwrap();
+        assert!(
+            reserve_for_run(&paths, &instance, &next.id, &next.destination, 1)
+                .unwrap()
+                .is_some()
         );
     }
 
