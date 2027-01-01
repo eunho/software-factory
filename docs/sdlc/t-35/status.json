@@ -1,7 +1,7 @@
 {
   "ticket": "t-35",
-  "phase": "build",
-  "status": "pass",
+  "phase": "verify",
+  "status": "running",
   "next": "verify",
   "summary": "The five review findings are fixed, each with a check that runs in the test suite. 508 tests pass.",
   "artifact": "docs/sdlc/t-35/build.md",
@@ -10,15 +10,15 @@
     "define": 1,
     "plan": 1,
     "build": 3,
-    "verify": 2,
+    "verify": 3,
     "review": 1
   },
   "run": {
-    "id": "q-0390-r1",
-    "agent": "claude-code",
-    "model": "claude-opus-5-6",
-    "started_at": "2027-01-01T11:31:18Z",
-    "heartbeat_at": "2027-01-01T12:00:30Z"
+    "id": "q-0393-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2027-01-01T12:11:29Z",
+    "heartbeat_at": "2027-01-01T12:11:29Z"
   },
   "findings": [
     {
