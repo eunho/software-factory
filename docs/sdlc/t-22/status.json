@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "ship",
-  "status": "blocked",
-  "next": "human",
-  "summary": "PR #37 awaits human merge approval under answer 12. r6 and r9 remain open as minor.",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 13 approves PR #37 subject to fresh clearance. r6 and r9 remain minor.",
   "artifact": "docs/sdlc/t-22/ship.md",
   "attempts": {
     "triage": 1,
@@ -15,11 +15,11 @@
     "ship": 1
   },
   "run": {
-    "id": "q-0367-r1",
+    "id": "q-0369-r1",
     "agent": "codex",
     "model": "GPT-6",
-    "started_at": "2026-12-31T23:56:33Z",
-    "heartbeat_at": "2026-12-31T23:57:12Z"
+    "started_at": "2027-01-01T06:14:31Z",
+    "heartbeat_at": "2027-01-01T06:14:31Z"
   },
   "findings": [
     {
@@ -135,14 +135,7 @@
       "open": true
     }
   ],
-  "questions": [
-    {
-      "id": "q4",
-      "question": "Do you approve merging T-22 PR #37 after fresh clearance with r6 and r9 open as minor?",
-      "recommendation": "Approve a normal merge commit after fresh ship-check. Avoid manual replay because dropping cleanup can leave an unchecked file. Otherwise keep the PR on hold.",
-      "why_human": "Answer 12 requires operator approval and main sets gates.merge to human."
-    }
-  ],
-  "answers_consumed": 12,
+  "questions": [],
+  "answers_consumed": 13,
   "risk": "high"
 }

@@ -1,6 +1,6 @@
 # T-22 · Project merge approval
 
-[PR #37](https://github.com/eunho/software-factory/pull/37) · **Held for operator approval.** High risk. Answer 12 and the human merge gate on main require a decision before merge. Recommend a normal merge commit through the PR after fresh clearance of its exact head. Do not manually replay the branch.
+[PR #37](https://github.com/eunho/software-factory/pull/37) · **Approved under answer 13.** The operator authorized a normal merge commit after fresh clearance with r6 and r9 open as minor findings.
 
 Projects can ask on every merge or allow proven changes to merge automatically. The merge step checks the commit, policy, risk, attempts and approval before starting. The dashboard explains holds and shows merge records. The factory's own repository always asks.
 

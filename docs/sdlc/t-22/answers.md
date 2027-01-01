@@ -107,3 +107,12 @@ Source: factory answer inbox `012.md`.
 <!-- factory:human-answer -->
 
 Go with the recommendation: No further build. Treat r9 as minor: what is left of it needs someone outside the factory to rebase the ticket branch by hand, drop a commit and push it to main, and the same closing check is in main today. It stays open as a minor finding in the ticket's record. Run review once more only to record this: set r9 to minor, judge nothing again, rely on the earlier verdicts, and end as pass with next ship. Ship then goes on as usual, lists r9 in the pull request as a known limit, and asks me before the merge. If main moves before T-22 is merged and that needs a build, one further build may do only that merge, with the verify and review of that merge.
+
+Source: factory answer inbox `013.md`.
+
+<!-- factory:question q-0368 -->
+## Answer 13: eunho at 2027-01-01T06:13:34Z
+
+<!-- factory:human-answer -->
+
+Approved. Merge pull request 37 with a normal merge commit after fresh clearance, with r6 and r9 open as minor findings.
