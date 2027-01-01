@@ -1,10 +1,10 @@
 {
   "ticket": "t-34",
   "phase": "define",
-  "status": "running",
-  "next": "define",
-  "summary": "Define run started",
-  "artifact": "docs/sdlc/t-34/ticket.md",
+  "status": "pass",
+  "next": "plan",
+  "summary": "Spec ready: define lists what each criterion rests on outside, verify records how each was proven, and one proven with a stand-in only needs a person before the merge",
+  "artifact": "docs/sdlc/t-34/spec.md",
   "attempts": {
     "triage": 1,
     "define": 1
@@ -14,9 +14,45 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2027-01-01T06:18:05Z",
-    "heartbeat_at": "2027-01-01T06:18:05Z"
+    "heartbeat_at": "2027-01-01T06:31:58Z"
   },
   "findings": [],
   "questions": [],
-  "answers_consumed": 0
+  "answers_consumed": 0,
+  "risk": "high",
+  "outside": {
+    "AC1": [],
+    "AC2": [
+      "status files as agents write them"
+    ],
+    "AC3": [],
+    "AC4": [],
+    "AC5": [],
+    "AC6": [],
+    "AC7": [
+      "status files as agents write them"
+    ],
+    "AC8": [],
+    "AC9": [],
+    "AC10": [],
+    "AC11": [],
+    "AC12": [],
+    "AC13": [
+      "web browser"
+    ],
+    "AC14": [
+      "web browser"
+    ],
+    "AC15": [],
+    "AC16": [],
+    "AC17": [],
+    "AC18": [],
+    "AC19": [],
+    "S1": [],
+    "S2": [],
+    "S3": [
+      "status files as agents write them"
+    ],
+    "S4": []
+  }
 }
