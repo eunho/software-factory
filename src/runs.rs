@@ -163,7 +163,8 @@ pub fn next_run_id(item: &QueueItem) -> String {
     format!("{}-r{}", item.id, claims(&item.history) + 1)
 }
 
-fn claims(history: &[QueueEvent]) -> u32 {
+/// How often an item was claimed.
+pub(crate) fn claims(history: &[QueueEvent]) -> u32 {
     let claimed = history.iter().filter(|event| event.to == "claimed");
     claimed.count() as u32
 }
@@ -240,7 +241,7 @@ pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -
     if item.retries > 0 {
         return true;
     }
-    let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) else {
+    let Some((ticket, phase)) = phase_of(paths, instance, item) else {
         return false;
     };
     let answers =
@@ -252,6 +253,23 @@ pub(crate) fn is_retry(paths: &FactoryPaths, instance: &str, item: &QueueItem) -
         .count();
     let own = usize::from(item.answers_delivered.unwrap_or(0) >= answers);
     earlier + own > 1
+}
+
+/// The ticket's phase whose runs and answers count for `item`. `None`: the runs
+/// of the item itself count. That is so for work that is no ticket's phase, and
+/// for the phase of an external reference once an error ended one of its runs:
+/// no answer can be recorded there, so a person hands the item itself back.
+fn phase_of<'a>(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &'a QueueItem,
+) -> Option<(&'a str, &'a str)> {
+    let (ticket, phase) = item.ticket.as_deref().zip(item.phase.as_deref())?;
+    let by_item = tickets::is_external(paths, instance, ticket)
+        && list(paths, instance)
+            .iter()
+            .any(|run| is_of(run, ticket, phase, 0) && run.is_error_end());
+    (!by_item).then_some((ticket, phase))
 }
 
 /// The earlier runs of the work that `item` continues, newest first: those of
@@ -287,36 +305,26 @@ fn row_of(
             }
             run
         });
-    if let (Some(ticket), Some(phase)) = (item.ticket.as_deref(), item.phase.as_deref()) {
+    if let Some(work) = phase_of(paths, instance, item) {
         let answers = item.answers_delivered.unwrap_or(0);
-        return phase_row(paths, instance, earlier, (ticket, phase), answers);
+        return phase_row(paths, instance, earlier, work, answers);
     }
-    let mut row: Vec<Run> = earlier
+    // No answer is recorded for such work: a person who hands it back after
+    // errors has dealt with them (`queue::handoff_item`).
+    earlier
         .filter(|run| run.item == item.id)
-        .take_while(goes_on)
-        .collect();
-    // No answer is recorded for such work. After errors, a person who hands it
-    // back to the seat has dealt with them. The claims before that tell the
-    // older runs apart: times are in whole seconds, so they may be equal.
-    let handed_on = item
-        .history
-        .iter()
-        .rposition(|event| event.from != "claimed" && event.to == "queued");
-    if let Some(at) = handed_on.filter(|_| row.iter().any(Run::is_error_end)) {
-        let older = claims(&item.history[..at]);
-        row.retain(|run| claim_number(run) > older);
-    }
-    row
+        .take_while(|run| claim_number(run) > item.settled_claims && goes_on(run))
+        .collect()
 }
 
-/// Whether an error ended a run of `item`, which is no ticket's phase. Its
-/// tries start anew when a person hands it back to a seat.
+/// Whether an error ended a run of `item`, whose own runs count (`phase_of`).
+/// Its tries start anew when a person hands it back to a seat.
 pub(crate) fn erred_without_a_ticket(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
 ) -> bool {
-    (item.ticket.is_none() || item.phase.is_none())
+    phase_of(paths, instance, item).is_none()
         && list(paths, instance)
             .iter()
             .any(|run| run.item == item.id && run.is_error_end())
@@ -627,18 +635,20 @@ pub(crate) fn next_step(
     setup(paths, instance, item, seat, true)
 }
 
-/// Whether the tries of the work are used up, as `queue::take_back` counts them.
+/// The tries the work of `item` has used: the runs of a ticket's phase since the
+/// latest answer, or how often other work was given back with a try used.
+pub(crate) fn tries_used(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> u32 {
+    let Some((ticket, phase)) = phase_of(paths, instance, item) else {
+        return item.retries;
+    };
+    let answers =
+        tickets::load_ticket(paths, instance, ticket).map_or(0, |ticket| ticket.answers_released());
+    attempts(paths, instance, ticket, phase, answers)
+}
+
 fn tries_used_up(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> bool {
     let limits = crate::watchdog::limits_for(paths, instance, item);
-    let used = match (item.ticket.as_deref(), item.phase.as_deref()) {
-        (Some(ticket), Some(phase)) => {
-            let answers = tickets::load_ticket(paths, instance, ticket)
-                .map_or(0, |ticket| ticket.answers_released());
-            attempts(paths, instance, ticket, phase, answers)
-        }
-        _ => item.retries,
-    };
-    used >= limits.max_attempts.max(1)
+    tries_used(paths, instance, item) >= limits.max_attempts.max(1)
 }
 
 /// The facts for the person who is asked because of the errors in `row`.
@@ -2477,9 +2487,21 @@ mod tests {
         assert_eq!(after(&PAIR, &runs), "ask errors");
     }
 
+    /// T-1 is a ticket of the factory, not an issue elsewhere.
+    fn record_ticket(paths: &FactoryPaths) {
+        let ticket: tickets::Ticket = serde_json::from_value(json!({
+            "id": "t-1", "title": "x", "state": "in-progress", "repo": "/nowhere",
+            "created_at": now_iso(), "updated_at": now_iso(),
+        }))
+        .unwrap();
+        fs::create_dir_all(paths.tickets_dir("demo")).unwrap();
+        tickets::save_ticket(paths, "demo", &ticket).unwrap();
+    }
+
     #[test]
     fn errors_are_forgotten_with_an_answer_or_a_run_that_finished() {
         let paths = with_fallback("errors-anew");
+        record_ticket(&paths);
         let fails = |item: &QueueItem, kind: Kind| {
             let run = reserve(&paths, &item.id);
             queue::release_failed(&paths, "demo", &item.id, &run.id, &error(kind)).unwrap();
@@ -2561,7 +2583,16 @@ mod tests {
             assert!(same_work(&paths, "demo", &back).is_empty(), "{between}");
             assert!(!is_retry(&paths, "demo", &back), "{between}");
         }
+        // The phase of an issue elsewhere, which can have no answer, is the same.
+        let elsewhere = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &elsewhere.id);
+        queue::release_failed(&paths, "demo", &elsewhere.id, &run.id, &error(Kind::Other)).unwrap();
+        hand(&elsewhere, "human");
+        let back = hand(&elsewhere, "delivery-build");
+        assert_eq!(back.retries, 0);
+        assert!(same_work(&paths, "demo", &back).is_empty());
         // Only silent runs, or a ticket's phase: as before.
+        record_ticket(&paths);
         let silent = plain(None);
         hand(&silent, "human");
         assert_eq!(hand(&silent, "delivery-build").retries, 1);

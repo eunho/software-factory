@@ -370,14 +370,15 @@ pub(crate) fn hold_if_unstartable(
 
 /// Ask a person because of errors that ended the item's sessions. A ticket is
 /// held, so that the router does not queue the step again beside the question;
-/// other work goes to the person itself.
+/// other work goes to the person itself, also when it names an issue elsewhere.
 fn ask_about_errors(
     paths: &FactoryPaths,
     instance: &str,
     item: &queue::QueueItem,
     why: Why,
 ) -> Option<String> {
-    let asked = match item.ticket.as_deref() {
+    let own = |ticket: &&str| !crate::tickets::is_external(paths, instance, ticket);
+    let asked = match item.ticket.as_deref().filter(own) {
         Some(ticket) => {
             let reason = why.sentence(Some(ticket));
             crate::sdlc::escalate_ticket(paths, instance, ticket, why, &reason).map(|_| ())
@@ -456,6 +457,7 @@ fn launch(
     if crate::checkout::starts_triage(item) {
         crate::checkout::before_triage(paths, instance, item);
     }
+    crate::sdlc::refresh_attempts(paths, instance, item);
     // `down` holds this lock from start to end: a session is either started
     // before it looks for sessions, or refused.
     let Ok(_lifecycle) = crate::state::lock_lifecycle(paths, instance) else {

@@ -1643,28 +1643,9 @@ fn packet_text(
             out.push_str(&format!("   - {note}\n"));
         }
     }
-    out.push_str("4. Fetch the branch and work from its pushed head in its own worktree.\n");
-    if let Some(uncounted) = &extras.uncounted {
-        let (stops, errors, attempt) = (uncounted.limits, uncounted.errors, uncounted.attempt);
-        if stops > 0 {
-            out.push_str(&format!(
-                "   - A usage limit of the harness stopped earlier runs of this phase ({stops}). They are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.\n"
-            ));
-        }
-        // Never why: nothing may lead an agent around a provider's check.
-        if errors > 0 {
-            out.push_str(&format!(
-                "   - Other earlier runs of this phase ({errors}) are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says.\n"
-            ));
-        }
-    }
+    out.push_str(FETCH_STEP);
     if takeover {
-        let count = if extras.uncounted.is_some() {
-            "Count attempts as said above"
-        } else {
-            "Count this attempt"
-        };
-        out.push_str(&format!("5. This is a takeover: the previous run was interrupted. {count}, use `takeover`, and redo the in-flight step.\n"));
+        out.push_str(&format!("{TAKEOVER}: the previous run was interrupted. {COUNT_THIS}, use `takeover`, and redo the in-flight step.\n"));
     }
     if answer_pending {
         out.push_str("5. A newer answer exists (listed above). Fold it in, reset this phase's attempts before claiming, and route on evidence.\n");
@@ -1682,7 +1663,95 @@ fn packet_text(
         "Write the {phase} artifact and `{artifact}/status.json` on branch `{}`. Complete this queue item with the artifact path, then run `factory advance {reference}`.\n",
         ticket.id
     ));
+    with_attempts(&out, phase, extras.uncounted.as_ref())
+}
+
+const FETCH_STEP: &str = "4. Fetch the branch and work from its pushed head in its own worktree.\n";
+const TAKEOVER: &str = "5. This is a takeover";
+const COUNT_THIS: &str = "Count this attempt";
+const COUNT_AS_SAID: &str = "Count attempts as said above";
+const LIMIT_STOPS: &str = "   - A usage limit of the harness stopped earlier runs of this phase (";
+const ERROR_STOPS: &str = "   - Other earlier runs of this phase (";
+
+/// The packet, saying which attempt the next run is when earlier runs are none,
+/// in place of what it said about that before.
+fn with_attempts(packet: &str, phase: &str, uncounted: Option<&Uncounted>) -> String {
+    let mut out = String::new();
+    for line in packet.split_inclusive('\n') {
+        if line.starts_with(LIMIT_STOPS) || line.starts_with(ERROR_STOPS) {
+            continue;
+        }
+        if line.starts_with(TAKEOVER) {
+            let line = line.replace(COUNT_AS_SAID, COUNT_THIS);
+            out.push_str(&match uncounted {
+                Some(_) => line.replace(COUNT_THIS, COUNT_AS_SAID),
+                None => line,
+            });
+            continue;
+        }
+        out.push_str(line);
+        let Some(uncounted) = uncounted.filter(|_| line == FETCH_STEP) else {
+            continue;
+        };
+        let (stops, errors, attempt) = (uncounted.limits, uncounted.errors, uncounted.attempt);
+        if stops > 0 {
+            out.push_str(&format!(
+                "{LIMIT_STOPS}{stops}). They are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.\n"
+            ));
+        }
+        // Never why: nothing may lead an agent around a provider's check.
+        if errors > 0 {
+            out.push_str(&format!(
+                "{ERROR_STOPS}{errors}) are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says.\n"
+            ));
+        }
+    }
     out
+}
+
+/// The runs of the ticket's phase that are no attempts. `None`: each is one.
+fn uncounted(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+    phase: &str,
+) -> Option<Uncounted> {
+    use crate::runs;
+    let (id, answers) = (ticket.id.as_str(), ticket.answers_released());
+    let uncounted = Uncounted {
+        limits: runs::limit_stops(paths, instance, id, phase, answers),
+        errors: runs::error_stops(paths, instance, id, phase, answers),
+        attempt: runs::attempts(paths, instance, id, phase, answers) + 1,
+    };
+    (uncounted.limits + uncounted.errors > 0).then_some(uncounted)
+}
+
+/// Bring what the packet of `item` says about attempts up to date, just before a
+/// run of it starts: a run that ended since without a push left the packet as it
+/// was. It never stops the start; the factory keeps the limit itself.
+pub(crate) fn refresh_attempts(paths: &FactoryPaths, instance: &str, item: &queue::QueueItem) {
+    let Some((ticket, phase)) = item
+        .ticket
+        .as_deref()
+        .zip(item.phase.as_deref())
+        .filter(|_| routed_phase(item))
+    else {
+        return;
+    };
+    let Ok(ticket) = tickets::load_ticket(paths, instance, ticket) else {
+        return;
+    };
+    let Some(file) = item.body_file.as_deref().map(Path::new) else {
+        return;
+    };
+    let Ok(old) = std::fs::read_to_string(file) else {
+        return;
+    };
+    let uncounted = uncounted(paths, instance, &ticket, phase);
+    let new = with_attempts(&old, phase, uncounted.as_ref());
+    if new != old {
+        let _ = write_text(file, &new);
+    }
 }
 
 /// Route one ticket and queue its next step.
@@ -2723,17 +2792,7 @@ fn advance_ticket_locked(
                         status.as_ref().map_or(0, |status| status.answers_consumed),
                     ),
                     answers_recorded: ticket.answers_recorded,
-                    uncounted: {
-                        use crate::runs;
-                        let answers = ticket.answers_released();
-                        let (id, phase) = (ticket.id.as_str(), phase.as_str());
-                        let uncounted = Uncounted {
-                            limits: runs::limit_stops(paths, instance, id, phase, answers),
-                            errors: runs::error_stops(paths, instance, id, phase, answers),
-                            attempt: runs::attempts(paths, instance, id, phase, answers) + 1,
-                        };
-                        (uncounted.limits + uncounted.errors > 0).then_some(uncounted)
-                    },
+                    uncounted: uncounted(paths, instance, &ticket, phase),
                     notes: {
                         let mut lines = notes.clone();
                         if let Some(head) = &ticket_status.head {

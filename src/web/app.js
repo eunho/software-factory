@@ -338,7 +338,7 @@ function questionCard(q) {
   const ref = q.ticket || '', asks = q.questions, lead = leadSays(q), by = q.step ? ' by the ' + q.step + ' step' : '';
   const none = !lead && h('p.sub', null, q.looking ? 'No recommended answer yet.' : 'No recommended answer was given.');
   return h('div.card.ask', null,
-    h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(q.instance) + '/' + ref}, ref), h('span.text', null, titleOf(q.instance, ref) || q.summary), when(q.created_at)),
+    h('div.row', null, pill('question', 'yellow'), ref && (q.external ? h('span.ref', null, ref) : h('a.ref', {href: '#/work/' + encodeURIComponent(q.instance) + '/' + ref}, ref)), h('span.text', null, titleOf(q.instance, ref) || q.summary), when(q.created_at)),
     h('p.why', null, linked(q.reason)),
     said('What the factory found', q.finding),
     q.findings.map(f => h('div.row', null, pill(f.severity || 'note'), h('span.text.wrap', null, f.title || f.id))),
@@ -349,7 +349,7 @@ function questionCard(q) {
     lead && ref && asks.some(advised) && h('p.sub', null, 'The buttons use what the lead recommends.'),
     q.looking && h('p.sub', null, 'The lead is still looking at this. You can answer now all the same.'),
     asks.length > 1 || asks.some(advised) ? null : none,
-    ref ? reply(q) : command('factory --instance ' + q.instance + ' queue show ' + q.id));
+    ref && !q.external ? reply(q) : command('factory --instance ' + q.instance + ' queue show ' + q.id));
 }
 // `merge`: beside "Merge it", which takes the place of the recommendation.
 function reply(q, merge) {

@@ -778,15 +778,17 @@ Rules:
   a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
   block fields, ends the run (`handoff`), and appends history. Handoff can
-  target another seat or `human`. Work without a ticket phase that a person
-  hands back to a seat after an error end has `retries` 0 again.
+  target another seat or `human`. Work whose own runs count (see Error ends)
+  and that a person hands back to a seat after an error end has `retries` 0
+  again, and `settled_claims` says how many claims came before. Only this
+  handoff, from the person to a seat, does that.
 - `take_back` (the watchdog) returns a claimed item to `queued` for the same
   destination only while the named run still holds it and, for a stale
   lease, only if no heartbeat landed since the sweep looked (re-checked under
   the lock). It ends the run `stalled` under the same lock, adds one to
   `retries`, and records a takeover note. When the phase has used
   `limits.max_attempts` runs since the latest answer (for work without a
-  ticket phase: that many take-backs), it goes to `human@<instance>` as
+  ticket phase, see Error ends: that many take-backs), it goes to `human@<instance>` as
   stalled instead, so the same tick cannot start one run too many. For a role
   with a fallback the note says what was tried on each harness.
 - `withdraw_stale_for_ticket` (the router) closes a ticket's queued,
@@ -1180,8 +1182,12 @@ The dispatcher asks (`Why::SessionErrors`), also while the seat is full. A ticke
 is held, after the router has looked at what the run pushed; work without a
 ticket goes to the person itself (`queue::ask_instead`), and starts anew, with
 all its tries, when the person hands it back to the seat. Which runs came before
-that follows from their claim numbers, not from times, which are in whole
-seconds. When the tries are used up in another way, a
+that follows from their claim numbers (`settled_claims`), not from times, which
+are in whole seconds. An item that names an issue elsewhere (`tickets::is_external`:
+the factory has no record of that ticket) is work without a ticket here. Once an
+error ended a run of its phase, its own runs count and not those of the phase
+(`runs::phase_of`), since no answer can be recorded for it. Its card has
+`external: true`, and the page shows the command for the item and no answer field. When the tries are used up in another way, a
 row with an error end has the same reason. It names the step, each harness with
 its kinds, codes, and counts, and what helps. For a refusal that is the page on
 which the provider says how to request access; both addresses are fixed in
@@ -1195,7 +1201,9 @@ On-demand seats and seats that keep one session are left out: a person may be
 using that session and sees the error there.
 
 A `session-error` whose record does not say which error it was counts as another
-error. The packet never says why earlier runs are no attempts: nothing the
+error. Just before a run starts, `sdlc::refresh_attempts` brings what its packet
+says about attempts up to date, since a run that pushed nothing leaves the packet
+as it was. The packet never says why earlier runs are no attempts: nothing the
 factory writes for the next run names a refusal or suggests other words.
 
 ## 9. Tickets and the SDLC contract

@@ -9587,6 +9587,10 @@ on_both! {
     errors_asks_when_another_error_used_up_the_tries: errors_asks_when_another_error_used_up_the_tries_claude, errors_asks_when_another_error_used_up_the_tries_codex;
     errors_asks_after_the_twelfth_also_when_the_seat_is_full: errors_asks_after_the_twelfth_also_when_the_seat_is_full_claude, errors_asks_after_the_twelfth_also_when_the_seat_is_full_codex;
     errors_asks_when_a_lost_run_used_up_the_tries: errors_asks_when_a_lost_run_used_up_the_tries_claude, errors_asks_when_a_lost_run_used_up_the_tries_codex;
+    errors_asks_about_an_issue_elsewhere: errors_asks_about_an_issue_elsewhere_claude, errors_asks_about_an_issue_elsewhere_codex;
+    errors_asks_about_a_phase_of_an_issue_elsewhere: errors_asks_about_a_phase_of_an_issue_elsewhere_claude, errors_asks_about_a_phase_of_an_issue_elsewhere_codex;
+    errors_packet_and_page_count_the_same_tries: errors_packet_and_page_count_the_same_tries_claude, errors_packet_and_page_count_the_same_tries_codex;
+    errors_wait_also_when_the_item_is_addressed_again: errors_wait_also_when_the_item_is_addressed_again_claude, errors_wait_also_when_the_item_is_addressed_again_codex;
     errors_page_says_what_work_waits_after: errors_page_says_what_work_waits_after_claude, errors_page_says_what_work_waits_after_codex;
 }
 
@@ -10111,6 +10115,100 @@ fn errors_asks_when_a_lost_run_used_up_the_tries(harness: &str) {
     ] {
         assert!(said.contains(part), "{said}");
     }
+}
+
+/// Work for an issue that is no ticket of the factory: its item goes to the
+/// person, and comes back anew. With and without a phase.
+fn errors_asks_about_an_issue_elsewhere(harness: &str) {
+    asks_about_an_issue_elsewhere("asks-ext", harness, "GH-42", None);
+}
+
+fn errors_asks_about_a_phase_of_an_issue_elsewhere(harness: &str) {
+    asks_about_an_issue_elsewhere("asks-extp", harness, "42", Some("build"));
+}
+
+fn asks_about_an_issue_elsewhere(tag: &str, harness: &str, reference: &str, phase: Option<&str>) {
+    let Some((cycle, first)) = errors_cycle(tag, harness) else {
+        return;
+    };
+    let run = format!("{first}-r1");
+    cycle.ok(Some(BUILD), &["queue", "complete", &first, "--run", &run]);
+    let mut create = vec!["queue", "create", "--destination", BUILD];
+    create.extend(["--summary", "work", "--ticket", reference]);
+    create.extend(phase.iter().flat_map(|phase| ["--phase", phase]));
+    let item = cycle.json(None, &create);
+    let id = item["id"].as_str().unwrap();
+    assert_eq!(cycle.started(&cycle.tick()), 1);
+    let report = cycle.errs(&format!("{id}-r1"), "model");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    let said = asked_once(&cycle);
+    assert!(said.contains(" because its model is not available ("));
+    let card = &cards(&cycle)[0];
+    assert_eq!(card["id"], id, "{card}");
+    assert_eq!(card["external"], true, "{card}");
+
+    // Handed back, it starts anew, with all its tries.
+    cycle.ok(None, &["queue", "handoff", id, "--to", BUILD]);
+    for number in 2..=4 {
+        assert_eq!(cycle.started(&cycle.tick()), 1, "{number}");
+        let run = format!("{id}-r{number}");
+        let report = cycle.errs(&run, "other");
+        assert_eq!(report["errors"], json!([]), "{report}");
+        assert_eq!(cards(&cycle).len(), usize::from(number == 4));
+        cycle.skip_backoff(&run);
+    }
+    let said = asked_once(&cycle);
+    assert!(said.contains(" 3 times with another error ("), "{said}");
+    assert!(!said.contains("model"), "{said}");
+}
+
+fn errors_packet_and_page_count_the_same_tries(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("counts", harness) else {
+        return;
+    };
+    let tries = || {
+        let ticket = cycle.ok(None, &["api", "/api/ticket?instance=demo&ticket=t-1"]);
+        let ticket: Value = serde_json::from_str(&ticket).unwrap();
+        ticket["work"]["attempts"].clone()
+    };
+    let run = claims_build(&cycle, 1);
+    errs_and_goes_on(&cycle, &run, "overloaded");
+    let current = || cycle.open_item(BUILD)["run"].as_str().unwrap().to_string();
+    // This one pushes nothing, so the next one has the same packet.
+    let before = cycle.open_item(BUILD);
+    errs_and_goes_on(&cycle, &current(), "other");
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["id"], before["id"]);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    let said = "earlier runs of this phase (1) are no attempts: when you claim, set `attempts.build` to 2,";
+    assert_eq!(packet.matches(said).count(), 1, "{packet}");
+    assert_eq!(packet.matches("attempts.build").count(), 1, "{packet}");
+    for word in ["overload", "error", "refus", "safety"] {
+        assert!(!packet.to_lowercase().contains(word), "{word}: {packet}");
+    }
+    assert_eq!(tries(), 2);
+    cycle.errs(&current(), "other");
+    cycle.tick();
+    asked_once(&cycle);
+    // An answer starts the count anew, on the page too.
+    cycle.ok(None, &["answer", "T-1", "continue"]);
+    cycle.tick();
+    assert!(cycle.run_record(&current()).get("model").is_none());
+    assert_eq!(tries(), 1);
+}
+
+/// A person who addresses waiting work to its seat again was not asked, so the
+/// wait goes on.
+fn errors_wait_also_when_the_item_is_addressed_again(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("again", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    cycle.errs(&run, "overloaded");
+    cycle.ok(None, &["queue", "handoff", &id, "--to", BUILD]);
+    assert_eq!(cycle.started(&cycle.tick()), 0);
+    cycle.skip_backoff(&run);
+    assert_eq!(cycle.started(&cycle.tick()), 1);
 }
 
 fn errors_page_says_what_work_waits_after(harness: &str) {

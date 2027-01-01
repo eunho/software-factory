@@ -987,6 +987,9 @@ fn cards<'a>(
             let pushed = pushed(item).unwrap_or(&none);
             let mut card = card(instance, item, &record, pushed, looking);
             card["merge"] = json!(merge(paths, instance, item, pushed));
+            // An issue elsewhere has no answers here: the item is handed back.
+            let external = |ticket: &str| tickets::is_external(paths, instance, ticket);
+            card["external"] = json!(item.ticket.as_deref().is_some_and(external));
             card
         })
         .collect()

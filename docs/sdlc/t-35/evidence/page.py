@@ -74,6 +74,13 @@ for number, (phase, address, harness, kind, code, status) in enumerate(cases, 1)
     ticket = json.loads(ticket_file.read_text())
     ticket.update(state="ready-for-human" if asks else "in-progress", queued_phase=phase)
     ticket_file.write_text(json.dumps(ticket))
+# The same for an issue that is no ticket of the factory.
+elsewhere = {**next(item for item in queue["items"] if item["ticket"] == "t-2"), "id": "q-0099", "ticket": "gh-42"}
+elsewhere.pop("dedup_key", None)
+queue["items"].append(elsewhere)
+save(instance / "questions/q-0099.json", {
+    "item": "q-0099", "asked_at": at(0), "why": {"kind": "session-errors", "step": "", "limit": "out",
+    "harnesses": [{"harness": "codex", "errors": [{"kind": "model", "code": "model_not_found", "times": 1}]}]}})
 queue_file.write_text(json.dumps(queue))
 save(instance / "instance.json", {**state, "status": "stopped"})
 
@@ -97,7 +104,10 @@ try:
         "runs-other": ("work/demo/T-3/runs", ["another error (invalid_request, HTTP 400). This used up a try."]),
         "question-signed-out": ("work/demo/T-2", ["Codex stopped the review of T-2 once because it is signed out (unauthorized).", "Sign in to Codex on this computer, then answer."]),
         "question-refused": ("work/demo/T-4", ["Codex refused the review of T-4 twice", 'href="https://help.openai.com/en/articles/20001326"']),
+        "question-elsewhere": ("needs", ["Codex stopped the work of GH-42 once because its model is not available (model_not_found).",
+                               "factory --instance demo queue show q-0099"]),
     }
+    never = {"question-elsewhere": ["#/work/demo/GH-42", "f-answer-demo-q-0099"]}
     failed = 0
     def look(entry):
         name, (route, wanted) = entry
@@ -109,6 +119,7 @@ try:
         text = subprocess.run([*base, f"--screenshot={pictures}/page-{name}.png", "--dump-dom", url],
                               capture_output=True, text=True, timeout=60).stdout
         missing = [part for part in wanted if part not in text]
+        missing += [f"(not wanted) {part}" for part in never.get(name, []) if part in text]
         return name, missing
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as pool:

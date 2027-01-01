@@ -134,7 +134,7 @@ fn place(
         issue: ticket.issue.clone(),
         repo: ticket.repo.clone(),
         attempts: runs_of(runs, &ticket.id)
-            .filter(|run| run.phase == phase)
+            .filter(|run| run.phase == phase && run.answers_seen >= ticket.answers_released())
             .filter(|run| !run.used_no_try())
             .count(),
         column,

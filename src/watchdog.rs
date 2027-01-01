@@ -149,24 +149,18 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             let open = || runs::load(paths, instance, run_id).is_ok_and(|run| run.is_open());
             let end = limits::end_of_run(paths, state, item, run);
             if let Some(end) = end.filter(|_| open()) {
-                let (given, list) = match &end {
+                if matches!(end, End::TooNew) {
                     // Also when the session is gone: the next round knows why.
-                    End::TooNew => continue,
-                    End::Limit(stop) => (
-                        give_back_limited(paths, instance, item, run, stop),
-                        &mut report.limited,
-                    ),
-                    End::Error(error) => (
-                        // Not given back: it closed its item meanwhile.
-                        queue::release_failed(paths, instance, &item.id, run_id, error).map(|_| ()),
-                        &mut report.failed,
-                    ),
-                };
-                match given {
-                    Ok(()) => {
-                        list.push(item.id.clone());
-                        if let Some(error) = stop_session(paths, instance, run, tmux) {
-                            report.errors.push(format!("{}: {error}", item.id));
+                    continue;
+                }
+                match give_back(paths, instance, item, run, &end, &mut report) {
+                    Ok(given) => {
+                        // One that closed its item meanwhile is done; the
+                        // dispatcher ends its session.
+                        if given {
+                            if let Some(error) = stop_session(paths, instance, run, tmux) {
+                                report.errors.push(format!("{}: {error}", item.id));
+                            }
                         }
                         continue;
                     }
@@ -236,19 +230,34 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
     Ok(report)
 }
 
-/// Pause the harness of a run that stopped at a usage limit, then queue its
-/// item again without counting a try. Doing it twice changes nothing, so a
-/// crash in between only repeats it.
-fn give_back_limited(
+/// Queue the item of a run again whose session ended this way, and report it.
+/// At a usage limit, pause its harness first. Doing it twice changes nothing, so
+/// a crash in between only repeats it. `false`: the run closed its item
+/// meanwhile, and nothing changed.
+fn give_back(
     paths: &FactoryPaths,
     instance: &str,
     item: &QueueItem,
     run: &runs::Run,
-    stop: &limits::Stop,
-) -> Result<()> {
-    limits::pause_for_run(paths, run, stop)?;
-    // Not given back: it closed its item meanwhile.
-    queue::release_limited(paths, instance, &item.id, &run.id).map(|_| ())
+    end: &End,
+    report: &mut Sweep,
+) -> Result<bool> {
+    let (given, list) = match end {
+        End::TooNew => return Ok(false),
+        End::Limit(stop) => {
+            limits::pause_for_run(paths, run, stop)?;
+            let given = queue::release_limited(paths, instance, &item.id, &run.id)?;
+            (given, &mut report.limited)
+        }
+        End::Error(error) => {
+            let given = queue::release_failed(paths, instance, &item.id, &run.id, error)?;
+            (given, &mut report.failed)
+        }
+    };
+    if given {
+        list.push(item.id.clone());
+    }
+    Ok(given)
 }
 
 /// The same for an on-demand seat: the items it claimed are queued again. Its
@@ -669,6 +678,39 @@ mod tests {
                 assert_eq!(report.escalated, vec![item.id.clone()]);
                 assert_eq!(after.destination, "human@demo");
             }
+        }
+    }
+
+    #[test]
+    fn a_run_that_finished_meanwhile_is_not_reported() {
+        let (paths, state) = fixture("finished");
+        let seat = Some("delivery-build@demo");
+        for end in [
+            End::Error(crate::errors::SessionError {
+                kind: crate::errors::Kind::Other,
+                code: None,
+                status: None,
+            }),
+            End::TooNew,
+        ] {
+            let new = NewQueueItem {
+                destination: "delivery-build@demo".to_string(),
+                summary: "work".to_string(),
+                ..NewQueueItem::default()
+            };
+            let item = queue::create_item(&paths, "demo", new).unwrap();
+            let seen = queue::claim_item(&paths, "demo", &item.id, seat).unwrap();
+            let run = runs::load(&paths, "demo", seen.run.as_deref().unwrap()).unwrap();
+            // It completes after the sweep looked at it.
+            queue::complete_item(&paths, "demo", &item.id, None, seat).unwrap();
+            let mut report = Sweep::default();
+            let given = give_back(&paths, &state.name, &seen, &run, &end, &mut report).unwrap();
+            assert!(!given);
+            assert!(report.failed.is_empty() && report.errors.is_empty());
+            let run = runs::load(&paths, "demo", &run.id).unwrap();
+            assert_eq!(run.outcome.as_deref(), Some("done"));
+            let item = queue::get_item(&paths, "demo", &item.id).unwrap();
+            assert_eq!((item.status, item.retries), (QueueStatus::Done, 0));
         }
     }
 

@@ -118,6 +118,10 @@ pub struct QueueItem {
     /// run.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub retries: u32,
+    /// The claims before a person handed this item back after errors: their runs
+    /// no longer say what comes next.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub settled_claims: u32,
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -317,6 +321,7 @@ pub fn create_item_once(
         merge: new_item.merge,
         run: None,
         retries: 0,
+        settled_claims: 0,
     };
     queue.items.push(item.clone());
     if destination.starts_with("human@") {
@@ -612,6 +617,7 @@ pub fn claim_item(
                     "the session of {run} is still running on {ticket}; try again once it stopped"
                 );
             }
+            crate::sdlc::refresh_attempts(paths, instance, &item);
             Some(lock)
         }
         _ => None,
@@ -1361,6 +1367,8 @@ pub fn handoff_item(
     let handed_back = item.destination.starts_with("human@") && !destination.starts_with("human@");
     if handed_back && crate::runs::erred_without_a_ticket(paths, instance, item) {
         item.retries = 0;
+        // Not by time, which is in whole seconds: a run may start in this one.
+        item.settled_claims = crate::runs::claims(&item.history);
     }
     let ended_run = item.run.take();
     let from = item.status.to_string();
@@ -1436,18 +1444,8 @@ pub fn take_back(
     item.run = None;
     item.claimed_by = None;
     // The budget is checked here, under the lock, because the item would be
-    // reserved again before the router sees it: a phase of a ticket has the
-    // factory's count of its runs (this one included), other work its
-    // take-backs.
-    let attempts = match (item.ticket.as_deref(), item.phase.as_deref()) {
-        (Some(ticket), Some(phase)) => {
-            let answers = crate::tickets::load_ticket(paths, instance, ticket)
-                .map(|ticket| ticket.answers_released())
-                .unwrap_or(0);
-            crate::runs::attempts(paths, instance, ticket, phase, answers)
-        }
-        _ => item.retries,
-    };
+    // reserved again before the router sees it. This run is included.
+    let attempts = crate::runs::tries_used(paths, instance, item);
     let to_human = attempts >= max_retries.max(1);
     let errors = to_human
         .then(|| crate::runs::errors_before(paths, instance, item, run))

@@ -215,6 +215,14 @@ pub fn load_ticket(paths: &FactoryPaths, instance: &str, reference: &str) -> Res
     read_json(&path)
 }
 
+/// Whether `reference` names no ticket of this factory, such as an issue
+/// elsewhere. Only a record that is certainly not there says so: one that
+/// cannot be read is an error for whoever needs it.
+pub(crate) fn is_external(paths: &FactoryPaths, instance: &str, reference: &str) -> bool {
+    let path = ticket_json_path(paths, instance, &canonical_ticket_id(reference));
+    matches!(path.try_exists(), Ok(false))
+}
+
 pub fn save_ticket(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Result<()> {
     let mut copy = ticket.clone();
     copy.updated_at = now_iso();
