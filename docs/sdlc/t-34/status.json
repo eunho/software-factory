@@ -1,24 +1,25 @@
 {
   "ticket": "t-34",
-  "phase": "review",
-  "status": "pass",
+  "phase": "ship",
+  "status": "running",
   "next": "ship",
-  "summary": "Review passed. Both majors are closed. Two minor display limitations remain open for Ship.",
-  "artifact": "docs/sdlc/t-34/review.md",
+  "summary": "Preparing the pull request and checking merge clearance.",
+  "artifact": "docs/sdlc/t-34/ship.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 2
+    "review": 2,
+    "ship": 1
   },
   "run": {
-    "id": "q-0389-r1",
+    "id": "q-0391-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2027-01-01T11:31:37Z",
-    "heartbeat_at": "2027-01-01T11:41:18Z"
+    "started_at": "2027-01-01T11:42:14Z",
+    "heartbeat_at": "2027-01-01T11:42:14Z"
   },
   "findings": [
     {
