@@ -1,9 +1,9 @@
 {
   "ticket": "t-35",
   "phase": "plan",
-  "status": "running",
-  "next": "plan",
-  "summary": "Plan in progress",
+  "status": "pass",
+  "next": "build",
+  "summary": "Plan with 6 slices: notice and end, counting, next run, asking a person, page, contract; the next step is decided in one place from the run records",
   "artifact": "docs/sdlc/t-35/plan.md",
   "attempts": {
     "triage": 1,
@@ -15,7 +15,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2027-01-01T07:02:12Z",
-    "heartbeat_at": "2027-01-01T07:02:12Z"
+    "heartbeat_at": "2027-01-01T07:05:55Z"
   },
   "findings": [],
   "questions": [],

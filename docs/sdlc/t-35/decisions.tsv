@@ -13,3 +13,8 @@ date	phase	decision	why	authority
 2027-01-01	define	The provider's page is a fixed address in the factory	Nothing of a program's message is copied	ticket; both pages read on 2027-01-01
 2027-01-01	define	On-demand seats and seats that keep one session are left out	The ticket speaks of runs, and a person may be using that session	brief asks
 2027-01-01	define	Risk is medium	It changes when runs end and start again, which every ticket relies on, but no sign-in, secret, stored data, or right	contract's scale
+2027-01-01	plan	The next step after an error end is decided by the dispatcher from the run records, not when the run ends	One place decides for start, wait, question, and page, and a restart repeats it with the same result	factory default
+2027-01-01	plan	A ticket's question uses the ticket's hold; work without a ticket sends its item to the person	Without a hold the router would queue the step again, since no try was used	code: escalate_ticket, take_back
+2027-01-01	plan	A paused other harness leads to a question only when the latest run is what put its harness out	A usage limit by itself never sends work to a person	T-24's rule; spec AC9
+2027-01-01	plan	The kind is written to the open run record before the queue is saved	A crash in between must not lose the kind or count the run as silent	spec AC15
+2027-01-01	plan	An item whose error is under 20 seconds old is skipped for that round, also when its session is gone	It would be taken back as silent and use a try	spec AC3, AC14
