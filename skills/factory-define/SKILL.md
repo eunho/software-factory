@@ -36,6 +36,24 @@ A spec is the contract every later phase is judged by. Read
    by the scale in `factory-sdlc-contract`, and why in the spec. A ticket without
    it cannot be merged without a person. Do not rate it lower to avoid that:
    verify and review rate it too, and the highest value counts.
+9. **Name what is outside.** Under **Outside dependencies**, name each program,
+   service, file format, and data source outside the repository that a criterion
+   rests on, which criteria those are, and how it can be tried for real: run or asked
+   directly, or on data it already wrote. Trying it may only read: no costs, no use of a
+   limit, no message sent, nothing changed outside the ticket's own test setup. Say
+   so when that leaves no way. When nothing is outside, write "None". The operating
+   system, the toolchain, and pinned libraries do not count.
+
+   Write the same as `outside` in `status.json`, with **every** criterion that verify
+   has to prove, also those under "Must stay the same" that have an id, and `[]` for one
+   that rests on nothing outside:
+
+   ```json
+   "outside": {"AC1": ["Codex session files"], "AC2": []}
+   ```
+
+   Without it a person is asked before the merge. Do not leave something out to
+   avoid that: verify and review look for it.
 
 ## Questions and gates
 
@@ -69,6 +87,9 @@ Write `docs/sdlc/<ticket-id>/spec.md`:
 ## Acceptance criteria
 - AC1: ...
 ## Must stay the same
+## Outside dependencies
+| Outside | Criteria | How it can be tried for real |
+| --- | --- | --- |
 ## Non-goals
 ## Decisions and assumptions
 ## Open questions
@@ -82,6 +103,8 @@ and push as `chore(sdlc): define <id>`, complete the queue item, and run
 ## Red flags
 
 - A criterion no command or observation can prove.
+- Something outside the repository that the code reads or calls and the spec does
+  not name.
 - A question a search or repro could answer.
 - Product code changed during define.
 - A routine approval gate invented.

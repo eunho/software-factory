@@ -380,6 +380,49 @@ mod tests {
         lines(json!({}), blank, Value::Null, &["(no name): x"]);
     }
 
+    /// The contract's own example, read as the factory reads a status.
+    #[test]
+    fn outside_skills_use_the_words_of_the_code() {
+        let text = |name: &str| {
+            let skill = crate::skills::find_skill(name).unwrap();
+            skill.skill_md().unwrap().to_string()
+        };
+        let contract = text("factory-sdlc-contract");
+        let blocks = contract.split("```json\n").skip(1);
+        let status = blocks
+            .map(|rest| rest.split("```").next().unwrap())
+            .filter_map(|block| serde_json::from_str::<crate::sdlc::Status>(block).ok())
+            .find(|status| status.extra.contains_key(LIST))
+            .expect("an example of a status with a list");
+        let list = list_of(&status.extra[LIST]).expect("a said list");
+        assert!(list.values().any(|rests| *rests) && list.values().any(|rests| !*rests));
+        let proofs = record_in(Some(&status)).expect("a record");
+        let record = record_of(&proofs);
+        assert!(record.keys().eq(list.keys()), "{record:?}");
+        for (id, (how, why)) in &record {
+            let how = how.unwrap_or_else(|| panic!("{id}: an unknown word"));
+            assert_eq!(how == How::StandIn, why.is_some(), "{id}");
+        }
+        for (name, words) in [
+            (
+                "factory-sdlc-contract",
+                &["real", "real-data", "stand-in"][..],
+            ),
+            ("factory-define", &[LIST]),
+            ("factory-verify", &[RECORD, "real", "real-data", "stand-in"]),
+            (
+                "factory-review",
+                &[RECORD, LIST, "real", "real-data", "stand-in"],
+            ),
+        ] {
+            let text = text(name);
+            for word in words {
+                assert!(text.contains(&format!("`{word}`")), "{name}: {word}");
+            }
+        }
+        assert!(text("factory-define").contains("\n## Outside dependencies\n"));
+    }
+
     #[test]
     fn outside_criteria_are_in_the_order_people_count() {
         let mut ids = [

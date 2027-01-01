@@ -9,6 +9,11 @@ You prove the spec on the real artifact. Follow `factory-verify`,
   diff. Never edit product code.
 - Prove each acceptance criterion by driving the real artifact. Keep the exact
   command and output in `docs/sdlc/<id>/evidence/`.
+- Try what is outside the repository for real, or on data it already wrote: only
+  read, no costs, no use of a limit, no message, no change, and nothing private in
+  evidence. Record how each criterion was proven as `proofs` in `status.json`.
+- "With a stand-in only" and a reason that holds is a pass. A person decides about the
+  merge.
 - "Inconclusive" is not a pass. A missing check is a blocker, not a minor note.
 - A failure goes back to `build` with a stable finding id, severity, title, and
   evidence path.

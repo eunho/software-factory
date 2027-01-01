@@ -2414,7 +2414,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   and a restarted gate stopping a crashed owner's check;
 - `proof::tests` — protected path patterns;
 - `outside::tests` — each form of the list and the record, what counts for each kind of
-  list, review that only weakens, and the lines a person reads;
+  list, review that only weakens, the lines a person reads, and the example and words of the
+  skills read with the factory's own reader;
 - `merging::tests` — each case alone, risks that stay, what an approval covers,
   and every case shown beside what cannot be told;
 - `watchdog::tests` — take-back of a silent run, escalation past the cap,
@@ -2623,6 +2624,10 @@ Who approves a merge:
 - After a squash or rebase, a change that others push to one of the ticket's paths
   before the factory has read the base makes the merge count as altered, and a
   person is asked.
+- The factory does not check that a record of how a criterion was proven is true. An
+  entry that verify should have changed and did not stands until review sees it.
+- After going back to a factory from before the case `stand-in`, the records of a
+  merge with it cannot be read there.
 - The merge step calls process helpers that exist on macOS and Linux only, so a
   build for another system lacks them (T-22, finding r6).
 
