@@ -4,6 +4,49 @@ Run q-0377-r1, on Claude Code, built all six slices of the plan. Run q-0381-r1,
 also on Claude Code, fixed the findings of the first verification. Run
 q-0390-r1, on Claude Code too, fixed those of the review.
 
+## Answer 1 · Build takeover q-0399-r1 (Codex)
+
+I restarted the interrupted merge from the pushed ticket head. Commit
+f85ac86 merges origin/main at ed8d6ac. The only conflict was the API
+table in docs/DESIGN.md. It now documents both waits_after on work and
+stand_ins on ticket details. The code and tests merged automatically.
+
+The first regression run on that merge failed all eight cases as expected.
+`cargo test --locked --test cycle -- errors_intake_handoff errors_tries_are_used_up errors_asks_about`
+showed both destinations still open on both harnesses, two briefs with
+only the cap reason, and four cards advising an answer. With the fixes
+and the two ticketless cases (`errors_asks_when_both`), all ten passed.
+The cycle tests use harness stand-ins.
+
+- **r6.** Intake bypassed routed triage checks. A factory release after
+  a session error now makes that retry subject to admission and withdrawal.
+  The handoff tests also exercise a retry before the ticket moves on and
+  check that the old item stays done after the wait expires. A queue test
+  checks both claim paths while another phase owns the ticket. The first
+  guard also blocked unrelated work sharing an external reference. Three
+  runs tests caught it. The guard now applies to factory tickets only.
+- **r7.** The attempt-cap route adds the card's error sentence to the brief
+  alongside the cap and fallback details. The tests compare the full card
+  reason with the packet and check the two-try cap.
+- **r8.** Corrective advice on external and ticketless work directs the
+  person to hand the item back. Tests check the advice and exercise the
+  handoff and restart.
+
+Commit 8e0ceb5 addressed the three findings. Its full cycle run passed
+278 of 279 tests. The new guard kept a manually filed, ineligible Review
+item queued instead of escalating it. In ad4e0fa the reservation checks
+eligibility before deferring to the active phase. The existing escalation
+test passed. The new lock test now uses an eligible reviewer to isolate
+custody, and proves reservation succeeds once Build finishes.
+
+On ad4e0fa, `cargo fmt --check`,
+`cargo clippy --all-targets --locked -- -D warnings` and
+`cargo run -- specs preview sdlc-factory` exited 0. The preview listed
+the bundled team. `cargo test --locked` passed 526 tests (217 library,
+12 CLI, 279 cycle, 18 machines), zero failed or ignored. This includes
+the reporter reply and both triage handoff cases. The factory runs its
+own gate before Verify.
+
 ## Findings of the review fixed (7c42cf4)
 
 The new command-line tests ran against the code before the fix too: all of them
