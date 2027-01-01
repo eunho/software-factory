@@ -18,3 +18,6 @@ date	phase	decision	why	authority
 2027-01-01	plan	A paused other harness leads to a question only when the latest run is what put its harness out	A usage limit by itself never sends work to a person	T-24's rule; spec AC9
 2027-01-01	plan	The kind is written to the open run record before the queue is saved	A crash in between must not lose the kind or count the run as silent	spec AC15
 2027-01-01	plan	An item whose error is under 20 seconds old is skipped for that round, also when its session is gone	It would be taken back as silent and use a try	spec AC3, AC14
+2027-01-01	build	Slices 3 to 5 are one commit	Written together, and waiting alone would leave work that nobody is asked about	build; plan asked for three
+2027-01-01	build	Work without a ticket starts anew after errors once a person hands it back	No answer is recorded for such work, so it would ask again at once	spec AC12: an answer starts anew
+2027-01-01	build	Addresses in a question's reason are links on the page	A person has to open the provider's page	factory default
