@@ -598,6 +598,26 @@ fn resolve_actor(instance_state: &state::InstanceState, actor: &str) -> Result<S
     canonical_for(instance_state, actor)
 }
 
+// Both claim paths check the same queue snapshot under the write lock.
+fn another_phase(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    items: &[QueueItem],
+    item: &QueueItem,
+) -> bool {
+    let Some(ticket) = item.ticket.as_deref() else {
+        return false;
+    };
+    item.phase.is_some()
+        && items.iter().any(|other| {
+            other.status == QueueStatus::Claimed
+                && other.ticket == item.ticket
+                && other.phase.is_some()
+                && other.phase != item.phase
+        })
+        && !crate::tickets::is_external(paths, instance, ticket)
+}
+
 pub fn claim_item(
     paths: &state::FactoryPaths,
     instance: &str,
@@ -668,11 +688,12 @@ fn claim_item_with(
     let lock = acquire_lock(paths, instance)?;
     let instance_state = load_instance(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
-    let item = queue
+    let index = queue
         .items
-        .iter_mut()
-        .find(|item| item.id == id)
+        .iter()
+        .position(|item| item.id == id)
         .ok_or_else(|| anyhow::anyhow!("queue item '{id}' not found in instance '{instance}'"))?;
+    let item = &queue.items[index];
     if item.destination.starts_with("human@") {
         bail!("item '{id}' is in the human attention queue; resolve it instead of claiming it");
     }
@@ -739,6 +760,10 @@ fn claim_item_with(
             );
         }
     }
+    if another_phase(paths, instance, &queue.items, item) {
+        bail!("another phase of the ticket is running");
+    }
+    let item = &mut queue.items[index];
     let from = item.status.to_string();
     let now = now_iso();
     item.run = Some(crate::runs::next_run_id(item));
@@ -815,9 +840,13 @@ pub fn reserve_for_run(
     if busy >= capacity {
         return Ok(None);
     }
-    let Some(item) = queue.items.iter_mut().find(|item| item.id == id) else {
+    let Some(index) = queue.items.iter().position(|item| item.id == id) else {
         return Ok(None);
     };
+    if another_phase(paths, instance, &queue.items, &queue.items[index]) {
+        return Ok(None);
+    }
+    let item = &mut queue.items[index];
     if item.status != QueueStatus::Queued || item.destination != seat {
         return Ok(None);
     }
@@ -885,6 +914,12 @@ fn reached_a_limit(run: &str) -> String {
 /// which: the next agent reads it.
 fn ended_with_an_error(run: &str) -> String {
     format!("run {run} ended with an error")
+}
+
+pub(crate) fn released_after_error(item: &QueueItem) -> bool {
+    let run = format!("{}-r{}", item.id, crate::runs::claims(&item.history));
+    let note = ended_with_an_error(&run);
+    item.history.iter().any(|event| gives_back(event, &note))
 }
 
 /// Whether `event` is the factory giving an item back with this note. The note
@@ -1452,7 +1487,12 @@ pub fn take_back(
         .flatten();
     let note = if let Some(why) = &errors {
         // Not every one of them was taken back.
-        why.sentence(item.ticket.as_deref())
+        why.sentence_for(
+            item.ticket.as_deref(),
+            item.ticket
+                .as_deref()
+                .is_none_or(|t| crate::tickets::is_external(paths, instance, t)),
+        )
     } else if to_human {
         crate::runs::with_tried(
             format!("stalled: taken back {} times ({why})", item.retries),
@@ -1591,7 +1631,7 @@ pub(crate) fn ask_instead(
     }) else {
         return Ok(false);
     };
-    let note = why.sentence(item.ticket.as_deref());
+    let note = why.sentence_for(item.ticket.as_deref(), true);
     let asked = Asked {
         why,
         ..Asked::default()
@@ -1695,9 +1735,7 @@ pub fn withdraw_stale_for_ticket(
         item.status == QueueStatus::Queued
             && item.ticket.as_deref() == Some(wanted_ticket.as_str())
             && !item.destination.starts_with("human@")
-            // A phase route leaves triage work alone that the router did not
-            // queue; a ticket that is done or with a person has no runnable
-            // work at all.
+            // Keep fresh intake on a phase route. An error retry follows the router.
             && (keep_phase.is_none()
                 || item.phase.as_deref() != Some("triage")
                 || crate::sdlc::routed_triage(item))
@@ -1961,6 +1999,41 @@ mod tests {
             started_for: None,
             agent: None,
         }
+    }
+
+    #[test]
+    fn a_claim_and_a_reservation_both_wait_for_another_phase() {
+        let (paths, instance, _) = fixture("phase-lock");
+        fs::create_dir_all(paths.tickets_dir(&instance)).unwrap();
+        fs::write(paths.tickets_dir(&instance).join("t-1.json"), "{}").unwrap();
+        let file = |destination: &str, phase: &str| {
+            create_item(
+                &paths,
+                &instance,
+                NewQueueItem {
+                    destination: destination.into(),
+                    summary: phase.into(),
+                    ticket: Some("T-1".into()),
+                    phase: Some(phase.into()),
+                    ..NewQueueItem::default()
+                },
+            )
+            .unwrap()
+        };
+        let first = file("delivery-build", "build");
+        let next = file("assurance-review", "review");
+        claim_item(&paths, &instance, &first.id, Some(&first.destination)).unwrap();
+        let error = claim_item(&paths, &instance, &next.id, Some(&next.destination)).unwrap_err();
+        assert!(error.to_string().contains("another phase"));
+        assert!(
+            reserve_for_run(&paths, &instance, &next.id, &next.destination, 1)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            get_item(&paths, &instance, &next.id).unwrap().status,
+            QueueStatus::Queued
+        );
     }
 
     #[test]

@@ -712,6 +712,10 @@ Rules:
   advance withdraws or replaces it. A queued triage item the router created is
   refused only when the route is a phase, a person, or done, which the next
   advance withdraws it for; it starts when the branch cannot be read.
+  Intake starts directly. After a session error its queued retry follows
+  the same admission and withdrawal rules as router-created triage. Both
+  manual claims and dispatcher reservations check under the queue lock
+  that no other phase holds a claim on this ticket.
 - A claim or launch that starts a triage run first tries to bring the
   checkout up to date, for at most 60 seconds, and notes in the packet when it
   may be behind (see Checkout update).
@@ -1189,7 +1193,11 @@ are in whole seconds. An item that names an issue elsewhere (`tickets::is_extern
 the factory has no record of that ticket) is work without a ticket here. Once an
 error ended a run of its phase, its own runs count and not those of the phase
 (`runs::phase_of`), since no answer can be recorded for it. Its card has
-`external: true`, and the page shows the command for the item and no answer field. When the tries are used up in another way, a
+`external: true`, and the page shows the command for the item and no answer field.
+  For external and ticketless work, corrective advice tells the person to
+  hand the item back to its seat. At the attempt cap the brief keeps the
+  cap details and includes the card's error explanation.
+  When the tries are used up in another way, a
 row with an error end has the same reason. It names the step, each harness with
 its kinds, codes, and counts, and what helps. For a refusal that is the page on
 which the provider says how to request access; both addresses are fixed in

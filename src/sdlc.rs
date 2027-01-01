@@ -491,9 +491,10 @@ pub fn needs_admission(item: &queue::QueueItem) -> bool {
     }
 }
 
-/// Triage work the router created.
+/// Intake starts directly, but after a session error its retry must still be due.
 pub fn routed_triage(item: &queue::QueueItem) -> bool {
-    item.source.as_deref() == Some(ROUTER_SOURCE)
+    (item.source.as_deref() == Some(ROUTER_SOURCE)
+        || (item.source.as_deref() == Some(INTAKE_SOURCE) && queue::released_after_error(item)))
         && item.ticket.is_some()
         && item.phase.as_deref() == Some("triage")
 }

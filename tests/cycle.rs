@@ -10159,6 +10159,13 @@ fn errors_tries_are_used_up_by_another_error(harness: &str) {
     cycle.errs(&run, "other");
     cycle.tick();
     assert_eq!(open_items(&cycle), ["human@demo"]);
+    let card = asked_once(&cycle);
+    let brief =
+        fs::read_to_string(cycle.home().join("instances/demo/packets/t-1-human.md")).unwrap();
+    assert!(
+        brief.contains("attempt cap (2/2)") && brief.contains(&card),
+        "{brief} / {card}"
+    );
 }
 
 /// `errors_cycle` whose build seat has the other harness as its fallback.
@@ -10206,6 +10213,58 @@ fn asked_once(cycle: &Cycle) -> String {
     asked
 }
 
+fn errors_after_triage_handoff(harness: &str) {
+    if !tmux_present() {
+        return;
+    }
+    let triage = "intake-triage@demo";
+    let define = "delivery-define@demo";
+    let cycle = Cycle::new(
+        &format!("handoff-{harness}"),
+        json!({"commands":{"test":"true"}}),
+    )
+    .with_per_run_seat(triage)
+    .with_per_run_seat(define);
+    cycle.edit_seat(triage, |s| s["run_template"]["runtime"] = json!(harness));
+    cycle.ok(
+        None,
+        &["add", "work", "--repo", cycle.repo().to_str().unwrap()],
+    );
+    cycle.tick();
+    // Before the handoff the very same error must still allow a retry.
+    let first = cycle.open_item(triage);
+    let previous = first["run"].as_str().unwrap();
+    cycle.errs(previous, "overloaded");
+    cycle.skip_backoff(previous);
+    cycle.tick();
+    let item = cycle.open_item(triage);
+    assert_eq!(item["id"], first["id"]);
+    assert_eq!(item["status"], "claimed");
+    assert_ne!(item["run"], first["run"]);
+    let run = item["run"].as_str().unwrap();
+    cycle.push_ticket("triage", |w| write(w, "docs/sdlc/t-1/ticket.md", "ready"));
+    cycle.ok(
+        Some(triage),
+        &["--run", run, "ticket", "state", "T-1", "ready-for-agent"],
+    );
+    cycle.errs(run, "overloaded");
+    cycle.tick();
+    cycle.skip_backoff(run);
+    cycle.tick();
+    assert_eq!(open_items(&cycle), [define]);
+    assert_eq!(cycle.item_status(item["id"].as_str().unwrap()), "done");
+    assert_eq!(cycle.open_item(define)["status"], "claimed");
+}
+
+#[test]
+fn errors_intake_handoff_claude() {
+    errors_after_triage_handoff("claude-code");
+}
+#[test]
+fn errors_intake_handoff_codex() {
+    errors_after_triage_handoff("codex");
+}
+
 fn errors_overloaded_waits_on_the_same_harness(harness: &str) {
     let Some((cycle, id, _)) = errors_pair("wait", harness) else {
         return;
@@ -10247,6 +10306,10 @@ fn errors_asks_when_both_harnesses_are_out(harness: &str) {
     ] {
         assert!(said.contains(part), "{said}");
     }
+    assert!(
+        said.contains("hand the item back") && !said.contains("then answer"),
+        "{said}"
+    );
     // A person who hands the work back has dealt with it.
     cycle.ok(None, &["queue", "handoff", &id, "--to", BUILD]);
     assert_eq!(cycle.started(&cycle.tick()), 1);
@@ -10470,6 +10533,10 @@ fn asks_about_an_issue_elsewhere(tag: &str, harness: &str, reference: &str, phas
     let card = &cards(&cycle)[0];
     assert_eq!(card["id"], id, "{card}");
     assert_eq!(card["external"], true, "{card}");
+    assert!(
+        said.contains("hand the item back") && !said.contains("then answer"),
+        "{said}"
+    );
 
     // Handed back, it starts anew, with all its tries.
     cycle.ok(None, &["queue", "handoff", id, "--to", BUILD]);

@@ -163,6 +163,7 @@ fn about_errors(
     builder: Option<&str>,
     paused: Option<&str>,
     limit: Limit,
+    hand_back: bool,
 ) -> String {
     let times = |count: u32| match count {
         1 => "once".to_string(),
@@ -231,7 +232,12 @@ fn about_errors(
         Limit::Refused | Limit::Out => {}
     }
     if !help.is_empty() {
-        said.push(format!("{}, then answer.", help.join(". ")));
+        let action = if hand_back {
+            "hand the item back to its seat"
+        } else {
+            "answer"
+        };
+        said.push(format!("{}, then {action}.", help.join(". ")));
     }
     match pages.as_slice() {
         [] => {}
@@ -280,6 +286,10 @@ impl Why {
     /// The reason, in plain sentences. `ticket` is the id of the ticket it is
     /// about.
     pub(crate) fn sentence(&self, ticket: Option<&str>) -> String {
+        self.sentence_for(ticket, false)
+    }
+
+    pub(crate) fn sentence_for(&self, ticket: Option<&str>, hand_back: bool) -> String {
         // Checked again here: the record is only a file.
         let the = |name: &str| match step(name) {
             known if known.is_empty() => "A step".to_string(),
@@ -381,6 +391,7 @@ impl Why {
                     builder.as_deref(),
                     paused.as_deref(),
                     *limit,
+                    hand_back,
                 )
             }
             Self::HandedOver { seat } => {
@@ -830,6 +841,7 @@ fn card(
     record: &Record,
     pushed: &Pushed,
     looking: bool,
+    external: bool,
 ) -> Value {
     let status = pushed.status.as_ref();
     let outdated = outdated(item, record, pushed);
@@ -857,7 +869,8 @@ fn card(
         "summary": item.summary,
         "phase": item.phase,
         "created_at": item.created_at,
-        "reason": record.why.sentence(item.ticket.as_deref()),
+        "reason": record.why.sentence_for(item.ticket.as_deref(), external || item.ticket.is_none()),
+        "external": external,
         "finding": record.finding,
         "body": record.body,
         "file": record.file,
@@ -985,11 +998,12 @@ fn cards<'a>(
                     .as_ref()
                     .is_some_and(|lead| looking(&record, &lead.address, lead.session, now));
             let pushed = pushed(item).unwrap_or(&none);
-            let mut card = card(instance, item, &record, pushed, looking);
+            let external = item
+                .ticket
+                .as_deref()
+                .is_some_and(|ticket| tickets::is_external(paths, instance, ticket));
+            let mut card = card(instance, item, &record, pushed, looking, external);
             card["merge"] = json!(merge(paths, instance, item, pushed));
-            // An issue elsewhere has no answers here: the item is handed back.
-            let external = |ticket: &str| tickets::is_external(paths, instance, ticket);
-            card["external"] = json!(item.ticket.as_deref().is_some_and(external));
             card
         })
         .collect()

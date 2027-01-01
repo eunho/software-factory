@@ -560,12 +560,14 @@ fn tell_what_was_tried(facts: &Facts<'_>, route: Route) -> Route {
         phase,
         facts.ticket.answers_released(),
     );
-    human(
-        runs::with_tried(reason.clone(), tried),
-        &route.reason,
+    let mut reason = runs::with_tried(reason.clone(), tried);
+    if let Some(errors) =
         runs::errors_of_phase(facts.paths, facts.instance, &facts.ticket.id, phase)
-            .unwrap_or_else(|| why.clone()),
-    )
+    {
+        reason.push_str(&format!(". {}", errors.sentence(Some(&facts.ticket.id))));
+        return human(reason, &route.reason, errors);
+    }
+    human(reason, &route.reason, why.clone())
 }
 
 fn check_inner(facts: &Facts<'_>, route: Route, found: &mut Found) -> Route {
