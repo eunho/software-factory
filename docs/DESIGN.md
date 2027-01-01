@@ -1569,7 +1569,9 @@ Outcomes: `queued`, `already-queued`, `waiting`, `gate-pending`, `human`,
 `done`. `escalate_ticket(reason)` runs the same steps with a forced human
 route (the watchdog's "stalled").
 
-`route_for_ticket` performs the read-only version for `factory route`.
+`route_for_ticket` performs the read-only version for `factory route`. With
+`--json` it prints the status as read, without `outside` and `proofs`: ids of
+criteria and reasons are not part of a route (see What was not tried for real).
 
 ### Who approves a merge
 

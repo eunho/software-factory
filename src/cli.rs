@@ -1029,8 +1029,13 @@ pub fn run(cli: Cli) -> Result<i32> {
         }
         Commands::Route { ticket } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
-            let (ticket_obj, route, status) = sdlc::route_for_ticket(&paths, &inst, &ticket)?;
+            let (ticket_obj, route, mut status) = sdlc::route_for_ticket(&paths, &inst, &ticket)?;
             if json {
+                // Ids of criteria and reasons are for the page, not for a route.
+                if let Some(status) = &mut status {
+                    status.extra.remove(crate::outside::LIST);
+                    status.extra.remove(crate::outside::RECORD);
+                }
                 output_json(&json!({
                     "ticket": ticket_obj.reference(),
                     "ticket_state": ticket_obj.state,

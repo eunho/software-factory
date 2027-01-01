@@ -7,7 +7,8 @@ It takes every different `status.json` in the history that this repository has, 
 runs `factory route` with both builds: with the ticket's branch of a throwaway
 repository at the file's commit, and from a plain folder with the file as it is and
 with `outside` and `proofs` added in a good and in a wrong form. Route and status as
-read must be the same each time. Then it lets this build take in this ticket's own
+read must be the same each time, but for those two fields: this build leaves them out of
+the route, and its ticket API must have them unchanged. Then it lets this build take in this ticket's own
 define pass and reads the list back. Homes and repositories are temporary; this repository is only read.
 It prints counts, never the text of a file. Exit code 1 when something differs.
 """
@@ -96,7 +97,22 @@ def route(place, binary, ticket):
     got = json.loads(out)
     status = got.get("status")
     added = {name: status.pop(name, None) for name in ("outside", "proofs")} if status else {}
-    return (re.sub(r"[0-9a-f]{7,40}", "#", json.dumps(got, sort_keys=True)), json.dumps(added, sort_keys=True))
+    return (re.sub(r"[0-9a-f]{7,40}", "#", json.dumps(got, sort_keys=True)), added)
+
+
+NONE = {"outside": None, "proofs": None}
+
+
+def same(place, ticket):
+    """Route and status are the same from both builds. This one leaves the two fields out
+    of its route, and its ticket API has them as the base build read them."""
+    old, new = route(place, OLD, ticket), route(place, NEW, ticket)
+    if old[0] == "error" or new[0] == "error":
+        return old, False
+    code, out, _ = place.run(NEW, "api", f"/api/ticket?instance=demo&ticket={ticket.upper()}")
+    status = (json.loads(out).get("status") or {}) if code == 0 else {}
+    kept = {name: status.get(name) for name in NONE}
+    return old, old[0] == new[0] and new[1] in ({}, NONE) and kept == {**NONE, **old[1]}
 
 
 def compare(free, item):
@@ -108,16 +124,15 @@ def compare(free, item):
     place, said, plain = free.get(), {}, None
     try:
         place.at_commit(ticket, commit)
-        old, new = route(place, OLD, ticket), route(place, NEW, ticket)
-        said["on its branch"] = old == new and old[0] != "error"
+        said["on its branch"] = same(place, ticket)[1]
         for form, fields in FORMS.items():
             if fields and not readable:
                 continue
             place.as_file(ticket, path, json.dumps({**json.loads(text), **fields}) if fields else text)
-            old, new = route(place, OLD, ticket), route(place, NEW, ticket)
+            old, alike = same(place, ticket)
             plain = plain or old
             # With the fields, all but the fields is as without them.
-            said[form] = old == new and old[0] == plain[0] and old[0] != "error"
+            said[form] = alike and old[0] == plain[0]
     finally:
         free.put(place)
     has = [name for name in ("outside", "proofs") if readable and name in json.loads(text)]

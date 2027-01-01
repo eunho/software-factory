@@ -2,7 +2,7 @@
   "ticket": "t-34",
   "phase": "build",
   "status": "running",
-  "next": "",
+  "next": "build",
   "summary": "Fix v1: the JSON route leaves out the list and the record",
   "artifact": "docs/sdlc/t-34/verify.md",
   "attempts": {

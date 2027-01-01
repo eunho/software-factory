@@ -8534,6 +8534,19 @@ fn merging_stand_in_asks_a_person_first() {
     let asked = waits(&cycle, &held, 0);
     assert_eq!(card(&cycle)["cases"], case);
     assert_eq!(shown(&cycle), json!(REPLACED));
+    // Later steps carry define's list and verify's record on, as the contract says.
+    let list = json!({"AC1": ["MARKER service"], "AC2": []});
+    let mut carried = ship_says(0);
+    carried["status"] = json!("blocked");
+    carried["next"] = json!("human");
+    carried["outside"] = list.clone();
+    carried["proofs"] = replaced();
+    push_status(&cycle, carried);
+    let route = cycle.json(None, &["route", "T-1"]);
+    assert_eq!(route["status"]["phase"], "ship", "{route}");
+    let page = cycle.json(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    assert_eq!(page["status"]["outside"], list);
+    assert_eq!(page["status"]["proofs"], replaced());
 
     // Everywhere else the case has fixed words only.
     let brief = cycle.home().join("instances/demo/packets/t-1-human.md");
@@ -8546,14 +8559,14 @@ fn merging_stand_in_asks_a_person_first() {
         brief,
         cycle.events(),
         cycle.json(None, &["queue", "list"]).to_string(),
-        cycle.json(None, &["route", "T-1"])["route"].to_string(),
+        route.to_string(),
         cycle.ok(None, &["api", "/api/board"]),
         cycle.ok(None, &["api", "/api/work"]),
     ];
     for text in &told {
         assert!(!text.contains("MARKER") && !text.contains("AC1"), "{text}");
     }
-    assert!(told[3].contains(words), "{}", told[3]);
+    assert!(route["route"].as_str().unwrap().contains(words), "{route}");
 
     approve(&cycle, &asked);
     let held = ship_claims(&cycle, 1);
