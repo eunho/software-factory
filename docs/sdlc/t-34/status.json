@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T11:42:14Z",
-    "heartbeat_at": "2027-01-01T11:42:14Z"
+    "heartbeat_at": "2027-01-01T11:57:15Z"
   },
   "findings": [
     {
@@ -159,5 +159,6 @@
     "S4": {
       "how": "real"
     }
-  }
+  },
+  "pull_request": "https://github.com/eunho/software-factory/pull/38"
 }
