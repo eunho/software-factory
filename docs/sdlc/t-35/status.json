@@ -1,22 +1,24 @@
 {
   "ticket": "t-35",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "16 criteria passed, v1 and v2 confirmed closed, 499 tests passed",
-  "artifact": "docs/sdlc/t-35/verify.md",
+  "summary": "Independent review of 9396a7f",
+  "artifact": "docs/sdlc/t-35/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 2
+    "verify": 2,
+    "review": 1
   },
   "run": {
-    "id": "q-0385-r1",
+    "id": "q-0386-r1",
     "agent": "codex",
-    "started_at": "2027-01-01T08:34:28Z",
-    "heartbeat_at": "2027-01-01T08:48:03Z"
+    "model": "GPT-6",
+    "started_at": "2027-01-01T08:48:56Z",
+    "heartbeat_at": "2027-01-01T08:48:56Z"
   },
   "findings": [
     {
