@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Rechecking the corrected receipts and Verify evidence.",
+  "status": "pass",
+  "next": "ship",
+  "summary": "Review passed. Both majors are closed. Two minor display limitations remain open for Ship.",
   "artifact": "docs/sdlc/t-34/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T11:31:37Z",
-    "heartbeat_at": "2027-01-01T11:31:37Z"
+    "heartbeat_at": "2027-01-01T11:41:18Z"
   },
   "findings": [
     {
@@ -34,6 +34,20 @@
       "title": "A temporary Verify receipt read error loses the Review downgrade and allows an unapproved merge",
       "evidence": "docs/sdlc/t-34/review.md",
       "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "An unreadable dependency list hides a known stand-in reason",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "The documented post-merge ship-check output is unavailable after a squash",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": true
     }
   ],
   "questions": [],
