@@ -1394,7 +1394,10 @@ passphrase question. One update runs at a time per instance.
   records each accepted verify or review pass in
   `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time, `proofs` as the judge pushed
   it, and for review `after`: the commit of the verify pass it followed); a fail
-  removes it.
+  removes it. While the verify receipt is missing or cannot be read, a review pass is not
+  recorded, and the earlier review receipt and clearance are removed: what it weakened
+  would be lost. The next `advance` that can read the receipt records it, as long as
+  that review's status is still the head; otherwise review judges again.
   A pass with an open `blocker`/`major` finding is no pass: from verify the
   ticket goes to build. A judge's result is final once its run ended
   (its digest is read as the run completes, `end_result`; completing fails

@@ -414,21 +414,32 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
         }
     }
     let path = verdict_path(facts, phase);
-    if !passed {
+    let withdraw = || -> anyhow::Result<()> {
         for stale in [&path, &verdict_path(facts, "cleared")] {
             if stale.exists() {
                 std::fs::remove_file(stale)?;
             }
         }
-        return Ok(());
+        Ok(())
+    };
+    if !passed {
+        return withdraw();
     }
     if read_json::<Verdict>(&path).is_ok_and(|verdict| verdict.oid == head) {
         return Ok(());
     }
-    let after = (phase == "review")
-        .then(|| read_json::<Verdict>(&verdict_path(facts, "verify")).ok())
-        .flatten()
-        .map(|verify| verify.oid);
+    let after = if phase == "review" {
+        // What review weakened counts only for the verify pass it followed.
+        // While that cannot be read, this pass is not on record, and no earlier
+        // one stands in for it. It is taken in once the receipt can be read;
+        // otherwise review judges again after the next verify.
+        match read_json::<Verdict>(&verdict_path(facts, "verify")) {
+            Ok(verify) => Some(verify.oid),
+            Err(_) => return withdraw(),
+        }
+    } else {
+        None
+    };
     write_json(
         &path,
         &Verdict {

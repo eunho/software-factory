@@ -8639,6 +8639,58 @@ fn merging_stand_in_ends_once_it_is_proven_for_real() {
     assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "alone");
 }
 
+/// What review weakened still counts when verify's receipt could not be read
+/// at first, and an earlier review does not take its place meanwhile.
+#[test]
+fn merging_stand_in_outlasts_a_verify_receipt_that_could_not_be_read() {
+    for outage in ["unreadable", "missing"] {
+        let cycle = rests_on_a_service(&format!("stand-in-{outage}"));
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &all_real());
+        let held = ship_claims(&cycle, 0);
+        back_to_verify(&cycle, &held, 0);
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        cycle.seat_run(REVIEW, |work| {
+            let mut result = ship_says(0);
+            result["phase"] = json!("review");
+            result["status"] = json!("pass");
+            result["proofs"] = replaced();
+            status(work, result);
+        });
+
+        let receipts = cycle.home().join("instances/demo/verdicts/t-1");
+        let (receipt, aside) = (receipts.join("verify.json"), receipts.join("aside"));
+        fs::rename(&receipt, &aside).unwrap();
+        if outage == "unreadable" {
+            // A folder cannot be read as a file, whoever runs the test.
+            fs::create_dir(&receipt).unwrap();
+        }
+        let route = cycle.json(None, &["advance", "T-1"]);
+        assert_eq!(route["phase"], "verify", "{outage}: {route}");
+        assert!(!receipts.join("review.json").exists(), "{outage}");
+        if outage == "unreadable" {
+            fs::remove_dir(&receipt).unwrap();
+        }
+        fs::rename(&aside, &receipt).unwrap();
+
+        cycle.tick();
+        assert_eq!(shown(&cycle), json!([REPLACED[0]]), "{outage}");
+        let held = ship_claims(&cycle, 0);
+        let (_, value) = checked(&cycle, &held.1);
+        assert_eq!(value["person"], true, "{outage}: {value}");
+        assert_eq!(value["stand_ins"], json!([REPLACED[0]]), "{outage}");
+        let before = main_head(&cycle);
+        let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+        assert_eq!(code, 3, "{outage}: {said}");
+        assert_eq!(main_head(&cycle), before, "{outage}");
+
+        // A later verify pass still replaces it.
+        back_to_verify(&cycle, &held, 0);
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        assert_eq!(shown(&cycle), json!([]), "{outage}");
+    }
+}
+
 #[test]
 fn merging_stand_in_approval_outlasts_another_verify_of_the_same_code() {
     let cycle = rests_on_a_service("stand-in-kept");
