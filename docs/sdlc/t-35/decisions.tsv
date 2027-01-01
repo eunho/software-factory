@@ -21,3 +21,4 @@ date	phase	decision	why	authority
 2027-01-01	build	Slices 3 to 5 are one commit	Written together, and waiting alone would leave work that nobody is asked about	build; plan asked for three
 2027-01-01	build	Work without a ticket starts anew after errors once a person hands it back	No answer is recorded for such work, so it would ask again at once	spec AC12: an answer starts anew
 2027-01-01	build	Addresses in a question's reason are links on the page	A person has to open the provider's page	factory default
+2027-01-01	verify	Fail for two major handback defects	Normal recovery can immediately re-escalate or launch without the required wait	AC8, AC12, AC15 and DESIGN Error ends

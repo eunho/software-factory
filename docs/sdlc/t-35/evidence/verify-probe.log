@@ -1,0 +1,39 @@
+$ bash docs/sdlc/t-35/evidence/verify-probe.sh verify_clock verify_handback
+
+running 2 tests
+codex poll 1 15.160395125s outcome=null error=null session=true item=claimed
+history=[{"actor":"factory","at":"2027-01-01T07:53:32Z","from":"new","to":"queued"},{"actor":"factory","at":"2027-01-01T07:53:32Z","from":"queued","note":"reserved for run q-0001-r1","to":"claimed"},{"actor":"factory","at":"2027-01-01T07:53:43Z","from":"claimed","note":"run q-0001-r1 ended with an error","to":"queued"},{"actor":"factory","at":"2027-01-01T07:53:43Z","from":"queued","note":"reserved for run q-0001-r2","to":"claimed"},{"actor":"factory","at":"2027-01-01T07:53:54Z","from":"claimed","note":"run q-0001-r2 ended with an error","to":"queued"},{"actor":"factory","at":"2027-01-01T07:53:54Z","from":"queued","note":"Codex stopped the work once because it is signed out (unauthorized). Claude Code stopped it once because its model is not available (model_not_found). Sign in to Codex on this computer. Check the model of Claude Code in the agent settings, then answer.","to":"queued"},{"actor":"factory","at":"2027-01-01T07:53:55Z","from":"queued","to":"queued"},{"actor":"factory","at":"2027-01-01T07:53:55Z","from":"queued","note":"reserved for run q-0001-r3","to":"claimed"}] started="2027-01-01T07:53:55Z"
+codex poll 2 30.644412584s outcome="session-error" error={"code":"server_overloaded","kind":"overloaded"} session=false item=queued
+after overload started=1 status=claimed
+
+thread 'verify_handback' (836296565) panicked at <tmp>/probe.rs:11805:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test verify_handback ... FAILED
+test verify_clock has been running for over 60 seconds
+claude-code poll 1 15.06891925s outcome=null error=null session=true item=claimed
+claude-code poll 2 30.269449834s outcome="session-error" error={"code":"server_error","kind":"overloaded","status":529} session=false item=queued
+test verify_clock ... ok
+
+failures:
+
+failures:
+    verify_handback
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 264 filtered out; finished in 112.64s
+
+$ bash docs/sdlc/t-35/evidence/verify-probe.sh verify_reset
+
+running 1 test
+codex before handoff: Codex stopped the work 3 times with another error (other). The tries are used up.
+test verify_reset has been running for over 60 seconds
+codex handback retries=3
+codex after one new error retries=4 destination="human@demo" reason="Codex stopped the work once with another error (other). The tries are used up."
+claude-code before handoff: Claude Code stopped the work 3 times with another error (invalid_request). The tries are used up.
+claude-code handback retries=3
+claude-code after one new error retries=4 destination="human@demo" reason="Claude Code stopped the work once with another error (invalid_request). The tries are used up."
+test verify_reset ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 266 filtered out; finished in 110.90s

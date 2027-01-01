@@ -1,10 +1,10 @@
 {
   "ticket": "t-35",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Checking AC1 through AC16",
-  "artifact": "docs/sdlc/t-35/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "Two major findings on ticketless handback. Spent tries persist and a same-second reservation can skip backoff.",
+  "artifact": "docs/sdlc/t-35/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,9 +17,24 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T07:52:24Z",
-    "heartbeat_at": "2027-01-01T07:52:24Z"
+    "heartbeat_at": "2027-01-01T08:04:19Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "Ticketless work keeps spent tries after human handback",
+      "evidence": "docs/sdlc/t-35/evidence/verify-probe.log",
+      "open": true
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "Same-second reservation after handback drops the first run from backoff",
+      "evidence": "docs/sdlc/t-35/evidence/verify-probe.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0,
   "risk": "medium"
