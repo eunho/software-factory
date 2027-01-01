@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "Rechecking v1 and status compatibility",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 23 criteria passed. Independent replay confirms v1 closed.",
   "artifact": "docs/sdlc/t-34/verify.md",
   "attempts": {
     "triage": 1,
@@ -16,7 +16,7 @@
     "id": "q-0382-r1",
     "agent": "codex",
     "started_at": "2027-01-01T08:12:06Z",
-    "heartbeat_at": "2027-01-01T08:12:06Z"
+    "heartbeat_at": "2027-01-01T08:26:10Z"
   },
   "findings": [
     {
