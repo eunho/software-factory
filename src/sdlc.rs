@@ -1082,7 +1082,7 @@ pub(crate) fn question_of(status: &Status) -> Option<String> {
     }
 }
 
-/// `attempts` is what the agents wrote (see `without_limit_stops`).
+/// `attempts` is what the agents wrote (see `without_uncounted`).
 pub fn route_status(
     status: Option<&Status>,
     config: &ProjectConfig,
@@ -1546,15 +1546,25 @@ pub struct PacketExtras {
     pub answers: Vec<PathBuf>,
     pub answers_recorded: u32,
     pub notes: Vec<String>,
-    /// Runs of this phase that a usage limit stopped, and the number of the
-    /// attempt this one is.
-    pub limited: Option<(u32, u32)>,
+    /// Earlier runs of this phase that are no attempts, if there are any.
+    pub uncounted: Option<Uncounted>,
 }
 
-/// The status with the runs that a usage limit stopped taken off its attempts:
-/// their agents counted them when they claimed the phase. Taking off too much
+/// Runs of a phase since the latest answer that are no attempts, though their
+/// agents may have counted them.
+pub struct Uncounted {
+    /// Stopped by a usage limit.
+    pub limits: u32,
+    /// Ended with an error that the work did not cause.
+    pub errors: u32,
+    /// The number of the attempt that the next run is.
+    pub attempt: u32,
+}
+
+/// The status with the runs that a usage limit stopped, or that ended with an
+/// error the work did not cause, taken off its attempts: their agents counted them when they claimed the phase. Taking off too much
 /// is safe, since the run records hold the same limit (`proof::check`).
-fn without_limit_stops(
+fn without_uncounted(
     paths: &FactoryPaths,
     instance: &str,
     ticket: &Ticket,
@@ -1563,9 +1573,10 @@ fn without_limit_stops(
     let mut status = status?.clone();
     let answers = ticket.answers_released();
     for (phase, attempts) in &mut status.attempts {
-        let stops =
-            crate::runs::limit_stops(paths, instance, &ticket.id, &normalized(phase), answers);
-        *attempts = attempts.saturating_sub(stops);
+        let phase = normalized(phase);
+        let limits = crate::runs::limit_stops(paths, instance, &ticket.id, &phase, answers);
+        let errors = crate::runs::error_stops(paths, instance, &ticket.id, &phase, answers);
+        *attempts = attempts.saturating_sub(limits + errors);
     }
     Some(status)
 }
@@ -1633,13 +1644,22 @@ fn packet_text(
         }
     }
     out.push_str("4. Fetch the branch and work from its pushed head in its own worktree.\n");
-    if let Some((stops, attempt)) = extras.limited {
-        out.push_str(&format!(
-            "   - A usage limit of the harness stopped earlier runs of this phase ({stops}). They are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.\n"
-        ));
+    if let Some(uncounted) = &extras.uncounted {
+        let (stops, errors, attempt) = (uncounted.limits, uncounted.errors, uncounted.attempt);
+        if stops > 0 {
+            out.push_str(&format!(
+                "   - A usage limit of the harness stopped earlier runs of this phase ({stops}). They are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says. The factory waits for a limit by itself, so never block or ask a person because of one.\n"
+            ));
+        }
+        // Never why: nothing may lead an agent around a provider's check.
+        if errors > 0 {
+            out.push_str(&format!(
+                "   - Other earlier runs of this phase ({errors}) are no attempts: when you claim, set `attempts.{phase}` to {attempt}, whatever `status.json` says.\n"
+            ));
+        }
     }
     if takeover {
-        let count = if extras.limited.is_some() {
+        let count = if extras.uncounted.is_some() {
             "Count attempts as said above"
         } else {
             "Count this attempt"
@@ -1888,7 +1908,7 @@ fn advance_ticket_locked(
         route_as(
             &standing,
             route_status(
-                without_limit_stops(paths, instance, &ticket, status.as_ref()).as_ref(),
+                without_uncounted(paths, instance, &ticket, status.as_ref()).as_ref(),
                 &config,
                 &ticket.state,
                 answer_pending,
@@ -2703,13 +2723,16 @@ fn advance_ticket_locked(
                         status.as_ref().map_or(0, |status| status.answers_consumed),
                     ),
                     answers_recorded: ticket.answers_recorded,
-                    limited: {
+                    uncounted: {
+                        use crate::runs;
                         let answers = ticket.answers_released();
-                        let stops =
-                            crate::runs::limit_stops(paths, instance, &ticket.id, phase, answers);
-                        let attempts =
-                            crate::runs::attempts(paths, instance, &ticket.id, phase, answers);
-                        (stops > 0).then_some((stops, attempts + 1))
+                        let (id, phase) = (ticket.id.as_str(), phase.as_str());
+                        let uncounted = Uncounted {
+                            limits: runs::limit_stops(paths, instance, id, phase, answers),
+                            errors: runs::error_stops(paths, instance, id, phase, answers),
+                            attempt: runs::attempts(paths, instance, id, phase, answers) + 1,
+                        };
+                        (uncounted.limits + uncounted.errors > 0).then_some(uncounted)
                     },
                     notes: {
                         let mut lines = notes.clone();
@@ -2959,7 +2982,7 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
     let route = route_as(
         &standing,
         route_status(
-            without_limit_stops(paths, instance, &ticket, parsed.as_ref()).as_ref(),
+            without_uncounted(paths, instance, &ticket, parsed.as_ref()).as_ref(),
             &config,
             &ticket.state,
             answer_pending,
@@ -4679,6 +4702,15 @@ mod tests {
         })
         .unwrap();
         assert_eq!(settled_at(&paths, &instance, &ticket, Some(&head)), 2);
+        // So had one that ended with an error.
+        for kind in ["refused", "other"] {
+            crate::runs::update(&paths, &instance, "q-0009-r2", |run| {
+                run.outcome = Some("session-error".to_string());
+                run.error = serde_json::from_value(serde_json::json!({"kind": kind})).unwrap();
+            })
+            .unwrap();
+            assert_eq!(settled_at(&paths, &instance, &ticket, Some(&head)), 2);
+        }
     }
 
     #[test]

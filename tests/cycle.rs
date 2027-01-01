@@ -9026,6 +9026,10 @@ fn limits_unknown_wait_longer_each_time_until_a_run_ends_otherwise() {
 
 /// A ticket whose build run has started, with two attempts for each phase.
 fn limits_tries_cycle(tag: &str) -> Option<Cycle> {
+    tries_cycle(tag, "claude-code")
+}
+
+fn tries_cycle(tag: &str, harness: &str) -> Option<Cycle> {
     if !tmux_present() {
         eprintln!("skipped: tmux is not installed");
         return None;
@@ -9033,6 +9037,7 @@ fn limits_tries_cycle(tag: &str) -> Option<Cycle> {
     let config = json!({"commands": {"test": "true"}, "limits": {"max_attempts": 2}});
     let cycle = Cycle::new(tag, config).with_per_run_seat(BUILD);
     cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["runtime"] = json!(harness);
         seat["run_template"]["retry_model"] = json!("large")
     });
     to_build(&cycle, "Build on");
@@ -9573,6 +9578,8 @@ on_both! {
     errors_wait_twenty_seconds_for_the_program_to_go_on: errors_wait_twenty_seconds_for_the_program_to_go_on_claude, errors_wait_twenty_seconds_for_the_program_to_go_on_codex;
     errors_leave_a_run_that_goes_on_or_is_done_alone: errors_leave_a_run_that_goes_on_or_is_done_alone_claude, errors_leave_a_run_that_goes_on_or_is_done_alone_codex;
     errors_survive_a_stop_between_the_queue_and_the_record: errors_survive_a_stop_between_the_queue_and_the_record_claude, errors_survive_a_stop_between_the_queue_and_the_record_codex;
+    errors_tries_are_kept_when_the_work_caused_nothing: errors_tries_are_kept_when_the_work_caused_nothing_claude, errors_tries_are_kept_when_the_work_caused_nothing_codex;
+    errors_tries_are_used_up_by_another_error: errors_tries_are_used_up_by_another_error_claude, errors_tries_are_used_up_by_another_error_codex;
 }
 
 fn seconds_ago(seconds: i64) -> String {
@@ -9761,6 +9768,94 @@ fn errors_survive_a_stop_between_the_queue_and_the_record(harness: &str) {
     let record = cycle.run_record(&run);
     assert_eq!(record["outcome"], "session-error", "{record}");
     assert_eq!(record["error"]["kind"], "refused", "{record}");
+}
+
+/// The run ends with an error of this kind, and the next one starts as if its
+/// wait were over.
+fn errs_and_goes_on(cycle: &Cycle, run: &str, kind: &str) {
+    cycle.errs(run, kind);
+    if cycle.open_item(BUILD)["status"] == "queued" {
+        cycle.skip_backoff(run);
+        cycle.tick();
+    }
+}
+
+fn errors_tries_cycle(tag: &str, harness: &str) -> Option<Cycle> {
+    tries_cycle(&format!("err-{tag}-{}", &harness[..2]), harness)
+}
+
+fn errors_tries_are_kept_when_the_work_caused_nothing(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("tries", harness) else {
+        return;
+    };
+    for stops in 1..=3 {
+        let run = claims_build(&cycle, stops);
+        assert!(cycle.run_record(&run).get("model").is_none());
+        errs_and_goes_on(&cycle, &run, "overloaded");
+        let item = cycle.open_item(BUILD);
+        assert_eq!(item["status"], "claimed", "{item}");
+        assert_eq!(human_items(&cycle), 0);
+        let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+        for part in [
+            &format!("earlier runs of this phase ({stops}) are no attempts"),
+            "set `attempts.build` to 1",
+        ] {
+            assert!(packet.contains(part), "{packet}");
+        }
+        assert!(!packet.contains("Count this attempt"), "{packet}");
+        for word in ["overload", "error", "refus", "safety"] {
+            assert!(!packet.to_lowercase().contains(word), "{word}: {packet}");
+        }
+    }
+}
+
+fn errors_tries_are_used_up_by_another_error(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("other", harness) else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    errs_and_goes_on(&cycle, &run, "other");
+    let run = claims_build(&cycle, 2);
+    assert_eq!(cycle.run_record(&run)["model"], "large");
+    cycle.errs(&run, "other");
+    cycle.tick();
+    assert_eq!(open_items(&cycle), ["human@demo"]);
+}
+
+/// What the run that erred had pushed is checked with the next one's work.
+#[test]
+fn errors_never_hide_what_the_run_pushed() {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let cycle = Cycle::new("err-scope", json!({"commands": {"test": "true"}}));
+    let cycle = cycle.with_per_run_seat(VERIFY);
+    to_build(&cycle, "Scope");
+    build(&cycle, |work| {
+        write(work, "src/feature.rs", "pub fn feature() {}\n")
+    });
+    cycle.tick();
+    let run = cycle.open_item(VERIFY)["run"].as_str().unwrap().to_string();
+    cycle.push_ticket("verify", |work| {
+        write(work, "src/feature.rs", "pub fn patched() {}\n")
+    });
+    cycle.errs(&run, "overloaded");
+    if cycle.open_item(VERIFY)["status"] == "queued" {
+        cycle.skip_backoff(&run);
+        cycle.tick();
+    }
+    let item = cycle.open_item(VERIFY);
+    let run = item["run"].as_str().unwrap();
+    cycle.push_ticket("verify again", |work| {
+        write(work, "docs/sdlc/t-1/verify.md", "verified\n");
+        status(work, result("verify", "pass", "review"));
+    });
+    let id = item["id"].as_str().unwrap();
+    cycle.ok(Some(VERIFY), &["queue", "complete", id, "--run", run]);
+    cycle.tick();
+    assert_eq!(open_items(&cycle), ["human@demo"]);
+    assert!(routed(&cycle).contains("changed src/feature.rs"));
 }
 
 /// Every open question as the page gets it.

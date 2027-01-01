@@ -1027,7 +1027,7 @@ fn after_stop(
 }
 
 /// Whether a run on the harness, in any project, ended since `time` in another
-/// way than by a limit or a failed start.
+/// way than by a limit, another error, or a failed start.
 fn worked_since(paths: &FactoryPaths, name: &str, time: DateTime<Utc>) -> bool {
     let ended = |run: &Run| {
         let ended = DateTime::parse_from_rfc3339(run.ended_at.as_deref()?).ok()?;
@@ -1041,7 +1041,7 @@ fn worked_since(paths: &FactoryPaths, name: &str, time: DateTime<Utc>) -> bool {
             run.runtime.as_deref() == Some(name)
                 && !matches!(
                     run.outcome.as_deref(),
-                    Some("usage-limit" | "launch-failed")
+                    Some("usage-limit" | "launch-failed" | "session-error")
                 )
                 && ended(&run) == Some(true)
         })
@@ -1754,6 +1754,34 @@ mod tests {
             minutes(&after_stop(harness, &stop, "r", started, |_| true)),
             5
         );
+    }
+
+    #[test]
+    fn only_a_run_that_ended_otherwise_shortens_the_wait() {
+        let paths = FactoryPaths::with_home(scratch("worked"));
+        let state: InstanceState = serde_json::from_value(json!({
+            "name": "demo", "spec_name": "x", "cwd": ".", "host": "x", "created_at": AT,
+            "updated_at": AT, "status": "running", "seats": [],
+        }))
+        .unwrap();
+        fs::create_dir_all(paths.instance_dir("demo")).unwrap();
+        crate::state::save_instance(&paths, &state).unwrap();
+        for (outcome, worked) in [
+            ("usage-limit", false),
+            ("launch-failed", false),
+            ("session-error", false),
+            ("stalled", true),
+            ("done", true),
+        ] {
+            let run = serde_json::from_value(json!({
+                "id": "q-0001-r1", "item": "q-0001", "seat": "x", "runtime": CODEX,
+                "started_at": AT, "heartbeat_at": AT, "ended_at": AT, "outcome": outcome,
+                "error": {"kind": "other"},
+            }))
+            .unwrap();
+            runs::save(&paths, "demo", &run).unwrap();
+            assert_eq!(worked_since(&paths, CODEX, time(AT)), worked, "{outcome}");
+        }
     }
 
     #[test]

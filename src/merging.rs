@@ -1560,6 +1560,19 @@ mod tests {
         desk.run(3, "build", 0, Some("launch-failed"));
         desk.run(4, "verify", 0, None);
         desk.none();
+        // An error uses up a try only when the work may have caused it.
+        for (kind, cases) in [("refused", 0), ("signed-out", 0), ("other", 1)] {
+            crate::runs::update(&desk.paths, "demo", "q-0003-r1", |run| {
+                run.outcome = Some("session-error".to_string());
+                run.error = serde_json::from_value(json!({"kind": kind})).unwrap();
+            })
+            .unwrap();
+            match cases {
+                0 => desk.none(),
+                _ => assert_eq!(desk.only(Kind::Tries), ["build"]),
+            }
+        }
+        desk.run(3, "build", 0, Some("launch-failed"));
         desk.run(5, "build", 0, None);
         assert_eq!(desk.only(Kind::Tries), ["build"]);
         // The lead's answer resets nothing, whatever it quotes.

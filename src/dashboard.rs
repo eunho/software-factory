@@ -125,12 +125,7 @@ fn place(
         repo: ticket.repo.clone(),
         attempts: runs_of(runs, &ticket.id)
             .filter(|run| run.phase == phase)
-            .filter(|run| {
-                !matches!(
-                    run.outcome.as_deref(),
-                    Some("launch-failed" | "usage-limit")
-                )
-            })
+            .filter(|run| !run.used_no_try())
             .count(),
         column,
         activity,

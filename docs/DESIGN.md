@@ -901,8 +901,9 @@ limits). Older records lack them.
   outside a queue operation), so a late write never reopens an ended run.
 - Attempts are the factory's count: runs of a phase for a ticket whose
   `answers_seen` equals the ticket's `answers_recorded` (since the latest
-  answer), except runs that ended `launch-failed` (no harness ran) or
-  `usage-limit`. The agent-written `attempts` map still routes, but cannot hide
+  answer), except runs that used no try (`Run::used_no_try`): those that ended
+  `launch-failed` (no harness ran), `usage-limit`, or `session-error` with an
+  error that the work did not cause (see Error ends). The agent-written `attempts` map still routes, but cannot hide
   runs.
 - `session_closed` marks a per-run run whose session was stopped (see `down`
   for what counts) after it ended, so the stop happens once; a session that did
@@ -1045,7 +1046,7 @@ started after such a pause stops again without a time, the next one is twice as
 long, up to 2 hours; runs stopped by the same limit lengthen it once. For an
 on-demand seat the try starts when it is told to go on (`told_at`). It is 5
 minutes again after a run on the harness ended in any other way (not
-`launch-failed`) since the last such pause began. All of it counts from the stop,
+`launch-failed` or `session-error`) since the last such pause began. All of it counts from the stop,
 so one that is noticed late holds nothing up. Into a pause that holds, a known time replaces an unknown one
 and a later one an earlier one. A record that cannot be read is a tick error and
 counts as no pause; the next stop writes it anew.
@@ -1081,7 +1082,7 @@ session file is copied.
 
 A limit stop is no attempt, no retry, and no failed start. The router takes the
 limit stops of a phase since the latest answer off the `attempts` that agents
-wrote (`sdlc::without_limit_stops`), and the next packet says how many there
+wrote (`sdlc::without_uncounted`), and the next packet says how many there
 were and which number to write. In every other way the run counts like one that
 was taken back: it may have pushed work, so it can be the builder, its changes
 are checked, and the answers it saw were seen.
@@ -1132,6 +1133,21 @@ An error counts once its record is 20 seconds old and the session has not gone
 on; until then the watchdog passes the item over, also when the session is gone.
 Then it gives the item back (`release_failed`) and ends the session, in that
 order; a crash in between repeats it with the same result.
+
+How an error end counts. Access errors are in the column "No try used":
+
+| Where | No try used | Another error |
+| --- | --- | --- |
+| Tries of the step: the factory's count, the page, and the used-up tries that make a merge need a person | not counted | counted |
+| `attempts` that agents write | taken off, and the next packet names the number to write | stays |
+| `retry_model` and `retry_effort` | no retry | a retry |
+| Six failed starts in a row | ends the row, like a limit stop | the same |
+| Who built, what a step changed, which answers were seen | counted, like a run that was taken back | the same |
+| A pause without a known time, which grows until a run ended in another way | changes nothing | the same |
+
+A `session-error` whose record does not say which error it was counts as another
+error. The packet never says why earlier runs are no attempts: nothing the
+factory writes for the next run names a refusal or suggests other words.
 
 ## 9. Tickets and the SDLC contract
 

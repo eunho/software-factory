@@ -486,3 +486,21 @@ fn launch(
     );
     Ok(Some((session, watcher)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_end_breaks_a_row_of_failed_starts() {
+        let run = |outcome: &str| runs::Run {
+            outcome: Some(outcome.to_string()),
+            ..runs::Run::default()
+        };
+        for end in ["session-error", "usage-limit", "stalled"] {
+            let row = [run("launch-failed"), run(end), run("launch-failed")];
+            assert_eq!(launch_failures(&row), 1, "{end}");
+            assert!(!launch_backoff(&row[..2]), "{end}");
+        }
+    }
+}

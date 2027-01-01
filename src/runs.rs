@@ -7,7 +7,7 @@
 //! a newer run now holds. Attempt caps count runs, not the `attempts` map an
 //! agent writes into `status.json`.
 
-use crate::errors::SessionError;
+use crate::errors::{Kind, SessionError};
 use crate::queue::QueueItem;
 use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
@@ -112,6 +112,19 @@ impl Run {
             .filter_map(|value| DateTime::parse_from_rfc3339(value).ok())
             .map(|time| time.with_timezone(&Utc))
             .max()
+    }
+
+    /// The run used no try: no harness ran, a usage limit stopped it, or an
+    /// error that the work did not cause.
+    pub(crate) fn used_no_try(&self) -> bool {
+        match self.outcome.as_deref() {
+            Some("launch-failed" | "usage-limit") => true,
+            Some("session-error") => self
+                .error
+                .as_ref()
+                .is_some_and(|error| error.kind != Kind::Other),
+            _ => false,
+        }
     }
 
     /// The harness on record, for the rule that a builder is no judge. An
@@ -851,8 +864,8 @@ pub fn end_with(
     save(paths, instance, &run)
 }
 
-/// Supervised starts of `phase` for `ticket` since the latest answer. A run
-/// whose session never started is not an attempt.
+/// Supervised starts of `phase` for `ticket` since the latest answer that used
+/// a try.
 pub fn attempts(
     paths: &FactoryPaths,
     instance: &str,
@@ -867,11 +880,7 @@ pub fn attempts(
 }
 
 fn is_attempt(run: &Run, ticket: &str, phase: &str, answers_recorded: u32) -> bool {
-    is_of(run, ticket, phase, answers_recorded)
-        && !matches!(
-            run.outcome.as_deref(),
-            Some("launch-failed" | "usage-limit")
-        )
+    is_of(run, ticket, phase, answers_recorded) && !run.used_no_try()
 }
 
 /// How many runs of the ticket's phase a usage limit stopped since the latest
@@ -887,6 +896,21 @@ pub(crate) fn limit_stops(
         .iter()
         .filter(|run| is_of(run, ticket, phase, answers))
         .filter(|run| run.outcome.as_deref() == Some("usage-limit"))
+        .count() as u32
+}
+
+/// The same for the runs that ended with an error the work did not cause.
+pub(crate) fn error_stops(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    phase: &str,
+    answers: u32,
+) -> u32 {
+    list(paths, instance)
+        .iter()
+        .filter(|run| is_of(run, ticket, phase, answers))
+        .filter(|run| run.outcome.as_deref() == Some("session-error") && run.used_no_try())
         .count() as u32
 }
 
@@ -1779,6 +1803,75 @@ mod tests {
         assert_eq!(builder(&paths, "demo", "t-1").unwrap().unwrap().1, "r2");
         assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
         assert_eq!(limit_stops(&paths, "demo", "t-1", "build", 0), 1);
+    }
+
+    /// An error that ended a run's session.
+    fn error(kind: Kind) -> SessionError {
+        SessionError {
+            kind,
+            code: Some("some_code".to_string()),
+            status: None,
+        }
+    }
+
+    const KINDS: [(Kind, bool); 6] = [
+        (Kind::Refused, false),
+        (Kind::SignedOut, false),
+        (Kind::Model, false),
+        (Kind::Overloaded, false),
+        (Kind::Access, false),
+        (Kind::Other, true),
+    ];
+
+    #[test]
+    fn errors_use_a_try_only_when_the_work_may_have_caused_them() {
+        for (kind, counts) in KINDS {
+            let paths = fixture("errors-tries");
+            let build = item(&paths, "delivery-build", "build");
+            let run = reserve(&paths, &build.id);
+            assert!(
+                queue::release_failed(&paths, "demo", &build.id, &run.id, &error(kind)).unwrap()
+            );
+            // Once: the run no longer holds the item.
+            assert!(
+                !queue::release_failed(&paths, "demo", &build.id, &run.id, &error(kind)).unwrap()
+            );
+            let count = u32::from(counts);
+            assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), count);
+            assert_eq!(error_stops(&paths, "demo", "t-1", "build", 0), 1 - count);
+            assert_eq!(limit_stops(&paths, "demo", "t-1", "build", 0), 0);
+            let again = queue::get_item(&paths, "demo", &build.id).unwrap();
+            assert_eq!(again.retries, count);
+            assert_eq!(is_retry(&paths, "demo", &again), counts);
+            // It may have pushed code.
+            let built = builder(&paths, "demo", "t-1").unwrap().unwrap();
+            assert_eq!(built, ("claude-code".to_string(), run.id.clone()));
+            // A record that does not say which error it was counts.
+            let mut record = load(&paths, "demo", &run.id).unwrap();
+            record.error = None;
+            save(&paths, "demo", &record).unwrap();
+            assert_eq!(attempts(&paths, "demo", "t-1", "build", 0), 1);
+        }
+    }
+
+    #[test]
+    fn an_error_on_record_is_read_with_care() {
+        let read = |error: serde_json::Value| -> Option<SessionError> {
+            let run: Run = serde_json::from_value(json!({
+                "id": "q-0001-r1", "item": "q-0001", "seat": "x", "started_at": now_iso(),
+                "heartbeat_at": now_iso(), "outcome": "session-error", "error": error,
+            }))
+            .unwrap();
+            run.error
+        };
+        assert_eq!(
+            read(json!({"kind": "signed-out", "code": "some_code"})),
+            Some(error(Kind::SignedOut))
+        );
+        let unknown = read(json!({"kind": "new", "code": "not a code"})).unwrap();
+        assert_eq!((unknown.kind, unknown.code), (Kind::Other, None));
+        assert_eq!(read(json!("refused")), None);
+        assert_eq!(read(json!({"kind": 3})), None);
     }
 
     #[test]
