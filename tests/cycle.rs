@@ -7246,7 +7246,7 @@ fn at_ship(cycle: &Cycle, change: impl FnOnce(&Path)) -> (String, String) {
     cycle.seat_run(seat, |work| {
         status(
             work,
-            json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "plan", "risk": "low"}),
+            json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "plan", "risk": "low", "outside": {}}),
         )
     });
     cycle.tick();
@@ -8329,7 +8329,9 @@ fn merging_asks_again_when_the_code_changed_after_an_approval() {
     triaged(&cycle, "Merge me");
     let result = |phase: &str, state: &str, next: &str, read: u32| json!({"ticket": "t-1", "phase": phase, "status": state, "next": next, "risk": "low", "answers_consumed": read});
     cycle.seat_run("delivery-define@demo", |work| {
-        status(work, result("define", "pass", "plan", 0))
+        let mut defined = result("define", "pass", "plan", 0);
+        defined["outside"] = json!({});
+        status(work, defined)
     });
     cycle.tick();
     pass(&cycle, "delivery-plan@demo", "plan", "build");
@@ -8393,6 +8395,328 @@ fn merging_asks_again_when_the_code_changed_after_an_approval() {
     let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
     assert_eq!(code, 0, "{said}");
     assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "approved");
+}
+
+/// A pass of a phase with a list and a record of its own.
+fn passes_with(
+    cycle: &Cycle,
+    seat: &str,
+    (phase, next): (&str, &str),
+    list: &Value,
+    proofs: &Value,
+) {
+    cycle.seat_run(seat, |work| {
+        if phase == "build" {
+            feature(work);
+        }
+        let mut result =
+            json!({"ticket": "t-1", "phase": phase, "status": "pass", "next": next, "risk": "low"});
+        result["outside"] = list.clone();
+        result["proofs"] = proofs.clone();
+        status(work, result);
+    });
+    let queued = cycle.tick();
+    assert_eq!(queued_phase(&queued), [format!("queued:{next}")]);
+}
+
+const NOTHING: Value = Value::Null;
+
+/// From triage to a queued verify: define names a service for AC1, and plan
+/// and build say that nothing is outside and all is proven for real.
+fn rests_on_a_service(tag: &str) -> Cycle {
+    let policy = json!({"commands": {"test": "true"}, "gates": {"merge": "human"}, "limits": {"max_attempts": 9}});
+    let cycle = Cycle::new(tag, policy);
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    triaged(&cycle, "Merge me");
+    let list = json!({"AC1": ["MARKER service"], "AC2": []});
+    passes_with(
+        &cycle,
+        "delivery-define@demo",
+        ("define", "plan"),
+        &list,
+        &NOTHING,
+    );
+    for (seat, way) in [
+        ("delivery-plan@demo", ("plan", "build")),
+        ("delivery-build@demo", ("build", "verify")),
+    ] {
+        passes_with(&cycle, seat, way, &json!({}), &all_real());
+    }
+    cycle
+}
+
+fn all_real() -> Value {
+    json!({"AC1": {"how": "real"}, "AC2": {"how": "real"}})
+}
+
+fn replaced() -> Value {
+    json!({"AC1": {"how": "stand-in", "why": "MARKER was replaced,\nit costs money"}})
+}
+
+const REPLACED: [&str; 2] = [
+    "AC1: MARKER was replaced, it costs money",
+    "AC2: verify did not say how it was proven",
+];
+
+/// Ship's claim, with a status that says all is proven for real.
+fn ship_claims(cycle: &Cycle, read: u32) -> (String, String) {
+    let held = claim(cycle, SHIP);
+    push_status(cycle, ship_says(read));
+    held
+}
+
+fn ship_says(read: u32) -> Value {
+    let mut running = shipping();
+    running["outside"] = json!({});
+    running["proofs"] = all_real();
+    running["answers_consumed"] = json!(read);
+    running
+}
+
+/// Ship sends the ticket back to verify.
+fn back_to_verify(cycle: &Cycle, (id, run): &(String, String), read: u32) {
+    let mut back = ship_says(read);
+    back["status"] = json!("fail");
+    back["next"] = json!("verify");
+    push_status(cycle, back);
+    cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+}
+
+fn approve(cycle: &Cycle, asked: &Value) {
+    let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+    let (code, said) = cycle.act(None, "approve-merge", &body);
+    assert_eq!(code, 0, "{said}");
+}
+
+/// The lines on the ticket's page.
+fn shown(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["stand_ins"].clone()
+}
+
+/// `ship-check` as text and as JSON.
+fn checked(cycle: &Cycle, run: &str) -> (String, Value) {
+    let args = ["--run", run, "ship-check", "T-1"];
+    (cycle.ok(Some(SHIP), &args), cycle.json(Some(SHIP), &args))
+}
+
+#[test]
+fn merging_stand_in_asks_a_person_first() {
+    let cycle = rests_on_a_service("stand-in-asks");
+    assert_eq!(shown(&cycle), json!([]), "verify has not passed yet");
+    passes_with(
+        &cycle,
+        VERIFY,
+        ("verify", "review"),
+        &json!({}),
+        &replaced(),
+    );
+    assert_eq!(shown(&cycle), json!(REPLACED));
+    passes_with(&cycle, REVIEW, ("review", "ship"), &json!({}), &all_real());
+    let held = ship_claims(&cycle, 0);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    let case = json!([{"kind": "stand-in", "about": REPLACED}]);
+    assert_eq!(said["cases"], case);
+    let words = "outside dependencies not proven for real";
+    let pull_request = format!(
+        "for the pull request, not tried for real:\n- {}\n- {}",
+        REPLACED[0], REPLACED[1]
+    );
+    let (text, value) = checked(&cycle, &held.1);
+    let nested = format!("- {words}:\n  - {}\n  - {}\n", REPLACED[0], REPLACED[1]);
+    assert!(text.contains(&nested), "{text}");
+    assert!(text.trim_end().ends_with(&pull_request), "{text}");
+    assert_eq!((&value["person"], &value["cases"]), (&json!(true), &case));
+    assert_eq!(value["stand_ins"], json!(REPLACED));
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(card(&cycle)["cases"], case);
+    assert_eq!(shown(&cycle), json!(REPLACED));
+    // Later steps carry define's list and verify's record on, as the contract says.
+    let list = json!({"AC1": ["MARKER service"], "AC2": []});
+    let mut carried = ship_says(0);
+    carried["status"] = json!("blocked");
+    carried["next"] = json!("human");
+    carried["outside"] = list.clone();
+    carried["proofs"] = replaced();
+    push_status(&cycle, carried);
+    let route = cycle.json(None, &["route", "T-1"]);
+    assert_eq!(route["status"]["phase"], "ship", "{route}");
+    let page = cycle.json(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    assert_eq!(page["status"]["outside"], list);
+    assert_eq!(page["status"]["proofs"], replaced());
+
+    // Everywhere else the case has fixed words only.
+    let brief = cycle.home().join("instances/demo/packets/t-1-human.md");
+    let brief = fs::read_to_string(brief).unwrap();
+    assert!(
+        brief.contains(&format!("- {words}: listed on the ticket's page\n")),
+        "{brief}"
+    );
+    let told = [
+        brief,
+        cycle.events(),
+        cycle.json(None, &["queue", "list"]).to_string(),
+        route.to_string(),
+        cycle.ok(None, &["api", "/api/board"]),
+        cycle.ok(None, &["api", "/api/work"]),
+    ];
+    for text in &told {
+        assert!(!text.contains("MARKER") && !text.contains("AC1"), "{text}");
+    }
+    assert!(route["route"].as_str().unwrap().contains(words), "{route}");
+
+    approve(&cycle, &asked);
+    let held = ship_claims(&cycle, 1);
+    let (text, value) = checked(&cycle, &held.1);
+    assert!(text.contains("no person is needed"), "{text}");
+    assert!(text.trim_end().ends_with(&pull_request), "{text}");
+    assert_eq!(
+        (&value["person"], &value["cases"]),
+        (&json!(false), &json!([]))
+    );
+    assert_eq!(value["stand_ins"], json!(REPLACED));
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "approved");
+    assert_eq!(mark["judged"]["cases"], case);
+    // After the merge as it was then, whatever the records say later.
+    let (text, value) = checked(&cycle, &held.1);
+    assert!(
+        text.contains("already merged") && text.trim_end().ends_with(&pull_request),
+        "{text}"
+    );
+    assert_eq!(value["stand_ins"], json!(REPLACED));
+    let list = cycle.home().join("instances/demo/merges/t-1/outside.json");
+    fs::remove_file(list).unwrap();
+    assert_eq!(shown(&cycle), json!(REPLACED));
+}
+
+/// Nothing outside: what is said and shown is what it was before this case.
+#[test]
+fn merging_stand_in_says_nothing_when_nothing_counts() {
+    let cycle = Cycle::new("stand-in-none", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let (text, value) = checked(&cycle, &held.1);
+    let commit = value["oid"].as_str().unwrap();
+    let wanted = format!(
+        "{commit} is proven\nno person is needed: `factory merge T-1 -- <command>` merges it"
+    );
+    assert_eq!(text.trim_end(), wanted);
+    assert_eq!(value["stand_ins"], json!([]));
+    assert_eq!(shown(&cycle), json!([]));
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+    // As one merged before this was kept: no list, and no mark either.
+    let records = cycle.home().join("instances/demo/merges/t-1");
+    fs::remove_file(records.join("outside.json")).unwrap();
+    assert_eq!(shown(&cycle), json!([]));
+    fs::remove_file(records.join("merged.json")).unwrap();
+    assert_eq!(shown(&cycle), json!([]));
+}
+
+/// A later verify pass replaces what verify and review said before.
+#[test]
+fn merging_stand_in_ends_once_it_is_proven_for_real() {
+    let cycle = rests_on_a_service("stand-in-ends");
+    passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+    passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &replaced());
+    let held = ship_claims(&cycle, 0);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(said["cases"][0]["about"], json!([REPLACED[0]]));
+    back_to_verify(&cycle, &held, 0);
+    passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+    passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &all_real());
+    assert_eq!(shown(&cycle), json!([]));
+    let held = ship_claims(&cycle, 0);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "alone");
+}
+
+/// What review weakened still counts when verify's receipt could not be read
+/// at first, and an earlier review does not take its place meanwhile.
+#[test]
+fn merging_stand_in_outlasts_a_verify_receipt_that_could_not_be_read() {
+    for outage in ["unreadable", "missing"] {
+        let cycle = rests_on_a_service(&format!("stand-in-{outage}"));
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &all_real());
+        let held = ship_claims(&cycle, 0);
+        back_to_verify(&cycle, &held, 0);
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        cycle.seat_run(REVIEW, |work| {
+            let mut result = ship_says(0);
+            result["phase"] = json!("review");
+            result["status"] = json!("pass");
+            result["proofs"] = replaced();
+            status(work, result);
+        });
+
+        let receipts = cycle.home().join("instances/demo/verdicts/t-1");
+        let (receipt, aside) = (receipts.join("verify.json"), receipts.join("aside"));
+        fs::rename(&receipt, &aside).unwrap();
+        if outage == "unreadable" {
+            // A folder cannot be read as a file, whoever runs the test.
+            fs::create_dir(&receipt).unwrap();
+        }
+        let route = cycle.json(None, &["advance", "T-1"]);
+        assert_eq!(route["phase"], "verify", "{outage}: {route}");
+        assert!(!receipts.join("review.json").exists(), "{outage}");
+        if outage == "unreadable" {
+            fs::remove_dir(&receipt).unwrap();
+        }
+        fs::rename(&aside, &receipt).unwrap();
+
+        cycle.tick();
+        assert_eq!(shown(&cycle), json!([REPLACED[0]]), "{outage}");
+        let held = ship_claims(&cycle, 0);
+        let (_, value) = checked(&cycle, &held.1);
+        assert_eq!(value["person"], true, "{outage}: {value}");
+        assert_eq!(value["stand_ins"], json!([REPLACED[0]]), "{outage}");
+        let before = main_head(&cycle);
+        let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+        assert_eq!(code, 3, "{outage}: {said}");
+        assert_eq!(main_head(&cycle), before, "{outage}");
+
+        // A later verify pass still replaces it.
+        back_to_verify(&cycle, &held, 0);
+        passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &all_real());
+        assert_eq!(shown(&cycle), json!([]), "{outage}");
+    }
+}
+
+#[test]
+fn merging_stand_in_approval_outlasts_another_verify_of_the_same_code() {
+    let cycle = rests_on_a_service("stand-in-kept");
+    passes_with(&cycle, VERIFY, ("verify", "review"), &NOTHING, &replaced());
+    passes_with(&cycle, REVIEW, ("review", "ship"), &NOTHING, &NOTHING);
+    let held = ship_claims(&cycle, 0);
+    approve(&cycle, &waits(&cycle, &held, 0));
+    let held = ship_claims(&cycle, 1);
+    back_to_verify(&cycle, &held, 1);
+    for (seat, phase, next) in [(VERIFY, "verify", "review"), (REVIEW, "review", "ship")] {
+        cycle.seat_run(seat, |work| {
+            let mut result = ship_says(1);
+            result["phase"] = json!(phase);
+            result["status"] = json!("pass");
+            result["next"] = json!(next);
+            result["proofs"] = replaced();
+            status(work, result);
+        });
+        assert_eq!(queued_phase(&cycle.tick()), [format!("queued:{next}")]);
+    }
+    let held = ship_claims(&cycle, 1);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "approved");
+    assert_eq!(mark["judged"]["cases"][0]["kind"], "stand-in");
 }
 
 #[test]

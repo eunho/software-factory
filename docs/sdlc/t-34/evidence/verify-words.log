@@ -1,0 +1,108 @@
+$ skill=factory-define
+$ target/debug/factory skills show factory-define
+$ diff -bB - skills/factory-define/SKILL.md
+$ skill=factory-verify
+$ target/debug/factory skills show factory-verify
+$ diff -bB - skills/factory-verify/SKILL.md
+$ skill=factory-review
+$ target/debug/factory skills show factory-review
+$ diff -bB - skills/factory-review/SKILL.md
+$ skill=factory-ship
+$ target/debug/factory skills show factory-ship
+$ diff -bB - skills/factory-ship/SKILL.md
+$ skill=factory-sdlc
+$ target/debug/factory skills show factory-sdlc
+$ diff -bB - skills/factory-sdlc/SKILL.md
+$ skill=factory-sdlc-contract
+$ target/debug/factory skills show factory-sdlc-contract
+$ diff -bB - skills/factory-sdlc-contract/SKILL.md
+$ skill=review-team
+$ target/debug/factory skills show review-team
+$ diff -bB - skills/review-team/SKILL.md
+$ rg -n 'stand-in|tried for real|Outside dependencies|outside the repository|proofs|what it rests on outside|only read|no costs|a major finding|a blocker' README.md docs/DESIGN.md skills/factory-define/SKILL.md skills/factory-verify/SKILL.md skills/factory-review/SKILL.md skills/factory-ship/SKILL.md skills/factory-sdlc/SKILL.md skills/factory-sdlc-contract/SKILL.md skills/review-team/SKILL.md specs/agents/define/guidance/role.md specs/agents/verify/guidance/role.md specs/agents/review/guidance/role.md specs/agents/ship/guidance/role.md src/web/app.js
+specs/agents/review/guidance/role.md:11:- Check what verify recorded in `proofs`. Set an entry that the evidence does not show
+specs/agents/review/guidance/role.md:12:  to `stand-in`; never strengthen one. Private content in evidence is a blocker.
+README.md:196:| `locked` | forces the non-bypass floor (Claude `--permission-mode dontAsk` allowing only reads, edits, `factory`, and `git`; Codex `-s workspace-write -a never`) |
+README.md:250:  factory's answer inbox, outside the repository, and resumes the blocked
+README.md:267:criterion was proven only with a stand-in for something outside the repository (or it
+skills/factory-sdlc/SKILL.md:55:  tried for real with what it rests on outside, or changes what guards the merges
+skills/factory-ship/SKILL.md:26:   - what was not tried for real: the lines `factory ship-check` prints for the pull
+skills/factory-ship/SKILL.md:44:   as they are, under "Not tried for real", before you merge or stop for a person; they are
+skills/factory-ship/SKILL.md:104:  tried for real.
+skills/review-team/SKILL.md:40:- "With a stand-in only" and a reason that holds is a pass: verify records it in
+skills/review-team/SKILL.md:41:  `proofs`, review checks it, and a person decides about the merge.
+skills/review-team/SKILL.md:42:- Anything outside the repository is tried for real, or on data it already wrote,
+skills/review-team/SKILL.md:43:  within the limits of `factory-verify`: only read, no costs, no use of a limit, no
+skills/review-team/SKILL.md:45:- Missing evidence is a blocker.
+specs/agents/define/guidance/role.md:12:- Name what each criterion rests on outside the repository, in the spec and as
+specs/agents/define/guidance/role.md:13:  `outside` in `status.json`, and how it can be tried for real.
+skills/factory-sdlc-contract/SKILL.md:38:   factory's answer inbox, outside the repository). Copy the answers you use
+skills/factory-sdlc-contract/SKILL.md:122:  "proofs": {
+skills/factory-sdlc-contract/SKILL.md:125:      "how": "stand-in",
+skills/factory-sdlc-contract/SKILL.md:155:  of what it rests on outside the repository: a program, service, file format, or
+skills/factory-sdlc-contract/SKILL.md:160:- `proofs` (verify): how each criterion was proven. `how` is one of:
+skills/factory-sdlc-contract/SKILL.md:165:  - `stand-in`: something made for the proof took its place, such as a fake program
+skills/factory-sdlc-contract/SKILL.md:169:  A criterion that rests on several outside things gets the weakest. `stand-in`
+skills/factory-sdlc-contract/SKILL.md:172:  word for `how`, counts as `stand-in` too.
+skills/factory-sdlc-contract/SKILL.md:173:- Only define writes `outside`. Only verify writes `proofs`, and review may set an entry
+skills/factory-sdlc-contract/SKILL.md:174:  to `stand-in`. Every other phase carries both on unchanged; the factory keeps
+skills/factory-sdlc-contract/SKILL.md:250:stand-in only or it is not on record what it rests on outside or how it was proven,
+docs/DESIGN.md:66:| `src/outside.rs` | what a ticket rests on outside the repository, how verify proved it, and which criteria count as proven with a stand-in only |
+docs/DESIGN.md:1229:  formats, and data outside the repository that it rests on, such as
+docs/DESIGN.md:1232:- `proofs` (verify; review only weakens it): how each criterion was proven, such as
+docs/DESIGN.md:1233:  `{"AC1": {"how": "stand-in", "why": "..."}, "AC2": {"how": "real"}}`, with `real`,
+docs/DESIGN.md:1234:  `real-data`, or `stand-in`. The factory keeps it with the verdict. Both fields are
+docs/DESIGN.md:1236:  readable (see What was not tried for real);
+docs/DESIGN.md:1395:  `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time, `proofs` as the judge pushed
+docs/DESIGN.md:1601:| `stand-in` | a criterion counts as proven with a stand-in only, or it is not on record what the ticket rests on outside (see below) |
+docs/DESIGN.md:1611:**What was not tried for real.** `outside.rs` takes the list define wrote and the record
+docs/DESIGN.md:1614:| The list | What counts as proven with a stand-in only |
+docs/DESIGN.md:1616:| names something outside | every criterion in the list or in verify's record, unless verify says `real` or `real-data` and review does not say `stand-in` |
+docs/DESIGN.md:1617:| says that nothing is outside (`{}`, or only empty lists) | a criterion for which verify or review says `stand-in` |
+docs/DESIGN.md:1618:| is not said (missing, or in another form) | the ticket as a whole, and each criterion for which verify or review says `stand-in` |
+docs/DESIGN.md:1859:| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), how it was merged (`merged`), and what counts as proven with a stand-in only, one line each (`stand_ins`) |
+docs/DESIGN.md:2212:  counts as proven with a stand-in only is listed for the pull request, also once a
+docs/DESIGN.md:2398:  login shell, and what opens a browser are always stand-ins;
+docs/DESIGN.md:2437:  places, address, 30 seconds, and openers that fail or stay, with a stand-in
+docs/DESIGN.md:2482:  something outside that was not tried for real, and the marks;
+docs/DESIGN.md:2488:  and, with a stand-in for each harness, a
+docs/DESIGN.md:2498:  (`limits_…`), with stand-ins that write session files, usage limits: both
+docs/DESIGN.md:2502:  and a person who ends the pause; and (`late_stop_…`), with a stand-in for tmux
+docs/DESIGN.md:2629:- After going back to a factory from before the case `stand-in`, the records of a
+skills/factory-define/SKILL.md:39:9. **Name what is outside.** Under **Outside dependencies**, name each program,
+skills/factory-define/SKILL.md:40:   service, file format, and data source outside the repository that a criterion
+skills/factory-define/SKILL.md:41:   rests on, which criteria those are, and how it can be tried for real: run or asked
+skills/factory-define/SKILL.md:42:   directly, or on data it already wrote. Trying it may only read: no costs, no use of a
+skills/factory-define/SKILL.md:90:## Outside dependencies
+skills/factory-define/SKILL.md:91:| Outside | Criteria | How it can be tried for real |
+skills/factory-define/SKILL.md:106:- Something outside the repository that the code reads or calls and the spec does
+specs/agents/verify/guidance/role.md:12:- Try what is outside the repository for real, or on data it already wrote: only
+specs/agents/verify/guidance/role.md:13:  read, no costs, no use of a limit, no message, no change, and nothing private in
+specs/agents/verify/guidance/role.md:14:  evidence. Record how each criterion was proven as `proofs` in `status.json`.
+specs/agents/verify/guidance/role.md:15:- "With a stand-in only" and a reason that holds is a pass. A person decides about the
+specs/agents/verify/guidance/role.md:17:- "Inconclusive" is not a pass. A missing check is a blocker, not a minor note.
+skills/factory-review/SKILL.md:27:4. **Check how things outside the repository were proven.** The limits of
+skills/factory-review/SKILL.md:31:     `proofs` to `stand-in`.
+skills/factory-review/SKILL.md:33:     to `stand-in`.
+skills/factory-review/SKILL.md:34:   - The reason of each stand-in holds, and the stand-in was compared with a real
+skills/factory-review/SKILL.md:36:     limits, try it yourself if that is cheap; otherwise it is a major finding.
+skills/factory-review/SKILL.md:41:   merge. Change nothing else in `proofs`: you can weaken an entry, never strengthen
+skills/factory-review/SKILL.md:42:   one. `stand-in` with a reason that holds is no finding.
+skills/factory-verify/SKILL.md:22:   thing outside the repository that it rests on is tried. Start from
+skills/factory-verify/SKILL.md:23:   **Outside dependencies** in the spec and `outside` in `status.json`, and look for
+skills/factory-verify/SKILL.md:28:   - Cause no costs and use up no limit: send no request that is billed or that
+skills/factory-verify/SKILL.md:39:   let our program work on data that the real thing already wrote. Use a stand-in only
+skills/factory-verify/SKILL.md:41:5. **Compare every stand-in with a real sample** where one exists, also the stand-ins in
+skills/factory-verify/SKILL.md:45:6. **Run the proofs.** Drive the built app, CLI, library, or service as a user
+skills/factory-verify/SKILL.md:49:   inconclusive proof is a finding, never a pass. A proof with a stand-in only is a
+skills/factory-verify/SKILL.md:51:8. **Record how each criterion was proven** as `proofs` in `status.json`, one entry for
+skills/factory-verify/SKILL.md:55:   "proofs": {
+skills/factory-verify/SKILL.md:56:     "AC1": {"how": "stand-in", "why": "Codex was replaced: a real stop would use up the limit"},
+skills/factory-verify/SKILL.md:61:   `how` is `real`, `real-data`, or `stand-in`, as `factory-sdlc-contract` defines
+skills/factory-verify/SKILL.md:92:- "All proofs used stand-ins" in prose, and nothing of it in `proofs`.
+src/web/app.js:264:const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'stand-in': 'Not everything it rests on outside is on record as tried for real', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
+src/web/app.js:275:// What verify proved with a stand-in only: reasons an agent wrote, one a line.
+src/web/app.js:284:    h('h3', null, 'Why you are asked'), h('ul.cases', null, m.cases.map(c => c.kind === 'stand-in' ? h('li', null, CASES[c.kind] + ':', lineList(c.about || [])) : h('li', null, CASES[c.kind] || c.kind, c.about && c.about.length ? ': ' + c.about.join(', ') : ''))),
+src/web/app.js:311:    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, rests on something outside that is not on record as tried for real, changes a protected path or the settings file, used up its tries, or when one of these cannot be told.'),
+src/web/app.js:537:        d.stand_ins && d.stand_ins.length ? h('div.card.stand-ins', null, h('h2', null, 'Not tried for real'), h('p.sub', null, 'What the ticket rests on outside the repository was replaced in these proofs, or it is not on record how they were done.'), lineList(d.stand_ins)) : null,
+specs/agents/ship/guidance/role.md:10:  tried for real.

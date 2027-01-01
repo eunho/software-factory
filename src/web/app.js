@@ -261,7 +261,7 @@ const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null
 const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text' + (waitsFor(w).length ? '.wrap' : ''), null, w.title, waitsFor(w).length ? h('span.why', null, waitWords(w)) : null), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
 // ---- merges
-const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
+const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'stand-in': 'Not everything it rests on outside is on record as tried for real', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
 const RULE = {ask: 'Ask me first', proven: 'Merge it when it is proven', file: 'As the project\'s file says'};
 const fact = (words, ...rest) => h('div.row', null, h('span.dim.fact', null, words), h('span.text.wrap', null, rest));
 const oid = text => h('code', {title: text}, String(text || '').slice(0, 12));
@@ -272,6 +272,8 @@ function proofRows(p) {
     fact('Risk', p.risks.length ? p.risks.map(r => r.phase + ': ' + (typeof r.value === 'string' ? r.value : JSON.stringify(r.value))).join(', ') : 'none recorded'),
     fact('Minor findings', p.minor.length ? many(p.minor.length, 'open finding') : 'none open')] : null;
 }
+// What verify proved with a stand-in only: reasons an agent wrote, one a line.
+const lineList = all => h('ul.cases', null, all.map(line => h('li', null, line)));
 // The question whether to merge, from the same data as any other question.
 function mergeCard(q) {
   const {instance, ticket: ref, merge: m} = q, place = 'answer-' + instance + '-' + q.id;
@@ -279,7 +281,7 @@ function mergeCard(q) {
     h('div.row', null, pill('ready to merge', 'yellow'), h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || ''), when(q.created_at)),
     h('p.why', null, q.reason),
     m.changed && h('p.orange', null, 'The code changed since you approved this ticket.'),
-    h('h3', null, 'Why you are asked'), h('ul.cases', null, m.cases.map(c => h('li', null, CASES[c.kind] || c.kind, c.about && c.about.length ? ': ' + c.about.join(', ') : ''))),
+    h('h3', null, 'Why you are asked'), h('ul.cases', null, m.cases.map(c => c.kind === 'stand-in' ? h('li', null, CASES[c.kind] + ':', lineList(c.about || [])) : h('li', null, CASES[c.kind] || c.kind, c.about && c.about.length ? ': ' + c.about.join(', ') : ''))),
     q.questions.map(a => h('div', null, h('h3', null, a.question), said('Recommended by the ship step', advised(a), 'green'))),
     leadNote(q),
     fact('Commit', oid(m.commit)), m.pull_request && /^https:\/\//.test(m.pull_request) && fact('Pull request', h('a.blue', {href: m.pull_request, target: '_blank', rel: 'noreferrer noopener'}, m.pull_request)), proofRows(m.proof),
@@ -306,7 +308,7 @@ function mergingPart(i, m) {
   }, chosen === to ? 'chosen' : '', to === 'proven' ? 'Tickets of ' + i.name + ' that are proven are then merged without asking you, except in the cases listed there. Go on?' : null); el.setAttribute('aria-pressed', chosen === to); return el; };
   return h('div.issues', null, h('div.row', null, h('span.text.wrap', null, h('b', null, 'When a ticket is ready to merge: '), RULE[m.now], h('span.dim', null, m.by === 'person' ? ' · chosen by a person' : ' · the project\'s file says so')), m.at && when(m.at)),
     m.why && h('p.yellow', null, 'You are asked first: ' + m.why + '.'),
-    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, changes a protected path or the settings file, used up its tries, or when one of these cannot be told.'),
+    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, rests on something outside that is not on record as tried for real, changes a protected path or the settings file, used up its tries, or when one of these cannot be told.'),
     locked_ ? null : actions(place, ['ask', 'proven', 'file'].map(pick), busy.has(place) && h('span.dim', null, 'A merge under way ends first.')));
 }
 let allMerged = false;
@@ -532,6 +534,7 @@ const PAGES = {
         d.questions.map(questionCard),
         w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
         mergedCard(d.merged),
+        d.stand_ins && d.stand_ins.length ? h('div.card.stand-ins', null, h('h2', null, 'Not tried for real'), h('p.sub', null, 'What the ticket rests on outside the repository was replaced in these proofs, or it is not on record how they were done.'), lineList(d.stand_ins)) : null,
         s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
         h('div.cols', null,
           h('div.card', null, h('h2', null, 'Proof'),

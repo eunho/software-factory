@@ -1,0 +1,14 @@
+$ python3 docs/sdlc/t-34/evidence/verify-flow.py
+ok    the binary serves the files of src/web
+exit 3 cases [ 'stand-in' ] lines 4
+ok    AC12 AC14 nothing outside: nobody is asked and nothing is shown
+route label and reason human: the merge needs a person: outside dependencies not proven for real merge
+label criterion count 0 reason count 0
+reason criterion count 0 reason count 0
+status criterion count 2 reason count 1
+full criterion count 2 reason count 1
+queue criterion count 0 reason count 0
+board criterion count 0 reason count 0
+text criterion count 0 reason count 0
+ok    AC13 AC14 page after verify, card, and page after the merge show the same lines, as text
+all passed

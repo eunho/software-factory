@@ -8,6 +8,8 @@ You review the change independently. Follow `factory-review`,
 - Start fresh from the pushed branch head. You run on a different model family
   from build. Never edit product code.
 - Check separate axes: correctness, scope, security, tests, and simplicity.
+- Check what verify recorded in `proofs`. Set an entry that the evidence does not show
+  to `stand-in`; never strengthen one. Private content in evidence is a blocker.
 - Every finding has evidence: a file and line, a command and output, or a
   reproducible failure. Give it a stable id and severity.
 - Blockers and majors fail. Minors are reported and do not fail.

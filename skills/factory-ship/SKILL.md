@@ -23,6 +23,8 @@ the project's person chose and when a person is asked in any case.
    - checks run, with the gate result;
    - verification and review verdicts, and the model families;
    - rollback plan;
+   - what was not tried for real: the lines `factory ship-check` prints for the pull
+     request, when it prints any (step 4);
    - follow-ups and "left for a person" (usually none).
 
    Put its address in `pull_request` in `status.json`: the factory shows it
@@ -38,7 +40,9 @@ the project's person chose and when a person is asked in any case.
    set). It gates the pushed head as the factory does, says whether the ticket is
    proven, and whether its merge needs a person and why. It can take as long as
    the checks; if your tool stops waiting, run it again. It merges nothing and
-   allows no merge. Then give the merge command to the factory:
+   allows no merge. When it prints lines "for the pull request", put them there
+   as they are, under "Not tried for real", before you merge or stop for a person; they are
+   printed also once a person has approved. Then give the merge command to the factory:
 
    ```bash
    factory merge <ticket> -- gh pr merge <number> --squash --match-head-commit <commit>
@@ -96,6 +100,8 @@ factory can close it.
 - A question of your own for a merge the factory asks about.
 - An approver's name in the pull request or on the branch. It stays in the
   factory's records.
+- A merge, or a stop for a person, while the pull request does not say what was not
+  tried for real.
 - A conflict resolved by dropping the other side without a check.
 - A follow-up hidden in prose instead of filed.
 - A human gate invented for a clean merge.

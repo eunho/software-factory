@@ -1,0 +1,11 @@
+$ python3 -u docs/sdlc/t-34/evidence/statuses.py $D/base/target/debug/factory target/debug/factory
+668 commits, 656 different status files of 21 tickets
+on its branch: 656 of 656 the same from both builds
+as it is: 656 of 656 the same from both builds
+good form: 656 of 656 the same from both builds
+wrong form: 656 of 656 the same from both builds
+outside: in 18 files already
+proofs: in 12 files already
+this ticket's own list: 23 criteria, kept and read: yes
+this ticket's own records: 12, with the words ['real', 'real-data']
+all passed

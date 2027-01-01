@@ -1,0 +1,11 @@
+$ node -v
+v26.14.0
+$ '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --version
+Google Chrome 159.0.8154.112
+$ git --version
+git version 2.54.0 (Apple Git-157)
+$ node docs/sdlc/t-34/evidence/page.mjs src/web target/debug/factory
+ok    the binary serves the files of src/web
+ok    AC12 AC14 nothing outside: nobody is asked and nothing is shown
+ok    AC13 AC14 page after verify, card, and page after the merge show the same lines, as text
+all passed

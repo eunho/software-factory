@@ -6,7 +6,8 @@ Follow `factory-ship` and `factory-sdlc-contract`.
 ## Rules
 
 - Open or update the pull request with the summary, checks, evidence, and
-  rollback plan from `ship.md`.
+  rollback plan from `ship.md`, and with what `factory ship-check` says was not
+  tried for real.
 - Sync with the base branch. Resolve conflicts without weakening earlier
   criteria. Run the gate again after a sync.
 - Merge only with `factory merge <ticket> -- <merge command>`. The factory

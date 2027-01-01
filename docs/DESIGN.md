@@ -63,6 +63,7 @@ the truth.
 | `src/sdlc.rs` | project config, `status.json`, routing, advance, seat-run gate |
 | `src/proof.rs` | evidence checks after routing: identity, scope, factory gate, closure, attempts |
 | `src/merging.rs` | who is asked before a merge: the choice, the cases, approvals, the merge step, and the mark of each merge |
+| `src/outside.rs` | what a ticket rests on outside the repository, how verify proved it, and which criteria count as proven with a stand-in only |
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
 | `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
 | `src/limits.rs` | usage limits: what the harnesses record of them, and the pauses they lead to |
@@ -114,6 +115,7 @@ $FACTORY_HOME/                     # default ~/.factory; must be an absolute pat
     merging.json                   # a person's choice for merges, if there is one
     merge.lock                     # held by a merge step and by a change of the choice
     merges/<ticket>/risk.json      # every risk a finished phase pushed
+    merges/<ticket>/outside.json   # the list of the define pass accepted last
     merges/<ticket>/approvals.json # a person's approvals: who, when, commit, question
     merges/<ticket>/step.json      # only while a merge step is not settled
     merges/<ticket>/merged.json    # how it was merged, with the proof as it was
@@ -1223,6 +1225,15 @@ Fields:
 - `answers_consumed`: how many inbox answers this status has read;
 - `risk` (`low`, `medium`, `high`): from define, verify, and review. The factory
   keeps every value a finished phase pushed (`merges/<ticket>/risk.json`);
+- `outside` (define): each criterion, with the names of the programs, services, file
+  formats, and data outside the repository that it rests on, such as
+  `{"AC1": ["Codex session files"], "AC2": []}`. The factory keeps the one of the
+  define pass it accepted last (`merges/<ticket>/outside.json`);
+- `proofs` (verify; review only weakens it): how each criterion was proven, such as
+  `{"AC1": {"how": "stand-in", "why": "..."}, "AC2": {"how": "real"}}`, with `real`,
+  `real-data`, or `stand-in`. The factory keeps it with the verdict. Both fields are
+  read from `extra`: in another form they say nothing, and the status stays
+  readable (see What was not tried for real);
 - `pull_request` (ship): its address; the page links only `https://` ones;
 - `merged_sha` (ship, closing): the commit on the base branch that
   `factory merge` printed;
@@ -1381,7 +1392,12 @@ passphrase question. One update runs at a time per instance.
   gate).
 - **Verdicts**, when the route is ship, and when ship closes. `advance`
   records each accepted verify or review pass in
-  `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time); a fail removes it.
+  `verdicts/<ticket>/<phase>.json` (`oid`, `run`, time, `proofs` as the judge pushed
+  it, and for review `after`: the commit of the verify pass it followed); a fail
+  removes it. While the verify receipt is missing or cannot be read, a review pass is not
+  recorded, and the earlier review receipt and clearance are removed: what it weakened
+  would be lost. The next `advance` that can read the receipt records it, as long as
+  that review's status is still the head; otherwise review judges again.
   A pass with an open `blocker`/`major` finding is no pass: from verify the
   ticket goes to build. A judge's result is final once its run ended
   (its digest is read as the run completes, `end_result`; completing fails
@@ -1556,7 +1572,9 @@ Outcomes: `queued`, `already-queued`, `waiting`, `gate-pending`, `human`,
 `done`. `escalate_ticket(reason)` runs the same steps with a forced human
 route (the watchdog's "stalled").
 
-`route_for_ticket` performs the read-only version for `factory route`.
+`route_for_ticket` performs the read-only version for `factory route`. With
+`--json` it prints the status as read, without `outside` and `proofs`: ids of
+criteria and reasons are not part of a route (see What was not tried for real).
 
 ### Who approves a merge
 
@@ -1577,14 +1595,15 @@ merge starts under the old choice. A command whose merge step died is stopped
 first. Each change writes one `merging-changed` event. Tickets that already wait
 follow at the next dispatcher round.
 
-**The cases.** `judge` lists every one that holds, each with the paths, risks, or
-phases it is about:
+**The cases.** `judge` lists every one that holds, each with the paths, risks,
+phases, or criteria it is about:
 
 | Case | Holds when |
 | --- | --- |
 | `every-merge` | `ask` is in effect |
 | `human-risk` | a recorded risk is in `autonomy.human_risks` |
 | `no-risk` | no finished phase recorded one, or one is not `low`, `medium`, or `high` |
+| `stand-in` | a criterion counts as proven with a stand-in only, or it is not on record what the ticket rests on outside (see below) |
 | `protected-path` | the change touches a `protected_paths` entry |
 | `policy-file` | the change touches `docs/sdlc/config.json` |
 | `tries` | a phase had `limits.max_attempts` or more runs since a person last answered or approved; failed starts and the lead's answers do not count |
@@ -1593,6 +1612,28 @@ phases it is about:
 
 The policy is always the base branch's. Commits are compared with their submodules,
 also when the repository tells git to ignore those.
+
+**What was not tried for real.** `outside.rs` takes the list define wrote and the record
+of the verify pass that covers the commit:
+
+| The list | What counts as proven with a stand-in only |
+| --- | --- |
+| names something outside | every criterion in the list or in verify's record, unless verify says `real` or `real-data` and review does not say `stand-in` |
+| says that nothing is outside (`{}`, or only empty lists) | a criterion for which verify or review says `stand-in` |
+| is not said (missing, or in another form) | the ticket as a whole, and each criterion for which verify or review says `stand-in` |
+
+Review can only weaken, and only the verify pass it followed (`after`). A later verify
+pass replaces both. What plan, build, or ship writes in these fields is never read. The
+case is about one line for each such criterion with its reason, one line for all
+that verify said nothing about, and one when the list is not said. Agents wrote
+the names and reasons, so each is put on one line and cut (40 and 300 characters).
+The ticket's page shows them from the verify pass accepted last, and after the merge
+as `merged.json` has them, until verify passes again; `ship-check` lists them
+too. A ticket closed without `merged.json` shows none.
+Those lines are in `factory api` for the ticket and its question, on the page, and in
+what `ship-check` and `merge` print. Events, queue items and their files, routes, and
+the board have the fixed words of the case only. The factory opens no real data for
+this and does not check that a record is true.
 
 **The approval.** The router asks once per commit, with one human item that
 names the cases; its `merge` field holds the commit. Ship asks nothing itself. The
@@ -1820,7 +1861,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
 | `/api/work` | every ticket's title, place in the cycle, activity, current run, and the pauses it waits for (`waits_for`) |
-| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), and how it was merged (`merged`) |
+| `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), how it was merged (`merged`), and what counts as proven with a stand-in only, one line each (`stand_ins`) |
 | `/api/questions` | every open question to a person, each with all its card shows; one about a merge has its card in `merge` |
 | `/api/merged` | tickets merged without a person's approval, newest first: project, ticket, title, mark, time |
 | `/api/agents` | each project's roles with harness, model, effort, fallback, and where each comes from; the known model names of each harness |
@@ -2172,7 +2213,9 @@ another run).
 - `answer <ticket> [--factory] [--question ITEM] [--author A] <text...>`
 - `gate [ticket] [--dir DIR]` (exit 1 on gate failure)
 - `ship-check <ticket>`: whether the pushed head is proven, and whether its merge
-  needs a person and why (exit 1 with what is missing). It merges nothing.
+  needs a person and why (exit 1 with what is missing). It merges nothing. What
+  counts as proven with a stand-in only is listed for the pull request, also once a
+  person has approved and after the merge (`stand_ins` with `--json`).
 - `merge <ticket> -- <command>`: the only way ship merges (see Who approves a
   merge). Exit 0 merged, 3 a person decides first, 1 not merged or not known
   yet. `--json` prints `result`, `commit`, and `merged_sha` or `cases`.
@@ -2375,6 +2418,9 @@ with `check` has no round to start: a running hub covers it in its next one.
   acknowledge, a gate that cannot run going to a person after three errors,
   and a restarted gate stopping a crashed owner's check;
 - `proof::tests` — protected path patterns;
+- `outside::tests` — each form of the list and the record, what counts for each kind of
+  list, review that only weakens, the lines a person reads, and the example and words of the
+  skills read with the factory's own reader;
 - `merging::tests` — each case alone, risks that stay, what an approval covers,
   and every case shown beside what cannot be told;
 - `watchdog::tests` — take-back of a silent run, escalation past the cap,
@@ -2437,8 +2483,8 @@ with `check` has no round to start: a running hub covers it in its next one.
   that only started made due again; the `merging_` tests: the choice and
   who may make it, the factory's own repository, a merge in every way a forge
   does it, each refusal of the step, one that died, a change of the choice while a
-  merge is under way and for tickets that wait, approvals and what is none, and
-  the marks;
+  merge is under way and for tickets that wait, approvals and what is none,
+  something outside that was not tried for real, and the marks;
   the `card_` tests: the reason of each kind of question, filed
   and handed-over text, whose questions a card shows, who may leave a note and
   on what, a note that ends with its question or once the branch asks something else,
@@ -2583,6 +2629,10 @@ Who approves a merge:
 - After a squash or rebase, a change that others push to one of the ticket's paths
   before the factory has read the base makes the merge count as altered, and a
   person is asked.
+- The factory does not check that a record of how a criterion was proven is true. An
+  entry that verify should have changed and did not stands until review sees it.
+- After going back to a factory from before the case `stand-in`, the records of a
+  merge with it cannot be read there.
 - The merge step calls process helpers that exist on macOS and Linux only, so a
   build for another system lacks them (T-22, finding r6).
 
