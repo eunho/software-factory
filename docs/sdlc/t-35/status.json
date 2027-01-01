@@ -1,9 +1,9 @@
 {
   "ticket": "t-35",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing r1 to r5",
+  "status": "pass",
+  "next": "verify",
+  "summary": "The five review findings are fixed, each with a check that runs in the test suite. 508 tests pass.",
   "artifact": "docs/sdlc/t-35/build.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2027-01-01T11:31:18Z",
-    "heartbeat_at": "2027-01-01T11:31:18Z"
+    "heartbeat_at": "2027-01-01T12:00:30Z"
   },
   "findings": [
     {
@@ -40,35 +40,35 @@
       "severity": "major",
       "title": "External references never reach a person",
       "evidence": "docs/sdlc/t-35/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r2",
       "severity": "minor",
       "title": "A reused packet can prescribe the wrong attempt",
       "evidence": "docs/sdlc/t-35/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r3",
       "severity": "minor",
       "title": "The board counts spent tries after an answer",
       "evidence": "docs/sdlc/t-35/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r4",
       "severity": "minor",
       "title": "Readdressing a queued item clears its wait",
       "evidence": "docs/sdlc/t-35/review.md",
-      "open": true
+      "open": false
     },
     {
       "id": "r5",
       "severity": "minor",
       "title": "A lost release race still reports a failure",
       "evidence": "docs/sdlc/t-35/review.md",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

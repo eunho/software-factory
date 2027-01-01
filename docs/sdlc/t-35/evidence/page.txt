@@ -6,3 +6,4 @@ ok   runs-signed-out
 ok   runs-other
 ok   question-signed-out
 ok   question-refused
+ok   question-elsewhere

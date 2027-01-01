@@ -1,7 +1,55 @@
 # T-35 Build
 
 Run q-0377-r1, on Claude Code, built all six slices of the plan. Run q-0381-r1,
-also on Claude Code, fixed the findings of the first verification.
+also on Claude Code, fixed the findings of the first verification. Run
+q-0390-r1, on Claude Code too, fixed those of the review.
+
+## Findings of the review fixed (7c42cf4)
+
+The new command-line tests ran against the code before the fix too: all of them
+failed there, for both harnesses.
+
+- **r1, an issue elsewhere never reached a person.** `tickets::is_external` says
+  that the factory has no record of a ticket. Only a missing record counts, so one
+  that cannot be read is still an error. `runner::ask_about_errors` then sends the
+  item itself to the person, as for work without a ticket. A ticket of the factory
+  is held as before. Once an error ended a run of such an issue's phase, its
+  item's own runs count (`runs::phase_of`), so that handing it back starts it
+  anew. Without an error, nothing changes. The page offered an answer field that
+  could only fail, and now shows the command for the item. Checks:
+  `errors_asks_about_an_issue_elsewhere` (`GH-42`) and
+  `errors_asks_about_a_phase_of_an_issue_elsewhere` (`42` with a phase): one
+  question, the handback, three more tries, one question again.
+- **r2, a reused packet named the wrong attempt.** `sdlc::refresh_attempts` writes
+  those lines anew just before a run starts, by the dispatcher or by a claim. It
+  says no more than before about why. Check:
+  `errors_packet_and_page_count_the_same_tries`.
+- **r3, the page counted tries from before an answer.** `dashboard::place` counts
+  only runs that saw the latest answer, as the factory does. Same check.
+- **r4, addressing an item again ended its wait.** `queue::handoff_item` alone now
+  decides what a handback is: from the person to a seat, after an error. It notes
+  the claims until then in `settled_claims`, and `runs::row_of` reads that instead
+  of the history. Check: `errors_wait_also_when_the_item_is_addressed_again`.
+- **r5, a finished run was reported as failed.** `watchdog::give_back` reports an
+  item only when it was given back. The same held for usage limits. Check:
+  `watchdog::tests::a_run_that_finished_meanwhile_is_not_reported`, which
+  completes the item between the look and the release.
+
+One existing unit test changed:
+`errors_are_forgotten_when_a_person_hands_work_without_a_ticket_back` used T-1
+without a record of it. It now has one for the ticket's case, with the same
+assertion, and checks the case without one as well.
+
+At 7c42cf4, after which only files of this ticket's folder changed:
+`cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and
+`node --check src/web/app.js` exited 0. The test binaries of `cargo test --locked`,
+run side by side, exited 0 with 508 passed (206 library, 12 CLI, 272 cycle, 18
+machine), 0 failed, 0 ignored. `evidence/page.py` in Chrome passed its nine checks
+(`evidence/page.txt`); `question-elsewhere` is new.
+
+Follow-up, older than this ticket: when the sessions of an item for an issue
+elsewhere fail to start six times in a row, `hold_if_unstartable` has the same
+fault as r1. No error end is involved, so it is left as it is.
 
 ## Findings fixed (c67bc11)
 
