@@ -30,3 +30,4 @@ date	phase	decision	why	authority
 2027-01-01	verify	Pass to review at medium risk	All seven findings stayed closed and the unchanged full rerun passed after two transient test failures	AC1 through AC16 and phase contract
 2027-01-01	review	Takeover of q-0394-r1 by q-0395-r1 at review attempt 2	Usage limits interrupted earlier reviews. Redo the review from 6dc3977.	T-35 review packet and phase contract
 2027-01-01	review	Fail to Build at medium risk, then Verify again	Both harnesses allowed concurrent triage and Define claims in r6. r7 and r8 are minor.	DESIGN section 13, AC6, AC8, AC12, AC15 and phase contract
+2027-01-01	build	Take over q-0398-r1 with q-0399-r1 at attempt 1	Usage limit interrupted the merge	q-0399 takeover packet and answer 1
