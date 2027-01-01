@@ -1,3 +1,4 @@
+use crate::errors::{Kind, SessionError};
 use crate::questions::{step, Asked, Why};
 use crate::state::{self, emit_event, load_instance, NewEvent, ResolvedDestination};
 use crate::util::{is_safe_name, now_iso, read_json, write_json, FileLock};
@@ -874,6 +875,12 @@ fn reached_a_limit(run: &str) -> String {
     format!("run {run} stopped at a usage limit")
 }
 
+/// The note for a run whose session ended with another error. It never says
+/// which: the next agent reads it.
+fn ended_with_an_error(run: &str) -> String {
+    format!("run {run} ended with an error")
+}
+
 /// Whether `event` is the factory giving an item back with this note. The note
 /// alone proves nothing: a caller may close an item with the same words.
 fn gives_back(event: &QueueEvent, note: &str) -> bool {
@@ -903,6 +910,7 @@ pub fn release_launch(
         run,
         did_not_start(run),
         "launch-failed",
+        None,
     )?;
     Ok(given.is_some())
 }
@@ -922,6 +930,7 @@ pub fn release_limited(
         run,
         reached_a_limit(run),
         "usage-limit",
+        None,
     )?;
     let Some(item) = given else {
         return Ok(false);
@@ -941,8 +950,47 @@ pub fn release_limited(
     Ok(true)
 }
 
+/// Give back an item whose run's session ended with an error that is no usage
+/// limit. Only while `run` still holds it. An error that the work may have
+/// caused counts like a take-back.
+pub(crate) fn release_failed(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    run: &str,
+    error: &SessionError,
+) -> Result<bool> {
+    let note = ended_with_an_error(run);
+    let given = give_back(
+        paths,
+        instance,
+        id,
+        run,
+        note.clone(),
+        "session-error",
+        Some(error),
+    )?;
+    let Some(item) = given else {
+        return Ok(false);
+    };
+    let _ = emit_event(
+        paths,
+        NewEvent {
+            event: "run-failed",
+            instance: Some(instance),
+            seat: Some(&item.destination),
+            ticket: item.ticket.as_deref(),
+            queue_item: Some(&item.id),
+            detail: item.phase.as_deref(),
+            message: &format!("{} waits again: {note}", item.id),
+        },
+    );
+    Ok(true)
+}
+
 /// Queue a claimed item again, only while `run` still holds it, and end the
-/// run with `outcome`.
+/// run with `outcome`. An `error` is on the run's record first, so a crash in
+/// between does not lose it.
 fn give_back(
     paths: &state::FactoryPaths,
     instance: &str,
@@ -950,6 +998,7 @@ fn give_back(
     run: &str,
     note: String,
     outcome: &str,
+    error: Option<&SessionError>,
 ) -> Result<Option<QueueItem>> {
     let _lock = acquire_lock(paths, instance)?;
     let mut queue = load_queue_unlocked(paths, instance)?;
@@ -958,6 +1007,14 @@ fn give_back(
     };
     if item.status != QueueStatus::Claimed || item.run.as_deref() != Some(run) {
         return Ok(None);
+    }
+    if let Some(error) = error {
+        let mut record = crate::runs::load(paths, instance, run)?;
+        record.error = Some(error.clone());
+        crate::runs::save(paths, instance, &record)?;
+        if error.kind == Kind::Other {
+            item.retries += 1;
+        }
     }
     let now = now_iso();
     item.status = QueueStatus::Queued;
@@ -1530,13 +1587,14 @@ pub fn close_orphan_runs(paths: &state::FactoryPaths, instance: &str) -> Result<
         };
         let released =
             |item: &QueueItem| item.history.iter().any(|event| is_release(event, &run.id));
-        let limited = |item: &QueueItem| {
-            let note = reached_a_limit(&run.id);
-            item.history.iter().any(|event| gives_back(event, &note))
-        };
+        let given_back =
+            |item: &QueueItem, note: &str| item.history.iter().any(|event| gives_back(event, note));
+        let limited = |item: &QueueItem| given_back(item, &reached_a_limit(&run.id));
+        let erred = |item: &QueueItem| given_back(item, &ended_with_an_error(&run.id));
         let outcome = match item {
             Some(item) if released(item) => "launch-failed",
             Some(item) if limited(item) => "usage-limit",
+            Some(item) if erred(item) => "session-error",
             Some(item) if item.run.as_deref() == Some(run.id.as_str()) => continue,
             // Its claim was never saved: no session was started for it.
             Some(item) if crate::runs::next_run_id(item) == run.id => "launch-failed",

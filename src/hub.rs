@@ -202,6 +202,8 @@ pub struct TickReport {
     pub escalated: Vec<String>,
     /// Items whose run stopped at a usage limit, queued again.
     pub limited: Vec<String>,
+    /// Items whose run's session ended with another error, queued again.
+    pub failed: Vec<String>,
     /// Per-run sessions started this tick.
     pub runs_started: Vec<String>,
     pub errors: Vec<String>,
@@ -249,6 +251,7 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
         taken_back: Vec::new(),
         escalated: Vec::new(),
         limited: Vec::new(),
+        failed: Vec::new(),
         runs_started: Vec::new(),
         errors,
     };
@@ -367,6 +370,7 @@ pub fn tick_with(paths: &FactoryPaths, sync_gates: bool) -> Result<TickReport> {
                 report.taken_back.extend(sweep.taken_back);
                 report.escalated.extend(sweep.escalated);
                 report.limited.extend(sweep.limited);
+                report.failed.extend(sweep.failed);
                 report.errors.extend(sweep.errors);
             }
             Err(error) => report

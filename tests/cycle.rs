@@ -9551,6 +9551,218 @@ fn limits_page_shows_the_pause_and_a_person_can_end_it() {
     });
 }
 
+// ---- errors that are no usage limit
+
+/// One test for each harness, so that they run side by side.
+macro_rules! on_both {
+    ($($test:ident: $claude:ident, $codex:ident;)*) => {$(
+        #[test]
+        fn $claude() {
+            $test("claude-code");
+        }
+
+        #[test]
+        fn $codex() {
+            $test("codex");
+        }
+    )*};
+}
+
+on_both! {
+    errors_end_the_run_with_their_kind_and_code: errors_end_the_run_with_their_kind_and_code_claude, errors_end_the_run_with_their_kind_and_code_codex;
+    errors_wait_twenty_seconds_for_the_program_to_go_on: errors_wait_twenty_seconds_for_the_program_to_go_on_claude, errors_wait_twenty_seconds_for_the_program_to_go_on_codex;
+    errors_leave_a_run_that_goes_on_or_is_done_alone: errors_leave_a_run_that_goes_on_or_is_done_alone_claude, errors_leave_a_run_that_goes_on_or_is_done_alone_codex;
+    errors_survive_a_stop_between_the_queue_and_the_record: errors_survive_a_stop_between_the_queue_and_the_record_claude, errors_survive_a_stop_between_the_queue_and_the_record_codex;
+}
+
+fn seconds_ago(seconds: i64) -> String {
+    (from_now(0) - chrono::Duration::seconds(seconds)).to_rfc3339()
+}
+
+/// What each program records when its turn ends with an error of this kind,
+/// and the code that is on record then.
+fn error_record(harness: &str, kind: &str, age: i64) -> (Value, &'static str) {
+    let (code, fields) = match (harness, kind) {
+        ("codex", _) => {
+            let code = match kind {
+                "refused" => "cyber_policy",
+                "signed-out" => "unauthorized",
+                "model" => "model_not_found",
+                "overloaded" => "server_overloaded",
+                "access" => "unexpected_status",
+                _ => "other",
+            };
+            let info = match kind {
+                "access" => json!({code: {"http_status_code": 403}}),
+                _ => json!(code),
+            };
+            let record = json!({"timestamp": seconds_ago(age), "type": "event_msg", "payload": {
+                "type": "task_complete",
+                "error": {"message": "SECRET-TEXT", "codex_error_info": info},
+            }});
+            return (record, code);
+        }
+        (_, "refused") => ("refusal", json!({})),
+        (_, "signed-out") => (
+            "no_credential",
+            json!({"error": "authentication_failed", "apiError": "no_credential"}),
+        ),
+        (_, "model") => (
+            "model_not_found",
+            json!({"error": "model_not_found", "apiErrorStatus": 404}),
+        ),
+        (_, "overloaded") => (
+            "server_error",
+            json!({"error": "server_error", "apiErrorStatus": 529}),
+        ),
+        (_, "access") => (
+            "billing_error",
+            json!({"error": "billing_error", "apiErrorStatus": 400}),
+        ),
+        _ => (
+            "invalid_request",
+            json!({"error": "invalid_request", "apiErrorStatus": 400}),
+        ),
+    };
+    let stop = if kind == "refused" {
+        "refusal"
+    } else {
+        "stop_sequence"
+    };
+    let mut record = json!({
+        "type": "assistant", "timestamp": seconds_ago(age), "isSidechain": false,
+        "message": {"role": "assistant", "stop_reason": stop,
+            "content": [{"type": "text", "text": "SECRET-TEXT"}]},
+        "isApiErrorMessage": true,
+    });
+    for (key, value) in fields.as_object().unwrap() {
+        record[key] = value.clone();
+    }
+    (record, code)
+}
+
+/// A per-run build seat on `harness` with one item, whose run has started.
+fn errors_cycle(tag: &str, harness: &str) -> Option<(Cycle, String)> {
+    let tag = format!("err-{tag}-{}", &harness[..2]);
+    match harness {
+        "codex" => limits_codex_cycle(&tag),
+        _ => limits_cycle(&tag),
+    }
+}
+
+impl Cycle {
+    /// The run's session ends with an error of this kind, and a tick sees it.
+    fn errs(&self, run: &str, kind: &str) -> Value {
+        let harness = self.run_record(run)["runtime"].clone();
+        let (record, code) = error_record(harness.as_str().unwrap(), kind, 25);
+        self.session_adds(run, &[record]);
+        let report = self.tick();
+        assert_eq!(report["failed"].as_array().unwrap().len(), 1, "{report}");
+        let record = self.run_record(run);
+        assert_eq!(record["outcome"], "session-error", "{record}");
+        assert_eq!(record["error"]["kind"], kind, "{record}");
+        assert_eq!(record["error"]["code"], code, "{record}");
+        report
+    }
+
+    /// Nothing of a program's message is in any file of the factory.
+    fn keeps_no_message(&self) {
+        for (path, bytes) in self.records() {
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("SECRET-TEXT"), "{}", path.display());
+        }
+    }
+}
+
+fn errors_end_the_run_with_their_kind_and_code(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("end", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let report = cycle.errs(&run, "access");
+    assert_eq!(report["failed"], json!([id]), "{report}");
+    assert_eq!(report["errors"], json!([]), "{report}");
+    assert_eq!(report["taken_back"], json!([]), "{report}");
+    let record = cycle.run_record(&run);
+    let status = if harness == "codex" { 403 } else { 400 };
+    assert_eq!(record["error"]["status"], status, "{record}");
+    assert_eq!(record["session_closed"], true, "{record}");
+    assert!(!cycle.has_session(&run));
+    let item = cycle.json(None, &["queue", "show", &id]);
+    assert!(item.get("retries").is_none(), "{item}");
+    let note = format!("run {run} ended with an error");
+    assert!(item["history"].to_string().contains(&note), "{item}");
+    let events = cycle.events();
+    assert!(events.contains("run-failed"), "{events}");
+    assert!(!events.contains("run-taken-back") && !events.contains("harness-paused"));
+    cycle.keeps_no_message();
+}
+
+fn errors_wait_twenty_seconds_for_the_program_to_go_on(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("new", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let (new, _) = error_record(harness, "overloaded", 5);
+    cycle.session_adds(&run, &[new]);
+    // Long silent, and its session is gone: it still waits for a moment.
+    let mut record = cycle.run_record(&run);
+    for key in ["started_at", "heartbeat_at"] {
+        record[key] = json!(from_now(-40));
+    }
+    fs::write(cycle.run_file(&run), record.to_string()).unwrap();
+    for _ in 0..2 {
+        let report = cycle.tick();
+        for list in ["failed", "taken_back", "errors"] {
+            assert_eq!(report[list], json!([]), "{report}");
+        }
+        assert_eq!(cycle.item_status(&id), "claimed");
+        cycle.tmux(&["kill-session", "-t", &format!("=factory-demo-run-{run}")]);
+    }
+    cycle.errs(&run, "overloaded");
+}
+
+fn errors_leave_a_run_that_goes_on_or_is_done_alone(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("on", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let (error, _) = error_record(harness, "refused", 60);
+    let on = if harness == "codex" {
+        json!({"type": "event_msg", "timestamp": seconds_ago(30), "payload": {"type": "task_started"}})
+    } else {
+        json!({"type": "user", "timestamp": seconds_ago(30), "message": {"content": error.to_string()}})
+    };
+    cycle.session_adds(&run, &[error.clone(), on]);
+    let report = cycle.tick();
+    assert_eq!(report["failed"], json!([]), "{report}");
+    assert_eq!(cycle.item_status(&id), "claimed");
+    cycle.ok(Some(BUILD), &["queue", "complete", &id, "--run", &run]);
+    cycle.session_adds(&run, &[error]);
+    let report = cycle.tick();
+    assert_eq!(report["failed"], json!([]), "{report}");
+    let record = cycle.run_record(&run);
+    assert_eq!(record["outcome"], "done", "{record}");
+    assert!(record.get("error").is_none(), "{record}");
+}
+
+fn errors_survive_a_stop_between_the_queue_and_the_record(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("crash", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    cycle.errs(&run, "refused");
+    let mut record = cycle.run_record(&run);
+    for key in ["ended_at", "outcome"] {
+        record.as_object_mut().unwrap().remove(key);
+    }
+    fs::write(cycle.run_file(&run), record.to_string()).unwrap();
+    cycle.tick();
+    let record = cycle.run_record(&run);
+    assert_eq!(record["outcome"], "session-error", "{record}");
+    assert_eq!(record["error"]["kind"], "refused", "{record}");
+}
+
 /// Every open question as the page gets it.
 fn cards(cycle: &Cycle) -> Vec<Value> {
     let answer: Value =

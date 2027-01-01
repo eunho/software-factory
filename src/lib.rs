@@ -11,6 +11,7 @@ pub mod checks;
 mod clean_env;
 pub mod cli;
 pub mod dashboard;
+pub mod errors;
 pub mod gate;
 pub mod hub;
 pub mod issues;

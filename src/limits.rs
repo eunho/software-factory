@@ -1,12 +1,14 @@
-//! Usage limits of the harnesses: noticing that a session stopped at one, and
-//! pausing that harness for every project of this factory home.
+//! How the sessions of the harnesses end: at a usage limit, which pauses that
+//! harness for every project of this factory home, or with another error
+//! (`errors`).
 //!
-//! Only this module knows what the programs record. Each writes one JSON
+//! Only this module and `errors` know what the programs record. Each writes one JSON
 //! record per line to a session file; a record counts only by its own
-//! top-level fields, so a limit message somebody quotes never does. Anything
+//! top-level fields, so a message somebody quotes never does. Anything
 //! that cannot be read, or has an unknown form, is no stop. Nothing but the
-//! harness, the kind, and times leaves this module.
+//! harness, the kind, the code of an error, and times leaves this module.
 
+use crate::errors::{self, SessionError};
 use crate::queue::{self, QueueItem};
 use crate::runs::{self, Run};
 use crate::state::{emit_event, AgentSession, FactoryPaths, InstanceState, NewEvent, SeatState};
@@ -56,6 +58,31 @@ pub struct Stop {
     pub until: Option<DateTime<Utc>>,
 }
 
+/// How the session of an open run now stands still.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum End {
+    Limit(Stop),
+    Error(SessionError),
+    /// An error that is too new: the program may still go on by itself.
+    TooNew,
+}
+
+/// How old an error is before it counts.
+const ERROR_COUNTS_AFTER_SECONDS: i64 = 20;
+
+/// The last error that ended a turn, and when.
+type Failed = (DateTime<Utc>, SessionError);
+
+/// `failed` at the time `now`. One from the future has no known age.
+fn error_now((at, error): Failed, now: DateTime<Utc>) -> Option<End> {
+    let wait = Duration::seconds(ERROR_COUNTS_AFTER_SECONDS);
+    if now - at >= wait {
+        Some(End::Error(error))
+    } else {
+        (at - now < wait).then_some(End::TooNew)
+    }
+}
+
 fn time_of(record: &Value) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(record["timestamp"].as_str()?)
         .ok()
@@ -77,6 +104,8 @@ struct Claude {
     turn_ended: bool,
     /// When a turn ended that was told to finish soon.
     wrapped_up: Option<DateTime<Utc>>,
+    /// The error it stands at, a usage limit included.
+    failed: Option<Failed>,
 }
 
 impl Claude {
@@ -84,6 +113,13 @@ impl Claude {
         // A subagent's records are not the session's own.
         if record["isSidechain"] == true {
             return;
+        }
+        // Any of these shows that the session went on.
+        if matches!(
+            record["type"].as_str(),
+            Some("user" | "assistant" | "api-request")
+        ) {
+            self.failed = errors::claude(record).and_then(|error| Some((time_of(record)?, error)));
         }
         match record["type"].as_str() {
             Some("assistant") => {
@@ -174,6 +210,8 @@ struct Codex {
     /// When its last turn ended at a usage limit, and whether the error names
     /// a spend limit.
     stopped: Option<(DateTime<Utc>, bool)>,
+    /// The error its last turn ended with, a usage limit included.
+    failed: Option<Failed>,
     windows: Option<Windows>,
     /// The newest state of the limits, with or without windows.
     of_one_model: bool,
@@ -186,6 +224,14 @@ impl Codex {
             return;
         }
         let event = &record["payload"];
+        match event["type"].as_str() {
+            Some("task_started") => self.failed = None,
+            Some("task_complete" | "turn_complete" | "turn_aborted") => {
+                self.failed = errors::codex(&event["error"])
+                    .and_then(|error| Some((time_of(record)?, error)));
+            }
+            _ => {}
+        }
         match event["type"].as_str() {
             Some("task_started") => self.stopped = None,
             Some("task_complete" | "turn_complete") => {
@@ -499,6 +545,15 @@ enum Session {
     Codex(Codex),
 }
 
+impl Session {
+    fn failed(&self) -> Option<&Failed> {
+        match self {
+            Self::Claude(session) => session.failed.as_ref(),
+            Self::Codex(session) => session.failed.as_ref(),
+        }
+    }
+}
+
 /// One session file, read as far as it had complete lines.
 struct Watched {
     file: PathBuf,
@@ -563,16 +618,16 @@ pub(crate) fn watch_only(paths: &FactoryPaths, instance: &str, open: &[&str]) {
     });
 }
 
-/// The stop a session stands at. `find` gives its file when it is not known
+/// How a session stands still; a usage limit comes first. `find` gives its file when it is not known
 /// yet, `earlier` the newest usage windows of other Codex runs for a stop at
 /// that time. A stop up to
 /// `handled` is none: nothing more is read for it.
-fn stop_in(
+fn end_in(
     key: WatchKey,
     handled: Option<DateTime<Utc>>,
     find: impl FnOnce() -> Option<Watched>,
     earlier: impl FnOnce(DateTime<Utc>) -> Option<Windows>,
-) -> Option<Stop> {
+) -> Option<End> {
     with_watched(|watched| {
         if !watched.contains_key(&key) {
             watched.insert(key.clone(), find()?);
@@ -584,25 +639,27 @@ fn stop_in(
             return None;
         }
         let new = |at: &DateTime<Utc>| handled.is_none_or(|handled| *at > handled);
-        match &session.session {
+        let stop = match &session.session {
             Session::Claude(session) => session.stop().filter(|stop| new(&stop.at)),
-            Session::Codex(session) => {
-                session.stopped_at().filter(new)?;
-                session.stop(earlier)
-            }
-        }
+            Session::Codex(session) => session
+                .stopped_at()
+                .filter(new)
+                .and_then(|_| session.stop(earlier)),
+        };
+        stop.map(End::Limit)
+            .or_else(|| error_now(session.session.failed()?.clone(), Utc::now()))
     })
 }
 
-/// The usage limit the session of this open run now stands at.
-pub(crate) fn stop_of_run(
+/// How the session of this open run now stands still, if it does.
+pub(crate) fn end_of_run(
     paths: &FactoryPaths,
     state: &InstanceState,
     item: &QueueItem,
     run: &Run,
-) -> Option<Stop> {
+) -> Option<End> {
     let known = run.agent_session.as_deref();
-    stop_of(
+    end_of(
         paths,
         (&state.name, &run.id),
         &AgentSession {
@@ -623,8 +680,8 @@ pub(crate) fn stop_of_run(
     )
 }
 
-/// The same for the latest session of an on-demand seat, live or not. `None`
-/// also when that stop was handled.
+/// The usage limit the latest session of an on-demand seat, live or not, now
+/// stands at. `None` also when that stop was handled.
 pub(crate) fn stop_of_seat(
     paths: &FactoryPaths,
     state: &InstanceState,
@@ -636,7 +693,7 @@ pub(crate) fn stop_of_seat(
         .seats
         .get(&seat.address)
         .and_then(|seat| seat.handled);
-    stop_of(
+    let end = end_of(
         paths,
         (&state.name, &watched_as(seat)?),
         session,
@@ -652,7 +709,12 @@ pub(crate) fn stop_of_seat(
             ))
         },
         |_| {},
-    )
+    );
+    // A person may be using that session, and sees another error there.
+    match end {
+        Some(End::Limit(stop)) => Some(stop),
+        _ => None,
+    }
 }
 
 /// How the session of an on-demand seat is called among the watched ones.
@@ -661,11 +723,11 @@ pub(crate) fn watched_as(seat: &SeatState) -> Option<String> {
     Some(format!("{} {}", seat.address, session.started_at))
 }
 
-/// The stop of this session. Its id is kept on the session
+/// How this session stands still. Its id is kept on the session
 /// when there is one; `found` gets that of a Codex session. A stop up to
 /// `handled` is none. Usage windows are taken from other runs that began up to
 /// `latest`, given the start of the session and the time of the stop.
-fn stop_of(
+fn end_of(
     paths: &FactoryPaths,
     (instance, name): (&str, &str),
     session: &AgentSession,
@@ -673,7 +735,7 @@ fn stop_of(
     latest: impl FnOnce(DateTime<Utc>, DateTime<Utc>) -> DateTime<Utc>,
     prompt: impl FnOnce() -> Option<String>,
     found: impl FnOnce(String),
-) -> Option<Stop> {
+) -> Option<End> {
     let key = (paths.home.clone(), instance.to_string(), name.to_string());
     let start = session.started_at;
     let known = session.id.as_deref();
@@ -683,7 +745,7 @@ fn stop_of(
                 let session = Session::Claude(Claude::default());
                 Some(Watched::new(claude_file(known?)?, session))
             };
-            stop_in(key, handled, find, |_| None)
+            end_in(key, handled, find, |_| None)
         }
         CODEX => {
             let home = codex_home()?;
@@ -692,7 +754,7 @@ fn stop_of(
                 found(id);
                 Some(Watched::new(file, Session::Codex(Codex::default())))
             };
-            stop_in(key, handled, find, |at| {
+            end_in(key, handled, find, |at| {
                 earlier_windows(paths, &home, (instance, name), latest(start, at))
             })
         }
@@ -1198,6 +1260,147 @@ mod tests {
         }
     }
 
+    /// The kind of the error a session with these records stands at.
+    fn fails(session: Session, records: &[Value]) -> Option<errors::Kind> {
+        let file = scratch("fails").join("s.jsonl");
+        fs::write(&file, lines(records)).unwrap();
+        let mut session = Watched::new(file, session);
+        session.catch_up().unwrap();
+        session.session.failed().map(|(_, error)| error.kind)
+    }
+
+    #[test]
+    fn a_claude_code_session_stands_at_its_last_error_until_it_goes_on() {
+        let kind = |records: &[Value]| fails(Session::Claude(Claude::default()), records);
+        let error = json!({
+            "type": "assistant", "timestamp": AT, "isApiErrorMessage": true,
+            "error": "server_error", "apiErrorStatus": 529,
+            "message": {"content": [{"type": "text", "text": "SECRET-TEXT"}]},
+        });
+        let with = |key: &str, value: Value| {
+            let mut record = error.clone();
+            record[key] = value;
+            record
+        };
+        let own = |kind: &str| json!({"type": kind, "timestamp": AT, "message": {"content": "x"}});
+        let overloaded = Some(errors::Kind::Overloaded);
+        assert_eq!(kind(&[own("user"), error.clone()]), overloaded);
+        // Lines of the program's own, and a subagent's, do not go on.
+        let after = json!({"type": "system", "subtype": "turn_duration", "timestamp": AT});
+        let mut subagent = works(AT);
+        subagent["isSidechain"] = json!(true);
+        assert_eq!(kind(&[error.clone(), after, subagent]), overloaded);
+        for next in ["user", "assistant", "api-request"] {
+            assert_eq!(kind(&[error.clone(), own(next)]), None, "{next}");
+        }
+        // The last one counts.
+        let last = with("error", json!("billing_error"));
+        let access = Some(errors::Kind::Access);
+        assert_eq!(kind(&[error.clone(), last]), access);
+        let quoted = error.to_string();
+        for (what, record) in [
+            ("a subagent's", with("isSidechain", json!(true))),
+            ("no time", with("timestamp", json!("soon"))),
+            ("another form", with("isApiErrorMessage", json!("yes"))),
+            (
+                "its own retry",
+                json!({"type": "system", "subtype": "api_error", "timestamp": AT, "error": "server_error"}),
+            ),
+            (
+                "a refused answer it tries again",
+                json!({"type": "assistant", "timestamp": AT, "message": {"stop_reason": "refusal"}}),
+            ),
+            (
+                "in a prompt",
+                json!({"type": "user", "timestamp": AT, "message": {"content": quoted}}),
+            ),
+            (
+                "in a text",
+                json!({"type": "assistant", "timestamp": AT, "message": {"content": [{"type": "text", "text": quoted}]}}),
+            ),
+            (
+                "in a result",
+                json!({"type": "user", "timestamp": AT, "toolUseResult": error, "message": {"content": quoted}}),
+            ),
+        ] {
+            assert_eq!(kind(&[record]), None, "{what}");
+        }
+        // A usage limit that is no stop is another error.
+        let one_model = refused(AT, "seven_day_opus", None);
+        assert_eq!(kind(&[one_model.clone()]), Some(errors::Kind::Other));
+        assert_eq!(stands(&[one_model]), None);
+    }
+
+    #[test]
+    fn a_codex_session_stands_at_its_last_error_until_it_goes_on() {
+        let kind = |records: &[Value]| fails(Session::Codex(Codex::default()), records);
+        let refused = ended(AT, json!("cyber_policy"));
+        let stands = Some(errors::Kind::Refused);
+        for name in ["task_complete", "turn_complete", "turn_aborted"] {
+            let mut record = refused.clone();
+            record["payload"]["type"] = json!(name);
+            assert_eq!(kind(&[record]), stands, "{name}");
+        }
+        // A command that was still running.
+        let command = event(AT, json!({"type": "item_completed", "item": {}}));
+        assert_eq!(kind(&[refused.clone(), command]), stands);
+        let started = event(AT, json!({"type": "task_started"}));
+        assert_eq!(kind(&[refused.clone(), started.clone()]), None);
+        for name in ["task_complete", "turn_aborted"] {
+            let fine = event(AT, json!({"type": name, "error": null}));
+            assert_eq!(kind(&[refused.clone(), fine]), None, "{name}");
+        }
+        let quoted = refused.to_string();
+        let item =
+            |payload: Value| json!({"timestamp": AT, "type": "response_item", "payload": payload});
+        for (what, record) in [
+            ("no time", ended("soon", json!("cyber_policy"))),
+            (
+                "another form",
+                event(
+                    AT,
+                    json!({"type": "task_complete", "error": "cyber_policy"}),
+                ),
+            ),
+            (
+                "another record",
+                event(
+                    AT,
+                    json!({"type": "error", "codex_error_info": "cyber_policy"}),
+                ),
+            ),
+            (
+                "in a text",
+                item(json!({"type": "message", "content": [{"text": quoted}]})),
+            ),
+            (
+                "in an output",
+                item(json!({"type": "function_call_output", "output": quoted})),
+            ),
+            ("as an output", item(refused["payload"].clone())),
+            (
+                "a message of the agent",
+                event(AT, json!({"type": "agent_message", "message": quoted})),
+            ),
+        ] {
+            assert_eq!(kind(&[record]), None, "{what}");
+        }
+    }
+
+    #[test]
+    fn an_error_counts_once_it_is_twenty_seconds_old() {
+        let now = time(AT);
+        let after = |seconds: i64| {
+            let error = errors::codex(&json!({"codex_error_info": "other"})).unwrap();
+            error_now((now - Duration::seconds(seconds), error), now)
+        };
+        assert!(matches!(after(20), Some(End::Error(_))));
+        assert_eq!(after(19), Some(End::TooNew));
+        assert_eq!(after(-19), Some(End::TooNew));
+        // Nobody knows how old it is: a silent run like any other.
+        assert_eq!(after(-20), None);
+    }
+
     #[test]
     fn a_file_is_read_on_from_its_last_complete_line() {
         let file = scratch("grows").join("s.jsonl");
@@ -1322,7 +1525,10 @@ mod tests {
         let stop = |handled: Option<&str>, earlier: fn(DateTime<Utc>) -> Option<Windows>| {
             let key = (file.clone(), "demo".to_string(), "lead".to_string());
             let find = || Some(Watched::new(file.clone(), Session::Codex(Codex::default())));
-            stop_in(key, handled.map(time), find, earlier)
+            match end_in(key, handled.map(time), find, earlier) {
+                Some(End::Limit(stop)) => Some(stop),
+                _ => None,
+            }
         };
         assert!(stop(None, |_| None).is_some());
         assert!(stop(Some("2026-03-01T09:00:00Z"), |_| None).is_some());

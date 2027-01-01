@@ -7,6 +7,7 @@
 //! a newer run now holds. Attempt caps count runs, not the `attempts` map an
 //! agent writes into `status.json`.
 
+use crate::errors::SessionError;
 use crate::queue::QueueItem;
 use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
@@ -63,6 +64,13 @@ pub struct Run {
     pub ended_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// For the outcome `session-error`: what ended the session's turn.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "SessionError::or_none"
+    )]
+    pub error: Option<SessionError>,
     /// Ticket branch head when the run started (`None`: no branch yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_sha: Option<String>,
@@ -766,6 +774,7 @@ pub fn begin(
         heartbeat_at: now,
         ended_at: None,
         outcome: None,
+        error: None,
         start_sha,
         end_sha: None,
         end_result: None,
@@ -810,7 +819,7 @@ pub fn heartbeat(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> 
 }
 
 /// Close a run with an outcome word (`done`, `failed`, `blocked`, `handoff`,
-/// `stalled`, `launch-failed`, `usage-limit`). The branch head at the end is recorded for scope checks.
+/// `stalled`, `launch-failed`, `usage-limit`, `session-error`). The branch head at the end is recorded for scope checks.
 pub fn end(paths: &FactoryPaths, instance: &str, id: &str, outcome: &str) -> Result<()> {
     end_with(paths, instance, id, outcome, None)
 }
@@ -831,6 +840,8 @@ pub fn end_with(
     }
     run.ended_at = Some(now_iso());
     run.outcome = Some(outcome.to_string());
+    // One it went on after is none.
+    run.error = run.error.filter(|_| outcome == "session-error");
     run.end_result = result;
     if let Some(ticket) = run.ticket.as_deref() {
         if let Ok(ticket) = tickets::load_ticket(paths, instance, ticket) {

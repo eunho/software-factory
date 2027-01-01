@@ -66,6 +66,7 @@ the truth.
 | `src/gate.rs` | the factory's own gate on the pushed head, policy from the base branch |
 | `src/runs.rs` | run records: one per claim, leases, factory-counted attempts |
 | `src/limits.rs` | usage limits: what the harnesses record of them, and the pauses they lead to |
+| `src/errors.rs` | other errors that end a session's turn: what the harnesses record of them, their kinds, and the providers' pages |
 | `src/watchdog.rs` | custody recovery: take back silent or dead runs, escalate stalls |
 | `src/runner.rs` | per-run execution: one fresh session per queue item |
 | `src/agent.rs` | harness launch plans and startup prompts |
@@ -725,6 +726,11 @@ Rules:
 - `release_limited` (the watchdog) gives back an item whose run stopped at a
   usage limit, only while that run holds it: no retry, and the run ends
   `usage-limit` (see Usage limits).
+- `release_failed` (the watchdog) gives back an item whose run's session ended
+  with another error, only while that run holds it. The run ends `session-error`,
+  with the error written to its record before the queue is saved. Another error
+  counts as a retry, the rest do not (see Error ends). The note in the history
+  says only that the run ended with an error.
 - Custody (`check_custody`), for `complete`, `fail`, `block`, and `handoff`:
   - a per-run process (`FACTORY_RUN` set) acts only while its run is the
     item's `run`: a run the watchdog took back is fenced out (checked first,
@@ -766,7 +772,8 @@ Rules:
   factory died between a queue save and the run record. A run whose claim was
   never saved, or that the factory gave back (`queue::is_release`), ends
   `launch-failed`, also when its item was withdrawn or archived since; one
-  given back at a usage limit ends `usage-limit`.
+  given back at a usage limit ends `usage-limit`, and one given back after
+  another error `session-error`.
 - A phase item the router created is handed only to a seat of that role or to
   a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
@@ -874,7 +881,8 @@ files or hands over is on its queue item too, as before.
 `runs.rs` keeps one record per claim, `instances/<i>/runs/<run-id>.json`:
 item, ticket, phase, seat, session (a per-run session), `started_at`,
 `heartbeat_at`, `ended_at`, `outcome` (`done`, `failed`, `blocked`,
-`handoff`, `stalled`, `launch-failed`, `usage-limit`), `start_sha` and `end_sha` (the
+`handoff`, `stalled`, `launch-failed`, `usage-limit`, `session-error`), `error`
+(for `session-error`: `kind`, `code`, and the HTTP `status`), `start_sha` and `end_sha` (the
 ticket branch head at claim and at close), `answers_seen` (the answers its
 packet delivered, the item's `answers_delivered`, else the ticket's
 `answers_recorded` at claim), and `startup` for a per-run session. `runtime`,
@@ -1016,9 +1024,10 @@ screen, in a message, or in a tool's result never does. Checked with Claude Code
   window the kind comes from
   `rate_limit_reached_type`, and the time is not known.
 
-Limits of one model, unknown kinds, short-term rate limits, an overloaded
-server, and a file that is missing or in another form are no stop: such a run is
-taken back when it is silent, as any other. Each round reads only what was
+Limits of one model, unknown kinds, short-term rate limits, and an overloaded
+server are no stop but another error (see Error ends). Neither is a file that is
+missing or in another form: such a run is taken back when it is silent, as any
+other. Each round reads only what was
 added to the files of the open runs.
 
 On a stop the watchdog writes the pause, gives the item back
@@ -1076,6 +1085,53 @@ wrote (`sdlc::without_limit_stops`), and the next packet says how many there
 were and which number to write. In every other way the run counts like one that
 was taken back: it may have pushed work, so it can be the builder, its changes
 are checked, and the answers it saw were seen.
+
+### Error ends
+
+A per-run session can also end its turn with an error that is no usage limit, and
+then stay open and silent. The same session files show it. `errors.rs` turns one
+record into a kind, the program's own code, and the HTTP status; nothing else of
+the record is kept or shown, its message least of all. A code is at most 64
+letters, digits, and underscores, and is left out otherwise. In each table the
+first row that fits counts. A limit stop comes before any error.
+
+*Codex*: a `task_complete`, `turn_complete`, or `turn_aborted` event with an
+`error` object. The code is `error.codex_error_info`, a word, or an object whose
+one key is the code and which may hold `http_status_code`. A later `task_started`
+means the session went on.
+
+| Kind | Code |
+| --- | --- |
+| `refused` | `cyber_policy`, `bio_policy`, `misalignment_policy_violation` |
+| `signed-out` | `unauthorized`; an object with status 401 |
+| `model` | `model_not_found` |
+| `overloaded` | `server_overloaded`, `internal_server_error`, `rate_limit_exceeded`, `policy_capacity_unavailable`, `flex_unavailable`; an object with no status, 408, 429, or 5xx |
+| `access` | an object with status 403 |
+| `other` | every other code, and none |
+
+*Claude Code*: an `assistant` record with `isApiErrorMessage: true` that is no
+subagent's. The code is `apiError`, else `refusal` for a refusal, else `error`;
+the status is `apiErrorStatus`. A later `user`, `assistant`, or `api-request`
+record of the main session means that it went on. The program's own retries
+(`system`, `api_error`) are no end.
+
+| Kind | Fields |
+| --- | --- |
+| `refused` | `message.stop_reason: "refusal"`; `apiError: "safety_monitor_blocked"` |
+| `access` | `apiError` `request_forbidden` or `network_edge_blocked`; `error` `billing_error`, `oauth_org_not_allowed`, or `account_on_hold` |
+| `signed-out` | `error` `authentication_failed` or `cloud_credential_error` |
+| `model` | `error: "model_not_found"`; `apiError` `model_not_allowed` or `model_requires_usage_credits` |
+| `overloaded` | `error` `server_error` or `overloaded`; `error: "rate_limit"` without `apiError`; `apiError` `request_timeout`, `stream_idle_timeout`, `no_response`, or `computer_slept` |
+| `other` | everything else |
+
+Only `cyber_policy` and `no_credential` were seen in real use. The other shapes
+come from offline runs of Claude Code 2.1.358 and Codex 0.179.0, or from their
+source and documentation (see `docs/sdlc/t-35/spec.md`).
+
+An error counts once its record is 20 seconds old and the session has not gone
+on; until then the watchdog passes the item over, also when the session is gone.
+Then it gives the item back (`release_failed`) and ends the session, in that
+order; a crash in between repeats it with the same result.
 
 ## 9. Tickets and the SDLC contract
 
@@ -1782,7 +1838,7 @@ Tests enforce this for ticket creation and queue events. Events include
 `up`, `down`, `message`, `ticket-created`, `ticket-state`, `ticket-category`,
 `answer-recorded`, `queue-created`, `queue-claimed`, `queue-blocked`,
 `queue-handoff`, `queue-done`, `queue-failed`, `step-queued`, `needs-you`,
-`run-started`, `run-taken-back`, `run-limited`, `harness-paused`,
+`run-started`, `run-taken-back`, `run-limited`, `run-failed`, `harness-paused`,
 `harness-resumed`, `gate-green`, `gate-red`, `gate-error`, and `done`. `run-started` names the harness, and for a fallback the reason: fixed
 text with harness names and run ids.
 
@@ -2064,6 +2120,8 @@ HTTP call and works from the records on disk, with or without a running hub.
    - a run, or the session of an on-demand seat, that stopped at a usage limit
      pauses its harness, and its item is queued again (see Usage limits). This
      comes first, so such a run is not taken for a silent one;
+   - a per-run session that ended with another error ends its run, and the item
+     is queued again (see Error ends). Both come before a session that is gone;
    - a claimed work item whose run's session is gone (when tmux can be
      asked) or whose latest sign of life (start or heartbeat) is older than
      `limits.stale_minutes` is taken back: `queue::take_back` re-checks the

@@ -11,12 +11,14 @@
 //!
 //! A per-run session that stopped at a usage limit (`limits`) is no silent run:
 //! its harness is paused, and its item is queued again without counting a try.
+//! One whose session ended with another error (`errors`) is queued again too;
+//! `runs::next_step` says what comes next.
 //!
 //! A ticket with no open item that stays `in-progress` without a new status
 //! for `stale_minutes` (a seat closed its item without pushing a status)
 //! goes to a person as well.
 
-use crate::limits;
+use crate::limits::{self, End};
 use crate::questions::Why;
 use crate::queue::{self, QueueItem, QueueStatus};
 use crate::runs;
@@ -96,6 +98,8 @@ pub struct Sweep {
     pub taken_back: Vec<String>,
     /// Items queued again because their run stopped at a usage limit.
     pub limited: Vec<String>,
+    /// Items queued again because their run's session ended with an error.
+    pub failed: Vec<String>,
     /// Blocked items queued again because what they waited for is over.
     pub woken: Vec<String>,
     pub escalated: Vec<String>,
@@ -143,14 +147,27 @@ pub fn sweep(paths: &FactoryPaths, state: &InstanceState) -> Result<Sweep> {
             // One that closed its item meanwhile is done, whatever its last
             // turn says.
             let open = || runs::load(paths, instance, run_id).is_ok_and(|run| run.is_open());
-            let stop = limits::stop_of_run(paths, state, item, run);
-            if let Some(stop) = stop.filter(|_| open()) {
-                match give_back_limited(paths, instance, item, run, &stop) {
+            let end = limits::end_of_run(paths, state, item, run);
+            if let Some(end) = end.filter(|_| open()) {
+                let (given, list) = match &end {
+                    // Also when the session is gone: the next round knows why.
+                    End::TooNew => continue,
+                    End::Limit(stop) => (
+                        give_back_limited(paths, instance, item, run, stop),
+                        &mut report.limited,
+                    ),
+                    End::Error(error) => (
+                        // Not given back: it closed its item meanwhile.
+                        queue::release_failed(paths, instance, &item.id, run_id, error).map(|_| ()),
+                        &mut report.failed,
+                    ),
+                };
+                match given {
                     Ok(()) => {
+                        list.push(item.id.clone());
                         if let Some(error) = stop_session(paths, instance, run, tmux) {
                             report.errors.push(format!("{}: {error}", item.id));
                         }
-                        report.limited.push(item.id.clone());
                         continue;
                     }
                     // Handled as any other silent run, so nothing waits
