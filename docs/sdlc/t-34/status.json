@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Preparing the pull request and checking merge clearance.",
+  "status": "blocked",
+  "next": "human",
+  "summary": "PR #38 proven. Factory requires human merge approval for project policy, high risk and Build and Verify attempt limits.",
   "artifact": "docs/sdlc/t-34/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T11:42:14Z",
-    "heartbeat_at": "2027-01-01T11:57:15Z"
+    "heartbeat_at": "2027-01-01T11:57:40Z"
   },
   "findings": [
     {

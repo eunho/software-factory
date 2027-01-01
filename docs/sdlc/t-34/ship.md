@@ -32,3 +32,5 @@ Pause automatic merges. Revert the merge commit with `git revert -m 1 <merge-com
 
 - T-36 (r2) covers a damaged dependency list hiding a known reason. Approval remains required.
 - T-37 (r3) covers post-squash ship-check failing to show saved lines. The ticket retains them and pre-merge checks work.
+
+Factory proved `eacec13624327b6c04532ba27e007c06b29249c1`. GitHub reported mergeable with no listed checks. `factory merge` returned 3 and left the PR open for the factory approval decision.
