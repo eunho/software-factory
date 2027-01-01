@@ -1,24 +1,24 @@
 {
   "ticket": "t-34",
-  "phase": "review",
-  "status": "fail",
+  "phase": "build",
+  "status": "running",
   "next": "build",
-  "summary": "Review found one major approval failure on receipt recovery (r1). Build must fix it before Verify runs again.",
+  "summary": "Build is fixing r1",
   "artifact": "docs/sdlc/t-34/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
-    "build": 2,
+    "build": 3,
     "verify": 2,
     "review": 1
   },
   "run": {
-    "id": "q-0383-r1",
-    "agent": "codex",
-    "model": "gpt-6",
-    "started_at": "2027-01-01T08:27:06Z",
-    "heartbeat_at": "2027-01-01T08:31:16Z"
+    "id": "q-0384-r1",
+    "agent": "claude",
+    "model": "claude-opus-5-6",
+    "started_at": "2027-01-01T08:33:03Z",
+    "heartbeat_at": "2027-01-01T08:33:03Z"
   },
   "findings": [
     {
