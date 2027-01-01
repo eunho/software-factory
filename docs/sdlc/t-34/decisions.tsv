@@ -23,3 +23,4 @@ date	phase	decision	why	authority
 2027-01-01	verify	Confirm r1 closed and retain high risk	Both receipt outages preserved the downgrade on recovery and the merge still required a person	AC10 and AC11, evidence/verify-r1.log and verify-r1-check.log
 2027-01-01	review	Pass to Ship at high risk with r2 and r3 open as minors	Recovery preserved approval requirements. The remaining display gaps require a damaged local list or a check after an already successful squash.	AGENTS.md severity rules, AC11 and AC13 to AC15, review.md
 2027-01-01	ship	Hold PR 38 for factory approval	Every merge, high risk and Build and Verify attempt limits	factory merge exit 3 on eacec13
+2027-01-01	ship	Merge PR 38 at 99d9148	Only ticket records changed since approval and the factory proved the head	Answer 1 and factory merge ed8d6ac

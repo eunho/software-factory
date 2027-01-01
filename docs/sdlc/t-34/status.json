@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 1 received. Checking PR #38 for factory clearance.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #38 merged through the factory after approval. All 468 tests and spec preview passed. Minor follow-ups T-36 and T-37 remain.",
   "artifact": "docs/sdlc/t-34/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T17:09:11Z",
-    "heartbeat_at": "2027-01-01T17:09:11Z"
+    "heartbeat_at": "2027-01-01T17:18:20Z"
   },
   "findings": [
     {
@@ -160,5 +160,6 @@
       "how": "real"
     }
   },
-  "pull_request": "https://github.com/eunho/software-factory/pull/38"
+  "pull_request": "https://github.com/eunho/software-factory/pull/38",
+  "merged_sha": "ed8d6aca8d820ec8de913dea809cf0ddf98a35cb"
 }

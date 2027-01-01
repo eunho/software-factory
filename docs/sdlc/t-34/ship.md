@@ -22,7 +22,9 @@ No stand-in-only criteria. Verify recorded 20 real and three real-data proofs. T
 
 The factory gate passed formatting, Clippy and locked tests on `16f451d1636db82590b7d6ad7a7329f8357c02d8`. Only T-34 artifacts changed since. Review and Ship each passed all 468 tests with `cargo test` and got `Validation: ok` from `cargo run -- specs preview sdlc-factory`. The branch includes base `5fc9d07` without a sync merge.
 
-Pending human merge approval. Factory cited the every-merge setting, high risk and the Build and Verify attempt limits. No merge has occurred.
+The first merge attempt returned 3 for project policy, high risk and the Build and Verify attempt limits. Answer 1 approved `eacec13624327b6c04532ba27e007c06b29249c1`. Only ticket artifacts changed afterward.
+
+Ship reran `cargo test` (468 passed, zero ignored) and `cargo run -- specs preview sdlc-factory` (Validation: ok). GitHub showed no checks and a clean merge state. `factory ship-check T-34` proved `99d9148842ec93a194e2f24761169b522f8153aa` and confirmed approval covered it. `factory merge` merged PR #38 as `ed8d6aca8d820ec8de913dea809cf0ddf98a35cb`, confirmed on main. No further operator action is required for T-34.
 
 ## Rollback
 
@@ -32,5 +34,3 @@ Pause automatic merges. Revert the merge commit with `git revert -m 1 <merge-com
 
 - T-36 (r2) covers a damaged dependency list hiding a known reason. Approval remains required.
 - T-37 (r3) covers post-squash ship-check failing to show saved lines. The ticket retains them and pre-merge checks work.
-
-Factory proved `eacec13624327b6c04532ba27e007c06b29249c1`. GitHub reported mergeable with no listed checks. `factory merge` returned 3 and left the PR open for the factory approval decision.
