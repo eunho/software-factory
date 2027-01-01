@@ -1,22 +1,24 @@
 {
   "ticket": "t-34",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 23 criteria passed. Independent replay confirms v1 closed.",
-  "artifact": "docs/sdlc/t-34/verify.md",
+  "summary": "Independent review in progress.",
+  "artifact": "docs/sdlc/t-34/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 2,
-    "verify": 2
+    "verify": 2,
+    "review": 1
   },
   "run": {
-    "id": "q-0382-r1",
+    "id": "q-0383-r1",
     "agent": "codex",
-    "started_at": "2027-01-01T08:12:06Z",
-    "heartbeat_at": "2027-01-01T08:26:10Z"
+    "model": "gpt-6",
+    "started_at": "2027-01-01T08:27:06Z",
+    "heartbeat_at": "2027-01-01T08:27:06Z"
   },
   "findings": [
     {
