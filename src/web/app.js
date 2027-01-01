@@ -260,13 +260,72 @@ function nearest([r, g, b]) {
 const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null, h('h1', null, title), h('p.sub', null, sub)), rest);
 const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text' + (waitsFor(w).length ? '.wrap' : ''), null, w.title, waitsFor(w).length ? h('span.why', null, waitWords(w)) : null), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
+// ---- merges
+const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
+const RULE = {ask: 'Ask me first', proven: 'Merge it when it is proven', file: 'As the project\'s file says'};
+const fact = (words, ...rest) => h('div.row', null, h('span.dim.fact', null, words), h('span.text.wrap', null, rest));
+const oid = text => h('code', {title: text}, String(text || '').slice(0, 12));
+// Why a commit counts as proven, from the factory's own records.
+function proofRows(p) {
+  const judge = v => v ? ['passed', v.harness && ' by ' + (v.harness === 'codex' ? 'Codex' : v.harness === 'claude-code' ? 'Claude Code' : v.harness), v.run && [' · ', h('span.ref', null, v.run)], ' ', when(v.at)] : 'not on record';
+  return p ? [fact('Checks', p.checks.length ? p.checks.join(', ') + ' passed ' : 'not on record', p.checked_at && when(p.checked_at)), fact('Verified', judge(p.verify)), fact('Reviewed', judge(p.review)),
+    fact('Risk', p.risks.length ? p.risks.map(r => r.phase + ': ' + (typeof r.value === 'string' ? r.value : JSON.stringify(r.value))).join(', ') : 'none recorded'),
+    fact('Minor findings', p.minor.length ? many(p.minor.length, 'open finding') : 'none open')] : null;
+}
+// The question whether to merge, from the same data as any other question.
+function mergeCard(q) {
+  const {instance, ticket: ref, merge: m} = q, place = 'answer-' + instance + '-' + q.id;
+  return h('div.card.ask.merge', null,
+    h('div.row', null, pill('ready to merge', 'yellow'), h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || ''), when(q.created_at)),
+    h('p.why', null, q.reason),
+    m.changed && h('p.orange', null, 'The code changed since you approved this ticket.'),
+    h('h3', null, 'Why you are asked'), h('ul.cases', null, m.cases.map(c => h('li', null, CASES[c.kind] || c.kind, c.about && c.about.length ? ': ' + c.about.join(', ') : ''))),
+    q.questions.map(a => h('div', null, h('h3', null, a.question), said('Recommended by the ship step', advised(a), 'green'))),
+    leadNote(q),
+    fact('Commit', oid(m.commit)), m.pull_request && /^https:\/\//.test(m.pull_request) && fact('Pull request', h('a.blue', {href: m.pull_request, target: '_blank', rel: 'noreferrer noopener'}, m.pull_request)), proofRows(m.proof),
+    actions(place, button('Merge it', place, () => post('approve-merge', {project: instance, ticket: ref, question: m.question, commit: m.commit}).then(() => ''), 'main')),
+    h('p.sub', null, 'Or write to the agent that ships it. An answer in words does not approve the merge.'),
+    reply(q, true));
+}
+// How a ticket was merged, as it was then.
+function mergedCard(m) {
+  if (!m) return null;
+  const by = m.judged.approval, now = m.judged.now, on = at => new Date(at).toLocaleString();
+  return h('div.card', null, h('h2', null, 'Merge'),
+    h('p.big', null, m.mark === 'approved' ? 'Approved by ' + by.by + ', ' + on(by.at) : m.mark === 'alone' ? 'Merged without a person' : 'Merged outside the factory, no approval on record'),
+    m.mark === 'approved' && !m.step && h('p.sub', null, 'It was then merged outside the factory, not by its merge step.'),
+    m.mark === 'alone' && h('p.sub', null, now.by === 'person' ? 'Allowed by the choice "' + RULE.proven + '", made ' + on(now.at) + '.' : 'Allowed by the project\'s file.'),
+    fact('Commit checked', oid(m.commit)), m.merged && fact('Merge commit', oid(m.merged)), proofRows(m.proof), m.proof.minor.map(f => fact('', f.id + ' ' + f.title)));
+}
+function mergingPart(i, m) {
+  if (!m) return null;
+  const place = 'merging-' + i.name, chosen = m.choice || 'file';
+  const pick = to => { const el = button(RULE[to], place, async () => {
+    const got = await post('merging', {project: i.name, to}), ended = got.waited_for || [];
+    return 'Saved.' + (ended.length ? ' A merge of ' + ended.join(', ') + ' was under way and ended first.' : '');
+  }, chosen === to ? 'chosen' : '', to === 'proven' ? 'Tickets of ' + i.name + ' that are proven are then merged without asking you, except in the cases listed there. Go on?' : null); el.setAttribute('aria-pressed', chosen === to); return el; };
+  return h('div.issues', null, h('div.row', null, h('span.text.wrap', null, h('b', null, 'When a ticket is ready to merge: '), RULE[m.now], h('span.dim', null, m.by === 'person' ? ' · chosen by a person' : ' · the project\'s file says so')), m.at && when(m.at)),
+    m.why && h('p.yellow', null, 'You are asked first: ' + m.why + '.'),
+    h('p.sub', null, 'You are asked in any case when a ticket has a risk kept for people or none on record, changes a protected path or the settings file, used up its tries, or when one of these cannot be told.'),
+    locked_ ? null : actions(place, ['ask', 'proven', 'file'].map(pick), busy.has(place) && h('span.dim', null, 'A merge under way ends first.')));
+}
+let allMerged = false;
+function mergedList(list) {
+  if (!list || !list.length) return null;
+  return h('div.card.alone', null, h('h2', null, 'Merged without a person'),
+    (allMerged ? list : list.slice(0, 8)).map(m => h('a.row', {href: ticketLink(m)}, h('span.ref', null, m.ticket), h('span.text', null, m.title), m.mark === 'outside' && pill('outside the factory', 'orange'), when(m.at))),
+    list.length > 8 && !allMerged && h('div.actions', null, h('button.act', {type: 'button', onclick: () => { allMerged = true; render(); }}, 'Show all ' + list.length)));
+}
+
 // Words of an agent or the factory's finding, under who said them, as written.
 const said = (who, text, tone) => text && text.trim() && h('div.said', null, h('span.' + (tone || 'dim'), null, who), h('p', null, text));
 const filed = (who, part) => part && [said(who, part.text), part.cut && h('p.sub', null, 'This text goes on. Only its first 8,000 characters are shown.')];
 const advised = q => (q.recommendation || '').trim() ? q.recommendation : '';
 const leadSays = q => q.note && q.note.recommendation || '';
+const leadNote = q => q.note && [said('Note from the lead, ' + seatName(q.note.seat), q.note.text), said('Recommended by the lead, ' + seatName(q.note.seat), leadSays(q), 'green')];
 // One open question, as `/api/questions` and `/api/ticket` give it.
 function questionCard(q) {
+  if (q.merge) return mergeCard(q);
   const ref = q.ticket || '', asks = q.questions, lead = leadSays(q), by = q.step ? ' by the ' + q.step + ' step' : '';
   const none = !lead && h('p.sub', null, q.looking ? 'No recommended answer yet.' : 'No recommended answer was given.');
   return h('div.card.ask', null,
@@ -277,17 +336,18 @@ function questionCard(q) {
     said('Latest word', q.status_summary),
     asks.map(a => h('div', null, h('h3', null, a.question), said('Recommended' + by, advised(a), 'green'), said('Why you', a.why_human), asks.length > 1 && !advised(a) && none && none.cloneNode(true))),
     filed('What it says', q.body), filed('From its file', q.file),
-    q.note && [said('Note from the lead, ' + seatName(q.note.seat), q.note.text), said('Recommended by the lead, ' + seatName(q.note.seat), lead, 'green')],
+    leadNote(q),
     lead && ref && asks.some(advised) && h('p.sub', null, 'The buttons use what the lead recommends.'),
     q.looking && h('p.sub', null, 'The lead is still looking at this. You can answer now all the same.'),
     asks.length > 1 || asks.some(advised) ? null : none,
     ref ? reply(q) : command('factory --instance ' + q.instance + ' queue show ' + q.id));
 }
-function reply(q) {
+// `merge`: beside "Merge it", which takes the place of the recommendation.
+function reply(q, merge) {
   const {instance, ticket: ref, id, questions: asks} = q, lead = leadSays(q), name = 'answer-' + instance + '-' + id;
   const send = text => async () => { if (!text.trim()) throw new Error('Write an answer first.'); await post('answer', {project: instance, ticket: ref, question: id, text}); typed.delete(name); };
   // What the lead recommends answers everything that is asked here.
-  const advice = lead ? 'Go with the recommendation: ' + lead : asks.length && asks.every(advised) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
+  const advice = merge ? '' : lead ? 'Go with the recommendation: ' + lead : asks.length && asks.every(advised) ? asks.map(q => (asks.length > 1 ? q.question + ' ' : '') + 'Go with the recommendation: ' + q.recommendation).join('\n') : '';
   // Into the field, to change and send. Line ends as a field has them.
   const text = (lead || asks.map(q => (asks.length > 1 ? q.question + '\n' : '') + q.recommendation).join('\n\n')).replace(/\r\n?/g, '\n');
   const edit = () => {
@@ -302,7 +362,7 @@ function reply(q) {
   return h('div', null, field('textarea', name, {rows: 3, 'aria-label': 'Your answer', placeholder: 'Your answer', disabled: locked_}),
     actions(name, advice && button('Go with the recommendation', name, send(advice), 'main'), advice && h('button.act', {type: 'button', disabled: busy.has(name) || locked_, onclick: edit}, 'Edit the recommendation'),
       // As it was written, the ends included.
-      button('Send my answer', name, () => send(typed.get(name) || '')(), advice ? '' : 'main')));
+      button('Send my answer', name, () => send(typed.get(name) || '')(), advice || merge ? '' : 'main')));
 }
 const move = (instance, ticket, to) => () => post('ticket', {project: instance, ticket, to}).then(() => '');
 function proposalCard(p) {
@@ -369,6 +429,7 @@ const PAGES = {
       h('div.cols', null,
         h('div.card', null, h('h2', null, 'In progress'), open.length ? open.map(workRow) : h('p.empty', null, data.board.instances.length ? h('a.blue', {href: '#/new'}, 'Create a ticket') : h('a.blue', {href: '#/add'}, 'Add a repository'), ' to give the agents work.')),
         h('div.card', null, h('h2', null, 'Finished'), done.length ? done.slice(0, 8).map(workRow) : h('p.empty', null, 'Nothing finished yet.'))),
+      mergedList((extra.merged || {}).merged),
       h('div.card', null, h('h2', null, 'Recent activity'), data.board.events.length ? [...data.board.events].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12).map(e => h('div.row', null, h('span.text', null, e.message), when(e.at))) : h('p.empty', null, 'Nothing has happened yet.'))];
   },
   needs() {
@@ -399,7 +460,7 @@ const PAGES = {
         const more = info.projects.find(p => p.name === i.name) || {}, open = data.work.filter(w => w.instance === i.name && w.column !== 'done');
         return h('div.card', null, h('div.row', null, h('a.big', {href: '#/work/' + encodeURIComponent(i.name)}, i.name), projectPill(i), h('span.text', null, ''), h('span.when', null, many(open.length, 'open ticket') + ' · ' + many(open.filter(w => w.run).length, 'agent') + ' working')),
           h('p.sub', null, [more.repository || i.cwd, more.base && 'into ' + more.base, 'team ' + i.spec].filter(Boolean).join(' · ')),
-          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i), issuesPart(i, more.issues), updatePart(i, more.update));
+          more.problem && h('p.yellow', null, 'No ticket can finish yet: ' + more.problem + '.'), controls(i), mergingPart(i, more.merging), issuesPart(i, more.issues), updatePart(i, more.update));
       }) : h('div.card', null, h('p.empty', null, 'No repository yet. Add one, then give it tickets.'))];
   },
   add() {
@@ -470,13 +531,14 @@ const PAGES = {
         d.questions.length || w.column === 'proposed' ? unlock() : null,
         d.questions.map(questionCard),
         w.column === 'proposed' ? proposalCard({ticket: ref, instance, parent: w.parent}) : null,
+        mergedCard(d.merged),
         s.summary && h('div.card', null, h('h2', null, 'Latest word'), h('p', null, s.summary)),
         h('div.cols', null,
           h('div.card', null, h('h2', null, 'Proof'),
             proof('Checks', gate ? gate.passed : null, gate ? (gate.passed ? gate.checks.join(', ') + ' passed' : 'failed: ' + gate.failed_check) + ' on ' + gate.oid.slice(0, 8) : 'have not run', gate && gate.at),
             proof('Verified', v.verify ? true : null, v.verify ? 'on ' + v.verify.oid.slice(0, 8) : 'not yet', v.verify && v.verify.at),
             proof('Reviewed', v.review ? true : null, v.review ? 'on ' + v.review.oid.slice(0, 8) : 'not yet', v.review && v.review.at),
-            proof('Cleared to merge', v.cleared ? true : null, v.cleared ? v.cleared.oid.slice(0, 8) : 'not yet', v.cleared && v.cleared.at)),
+            proof('Proven', v.cleared ? true : null, v.cleared ? 'on ' + v.cleared.oid.slice(0, 8) : 'not yet', v.cleared && v.cleared.at)),
           h('div.card', null, h('h2', null, 'Findings'), findings.length ? findings.map(f => h('div.row', null, pill(f.severity || 'note'), h('span.text.wrap', null, f.title || f.id), h('span.when', null, f.open ? 'open' : 'fixed'))) : h('p.empty', null, 'No findings on record.'))),
         h('div.card', null, h('h2', null, 'Request'), markdown(d.text.replace(/^# .*\n/, '').replace(/^> ?/gm, ''))),
         h('div.card', null, h('h2', null, 'History'), [...d.history].reverse().map(e => h('div.row', null, h('span.text.wrap', null, h('b', null, e.state), h('span.dim', null, e.note ? ' ' + e.note : '')), h('span.when', null, seatName(e.actor)), when(e.at))))];
@@ -672,6 +734,7 @@ async function details() {
     if (r[3] === 'files' && r[4]) { const name = r.slice(4).join('/'); want[r[1] + '/' + r[2] + '/' + name] = get('/api/artifact?' + query({instance: r[1], ticket: r[2], name})).then(String, error => error.message); }
   } else if (page === 'agent') ask('terminal/' + r[2], '/api/terminal?' + query({instance: r[1], seat: r[2]}));
   else if (page === 'settings') ask('agents', '/api/agents');
+  else if (page === 'home') ask('merged', '/api/merged');
   else if (page === 'machines') ask('machines', '/api/machines');
   else if (page === 'projects' || page === 'add') ask('projects', '/api/projects');
   else if (page === 'needs') ask('questions', '/api/questions');

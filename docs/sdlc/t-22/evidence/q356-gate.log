@@ -1,0 +1,20 @@
+Tree of commit 04eaf7d. cycle ran in three parts beside the other programs.
+== cycle0: cycle0 exit 0
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 156 filtered out; finished in 397.86s
+== cycle1: cycle1 exit 0
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 156 filtered out; finished in 382.07s
+== cycle2: cycle2 exit 0
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 156 filtered out; finished in 418.98s
+== cli: cli exit 0
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 62.22s
+== machines: machines exit 0
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.45s
+== library (cargo test --locked --lib)
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.23s
+fmt exit 0
+clippy exit 0
+specs exit 0
+== the new tests
+test merging_step_takes_a_rebase_that_cleaned_up_after_itself ... ok
+test merging_step_never_starts_a_push_that_could_force ... ok
+test merging::tests::merging_commands_must_name_the_checked_commit ... ok

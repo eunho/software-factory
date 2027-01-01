@@ -1,0 +1,141 @@
+{
+  "ticket": "t-22",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 13 approves PR #37 subject to fresh clearance. r6 and r9 remain minor.",
+  "artifact": "docs/sdlc/t-22/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 1,
+    "verify": 1,
+    "review": 1,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0369-r1",
+    "agent": "codex",
+    "model": "GPT-6",
+    "started_at": "2027-01-01T06:14:31Z",
+    "heartbeat_at": "2027-01-01T06:14:31Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "A shell check behind an extensionless wrapper can change without approval",
+      "evidence": "docs/sdlc/t-22/evidence/verify-chain.log",
+      "open": false
+    },
+    {
+      "id": "v2",
+      "severity": "major",
+      "title": "A nested wrapper loses the caller's working directory and lets a changed check merge without approval",
+      "evidence": "docs/sdlc/t-22/evidence/verify-cwd.log",
+      "open": false
+    },
+    {
+      "id": "v3",
+      "severity": "major",
+      "title": "A check reached through a directory symlink can change without approval",
+      "evidence": "docs/sdlc/t-22/evidence/v3-link.log",
+      "open": false
+    },
+    {
+      "id": "v4",
+      "severity": "major",
+      "title": "A case difference in a wrapper name lets a changed check merge without approval",
+      "evidence": "docs/sdlc/t-22/evidence/q278-case.log",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "T-22 conflicts with main",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "v5",
+      "severity": "major",
+      "title": "Ship merges before recovering an unread answer from disk",
+      "evidence": "docs/sdlc/t-22/evidence/q325-answer.log",
+      "open": false
+    },
+    {
+      "id": "v6",
+      "severity": "major",
+      "title": "A human question opened during proof does not stop the merge",
+      "evidence": "docs/sdlc/t-22/evidence/q325-question.log",
+      "open": false
+    },
+    {
+      "id": "v7",
+      "severity": "major",
+      "title": "Reopening a cancelled ticket reuses its old merge approval",
+      "evidence": "docs/sdlc/t-22/evidence/q325-cancel.log",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "major",
+      "title": "A stale push argument writes unproven code to the base",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r3",
+      "severity": "major",
+      "title": "A protected submodule update merges when Git hides the path",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r4",
+      "severity": "major",
+      "title": "A prior merge approval suppresses a later independent Ship question",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r5",
+      "severity": "major",
+      "title": "Rework merges without renewed approval after tries reset",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r6",
+      "severity": "minor",
+      "title": "Non-Unix builds reference unavailable process helpers",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    },
+    {
+      "id": "r7",
+      "severity": "major",
+      "title": "Rebase recovery rejects a clean final tree after temporary edits",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r8",
+      "severity": "major",
+      "title": "A force option reaches the merge command across a shell line continuation",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": false
+    },
+    {
+      "id": "r9",
+      "severity": "minor",
+      "title": "An intermediate match certifies an altered replay with unchecked code on the base",
+      "evidence": "docs/sdlc/t-22/review.md",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 13,
+  "risk": "high"
+}

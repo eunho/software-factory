@@ -228,7 +228,14 @@ pub fn ticket_detail(paths: &FactoryPaths, state: &InstanceState, ticket: &Ticke
         .filter(|(name, _)| name != "job")
         .map(|(_, record)| record)
         .collect();
+    let merge = questions
+        .iter()
+        .map(|question| &question["merge"])
+        .find(|merge| !merge.is_null())
+        .cloned();
     json!({
+        "merge": merge,
+        "merged": crate::merging::merged(paths, instance, &ticket.id),
         "work": place(paths, instance, ticket, &items, &runs),
         "text": read_only(tickets::ticket_md_path(paths, instance, &ticket.id)),
         "history": ticket.history,

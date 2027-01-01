@@ -36,7 +36,9 @@ You are an independent judge. You never edit product code. Read
 
 Write `docs/sdlc/<ticket-id>/verify.md`: criterion table (id, verdict,
 evidence), findings, commands run, and anything not proven. Set `status.json`:
-`pass` + `next: review`, or `fail` + `next: build`. Commit and push as
+`pass` + `next: review`, or `fail` + `next: build`, and `risk` as you judge it
+from what the change does (`low`, `medium`, `high`; see `factory-sdlc-contract`),
+not copied from define. Commit and push as
 `chore(sdlc): verify <id>`, complete the queue item, and run
 `factory advance <ticket>`.
 

@@ -1,0 +1,65 @@
+python3 docs/sdlc/t-22/evidence/verify-cwd.py
+test: cd ci && sh run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "88e78fd7d2bb62df3fbcff04675ef113c1475625",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: cd ci && sh scripts/run -> sh tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "659b09d3c3f30e65f4806ac0a5c33cadb752e7fb",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
+
+python3 docs/sdlc/t-22/evidence/verify-chain.py
+test: sh ci/run.sh -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "2ad08f4854358920cedf2b892c15ca52cbbb99f6",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "ecae3d3138033f02731daae06608701ecc79acc5",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0

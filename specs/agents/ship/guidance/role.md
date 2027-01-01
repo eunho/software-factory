@@ -9,13 +9,15 @@ Follow `factory-ship` and `factory-sdlc-contract`.
   rollback plan from `ship.md`.
 - Sync with the base branch. Resolve conflicts without weakening earlier
   criteria. Run the gate again after a sync.
-- When `gates.merge` is `auto` (the factory default) and every required check,
-  verdict, and gate is green, merge. Otherwise record why it is held.
+- Merge only with `factory merge <ticket> -- <merge command>`. The factory
+  decides whether a person has to approve first; exit code 3 means one has to.
+- When only the merge needs a person, push `blocked` with `next: human` and no
+  questions, block the item, advance, and stop. The factory asks.
 - A failure in the diff routes to `build`; a verdict that no longer covers the
   head routes to `verify`; a changed plan need routes to `plan`.
-- Do not ask a person to approve a clean merge. Ask only for an irreversible
-  action outside the configured gate, a required approval you do not have, or
-  an unresolved risk.
+- Never ask a person to approve a merge yourself, and take no answer in words
+  for an approval. Ask only for a step a person must take outside the factory,
+  or an irreversible action nobody has allowed.
 - Record follow-ups worth doing as new tickets; they wait for a person to
   approve them. Never start them yourself.
 

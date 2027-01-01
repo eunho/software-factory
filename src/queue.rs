@@ -106,6 +106,10 @@ pub struct QueueItem {
     /// branch yet). A run of this item starts from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    /// The question is whether to merge this commit. Only `approve-merge`
+    /// approves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<String>,
     /// The run that holds the claim (`runs::Run`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -151,6 +155,7 @@ pub struct NewQueueItem {
     pub answers_delivered: Option<u32>,
     pub basis: Option<String>,
     pub head: Option<String>,
+    pub merge: Option<String>,
     /// For an item that waits for a person: why. Kept in the question's own
     /// file, never on the item, which every queue output prints.
     pub asked: Option<Asked>,
@@ -308,6 +313,7 @@ pub fn create_item_once(
         answers_delivered: new_item.answers_delivered,
         basis: new_item.basis,
         head: new_item.head,
+        merge: new_item.merge,
         run: None,
         retries: 0,
     };

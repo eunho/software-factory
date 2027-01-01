@@ -1,0 +1,14 @@
+$ python3 docs/sdlc/t-22/evidence/q325-cancel.py
+approval HTTP 200
+cancelled
+after reopening, merge exit 3 {
+  "cases": [
+    {
+      "kind": "every-merge"
+    }
+  ],
+  "commit": "ea9a87706b1e4e5ca2f8829d4b9b82385ca4c91d",
+  "result": "person-needed"
+}
+
+exit=0

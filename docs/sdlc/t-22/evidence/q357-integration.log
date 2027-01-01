@@ -1,0 +1,71 @@
++ git merge-base --is-ancestor b706f98 2f49eb2
++ git rev-parse origin/main '8258505^2'
+b706f98fda5746101de4073ea66b75c298ba0117
+b706f98fda5746101de4073ea66b75c298ba0117
+++ git merge-tree --write-tree '8258505^1' '8258505^2'
+++ git rev-parse '8258505^{tree}'
++ test d97b44e74ae53900dd02dcd1cc856a4386618dfb = d97b44e74ae53900dd02dcd1cc856a4386618dfb
++ git diff --exit-code b706f98 2f49eb2 -- src/supervise.rs
++ git diff --exit-code 6d67c1d '8258505^1' -- . ':!docs/sdlc/t-22'
++ git diff --stat 8258505 2f49eb2 -- . ':!docs/sdlc/t-22'
+ docs/DESIGN.md |   7 +++-
+ src/branch.rs  |  27 ++++++++++++
+ src/merging.rs |  57 ++++++++++++++++++++++---
+ src/proof.rs   |  44 +++++++++++++++----
+ tests/cycle.rs | 130 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 249 insertions(+), 16 deletions(-)
++ git diff --exit-code 2f49eb2 HEAD -- . ':!docs/sdlc/t-22'
++ git diff 8258505 2f49eb2 -- tests/cycle.rs
++ grep '^[-+]fn '
++fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
++fn merging_step_never_starts_a_push_that_could_force() {
++ cargo fmt --check
++ cargo clippy --all-targets --locked -- -D warnings
+    Checking utf8parse v0.2.2
+    Checking is_terminal_polyfill v1.70.2
+    Checking colorchoice v1.0.6
+    Checking anstyle-query v1.1.6
+    Checking anstyle v1.0.15
+    Checking strsim v0.11.1
+    Checking clap_lex v1.1.2
+    Checking core-foundation-sys v0.8.7
+    Checking hashbrown v0.17.2
+    Checking equivalent v1.0.3
+    Checking itoa v1.0.19
+    Checking serde_core v1.0.230
+    Checking zmij v1.0.23
+    Checking num-traits v0.2.19
+    Checking memchr v2.8.4
+    Checking unsafe-libyaml v0.2.11
+    Checking ryu v1.0.23
+   Compiling sdlc-factory v0.1.0 (.)
+    Checking anstyle-parse v1.0.1
+    Checking anyhow v1.0.105
+    Checking iana-time-zone v0.1.65
+    Checking anstream v1.0.1
+    Checking clap_builder v4.6.10
+    Checking indexmap v2.15.0
+    Checking clap v4.6.10
+    Checking serde v1.0.230
+    Checking serde_json v1.0.157
+    Checking chrono v0.4.46
+    Checking serde_yaml v0.9.34+deprecated
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.50s
++ cargo run -- specs preview sdlc-factory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running `target/debug/factory specs preview sdlc-factory`
+Factory: sdlc-factory (builtin:sdlc-factory)
+The starter Software Factory team. The lead starts when a question is open; triage, define, plan, build, independent verification, independent review, and ship run per item, each in a fresh session the dispatcher starts, with a fresh task packet, the phase guidance, and the bundled skills. Clean work continues without a human; a person is reached only when the factory is stuck or a decision truly needs one.
+
+SEAT                         POD            RUNTIME        POLICY       SKILLS
+control-lead                 control        claude-code    default      factory-skills, factory-sdlc, factory-human, factory-triage, orchestration-team, verification-before-completion
+intake-triage                intake         claude-code    default      factory-skills, factory-sdlc, factory-triage, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-define              delivery       claude-code    default      factory-skills, factory-sdlc, factory-define, factory-sdlc-contract, factory-decide, factory-git, verification-before-completion
+delivery-plan                delivery       claude-code    default      factory-skills, factory-sdlc, factory-plan, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-build               delivery       claude-code    default      factory-skills, factory-sdlc, factory-build, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+delivery-ship                delivery       claude-code    default      factory-skills, factory-sdlc, factory-ship, factory-sdlc-contract, factory-decide, factory-git, test-driven-development, systematic-debugging, verification-before-completion
+assurance-verify             assurance      codex          default      factory-skills, factory-sdlc, factory-verify, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+assurance-review             assurance      codex          default      factory-skills, factory-sdlc, factory-review, factory-sdlc-contract, factory-decide, factory-git, systematic-debugging, verification-before-completion
+
+Validation: ok
+exit=0

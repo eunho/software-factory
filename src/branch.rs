@@ -540,12 +540,37 @@ pub fn show_at(repo: &Path, revision: &str, relative: &str) -> Option<String> {
     .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// `show_at`, telling a path that is not there (`Ok(None)`) from one that
+/// could not be read.
+pub fn text_at(repo: &Path, revision: &str, relative: &str) -> Result<Option<String>, String> {
+    if let Some(text) = show_at(repo, revision, relative) {
+        return Ok(Some(text));
+    }
+    let args = ["ls-tree", "--full-tree", "-z", "--name-only"];
+    match git_output(repo, &[&args[..], &[revision, "--", relative]].concat()) {
+        Some(listed) if listed.is_empty() => Ok(None),
+        _ => Err(format!("git could not read {relative}")),
+    }
+}
+
+const ALL_SUBMODULES: &str = "--ignore-submodules=none";
+
 /// Paths that differ between two commits or trees; `None` when git fails.
-/// NUL-delimited, so no path name is quoted or split.
+/// NUL-delimited, so no path name is quoted or split. Like every comparison
+/// here it counts submodules, whatever the repository tells git to ignore.
 pub fn changed_paths(repo: &Path, from: &str, to: &str) -> Option<Vec<String>> {
     let out = git_output(
         repo,
-        &["diff", "--name-only", "-z", "--no-renames", from, to, "--"],
+        &[
+            "diff",
+            ALL_SUBMODULES,
+            "--name-only",
+            "-z",
+            "--no-renames",
+            from,
+            to,
+            "--",
+        ],
     )?;
     Some(
         out.split(|byte| *byte == 0)
@@ -668,6 +693,33 @@ pub fn landed_by(repo: &Path, commit: &str, base_head: &str) -> Result<Option<St
     }
 }
 
+/// Every path a commit after `base` up to `head` changed, also when a later
+/// one took the change back. Of a merge, what it changed itself.
+pub fn touched_paths(repo: &Path, base: &str, head: &str) -> Option<Vec<String>> {
+    let out = git_output(
+        repo,
+        &[
+            "log",
+            ALL_SUBMODULES,
+            "-c",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--format=",
+            &format!("{base}..{head}"),
+            "--",
+        ],
+    )?;
+    let mut paths: Vec<String> = out
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
 /// The oldest commit after `base` on `commit`'s first-parent line that
 /// changed one of `paths`. `Ok(None)`: none did.
 pub fn first_change(
@@ -676,6 +728,17 @@ pub fn first_change(
     commit: &str,
     paths: &[String],
 ) -> Result<Option<String>, String> {
+    changes_after(repo, base, commit, paths).map(|listed| listed.into_iter().next())
+}
+
+/// Every commit after `base` on `commit`'s first-parent line that changed one
+/// of `paths`, oldest first.
+pub fn changes_after(
+    repo: &Path,
+    base: &str,
+    commit: &str,
+    paths: &[String],
+) -> Result<Vec<String>, String> {
     let without = format!("^{base}");
     let specs: Vec<String> = paths
         .iter()
@@ -683,10 +746,10 @@ pub fn first_change(
         .collect();
     let mut args = vec!["rev-list", "--first-parent", commit, &without, "--"];
     args.extend(specs.iter().map(String::as_str));
-    git_output(repo, &args)
+    let listed = git_output(repo, &args)
         .map(text)
-        .map(|listed| listed.lines().last().map(str::to_string))
-        .ok_or_else(|| "git could not list the base's history".to_string())
+        .ok_or_else(|| "git could not list the base's history".to_string())?;
+    Ok(listed.lines().rev().map(str::to_string).collect())
 }
 
 /// The base as it was before `commit` landed on it: `base_head` when it has
@@ -721,7 +784,7 @@ pub fn same_paths(repo: &Path, left: &str, right: &str, paths: &[String]) -> Opt
         .iter()
         .map(|path| format!(":(top,literal){path}"))
         .collect();
-    let mut args = vec!["diff", "--name-only", left, right, "--"];
+    let mut args = vec!["diff", ALL_SUBMODULES, "--name-only", left, right, "--"];
     args.extend(specs.iter().map(String::as_str));
     let output = git_output(repo, &args)?;
     Some(output.iter().all(u8::is_ascii_whitespace))
@@ -736,7 +799,16 @@ pub fn code_equivalent(repo: &Path, left: &str, right: &str, excluded: &str) -> 
     let exclude = format!(":(top,literal,exclude){}", excluded.trim_matches('/'));
     git_output(
         repo,
-        &["diff", "--quiet", left, right, "--", ":(top)", &exclude],
+        &[
+            "diff",
+            ALL_SUBMODULES,
+            "--quiet",
+            left,
+            right,
+            "--",
+            ":(top)",
+            &exclude,
+        ],
     )
     .is_some()
 }

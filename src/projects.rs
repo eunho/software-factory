@@ -414,6 +414,8 @@ pub struct ProjectView {
     pub issues: serde_json::Value,
     /// For the factory's own repository: `update::view`.
     pub update: serde_json::Value,
+    /// Which merges need a person (`merging::view`).
+    pub merging: serde_json::Value,
 }
 
 /// The projects as last fetched; no remote is contacted.
@@ -447,6 +449,7 @@ pub fn list(paths: &FactoryPaths) -> Result<Vec<ProjectView>> {
                 repository: origin(&repo).map(|url| shown_address(&url)),
                 issues: crate::issues::view(paths, &instance.name),
                 update: crate::update::view(paths, &instance),
+                merging: crate::merging::view(paths, &instance),
                 name: instance.name,
                 path: instance.cwd,
                 team: instance.spec_name,

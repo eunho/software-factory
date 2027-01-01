@@ -1,0 +1,95 @@
+$ rg -n "risk|factory merge|Merge it|approve|exit code 3|Who approves a merge" skills/factory-{define,verify,review,ship,human,sdlc,sdlc-contract,git}/SKILL.md specs/agents/{ship,lead}/guidance/role.md README.md docs/DESIGN.md
+specs/agents/lead/guidance/role.md:24:   approves it, and your answer to it is refused.
+specs/agents/lead/guidance/role.md:32:- a high-risk ticket with no written authority for the choice;
+specs/agents/ship/guidance/role.md:12:- Merge only with `factory merge <ticket> -- <merge command>`. The factory
+specs/agents/ship/guidance/role.md:13:  decides whether a person has to approve first; exit code 3 means one has to.
+specs/agents/ship/guidance/role.md:18:- Never ask a person to approve a merge yourself, and take no answer in words
+specs/agents/ship/guidance/role.md:22:  approve them. Never start them yourself.
+skills/factory-git/SKILL.md:49:  `factory merge <ticket> -- git push origin <oid>:refs/heads/<base>`. Never
+skills/factory-git/SKILL.md:51:- Every merge into the base goes through `factory merge`. With pull requests,
+README.md:222:6. Ship syncs with the base and merges with `factory merge`: the factory gates
+README.md:223:   that exact commit, checks both verdicts, looks whether a person has to approve
+README.md:243:  - a high-risk ticket with no written authority;
+README.md:259:  a button **Merge it**.
+README.md:260:- **Merge it when it is proven**: tickets that passed the checks, verify, and
+README.md:265:You are asked in any case when a ticket has a risk you keep for yourself
+README.md:266:(`autonomy.human_risks`, by default `high`) or none on record, when it changes a
+README.md:272:Words in the answer field reach the agent and approve nothing. Every ticket says
+README.md:273:later who approved it, or **Merged without a person** with the proof, or that it
+README.md:274:was merged outside the factory; Home lists the ones no one approved.
+README.md:292:| `factory ticket state T-3 needs-triage` | approve a proposed ticket (`wontfix` declines it) |
+README.md:299:| `factory merge <ticket> -- <command>` | how ship merges: check again, run the command, read the base (exit 3: a person decides first) |
+docs/DESIGN.md:115:    merges/<ticket>/risk.json      # every risk a finished phase pushed
+docs/DESIGN.md:386:a person, whatever the file says, and "Merge it when it is proven" cannot be
+docs/DESIGN.md:387:chosen for it (see Who approves a merge).
+docs/DESIGN.md:749:  the ticket is closed or not approved; for a person, the factory, any other
+docs/DESIGN.md:845:- **A merge** (see Who approves a merge) has a reason of its own, and its card also
+docs/DESIGN.md:995:   A person approves with `factory ticket state <ref> needs-triage` or
+docs/DESIGN.md:999:   state. Declining withdraws queued work. An approved ticket starts with triage
+docs/DESIGN.md:1030:    "human_risks": ["high"],
+docs/DESIGN.md:1095:- `risk` (`low`, `medium`, `high`): from define, verify, and review. The factory
+docs/DESIGN.md:1096:  keeps every value a finished phase pushed (`merges/<ticket>/risk.json`);
+docs/DESIGN.md:1099:  `factory merge` printed;
+docs/DESIGN.md:1276:  `factory merge`). It says that a commit is proven, and allows no merge. Ship
+docs/DESIGN.md:1291:- **Merge** (`merging::judge`, see Who approves a merge). When ship is `blocked`
+docs/DESIGN.md:1429:### Who approves a merge
+docs/DESIGN.md:1448:**The cases.** `judge` lists every one that holds, each with the paths, risks, or
+docs/DESIGN.md:1454:| `human-risk` | a recorded risk is in `autonomy.human_risks` |
+docs/DESIGN.md:1455:| `no-risk` | no finished phase recorded one, or one is not `low`, `medium`, or `high` |
+docs/DESIGN.md:1458:| `tries` | a phase had `limits.max_attempts` or more runs since a person last answered or approved; failed starts and the lead's answers do not count |
+docs/DESIGN.md:1466:action `approve-merge` approves, for the open question and the commit it shows. The
+docs/DESIGN.md:1472:approves nothing, so the question comes back when ship stops for it again.
+docs/DESIGN.md:1474:**The merge step.** `factory merge <ticket> -- <command>`, inside ship's run:
+docs/DESIGN.md:1481:4. ends with exit code 3 when a case holds and no approval covers the commit;
+docs/DESIGN.md:1487:A step that died is settled by the next `factory merge`, advance, or change of
+docs/DESIGN.md:1492:**The mark.** `merged.json` keeps how the ticket was merged: `approved` (by whom and
+docs/DESIGN.md:1494:step, and with no approval), with the choice, cases, checks, runs, risks, and open minor
+docs/DESIGN.md:1496:`merged` event. Tickets the earlier version cleared get none. The approver's
+docs/DESIGN.md:1739:  merge, **Merge it** takes the place of both; what ship or the lead recommends is
+docs/DESIGN.md:1760:| `ticket` | `project, ticket, to: approve\|decline\|cancel\|reopen` | `factory ticket state` |
+docs/DESIGN.md:1762:| `approve-merge` | `project, ticket, question, commit` | only here: approve the merge the question asks about |
+docs/DESIGN.md:2018:- `merge <ticket> -- <command>`: the only way ship merges (see Who approves a
+docs/DESIGN.md:2184:  No agent's action, answer, or branch can approve or change the choice.
+docs/DESIGN.md:2218:- `merging::tests` — each case alone, risks that stay, what an approval covers,
+docs/DESIGN.md:2268:  a triage run pushed itself followed on plain tickets and approved proposals
+docs/DESIGN.md:2380:Who approves a merge:
+docs/DESIGN.md:2383:  or approve like a person, as with every action.
+skills/factory-ship/SKILL.md:36:4. **Merge with `factory merge`, and in no other way.** First run
+skills/factory-ship/SKILL.md:44:   factory merge <ticket> -- gh pr merge <number> --squash --match-head-commit <commit>
+skills/factory-ship/SKILL.md:62:   reasons and the proof. When the person approves, a new ship run starts: it
+skills/factory-ship/SKILL.md:63:   takes in the base if that moved and runs `factory merge` again. The approval
+skills/factory-ship/SKILL.md:72:   person approves it. Do not file cosmetic leftovers; name them in `ship.md`.
+skills/factory-ship/SKILL.md:74:   `merged_sha` to the one `factory merge` printed. The factory closes the
+skills/factory-ship/SKILL.md:93:- Merging without `factory merge`: the ticket is then marked as merged outside
+skills/factory-ship/SKILL.md:96:- An approver's name in the pull request or on the branch. It stays in the
+skills/factory-human/SKILL.md:22:| **human attention** | person-only action; important and uncertain decision; high-risk ticket with no written authority; attempt cap; unrepairable merge or environment failure | leave the question that is open with a note, or file one when none is open |
+skills/factory-human/SKILL.md:34:- a high-risk ticket where no written authority settles the choice;
+skills/factory-human/SKILL.md:39:  reasons and the proof. Only a person approves it, with **Merge it** on the page
+skills/factory-human/SKILL.md:40:  or `factory api --do approve-merge`. Do not create such an item, and do not
+skills/factory-human/SKILL.md:42:  reach ship but approve nothing.
+skills/factory-human/SKILL.md:83:4. What happens after they approve or answer.
+skills/factory-define/SKILL.md:30:   default`). Do not ask a person to approve routine assumptions.
+skills/factory-define/SKILL.md:35:8. **Rate the risk.** Write `risk` in `status.json`: `low`, `medium`, or `high`,
+skills/factory-define/SKILL.md:45:  action only a person can take, or the ticket is high risk and no written
+skills/factory-verify/SKILL.md:39:`pass` + `next: review`, or `fail` + `next: build`, and `risk` as you judge it
+skills/factory-review/SKILL.md:33:7. **Do not approve unseen work.** If the diff or artifacts are missing, fail
+skills/factory-review/SKILL.md:39:risk. Set `status.json`: `pass` + `next: ship`, or `fail` + `next: build`, and
+skills/factory-review/SKILL.md:40:`risk` as you judge it from the diff (`low`, `medium`, `high`; see
+skills/factory-sdlc/SKILL.md:54:  person chose "Ask me first", or the ticket is risky, unrated, or changes what
+skills/factory-sdlc/SKILL.md:55:  guards the merges (see `factory-sdlc-contract`). Only a person approves it, with
+skills/factory-sdlc/SKILL.md:56:  **Merge it** on the page. No seat asks for it, answers it, or merges around it.
+skills/factory-sdlc/SKILL.md:68:  ticket is high risk and no written authority answers the question; a person's
+skills/factory-sdlc-contract/SKILL.md:100:  "risk": "low",
+skills/factory-sdlc-contract/SKILL.md:138:- `risk`: `low`, `medium`, or `high`, nothing else. Define records it; verify
+skills/factory-sdlc-contract/SKILL.md:141:  later lower or missing value takes none back. A ticket without a usable risk is
+skills/factory-sdlc-contract/SKILL.md:142:  merged only after a person approved it. Rate `high` what touches sign-in,
+skills/factory-sdlc-contract/SKILL.md:148:  `factory merge` printed.
+skills/factory-sdlc-contract/SKILL.md:184:- **Merge.** Ship merges only with `factory merge <ticket> -- <command>`. The
+skills/factory-sdlc-contract/SKILL.md:185:  factory proves the commit again, looks whether a person has to approve, runs
+skills/factory-sdlc-contract/SKILL.md:217:A person approves a merge in any case when the ticket has a risk in
+skills/factory-sdlc-contract/SKILL.md:218:`autonomy.human_risks` or no usable risk, when it changes a `protected_paths`
+skills/factory-sdlc-contract/SKILL.md:221:protected. The factory asks by itself. Only a person approves, only with **Merge it** on the page (or
+skills/factory-sdlc-contract/SKILL.md:222:`factory api --do approve-merge`), and only for the commit they saw and clean
+skills/factory-sdlc-contract/SKILL.md:223:merges of the base into it. An answer in words, or the lead's, approves nothing.
+skills/factory-sdlc-contract/SKILL.md:229:take, a high-risk ticket with no written authority, or an unresolved attempt
+skills/factory-sdlc-contract/SKILL.md:265:    "human_risks": ["high"],

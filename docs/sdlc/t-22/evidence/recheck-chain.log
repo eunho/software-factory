@@ -1,0 +1,24 @@
+python3 docs/sdlc/t-22/evidence/verify-chain.py
+test: sh ci/run.sh -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 1 {
+  "error": "could not read origin/t-1:docs/sdlc/t-1/status.json (fetch failed)",
+  "result": "not-merged"
+}
+
+main ci/tests.sh: echo base-check
+test: sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "65bfdc89f2a711b6bbda1ba1ceca46534f9a883c",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0

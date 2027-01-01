@@ -133,6 +133,21 @@ pub fn state_for(
         .unwrap_or(GateState::Pending)
 }
 
+/// The record that makes a head green.
+pub fn green_record(
+    paths: &FactoryPaths,
+    instance: &str,
+    repo: &Path,
+    ticket: &str,
+    head: &str,
+    policy: &ProjectConfig,
+) -> Option<GateRecord> {
+    match state_for(paths, instance, repo, ticket, head, policy) {
+        GateState::Green { oid } => record_for(paths, instance, ticket, &oid),
+        _ => None,
+    }
+}
+
 /// The gate policy: the config at the base branch's current head, without
 /// fetching (the job fetches first), and the
 /// `<base>@<oid>` it came from. `None`: the base has no config file.
@@ -452,7 +467,7 @@ fn reconcile_previous_job(
 
 /// Kill a process group and wait until it is gone.
 #[cfg(unix)]
-fn stop_group(pgid: u32) -> Result<()> {
+pub(crate) fn stop_group(pgid: u32) -> Result<()> {
     let signal = |name: &str| {
         std::process::Command::new("kill")
             .args([name, &format!("-{pgid}")])
@@ -472,7 +487,7 @@ fn stop_group(pgid: u32) -> Result<()> {
             return Ok(());
         }
     }
-    bail!("an earlier gate check (process group {pgid}) did not stop")
+    bail!("process group {pgid} did not stop")
 }
 
 fn run_in_worktree(

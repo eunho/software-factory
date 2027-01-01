@@ -134,5 +134,8 @@ textarea { resize: vertical; margin-top: 10px; max-width: none; } .field textare
 .machine .tool { border-top: 1px solid var(--line); } .machine .tool .row { border: 0; padding: 6px 0; } .machine .tool .ref { width: 64px; }
 .issues { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
 .unlock .sub { margin-top: 14px; }
+.fact { width: 120px; flex: none; } .row .text code { font: 12.5px var(--mono); }
+.merge h3 { margin-top: 12px; } .cases { margin: 4px 0 10px; padding-left: 20px; overflow-wrap: anywhere; }
+.act.chosen { border-color: var(--blue); color: var(--blue); }
 .why { font-weight: 600; margin: 4px 0 2px; } .card.ask h3 { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said { margin-top: 10px; } .said span { font-size: 12px; } .said p { white-space: pre-wrap; overflow-wrap: anywhere; }

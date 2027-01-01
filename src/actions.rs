@@ -309,6 +309,14 @@ struct Answer {
 }
 
 #[derive(Deserialize)]
+struct ApproveMerge {
+    project: String,
+    ticket: String,
+    question: String,
+    commit: String,
+}
+
+#[derive(Deserialize)]
 struct TicketMove {
     project: String,
     ticket: String,
@@ -323,6 +331,12 @@ struct IssuesMove {
 
 #[derive(Deserialize)]
 struct UpdateMove {
+    project: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+struct MergingMove {
     project: String,
     to: String,
 }
@@ -408,6 +422,18 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
             )?;
             json!({"ticket": ticket})
         }
+        "approve-merge" => {
+            let ApproveMerge {
+                project,
+                ticket,
+                question,
+                commit,
+            } = parse(body)?;
+            known(paths, &project)?;
+            let by = std::env::var("USER").unwrap_or_else(|_| "operator".to_string());
+            crate::merging::approve(paths, &project, &ticket, &question, &commit, &by)?;
+            json!({"ticket": ticket})
+        }
         "ticket" => {
             let TicketMove {
                 project,
@@ -450,6 +476,12 @@ fn act(name: &str, body: &[u8], paths: &FactoryPaths) -> Result<Option<Value>> {
                 _ => bail!("unknown update action"),
             }
             json!({"project": project})
+        }
+        "merging" => {
+            let MergingMove { project, to } = parse(body)?;
+            known(paths, &project)?;
+            let waited_for = crate::merging::choose(paths, &project, &to)?;
+            json!({"project": project, "to": to, "waited_for": waited_for})
         }
         "harness" => {
             let HarnessMove { harness, to } = parse(body)?;
@@ -650,6 +682,8 @@ mod tests {
             "ticket",
             "issues",
             "update",
+            "merging",
+            "approve-merge",
             "agents",
             "machine",
             "nothing",

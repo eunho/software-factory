@@ -1,0 +1,12 @@
+$ bash docs/sdlc/t-22/evidence/q363-probe.sh
+
+running 1 test
+args=["env", "<fixture>/git", "push", "origin", "00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main"] rc=1 started=false result={"error":"the command was not run: a push is started only directly, not through another command: `git push origin 00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main`","result":"not-merged"}
+args=["<fixture>/git", "-c", "alias.publish=push --quiet", "publish", "origin", "00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main"] rc=1 started=false result={"error":"the command was not run: a push is started only directly, not through another command: `git push origin 00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main`","result":"not-merged"}
+args=["sh", "-c", "\"$0\" pu\\\nsh --quiet origin \"$1\"", "<fixture>/git", "00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main"] rc=1 started=false result={"error":"the command was not run: a push is started only directly, not through another command: `git push origin 00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main`","result":"not-merged"}
+args=["<fixture>/git", "push", "--atomic", "origin", "00812d770213cfa567ea81f9f732d170910713cd:refs/heads/main"] rc=1 started=true result={"error":"00812d770213 was not merged: the command failed. Fix what stopped it and run this again, or set status blocked and next human when only a person can","result":"not-merged"}
+checked=pub fn checked() {} first=pub fn checked() {} tip=changed rc=1 result={"error":"the ticket is on the base, but not as it was checked: the base at 88d1a9a3e05f does not hold the checked code on every path the ticket's commits touched. Do not merge again; set status blocked and next human","result":"not-merged"}
+no mark, closure refused, human:answer queued
+test q363 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 235 filtered out; finished in 59.15s

@@ -1,0 +1,40 @@
+$ python3 docs/sdlc/t-22/evidence/q325-answer.py
+answer persisted before counter update, main b0e2afd6f749aabc1a0df6b37cbba751806f69eb
+merge [
+  1,
+  '{\n' +
+    '  "error": "an answer was given that this run did not read; end this run, the next one gets it",\n' +
+    '  "result": "not-merged"\n' +
+    '}\n'
+] main b0e2afd6f749aabc1a0df6b37cbba751806f69eb changed false
+exit 0
+
+$ python3 docs/sdlc/t-22/evidence/q325-question.py
+(git calls left out)
+
+created q-0008 -> human@demo (queued)
+ queued
+merge [
+  1,
+  '{\n' +
+    '  "error": "a question about this ticket is open; end this run, the answer starts the next one",\n' +
+    '  "result": "not-merged"\n' +
+    '}\n'
+] main 2310c1e6b8243c2faf3f0279a06184e098f7626d changed false
+exit 0
+
+$ python3 docs/sdlc/t-22/evidence/q325-cancel.py
+approval HTTP 200
+cancelled
+after reopening, merge exit 3 {
+  "cases": [
+    {
+      "kind": "every-merge"
+    }
+  ],
+  "commit": "f0da2f5dea9f8c8ca0b70a8dd0ab5f4ba135cb01",
+  "result": "person-needed"
+}
+
+exit 0
+

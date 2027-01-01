@@ -1,0 +1,143 @@
+$ python3 docs/sdlc/t-22/evidence/q325-answer.py
+answer persisted before counter update, main d20673bda7ab48fa43e34856846a21823cf1c840
+merge [
+  1,
+  '{\n' +
+    '  "error": "an answer was given that this run did not read; end this run, the next one gets it",\n' +
+    '  "result": "not-merged"\n' +
+    '}\n'
+] main d20673bda7ab48fa43e34856846a21823cf1c840 changed false
+exit=0
+$ python3 docs/sdlc/t-22/evidence/q325-question.py
+-C <fixture>/real-answer/work ls-remote origin refs/heads/t-1
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/config.json
+-C <fixture>/real-answer/repo rev-parse --git-dir
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo ls-remote --heads origin refs/heads/t-1
+-C <fixture>/real-answer/repo fetch --quiet --no-tags origin +refs/heads/t-1:refs/remotes/origin/t-1
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/t-1
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/t-1^{commit}
+-C <fixture>/real-answer/repo cat-file -t 70254816c615636ed0d3ed985ccdd7d7485904d2:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo cat-file blob 70254816c615636ed0d3ed985ccdd7d7485904d2:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo log -1 --format=%ct 70254816c615636ed0d3ed985ccdd7d7485904d2 -- docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/config.json
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --quiet 28aed994957f8505a679374c02ac377e103c6b98 70254816c615636ed0d3ed985ccdd7d7485904d2 -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/config.json
+-C <fixture>/real-answer/repo rev-parse --git-dir
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo ls-remote --heads origin refs/heads/t-1
+-C <fixture>/real-answer/repo fetch --quiet --no-tags origin +refs/heads/t-1:refs/remotes/origin/t-1
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/t-1
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/t-1^{commit}
+-C <fixture>/real-answer/repo cat-file -t 70254816c615636ed0d3ed985ccdd7d7485904d2:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo cat-file blob 70254816c615636ed0d3ed985ccdd7d7485904d2:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo log -1 --format=%ct 70254816c615636ed0d3ed985ccdd7d7485904d2 -- docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo rev-parse --show-toplevel
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/config.json
+-C <fixture>/real-answer/repo cat-file blob 70254816c615636ed0d3ed985ccdd7d7485904d2:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/t-1/status.json
+-C <fixture>/real-answer/repo merge-base --is-ancestor 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo rev-parse --verify --quiet c2af6ddfc690b936e5074ec87e7615246d97f167^{commit}
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 c2af6ddfc690b936e5074ec87e7615246d97f167
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo merge-base --is-ancestor 813790fadc1ee486b43d0044decaccb71d72e186 813790fadc1ee486b43d0044decaccb71d72e186
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 c2af6ddfc690b936e5074ec87e7615246d97f167
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --name-only -z --no-renames c2af6ddfc690b936e5074ec87e7615246d97f167 70254816c615636ed0d3ed985ccdd7d7485904d2 --
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --quiet 28aed994957f8505a679374c02ac377e103c6b98 70254816c615636ed0d3ed985ccdd7d7485904d2 -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base --is-ancestor b035919e36e8073d530ae496e3925dbb039ce08e 813790fadc1ee486b43d0044decaccb71d72e186
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 b035919e36e8073d530ae496e3925dbb039ce08e
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --name-only -z --no-renames b035919e36e8073d530ae496e3925dbb039ce08e 70254816c615636ed0d3ed985ccdd7d7485904d2 --
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base --is-ancestor c2af6ddfc690b936e5074ec87e7615246d97f167 813790fadc1ee486b43d0044decaccb71d72e186
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 c2af6ddfc690b936e5074ec87e7615246d97f167
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --name-only -z --no-renames c2af6ddfc690b936e5074ec87e7615246d97f167 70254816c615636ed0d3ed985ccdd7d7485904d2 --
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/factory/demo/t-1^{commit}
+-C <fixture>/real-answer/repo update-ref refs/factory/demo/t-1 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:docs/sdlc/config.json
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo cat-file blob 813790fadc1ee486b43d0044decaccb71d72e186:Cargo.toml
+-C <fixture>/real-answer/repo ls-tree --full-tree -z --name-only 813790fadc1ee486b43d0044decaccb71d72e186 -- Cargo.toml
+-C <fixture>/real-answer/repo remote get-url origin
+-C <fixture>/real-answer/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/real-answer/repo merge-base 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --name-only -z --no-renames 813790fadc1ee486b43d0044decaccb71d72e186 70254816c615636ed0d3ed985ccdd7d7485904d2 --
+-C <fixture>/real-answer/repo diff --ignore-submodules=none --quiet 28aed994957f8505a679374c02ac377e103c6b98 70254816c615636ed0d3ed985ccdd7d7485904d2 -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+
+created q-0008 -> human@demo (queued)
+ queued
+merge [
+  1,
+  '{\n' +
+    '  "error": "a question about this ticket is open; end this run, the answer starts the next one",\n' +
+    '  "result": "not-merged"\n' +
+    '}\n'
+] main 813790fadc1ee486b43d0044decaccb71d72e186 changed false
+exit=0
+$ python3 docs/sdlc/t-22/evidence/q325-cancel.py
+approval HTTP 200
+cancelled
+after reopening, merge exit 1 {
+  "error": "could not read origin/t-1:docs/sdlc/t-1/status.json (fetch failed)",
+  "result": "not-merged"
+}
+
+exit=0
+$ python3 docs/sdlc/t-22/evidence/q292-script.py
+regular sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+expected 0 actual 0 {
+  "commit": "23ddb6dcf7c98bd0936d78786d55138d1aa39078",
+  "merged_sha": "fd890669ca65306d6ec1963262b6eff081b67e04",
+  "result": "merged"
+}
+main ci/tests.sh: echo changed-check
+Restricted sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+human queue human@demo T-1 needs a person
+main ci/tests.sh: echo base-check
+exit=0
+$ python3 docs/sdlc/t-22/evidence/verify-tries.py
+approval HTTP 200
+limit 2, ship runs q-0007-r1 q-0009-r1 merge exit 0 approved cases [ { kind: 'every-merge' } ]
+exit=0

@@ -32,6 +32,11 @@ A spec is the contract every later phase is judged by. Read
    glossary, or the code cannot settle it. Ambiguity that changes behavior or
    scope is a question; style and internal structure are not.
 
+8. **Rate the risk.** Write `risk` in `status.json`: `low`, `medium`, or `high`,
+   by the scale in `factory-sdlc-contract`, and why in the spec. A ticket without
+   it cannot be merged without a person. Do not rate it lower to avoid that:
+   verify and review rate it too, and the highest value counts.
+
 ## Questions and gates
 
 - Put all questions in one batch in `status.json`. Each has `id`, `question`,

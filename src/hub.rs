@@ -1107,6 +1107,10 @@ pub fn respond(
             Ok(work) => HttpResponse::json(200, &json!({"work": work})),
             Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
         },
+        "/api/merged" => match crate::merging::without_approval(&context.paths) {
+            Ok(merged) => HttpResponse::json(200, &json!({"merged": merged})),
+            Err(error) => HttpResponse::json(500, &json!({"error": error.to_string()})),
+        },
         "/api/projects" => match (
             crate::projects::list(&context.paths),
             crate::specs::list_factory_specs(&context.paths),

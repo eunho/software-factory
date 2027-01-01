@@ -113,6 +113,15 @@ impl Ticket {
             .is_some_and(|event| event.state == PROPOSED)
     }
 
+    /// How often it was cancelled or declined. What was decided before the
+    /// last time does not count for a ticket that was reopened.
+    pub fn declines(&self) -> usize {
+        self.history
+            .iter()
+            .filter(|event| event.state == "wontfix")
+            .count()
+    }
+
     /// The answers that let blocked work go on.
     pub fn answers_released(&self) -> u32 {
         self.answers_released.unwrap_or(self.answers_recorded)
@@ -582,6 +591,7 @@ fn file_ticket(
             answers_delivered: Some(0),
             basis: None,
             head: None,
+            merge: None,
             asked: None,
         },
     )?;
@@ -836,6 +846,16 @@ pub fn append_answer_to(
     if text.trim().is_empty() {
         bail!("answer text must not be empty");
     }
+    // Without a question it would answer every open one.
+    if factory_answer {
+        for id in queue::open_human_items(paths, instance, &ticket.id)? {
+            if question.is_none_or(|question| question == id)
+                && queue::get_item(paths, instance, &id)?.merge.is_some()
+            {
+                bail!("question {id} is whether to merge: only a person answers it");
+            }
+        }
+    }
     // An answer is no approval, and nobody would read it.
     if let Some(why) = not_approved(paths, instance, &ticket.id) {
         bail!("{why}");
@@ -862,9 +882,30 @@ pub fn append_answer_to(
         ),
         _ => {}
     }
+    write_answer(
+        paths,
+        instance,
+        &mut ticket,
+        text,
+        author,
+        factory_answer,
+        question,
+    )
+}
+
+/// Record an answer that was allowed. The caller holds the ticket lock.
+pub(crate) fn write_answer(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &mut Ticket,
+    text: &str,
+    author: Option<&str>,
+    factory_answer: bool,
+    question: Option<&str>,
+) -> Result<PathBuf> {
     // An answer file written before a crash that kept the count from being
     // saved is still an answer: count it, and never write over it.
-    let on_disk = answers_on_disk(paths, instance, &ticket.id);
+    let on_disk = answers_on_disk(paths, instance, &ticket.id)?;
     let number = ticket.answers_recorded.max(on_disk) + 1;
     let answer_path = answer_path_for(paths, instance, &ticket.id, number);
     let now = now_iso();
@@ -876,6 +917,8 @@ pub fn append_answer_to(
     } else {
         author.unwrap_or("operator").to_string()
     };
+    // One line: what follows it says who answered.
+    let actor = actor.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut existing = format!("## Answer {number}: {actor} at {now}\n\n");
     if factory_answer {
         existing.push_str("<!-- factory:answered -->\n\n");
@@ -900,14 +943,7 @@ pub fn append_answer_to(
             .with_context(|| format!("write answer {}", answer_path.display()))?;
         let _ = fs::remove_file(&draft);
     }
-    settle_answer(
-        paths,
-        instance,
-        &mut ticket,
-        number,
-        factory_answer,
-        question,
-    )?;
+    settle_answer(paths, instance, ticket, number, factory_answer, question)?;
     emit_event(
         paths,
         NewEvent {
@@ -930,27 +966,26 @@ pub fn append_answer_to(
     Ok(answer_path)
 }
 
-/// The newest complete answer file of a ticket.
-fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> u32 {
-    fs::read_dir(answers_dir(paths, instance, id))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.strip_suffix(".md"))
-                .and_then(|number| number.parse::<u32>().ok())
-        })
-        .max()
-        .unwrap_or(0)
+/// The newest complete answer file of a ticket; 0 when it has none.
+fn answers_on_disk(paths: &FactoryPaths, instance: &str, id: &str) -> Result<u32> {
+    let unreadable = || format!("the saved answers of {id} cannot be read");
+    let entries = match fs::read_dir(answers_dir(paths, instance, id)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        entries => entries.with_context(unreadable)?,
+    };
+    let mut newest = 0;
+    for entry in entries {
+        let name = entry.with_context(unreadable)?.file_name();
+        let number = name.to_str().and_then(|name| name.strip_suffix(".md"));
+        newest = newest.max(number.and_then(|it| it.parse().ok()).unwrap_or(0));
+    }
+    Ok(newest)
 }
 
 /// Count an answer whose file was written before a crash that kept the
 /// ticket from being saved. The caller holds the ticket lock.
 pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Ticket) -> Result<()> {
-    let number = answers_on_disk(paths, instance, &ticket.id);
+    let number = answers_on_disk(paths, instance, &ticket.id)?;
     if number <= ticket.answers_recorded {
         // Finish closing what the last answer settled.
         if !ticket.closing.is_empty() {
@@ -966,6 +1001,28 @@ pub fn reconcile_answers(paths: &FactoryPaths, instance: &str, ticket: &mut Tick
         .and_then(|line| line.strip_prefix(QUESTION_MARK))
         .and_then(|rest| rest.strip_suffix(" -->"));
     settle_answer(paths, instance, ticket, number, factory_answer, question)
+}
+
+/// The number of the latest answer a person gave; 0 when none did. Only the
+/// mark before the text counts: the text may quote one.
+pub(crate) fn last_answer_by_a_person(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &Ticket,
+) -> Result<u32> {
+    for number in (1..=ticket.answers_recorded).rev() {
+        let path = answer_path_for(paths, instance, &ticket.id, number);
+        let text = fs::read_to_string(&path).with_context(|| format!("read answer {number}"))?;
+        let mark = text
+            .lines()
+            .skip_while(|line| !line.starts_with("## Answer "))
+            .skip(1)
+            .find(|line| !line.is_empty());
+        if mark == Some("<!-- factory:human-answer -->") {
+            return Ok(number);
+        }
+    }
+    Ok(0)
 }
 
 const QUESTION_MARK: &str = "<!-- factory:question ";

@@ -1,0 +1,24 @@
+$ cargo fmt --check
+exit 0
+$ cargo clippy --all-targets --locked -- -D warnings
+    Checking serde_yaml v0.9.34+deprecated
+    Checking chrono v0.4.46
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.64s
+exit 0
+$ cargo test --locked
+     Running unittests src/lib.rs (target/debug/build/sdlc-factory/e949b36871c525d7/out/sdlc_factory-e949b36871c525d7)
+test queue::tests::a_failed_launch_requeues_without_an_attempt_and_the_retry_gets_a_new_session ... ok
+test sdlc::tests::a_failed_branch_read_is_unavailable_not_absent ... ok
+test result: ok. 143 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.42s
+     Running unittests src/main.rs (target/debug/build/sdlc-factory/a8d98180c16d83e9/out/factory-a8d98180c16d83e9)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/cli_flow.rs (target/debug/build/sdlc-factory/285249e7b8829525/out/cli_flow-285249e7b8829525)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.94s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+test result: ok. 128 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 371.80s
+     Running tests/machines.rs (target/debug/build/sdlc-factory/3a421e8519275301/out/machines-3a421e8519275301)
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.70s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+exit 0
+$ cargo run --locked -- specs preview sdlc-factory
+exit 0

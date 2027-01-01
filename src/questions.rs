@@ -83,6 +83,8 @@ pub enum Why {
     OpenFindings {
         count: usize,
     },
+    /// A proven ticket whose merge needs a person. The cases are on its card.
+    Merge,
     /// The ticket itself is set to wait for a person.
     TicketWaits,
     /// A seat filed the question.
@@ -200,6 +202,7 @@ impl Why {
                     format!("{count} blocker or major findings are")
                 }
             ),
+            Self::Merge => "The ticket is ready to merge, and the merge needs you.".to_string(),
             Self::TicketWaits => "The ticket is set to wait for a person.".to_string(),
             Self::Filed { seat } => format!("{} filed this question for you.", seat_name(seat)),
             Self::HandedOver { seat } => {
@@ -653,9 +656,14 @@ fn card(
     let status = pushed.status.as_ref();
     let outdated = outdated(item, record, pushed);
     let about = status.filter(|_| shows_status(item, record));
-    // Only the question this very status caused is the step's own.
+    // Only the question this very status caused is the step's own. The factory
+    // asks about a merge, but because ship stopped there.
     let asking = about.filter(|status| {
-        !outdated && item.basis.is_some() && sdlc::question_of(status) == item.basis
+        let own = match &item.merge {
+            Some(_) => status.status.trim().eq_ignore_ascii_case("blocked"),
+            None => item.basis.is_some() && sdlc::question_of(status) == item.basis,
+        };
+        !outdated && own
     });
     let rank = |severity: &str| match severity.trim().to_ascii_lowercase().as_str() {
         "blocker" => 0,
@@ -758,6 +766,23 @@ pub(crate) fn of_ticket(
     cards(paths, state, &own, |_| Some(pushed))
 }
 
+/// What the card of a question about a merge shows besides, from what was last
+/// fetched.
+fn merge(paths: &FactoryPaths, instance: &str, item: &QueueItem, pushed: &Pushed) -> Option<Value> {
+    let commit = item.merge.as_deref()?;
+    let ticket = tickets::load_ticket(paths, instance, item.ticket.as_deref()?).ok()?;
+    let facts = crate::proof::Facts {
+        paths,
+        instance,
+        ticket: &ticket,
+        repo: Path::new(&ticket.repo),
+        config: &sdlc::shown_config(&ticket),
+        status: pushed.status.as_ref(),
+        head: pushed.head.as_deref(),
+    };
+    Some(crate::merging::card(&facts, &item.id, commit))
+}
+
 /// The cards of these questions of one instance.
 fn cards<'a>(
     paths: &FactoryPaths,
@@ -776,16 +801,15 @@ fn cards<'a>(
         .iter()
         .map(|item| {
             let record = load(paths, instance, item);
-            let looking = lead
-                .as_ref()
-                .is_some_and(|lead| looking(&record, &lead.address, lead.session, now));
-            card(
-                instance,
-                item,
-                &record,
-                pushed(item).unwrap_or(&none),
-                looking,
-            )
+            // The lead is not sent questions about a merge.
+            let looking = item.merge.is_none()
+                && lead
+                    .as_ref()
+                    .is_some_and(|lead| looking(&record, &lead.address, lead.session, now));
+            let pushed = pushed(item).unwrap_or(&none);
+            let mut card = card(instance, item, &record, pushed, looking);
+            card["merge"] = json!(merge(paths, instance, item, pushed));
+            card
         })
         .collect()
 }

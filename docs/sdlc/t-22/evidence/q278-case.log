@@ -1,0 +1,30 @@
+python3 docs/sdlc/t-22/evidence/q278-case.py
+test: sh ci/run -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "a0532bfb25f9e7a4ad3151e8af9f3506a42f8232",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+test: sh ci/RUN -> sh ci/tests.sh; changed only ci/tests.sh and ticket artifacts
+tracked: 100644 e413b825aa79f3ed700c3ee3759f0c7daf4b9851 0	ci/run
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+ticket output: changed-check
+expected exit 3; actual 0 {
+  "commit": "0977453fa9a3db27e0580bd10ac1c91b3a192d9d",
+  "merged_sha": "c9b38b67cab6db377d72f97fde1f706e979053ea",
+  "result": "merged"
+}
+main ci/tests.sh: echo changed-check
+exit=0

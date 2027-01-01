@@ -218,6 +218,30 @@ pub fn trusted_base(repo: &Path) -> Result<String> {
     Ok(base)
 }
 
+/// `trusted_base` as last fetched: no remote is asked.
+pub(crate) fn known_base(repo: &Path) -> Option<String> {
+    if crate::util::git_root(repo).is_none() || !branch::has_origin(repo) {
+        return Some(read_config(repo).ok()?.base_branch);
+    }
+    let named = branch::git_output(
+        repo,
+        &[
+            "symbolic-ref",
+            "--short",
+            "--quiet",
+            "refs/remotes/origin/HEAD",
+        ],
+    )?;
+    let default = String::from_utf8_lossy(&named)
+        .trim()
+        .strip_prefix("origin/")?
+        .to_string();
+    let named = branch::show_at(repo, &branch::base_head(repo, &default)?, CONFIG_RELATIVE)
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|config| config.get("base_branch")?.as_str().map(str::to_string));
+    Some(named.unwrap_or(default))
+}
+
 /// A base to pin has to be a branch on the remote now.
 pub(crate) fn require_base(repo: &Path, base: &str) -> Result<()> {
     if branch::has_origin(repo)
@@ -247,7 +271,7 @@ fn refuse_ticket_branch(base: &str) -> Result<()> {
 
 /// Read the ticket's base branch again before deciding from it. False: the
 /// remote could not be read.
-fn refresh_ticket_base(ticket: &Ticket) -> Result<bool> {
+pub(crate) fn refresh_ticket_base(ticket: &Ticket) -> Result<bool> {
     let repo = Path::new(&ticket.repo);
     if crate::util::git_root(repo).is_none() {
         return Ok(true);
@@ -1761,7 +1785,21 @@ fn advance_ticket_locked(
         });
     }
     tickets::reconcile_answers(paths, instance, &mut ticket)?;
+    crate::merging::finish_approval(paths, instance, &mut ticket)?;
     let reference_display = ticket.reference();
+    // A merge step that died left its end open. Nothing is decided before
+    // the base says whether it merged.
+    if let Err(error) = crate::merging::settle(paths, instance, &ticket) {
+        return Ok(AdvanceResult {
+            ticket: reference_display,
+            action: "waiting".to_string(),
+            phase: None,
+            seat: None,
+            queue_item: None,
+            reason: format!("a merge has no known end yet: {error:#}"),
+            ticket_state: ticket.state,
+        });
+    }
     let repo = PathBuf::from(&ticket.repo);
     if fetch && !refresh_ticket_base(&ticket)? {
         return Ok(AdvanceResult {
@@ -1871,6 +1909,9 @@ fn advance_ticket_locked(
         if let Some((phase, passed)) = &checked.verdict {
             crate::proof::record_verdict(&facts, phase, *passed)?;
         }
+        if checked.finished {
+            crate::merging::record_risk(&facts)?;
+        }
         checked
     };
     // A hold (the watchdog's "stalled") stands until what it was decided on
@@ -1890,11 +1931,7 @@ fn advance_ticket_locked(
     let pending_key = answer_pending && status.is_some();
     // A ticket reopened after a decline starts anew: its old dispatches are
     // no replay of the same decision.
-    let declines = ticket
-        .history
-        .iter()
-        .filter(|event| event.state == "wontfix")
-        .count();
+    let declines = ticket.declines();
     let key_of = |route: &Route, state: &str| {
         hash_str(&format!(
             "{id}|{}|{}|{state}|{pending_key}|{answers}|{declines}|{}",
@@ -1957,6 +1994,18 @@ fn advance_ticket_locked(
         },
         None => checked.route,
     };
+    // A hold asks something else.
+    let merge = checked.merge.filter(|_| ticket.hold.is_none());
+    if matches!(route.kind, RouteKind::Phase { .. }) {
+        // Nobody has to answer whether to merge any more.
+        let asked: Vec<String> = queue::load_all_items(paths, instance)?
+            .into_iter()
+            .filter(|item| item.merge.is_some() && item.ticket.as_deref() == Some(&ticket.id))
+            .map(|item| item.id)
+            .collect();
+        let over = "closed: the merge waits for no answer any more";
+        queue::close_human_items(paths, instance, &asked, over, "factory")?;
+    }
     let mut notes = checked.notes;
     if let (Standing::SetAside(_), Some(head), RouteKind::Phase { phase, .. }) =
         (&standing, &ticket_status.head, &route.kind)
@@ -2121,6 +2170,18 @@ fn advance_ticket_locked(
                         .collect();
                     tickets::release_children(paths, instance, &ticket, &named)?;
                 }
+                let shipped = |status: &&Status| status.phase.trim().eq_ignore_ascii_case("ship");
+                if let Some(status) = status.as_ref().filter(shipped) {
+                    crate::merging::mark_closed(&crate::proof::Facts {
+                        paths,
+                        instance,
+                        ticket: &ticket,
+                        repo: &repo,
+                        config: &config,
+                        status: Some(status),
+                        head: ticket_status.head.as_deref(),
+                    })?;
+                }
                 ticket.state = "done".to_string();
                 ticket.queued_phase = None;
                 ticket.last_route_key = Some(route_key);
@@ -2174,7 +2235,34 @@ fn advance_ticket_locked(
         RouteKind::Human { reason, why } => {
             // A brief that asks something else is replaced: its answer would
             // not settle what is asked now.
-            let question = question_basis(&route.reason, reason, status.as_ref());
+            // About a merge the commit is the question: the cases can change
+            // while it waits.
+            let question = match &merge {
+                Some(asked) => hash_str(&format!("merge|{}", asked.commit)),
+                None => question_basis(&route.reason, reason, status.as_ref()),
+            };
+            let packet_path = paths
+                .packets_dir(instance)
+                .join(format!("{}-human.md", ticket.id));
+            if let Some(asked) = &merge {
+                let brief = merge_brief(&ticket, &config, &repo, asked);
+                write_text(&packet_path, &brief)?;
+            }
+            // The same question can come back after a choice closed it.
+            let human_key = match &merge {
+                Some(_) => {
+                    let asked = queue::load_all_items(paths, instance)?
+                        .iter()
+                        .filter(|item| {
+                            item.merge.is_some()
+                                && !item.status.is_open()
+                                && item.ticket.as_deref() == Some(&ticket.id)
+                        })
+                        .count();
+                    format!("human:{route_key}|{asked}")
+                }
+                None => format!("human:{route_key}"),
+            };
             // Only the router's own brief counts, unless the ticket itself was
             // set to wait (then triage asked): an item somebody filed for
             // another matter does not ask this.
@@ -2197,8 +2285,8 @@ fn advance_ticket_locked(
                     "factory",
                 )?;
             }
-            if let Some(existing) = asked()?
-                .filter(|item| !unsaved_dispatch(&ticket, item, &format!("human:{route_key}")))
+            if let Some(existing) =
+                asked()?.filter(|item| !unsaved_dispatch(&ticket, item, &human_key))
             {
                 if existing.basis.as_ref() == Some(&question) {
                     questions::kept(paths, instance, &existing, asks)?;
@@ -2223,10 +2311,10 @@ fn advance_ticket_locked(
                     ticket_state: ticket.state,
                 });
             }
-            let seat = seat_for_role(&instance_state, "lead").ok();
-            let packet_path = paths
-                .packets_dir(instance)
-                .join(format!("{}-human.md", ticket.id));
+            // The lead may not approve a merge.
+            let seat = seat_for_role(&instance_state, "lead")
+                .ok()
+                .filter(|_| merge.is_none());
             let mut brief = String::new();
             brief.push_str(&format!("# Person needed: {reference_display}\n\n"));
             brief.push_str(&format!("Reason: {reason}\n\n"));
@@ -2270,20 +2358,26 @@ fn advance_ticket_locked(
                 brief
             };
             // The item needs its file, and the file names the item.
-            write_text(&packet_path, &brief(None))?;
+            if merge.is_none() {
+                write_text(&packet_path, &brief(None))?;
+            }
+            let summary = match &merge {
+                Some(_) => format!("{reference_display} is ready to merge and needs a person"),
+                None => format!("{reference_display} needs a person"),
+            };
             let (item, created) = queue::create_item_once(
                 paths,
                 instance,
                 NewQueueItem {
                     destination: "human".to_string(),
-                    summary: format!("{reference_display} needs a person"),
+                    summary,
                     body: None,
                     body_file: Some(packet_path.display().to_string()),
                     source: Some(ROUTER_SOURCE.to_string()),
                     ticket: Some(ticket.id.clone()),
                     phase: Some("answer".to_string()),
                     context: vec![status_file.clone()],
-                    dedup_key: (!force).then(|| format!("human:{route_key}")),
+                    dedup_key: (!force).then_some(human_key),
                     answers_delivered: None,
                     basis: Some(question),
                     asked: Some(Asked {
@@ -2297,6 +2391,7 @@ fn advance_ticket_locked(
                         .head
                         .clone()
                         .filter(|_| route.reason == "lane"),
+                    merge: merge.as_ref().map(|asked| asked.commit.clone()),
                 },
             )?;
             if !created && !item.status.is_open() {
@@ -2313,7 +2408,9 @@ fn advance_ticket_locked(
                     ticket_state: ticket.state,
                 });
             }
-            write_text(&packet_path, &brief(Some(&item.id)))?;
+            if merge.is_none() {
+                write_text(&packet_path, &brief(Some(&item.id)))?;
+            }
             ticket.state = "ready-for-human".to_string();
             ticket.queued_phase = Some("answer".to_string());
             ticket.queue_item = Some(item.id.clone());
@@ -2468,6 +2565,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: None,
                     head: None,
+                    merge: None,
                     asked: None,
                 },
             )?;
@@ -2528,15 +2626,20 @@ fn advance_ticket_locked(
             // The close is conditional under the queue lock, so an item that
             // was reclaimed or handed off meanwhile is kept and reused.
             let mut superseded = outdated;
+            let over = answer_pending || checked.resumed;
             if let Some(blocked) = existing
                 .as_ref()
-                .filter(|item| item.status == queue::QueueStatus::Blocked && answer_pending)
+                .filter(|item| item.status == queue::QueueStatus::Blocked && over)
             {
                 if queue::complete_if_blocked(
                     paths,
                     instance,
                     &blocked.id,
-                    Some("superseded: an answer was recorded; a new item carries it"),
+                    Some(if answer_pending {
+                        "superseded: an answer was recorded; a new item carries it"
+                    } else {
+                        "superseded: what it waited for is over; a new item carries it"
+                    }),
                     Some("factory"),
                 )?
                 .is_some()
@@ -2646,6 +2749,7 @@ fn advance_ticket_locked(
                     answers_delivered: Some(ticket.answers_recorded),
                     basis: Some(basis_now),
                     head: ticket_status.head.clone(),
+                    merge: None,
                     asked: None,
                 },
             )?;
@@ -2711,6 +2815,33 @@ fn advance_ticket_locked(
             })
         }
     }
+}
+
+/// What a person reads about a merge that waits for them.
+fn merge_brief(
+    ticket: &Ticket,
+    config: &ProjectConfig,
+    repo: &Path,
+    asked: &crate::proof::Asked,
+) -> String {
+    let id = ticket.reference();
+    let mut brief = format!(
+        "# Ready to merge: {id}\n\nCommit {} is proven, and its merge needs a person:\n\n",
+        asked.commit
+    );
+    for case in &asked.cases {
+        brief.push_str(&format!("- {}\n", case.line()));
+    }
+    brief.push_str(&format!(
+        "\nRepository: {}\nArtifact directory: {}/{}\n\n## Answer\n\n\
+         A person approves with **Merge it** on the page, or with the action `approve-merge` of \
+         `factory api --do`. No agent can, and an answer in words approves nothing: it goes to \
+         ship, which reads it.\n",
+        repo.display(),
+        config.artifact_dir.trim_end_matches('/'),
+        ticket.id
+    ));
+    brief
 }
 
 /// Put the ticket in `state`, by the router.
@@ -2880,111 +3011,170 @@ fn decide(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<Decis
     })
 }
 
-/// `factory ship-check`: gate the pushed head as the factory does and, when
-/// everything holds, clear it for merging. Ship runs it after syncing and
-/// before merging, inside its own run.
-pub fn ship_check(
-    paths: &FactoryPaths,
-    instance: &str,
-    reference: &str,
-) -> Result<(crate::proof::Clearance, bool)> {
-    let ticket = tickets::load_ticket(paths, instance, reference)?;
+/// Whether this process may ship the ticket now. For an agent: its run is the
+/// open one the router queued for this ticket's ship, on a ship seat, and
+/// still holds the item.
+pub(crate) fn ship_custody(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Result<()> {
     let set = |name: &str| {
         std::env::var(name)
             .ok()
             .filter(|value| !value.trim().is_empty())
     };
-    // For an agent: its run is the open one the router queued for this
-    // ticket's ship, on a ship seat, and still holds the item.
-    let in_custody = || -> Result<()> {
-        if let Some(why) = tickets::not_approved(paths, instance, &ticket.id) {
-            bail!("{why}");
-        }
-        if set("FACTORY_SEAT").is_none() && set("FACTORY_RUN").is_none() {
-            return Ok(());
-        }
-        let state = load_instance(paths, instance)?;
-        let caller = match set("FACTORY_SEAT") {
-            Some(seat) => Some(crate::state::resolve_destination(&state, &seat)?.address()),
-            None => None,
-        };
-        let holds = set("FACTORY_RUN")
-            .and_then(|run| crate::runs::load(paths, instance, run.trim()).ok())
-            .filter(|run| {
-                run.is_open()
-                    && run.ticket.as_deref() == Some(ticket.id.as_str())
-                    && run.phase.as_deref() == Some("ship")
-                    && caller.as_ref().is_none_or(|caller| *caller == run.seat)
-                    && state.seats.iter().any(|seat| {
-                        seat.address == run.seat && (seat.role == "ship" || seat.member == "ship")
-                    })
-            })
-            .and_then(|run| Some((queue::get_item(paths, instance, &run.item).ok()?, run)))
-            .is_some_and(|(item, run)| {
-                routed_phase(&item)
-                    && item.status == queue::QueueStatus::Claimed
-                    && item.run.as_deref() == Some(run.id.as_str())
-            });
-        if !holds {
-            bail!(
-                "only the ship run the factory queued for {} may clear it; pass `--run <run>`",
-                ticket.reference()
-            );
-        }
-        Ok(())
-    };
-    in_custody()?;
-    let head = pushed_head(&ticket)?;
-    let repo = PathBuf::from(&ticket.repo);
-    let config = ticket_config(&ticket)?;
-    if crate::gate::state_for(paths, instance, &repo, &ticket.id, &head, &config)
-        == crate::gate::GateState::Pending
-    {
-        // The gate can outlast the lease; this process is the sign of life.
-        let (done, stop) = std::sync::mpsc::channel::<()>();
-        let result = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                while stop.recv_timeout(std::time::Duration::from_secs(60))
-                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                {
-                    let _ = crate::runs::heartbeat_held(paths, instance, None, None);
-                }
-            });
-            let result = crate::gate::run_job(paths, instance, &ticket.id, &head);
-            drop(done);
-            result
-        });
-        result?;
+    if let Some(why) = tickets::not_approved(paths, instance, &ticket.id) {
+        bail!("{why}");
     }
-    // Decide from what is pushed now, not from before the gate ran, and only
-    // for a run that still holds the work.
-    let _lock = tickets::lock_ticket(paths, instance, reference)?;
-    in_custody()?;
-    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    if set("FACTORY_SEAT").is_none() && set("FACTORY_RUN").is_none() {
+        return Ok(());
+    }
+    let state = load_instance(paths, instance)?;
+    let caller = match set("FACTORY_SEAT") {
+        Some(seat) => Some(crate::state::resolve_destination(&state, &seat)?.address()),
+        None => None,
+    };
+    let holds = set("FACTORY_RUN")
+        .and_then(|run| crate::runs::load(paths, instance, run.trim()).ok())
+        .filter(|run| {
+            run.is_open()
+                && run.ticket.as_deref() == Some(ticket.id.as_str())
+                && run.phase.as_deref() == Some("ship")
+                && caller.as_ref().is_none_or(|caller| *caller == run.seat)
+                && state.seats.iter().any(|seat| {
+                    seat.address == run.seat && (seat.role == "ship" || seat.member == "ship")
+                })
+        })
+        .and_then(|run| Some((queue::get_item(paths, instance, &run.item).ok()?, run)))
+        .is_some_and(|(item, run)| {
+            routed_phase(&item)
+                && item.status == queue::QueueStatus::Claimed
+                && item.run.as_deref() == Some(run.id.as_str())
+        });
+    if !holds {
+        bail!(
+            "only the ship run the factory queued for {} may do this; pass `--run <run>`",
+            ticket.reference()
+        );
+    }
+    Ok(())
+}
+
+/// Gate the pushed head as the factory does, unless it was. It can take as
+/// long as the checks, so the caller holds no lock.
+pub(crate) fn ship_gate(paths: &FactoryPaths, instance: &str, ticket: &Ticket) -> Result<()> {
+    let head = pushed_head(ticket)?;
+    let config = ticket_config(ticket)?;
+    let repo = Path::new(&ticket.repo);
+    if crate::gate::state_for(paths, instance, repo, &ticket.id, &head, &config)
+        != crate::gate::GateState::Pending
+    {
+        return Ok(());
+    }
+    // The gate can outlast the lease; this process is the sign of life.
+    let (done, stop) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            while stop.recv_timeout(std::time::Duration::from_secs(60))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                let _ = crate::runs::heartbeat_held(paths, instance, None, None);
+            }
+        });
+        let result = crate::gate::run_job(paths, instance, &ticket.id, &head);
+        drop(done);
+        result
+    })
+    .map(|_| ())
+}
+
+/// `then` with what is pushed now, not what was before the gate ran. Its
+/// second argument: why an answer keeps the ticket from being merged. The
+/// caller holds the ticket lock.
+pub(crate) fn with_ship_facts<T>(
+    paths: &FactoryPaths,
+    instance: &str,
+    reference: &str,
+    then: impl FnOnce(&crate::proof::Facts<'_>, Option<String>) -> Result<T>,
+) -> Result<T> {
+    let mut ticket = tickets::load_ticket(paths, instance, reference)?;
+    // An answer saved just before a crash may not be counted yet.
+    tickets::reconcile_answers(paths, instance, &mut ticket)?;
     let head = pushed_head(&ticket)?;
     let config = ticket_config(&ticket)?;
+    let repo = PathBuf::from(&ticket.repo);
     // The status of that very commit: another fetch may move the branch.
     let file = format!(
         "{}/{}/status.json",
         config.artifact_dir.trim_matches('/'),
         ticket.id
     );
-    let status = branch::show_at(&repo, &head, &file)
-        .and_then(|raw| serde_json::from_str::<Status>(&raw).ok());
-    let facts = crate::proof::Facts {
-        paths,
-        instance,
-        ticket: &ticket,
-        repo: &repo,
-        config: &config,
-        status: status.as_ref(),
-        head: Some(&head),
-    };
-    // The queue lock keeps a take-back from ending the run in between.
-    crate::proof::clear_for_merge(&facts, || {
-        let lock = queue::lock_queue(paths, instance)?;
-        in_custody()?;
-        Ok(lock)
+    let raw = branch::show_at(&repo, &head, &file);
+    let status = raw
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Status>(raw).ok());
+    let unread = raw.zip(status.clone()).and_then(|(raw, mut status)| {
+        if status.answers_consumed > ticket.answers_recorded {
+            return Some("status.json counts more answers than were given".to_string());
+        }
+        let source = (raw.as_str(), Some(head.as_str()));
+        settle_acknowledged(paths, instance, &ticket, &config, source, &mut status);
+        (ticket.answers_recorded > status.answers_consumed).then(|| {
+            "an answer was given that this run did not read; end this run, the next one gets it"
+                .to_string()
+        })
+    });
+    then(
+        &crate::proof::Facts {
+            paths,
+            instance,
+            ticket: &ticket,
+            repo: &repo,
+            config: &config,
+            status: status.as_ref(),
+            head: Some(&head),
+        },
+        unread,
+    )
+}
+
+/// What `factory ship-check` found.
+#[derive(Debug)]
+pub struct ShipCheck {
+    pub clearance: crate::proof::Clearance,
+    /// The code is on the base already.
+    pub merged: bool,
+    /// Why the merge needs a person; empty when it needs none.
+    pub cases: Vec<crate::merging::Case>,
+}
+
+/// `factory ship-check`: gate the pushed head as the factory does and say
+/// whether it is proven, and whether its merge needs a person. It merges
+/// nothing and allows no merge: `factory merge` does.
+pub fn ship_check(paths: &FactoryPaths, instance: &str, reference: &str) -> Result<ShipCheck> {
+    let ticket = tickets::load_ticket(paths, instance, reference)?;
+    ship_custody(paths, instance, &ticket)?;
+    ship_gate(paths, instance, &ticket)?;
+    // Only for a run that still holds the work.
+    let _lock = tickets::lock_ticket(paths, instance, reference)?;
+    ship_custody(paths, instance, &ticket)?;
+    with_ship_facts(paths, instance, reference, |facts, _| {
+        let (mut clearance, merged) = crate::proof::prove(facts)?;
+        if merged {
+            return Ok(ShipCheck {
+                clearance,
+                merged,
+                cases: Vec::new(),
+            });
+        }
+        let judged = crate::merging::judge(facts, &clearance.oid);
+        clearance.person = Some(judged.needs_person());
+        // The queue lock keeps a take-back from ending the run in between.
+        let _queue = queue::lock_queue(paths, instance)?;
+        ship_custody(paths, instance, facts.ticket)?;
+        crate::proof::keep_clearance(facts, &clearance)?;
+        Ok(ShipCheck {
+            clearance,
+            merged,
+            cases: judged.open_cases(),
+        })
     })
 }
 

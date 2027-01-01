@@ -1,0 +1,170 @@
+== docs/sdlc/t-22/evidence/page.mjs
+ok    unlocked cards can be used, #/needs
+ok    AC13 AC14 locked cards have the same controls, #/needs
+ok    AC13 AC14 all are switched off, no command, #/needs
+ok    unlocked cards can be used, #/work/shop/T-1
+ok    AC13 AC14 locked cards have the same controls, #/work/shop/T-1
+ok    AC13 AC14 all are switched off, no command, #/work/shop/T-1
+ok    unlocked cards can be used, #/work/shop/T-9
+ok    AC13 AC14 locked cards have the same controls, #/work/shop/T-9
+ok    AC13 AC14 all are switched off, no command, #/work/shop/T-9
+ok    Edge: a question without a ticket keeps its command
+ok    AC2 notice, #/needs
+ok    AC2 notice, #/new/shop
+ok    AC2 notice, #/add
+ok    AC1 one click on a real hub, #/needs
+ok    AC2 notice, #/machines
+ok    AC2 notice, #/settings/shop
+ok    AC1 one click on a real hub, #/new/shop
+ok    AC2 notice, #/work/shop/T-1
+ok    AC2 notice, #/work/shop/T-9
+ok    AC2 notice, #/work/shop/T-1/files
+ok    AC2 notice, #/work/shop/T-1/files/spec.md
+ok    AC1 one click on a real hub, #/settings/shop
+ok    AC2 notice, #/work/shop/T-5/files/spec.md
+ok    AC1 Unlock beside a file, ticket with a question
+ok    unlocked, a file page has no notice, ticket 1
+ok    AC1 Unlock beside a file, ticket without a question
+ok    unlocked, a file page has no notice, ticket 5
+ok    AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
+ok    AC2 after an action was refused as locked
+ok    AC3 what a click that worked says
+ok    AC4 no browser: the page says so, and Unlock can be clicked again
+ok    AC15 offered only where the recommendation is
+ok    AC15 one question: the recommendation alone, focus, nothing sent
+ok    AC15 several questions: each with its answer
+ok    AC16 the same text again asks nothing
+ok    AC16 refusing keeps the text
+ok    AC16 agreeing replaces it
+ok    AC16 blank space is replaced without asking
+ok    AC18 only blank space is not sent
+ok    AC18 sent unchanged, ends included
+ok    AC18 the recommendation is sent as today, whatever the field holds
+ok    AC17 a redraw keeps text, selection, scroll, and height
+ok    AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    AC17 a redraw keeps the selection of each answer
+ok    AC17 news does not end a drag of the corner
+ok    AC3 the message stays when the page that asked unlocks too
+ok    AC5 another page gets the key: this one unlocks in place
+ok    AC5 text selected on the page does not hold back the unlock, only other news
+ok    A2 the setting: three choices, what is in effect and by whom
+ok    A2 a choice is sent, shown with its time, and pressed
+ok    A2 A15 while a merge is waited for it says so, then names the ticket
+ok    A2 why it asks
+ok    A2 locked: all of it shown, nothing to change
+ok    A9 the card shows cases, commit, pull request, proof, #/needs
+ok    A10 Merge it is the main button and sends what is drawn, #/needs
+ok    A9 the card shows cases, commit, pull request, proof, #/work/shop/T-6
+ok    A10 Merge it is the main button and sends what is drawn, #/work/shop/T-6
+ok    A10 an answer in words is an answer, no approval
+ok    A11 the card says that the code changed since they approved, and is drawn again for other cases
+ok    T-20 the reason and the lead's note are on the merge card, without its buttons: #/needs
+ok    T-20 the reason and the lead's note are on the merge card, without its buttons: #/work/shop/T-6
+ok    A9 a pull request that is no https address is no link
+ok    A19 merged without a person: said, with commits, proof, and whose setting
+ok    A19 approved: by whom and when
+ok    A21 merged outside the factory
+ok    A20 Home lists eight, newest first, then all; each leads to its ticket
+ok    A1 A2 real hub: chosen on the page, a proven ticket is merged and closed without a question
+ok    A10 real hub: Merge it on the page, and the ticket is merged without another question
+all passed
+exit 0
+== docs/sdlc/t-20/evidence/page.mjs
+ok    T-17 unlocked cards can be used, #/needs
+ok    T-17 AC13 AC14 locked cards have the same controls, #/needs
+ok    T-17 AC13 AC14 all are switched off, no command, #/needs
+ok    T-17 unlocked cards can be used, #/work/shop/T-1
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-1
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-1
+ok    T-17 unlocked cards can be used, #/work/shop/T-9
+ok    T-17 AC13 AC14 locked cards have the same controls, #/work/shop/T-9
+ok    T-17 AC13 AC14 all are switched off, no command, #/work/shop/T-9
+ok    T-17 Edge: a question without a ticket keeps its command
+ok    T-17 AC2 notice, #/needs
+ok    T-17 AC2 notice, #/new/shop
+ok    T-17 AC1 one click on a real hub, #/new/shop
+ok    T-17 AC2 notice, #/add
+ok    T-17 AC1 one click on a real hub, #/needs
+ok    T-17 AC2 notice, #/machines
+ok    T-17 AC2 notice, #/settings/shop
+ok    T-17 AC2 notice, #/work/shop/T-1
+ok    T-17 AC1 one click on a real hub, #/settings/shop
+ok    T-17 AC2 notice, #/work/shop/T-9
+ok    T-17 AC2 notice, #/work/shop/T-1/files
+ok    T-17 AC2 notice, #/work/shop/T-1/files/spec.md
+ok    T-17 AC2 notice, #/work/shop/T-5/files/spec.md
+ok    T-17 AC1 one click on a real hub, #/work/shop/T-1/files/spec.md
+ok    T-17 AC1 Unlock beside a file, ticket with a question
+ok    T-17 unlocked, a file page has no notice, ticket 1
+ok    T-17 AC1 Unlock beside a file, ticket without a question
+ok    T-17 unlocked, a file page has no notice, ticket 5
+ok    T-17 AC2 after an action was refused as locked
+ok    T-17 AC3 what a click that worked says
+ok    T-17 AC4 no browser: the page says so, and Unlock can be clicked again
+ok    T-17 AC15 offered only where the recommendation is
+ok    T-17 AC15 one question: the recommendation alone, focus, nothing sent
+ok    T-17 AC15 several questions: each with its answer
+ok    T-17 AC16 the same text again asks nothing
+ok    T-17 AC16 refusing keeps the text
+ok    T-17 AC16 agreeing replaces it
+ok    T-17 AC16 blank space is replaced without asking
+ok    T-17 AC18 only blank space is not sent
+ok    T-17 AC18 sent unchanged, ends included
+ok    T-17 AC18 the recommendation is sent as today, whatever the field holds
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height
+ok    T-17 AC17 a redraw keeps text, selection, scroll, and height, field without focus
+ok    T-17 AC17 a redraw keeps the selection of each answer
+ok    T-17 AC17 news does not end a drag of the corner
+ok    T-17 AC3 the message stays when the page that asked unlocks too
+ok    T-17 AC5 another page gets the key: this one unlocks in place
+ok    T-17 AC5 text selected on the page does not hold back the unlock, only other news
+ok    AC9 the lead answers one question: name, line breaks, both buttons
+ok    AC9 AC10 several questions and a step that recommends too: both shown, the lead's sent once
+ok    AC9 a note without a recommended answer leaves the step's
+ok    AC13 a question without a ticket: reason, note, answer, command, no buttons
+ok    AC14 AC15 nobody recommends, and while the lead looks
+ok    AC15 several questions: each one that lacks a recommendation, unless the lead's covers them
+ok    AC1 tries used up, on a real hub, until the build step is queued again
+ok    AC16 a note that arrives while a person writes
+ok    AC17 the ticket's page: a card for each question, as on Needs you, locked or not
+ok    AC19 markup is shown as it is, and nothing runs
+all passed
+exit 0
+== docs/sdlc/t-18/evidence/page.mjs
+ok    AC10 a run shows its harness, model, and effort
+ok    AC10 a fallback run is marked, with its reason to read
+ok    AC10 a value left to the harness is left out
+ok    AC10 a run on the main has no mark
+ok    AC10 an older record still shows
+ok    AC10 the agent list shows what the open run uses
+ok    AC10 the side list too
+ok    AC10 the agent page shows what the open run uses
+ok    AC10 it is the run whose terminal is shown
+ok    AC10 the ticket is that of the terminal's run, newer first
+ok    AC10 the ticket is that of the terminal's run, older first
+ok    AC13 a fallback in place of the second-try fields
+ok    AC13 none or the other harness
+ok    AC13 without a fallback its model and effort are off
+ok    AC13 a saved fallback shows
+ok    AC13 the lead gets no fallback
+ok    AC13 every cell is under its head
+ok    AC13 the whole table fits a window of 1280
+ok    AC13 a fallback with model and effort is posted
+ok    AC13 the model list is that of the fallback harness
+ok    AC13 Other… without a name is not saved
+ok    AC13 Other… with a name is
+ok    AC13 changing the main harness moves the fallback and empties its model
+ok    AC13 without a fallback it adds none
+ok    AC13 none takes the fallback away
+ok    AC13 none and back again is no change
+ok    AC13 the lead is posted without one
+ok    AC13 for every project: Set starts from the team, fallback included
+ok    AC13 a locked page shows it switched off
+ok    AC15 no longer offered; a role that has them says so
+ok    AC15 saving another change keeps them
+ok    AC15 also beside a fallback
+ok    AC15 setting a fallback removes them, and the page says so
+ok    AC15 changing the harness empties the old retry model
+ok    the page threw nothing
+all passed
+exit 0

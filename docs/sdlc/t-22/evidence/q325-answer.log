@@ -1,0 +1,10 @@
+$ python3 docs/sdlc/t-22/evidence/q325-answer.py
+answer persisted before counter update, main 1e7673eabd0aafd82a43f8dbf0607c09272be683
+merge [
+  0,
+  '{\n' +
+    '  "commit": "2d04b2335784e7c2d0ff121bde50dd3d39d16d7f",\n' +
+    '  "merged_sha": "ba34e8960b5805251d24d346376415f1426a96a8",\n' +
+    '  "result": "merged"\n' +
+    '}'
+] main ba34e8960b5805251d24d346376415f1426a96a8 changed true

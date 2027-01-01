@@ -36,7 +36,9 @@ and `verification-before-completion`.
 ## Artifact
 
 Write `docs/sdlc/<ticket-id>/review.md`: axes checked, findings, and residual
-risk. Set `status.json`: `pass` + `next: ship`, or `fail` + `next: build`.
+risk. Set `status.json`: `pass` + `next: ship`, or `fail` + `next: build`, and
+`risk` as you judge it from the diff (`low`, `medium`, `high`; see
+`factory-sdlc-contract`), not copied from an earlier phase.
 Commit and push as `chore(sdlc): review <id>`, complete the queue item, and run
 `factory advance <ticket>`.
 

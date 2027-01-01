@@ -1,0 +1,125 @@
+$ python3 docs/sdlc/t-22/evidence/q325-question.py
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/config.json
+-C <fixture>/repo rev-parse --git-dir
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo ls-remote --heads origin refs/heads/t-1
+-C <fixture>/repo fetch --quiet --no-tags origin +refs/heads/t-1:refs/remotes/origin/t-1
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/t-1
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/t-1^{commit}
+-C <fixture>/repo cat-file -t b6538dde97d3802332f8516a42094bf274b0105a:docs/sdlc/t-1/status.json
+-C <fixture>/repo cat-file blob b6538dde97d3802332f8516a42094bf274b0105a:docs/sdlc/t-1/status.json
+-C <fixture>/repo log -1 --format=%ct b6538dde97d3802332f8516a42094bf274b0105a -- docs/sdlc/t-1/status.json
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/config.json
+-C <fixture>/repo diff --quiet db483d10f8d0c34b7193c7c8aa9dcbfc6b3c7846 b6538dde97d3802332f8516a42094bf274b0105a -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/config.json
+-C <fixture>/repo rev-parse --git-dir
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo ls-remote --heads origin refs/heads/t-1
+-C <fixture>/repo fetch --quiet --no-tags origin +refs/heads/t-1:refs/remotes/origin/t-1
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/t-1
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/t-1^{commit}
+-C <fixture>/repo cat-file -t b6538dde97d3802332f8516a42094bf274b0105a:docs/sdlc/t-1/status.json
+-C <fixture>/repo cat-file blob b6538dde97d3802332f8516a42094bf274b0105a:docs/sdlc/t-1/status.json
+-C <fixture>/repo log -1 --format=%ct b6538dde97d3802332f8516a42094bf274b0105a -- docs/sdlc/t-1/status.json
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/config.json
+-C <fixture>/repo cat-file blob b6538dde97d3802332f8516a42094bf274b0105a:docs/sdlc/t-1/status.json
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/t-1/status.json
+-C <fixture>/repo merge-base --is-ancestor e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo rev-parse --verify --quiet 0d830520f3860d20f6c1a54505212ba4acd32440^{commit}
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 0d830520f3860d20f6c1a54505212ba4acd32440
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo merge-base --is-ancestor e6723c2eb83144c76ac62a78129faf46cfb2c664 e6723c2eb83144c76ac62a78129faf46cfb2c664
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 0d830520f3860d20f6c1a54505212ba4acd32440
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo diff --name-only -z --no-renames 0d830520f3860d20f6c1a54505212ba4acd32440 b6538dde97d3802332f8516a42094bf274b0105a --
+-C <fixture>/repo diff --quiet db483d10f8d0c34b7193c7c8aa9dcbfc6b3c7846 b6538dde97d3802332f8516a42094bf274b0105a -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base --is-ancestor 987c0cd2dfffa3c27db60dfec37aa313b4fb659b e6723c2eb83144c76ac62a78129faf46cfb2c664
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 987c0cd2dfffa3c27db60dfec37aa313b4fb659b
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo diff --name-only -z --no-renames 987c0cd2dfffa3c27db60dfec37aa313b4fb659b b6538dde97d3802332f8516a42094bf274b0105a --
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base --is-ancestor 0d830520f3860d20f6c1a54505212ba4acd32440 e6723c2eb83144c76ac62a78129faf46cfb2c664
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 0d830520f3860d20f6c1a54505212ba4acd32440
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo diff --name-only -z --no-renames 0d830520f3860d20f6c1a54505212ba4acd32440 b6538dde97d3802332f8516a42094bf274b0105a --
+-C <fixture>/repo rev-parse --verify --quiet refs/factory/demo/t-1^{commit}
+-C <fixture>/repo update-ref refs/factory/demo/t-1 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:docs/sdlc/config.json
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob e6723c2eb83144c76ac62a78129faf46cfb2c664:Cargo.toml
+-C <fixture>/repo ls-tree --full-tree -z --name-only e6723c2eb83144c76ac62a78129faf46cfb2c664 -- Cargo.toml
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo diff --name-only -z --no-renames e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a --
+-C <fixture>/repo diff --quiet db483d10f8d0c34b7193c7c8aa9dcbfc6b3c7846 b6538dde97d3802332f8516a42094bf274b0105a -- :(top) :(top,literal,exclude)docs/sdlc/t-1
+fetch -q
+checkout -q -B main origin/main
+merge -q --no-ff -m merged origin/t-1
+push -q origin main
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+-C <fixture>/repo rev-parse --show-toplevel
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo cat-file blob 1f03108b616f65854e19ec7fd43ac2284977765a:docs/sdlc/config.json
+-C <fixture>/repo remote get-url origin
+-C <fixture>/repo rev-parse --verify --quiet refs/remotes/origin/main^{commit}
+-C <fixture>/repo merge-base --is-ancestor b6538dde97d3802332f8516a42094bf274b0105a 1f03108b616f65854e19ec7fd43ac2284977765a
+-C <fixture>/repo rev-list --first-parent 1f03108b616f65854e19ec7fd43ac2284977765a ^b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo merge-base --is-ancestor b6538dde97d3802332f8516a42094bf274b0105a 1f03108b616f65854e19ec7fd43ac2284977765a
+-C <fixture>/repo rev-parse --verify --quiet 1f03108b616f65854e19ec7fd43ac2284977765a^1^{commit}
+-C <fixture>/repo rev-list --first-parent 1f03108b616f65854e19ec7fd43ac2284977765a ^b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo merge-base --is-ancestor b6538dde97d3802332f8516a42094bf274b0105a 1f03108b616f65854e19ec7fd43ac2284977765a
+-C <fixture>/repo rev-parse --verify --quiet 1f03108b616f65854e19ec7fd43ac2284977765a^1^{commit}
+-C <fixture>/repo merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo merge-tree --write-tree -z --name-only --no-messages --merge-base e6723c2eb83144c76ac62a78129faf46cfb2c664 e6723c2eb83144c76ac62a78129faf46cfb2c664 b6538dde97d3802332f8516a42094bf274b0105a
+-C <fixture>/repo diff --name-only -z --no-renames c72eb7452982152fd92aa3b735f963e9c5bfd4d6 1f03108b616f65854e19ec7fd43ac2284977765a --
+
+created q-0008 -> human@demo (queued)
+ queued
+merge [
+  0,
+  '{\n' +
+    '  "commit": "b6538dde97d3802332f8516a42094bf274b0105a",\n' +
+    '  "merged_sha": "1f03108b616f65854e19ec7fd43ac2284977765a",\n' +
+    '  "result": "merged"\n' +
+    '}'
+] main 1f03108b616f65854e19ec7fd43ac2284977765a changed true

@@ -147,6 +147,19 @@ pub fn save(paths: &FactoryPaths, instance: &str, run: &Run) -> Result<()> {
     write_json(&run_path(paths, instance, &run.id)?, run)
 }
 
+/// Whether `list` leaves out a run it cannot read.
+pub fn some_unreadable(paths: &FactoryPaths, instance: &str) -> bool {
+    match fs::read_dir(runs_dir(paths, instance)) {
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        Ok(entries) => entries.into_iter().any(|entry| {
+            entry.map_or(true, |entry| {
+                entry.path().extension().is_some_and(|ext| ext == "json")
+                    && read_json::<Run>(&entry.path()).is_err()
+            })
+        }),
+    }
+}
+
 /// Which claim of its item a run is (`next_run_id`).
 fn claim_number(run: &Run) -> u32 {
     run.id

@@ -169,9 +169,18 @@ pub enum Commands {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
-    /// Gate the pushed ticket branch and clear it for merging (ship runs this
-    /// after syncing with the base and before merging)
+    /// Gate the pushed ticket branch and say whether it is proven, and whether
+    /// its merge needs a person (merges nothing)
     ShipCheck { ticket: String },
+    /// Merge a proven ticket: check it again, run the merge command, and
+    /// record what the base says. Exit 0: merged; 3: a person is needed and
+    /// the command was not run; 1: not merged, with what to do next
+    Merge {
+        ticket: String,
+        /// The merge command, after `--`; it has 60 seconds and no input
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// Write docs/sdlc/config.json from detected repo commands (never commits)
     Init { path: Option<PathBuf> },
     /// Open the dashboard in a browser, with its buttons unlocked
@@ -524,6 +533,13 @@ fn api_read(paths: &FactoryPaths, target: &str) -> Result<i32> {
     // that folder. The factory home is absolute.
     std::env::set_current_dir("/")?;
     print_answer(&hub::respond("GET", target, None, &context))
+}
+
+fn print_cases(cases: &[crate::merging::Case]) {
+    println!("a person is needed before the merge:");
+    for case in cases {
+        println!("- {}", case.line());
+    }
 }
 
 /// `POST /api/do/<action>` for the person at the keyboard: no page key, and
@@ -1100,20 +1116,65 @@ pub fn run(cli: Cli) -> Result<i32> {
         }
         Commands::ShipCheck { ticket } => {
             let inst = resolve_instance(&paths, instance.as_deref())?;
-            let (clearance, merged) = sdlc::ship_check(&paths, &inst, &ticket)?;
+            let checked = sdlc::ship_check(&paths, &inst, &ticket)?;
+            let commit = &checked.clearance.oid;
             if json {
-                let mut value = serde_json::to_value(&clearance)?;
-                value["merged"] = json!(merged);
+                let mut value = serde_json::to_value(&checked.clearance)?;
+                value["merged"] = json!(checked.merged);
+                value["person"] = json!(!checked.cases.is_empty());
+                value["cases"] = json!(checked.cases);
                 output_json(&value)?;
-            } else if merged {
+            } else if checked.merged {
                 println!(
-                    "{} is already merged: do not merge again; push the final status.json",
-                    clearance.oid
+                    "{commit} is already merged: do not merge again; push the final status.json"
                 );
             } else {
-                println!("cleared {}: merge exactly this commit", clearance.oid);
+                println!("{commit} is proven");
+                if checked.cases.is_empty() {
+                    println!(
+                        "no person is needed: `factory merge {ticket} -- <command>` merges it"
+                    );
+                } else {
+                    print_cases(&checked.cases);
+                }
             }
             Ok(0)
+        }
+        Commands::Merge { ticket, command } => {
+            let inst = resolve_instance(&paths, instance.as_deref())?;
+            use crate::merging::Ended;
+            let (code, answer) = match crate::merging::merge(&paths, &inst, &ticket, &command, json)
+            {
+                Ok(Ended::Merged { commit, merged }) => {
+                    if !json {
+                        println!("{commit} is merged as {merged}: push the final status.json with this merged_sha");
+                    }
+                    (
+                        0,
+                        json!({"result": "merged", "commit": commit, "merged_sha": merged}),
+                    )
+                }
+                Ok(Ended::NeedsPerson { commit, cases }) => {
+                    if !json {
+                        println!("{commit} was not merged");
+                        print_cases(&cases);
+                        println!("push status blocked and next human without questions of your own, and stop: the factory asks");
+                    }
+                    (
+                        3,
+                        json!({"result": "person-needed", "commit": commit, "cases": cases}),
+                    )
+                }
+                Err(error) if json => (
+                    1,
+                    json!({"result": "not-merged", "error": format!("{error:#}")}),
+                ),
+                Err(error) => return Err(error),
+            };
+            if json {
+                output_json(&answer)?;
+            }
+            Ok(code)
         }
         Commands::Init { path } => {
             let repo = path.unwrap_or(std::env::current_dir()?);
@@ -1425,6 +1486,7 @@ fn run_queue(
                     answers_delivered: None,
                     basis: None,
                     head: None,
+                    merge: None,
                     asked,
                 },
             )?;

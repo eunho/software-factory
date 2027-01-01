@@ -5195,6 +5195,7 @@ fn api_reads_answer_as_the_hub_does() {
         (200, "/api/work".to_string()),
         (200, "/api/questions".to_string()),
         (200, "/api/projects".to_string()),
+        (200, "/api/merged".to_string()),
         (200, "/api/agents".to_string()),
         (200, format!("/api/ticket?{ticket}")),
         (200, format!("/api/artifact?{ticket}&name=spec.md")),
@@ -7067,6 +7068,1481 @@ fn fresh_result_that_only_started_never_starts_define() {
     // The run that did not finish has not dealt with the reply.
     assert!(triage_packet(&cycle).contains("001.md"));
     finish("after a reply", 1);
+}
+
+// ---- merges that need a person, or do not (T-22)
+
+/// The project's merge setting, as the page reads it.
+fn merging(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/projects"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["projects"][0]["merging"].clone()
+}
+
+fn choose(cycle: &Cycle, to: &str) -> (i32, Value) {
+    cycle.act(None, "merging", &json!({"project": "demo", "to": to}))
+}
+
+/// The events of one kind, whole lines.
+fn events_of(cycle: &Cycle, kind: &str) -> Vec<Value> {
+    fs::read_to_string(cycle.home().join("events.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["event"] == kind)
+        .collect()
+}
+
+#[test]
+fn merging_follows_the_file_until_a_person_chooses() {
+    let cycle = Cycle::new("merging-file", json!({"commands": {"test": "true"}}));
+    let fetch = || git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    let file = |text: &str| {
+        push_main(&cycle, "docs/sdlc/config.json", text);
+        fetch();
+        merging(&cycle)
+    };
+    // No field: the documented default.
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "proven", "{now}");
+    assert_eq!(now["by"], "file");
+    assert_eq!(now["choice"], Value::Null);
+    for (text, wanted, said) in [
+        (r#"{"gates": {"merge": "human"}}"#, "ask", None),
+        (r#"{"gates": {"merge": "auto"}}"#, "proven", None),
+        (
+            r#"{"gates": {"merge": "later"}}"#,
+            "ask",
+            Some("neither `human` nor `auto`"),
+        ),
+        (r#"{"gates": {"merge": 1}}"#, "ask", Some("cannot be read")),
+        ("{broken", "ask", Some("cannot be read")),
+    ] {
+        let now = file(text);
+        assert_eq!(now["now"], wanted, "{text}: {now}");
+        assert_eq!(now["by"], "file", "{text}");
+        match said {
+            Some(said) => assert!(now["why"].as_str().unwrap().contains(said), "{now}"),
+            None => assert_eq!(now["why"], Value::Null, "{text}"),
+        }
+    }
+    let work = cycle.work();
+    git(&work, &["rm", "--quiet", "docs/sdlc/config.json"]);
+    git(&work, &["commit", "--quiet", "-m", "no settings"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    fetch();
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("has no docs"));
+
+    // A person's choice wins, and nothing in the repository changes it.
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 0, "{said}");
+    let chosen = merging(&cycle);
+    assert_eq!(chosen["now"], "proven", "{chosen}");
+    assert_eq!(chosen["by"], "person");
+    assert!(chosen["at"].as_str().is_some());
+    let human = r#"{"gates": {"merge": "human"}}"#;
+    assert_eq!(file(human), chosen, "a merged edit");
+    write(&cycle.repo(), "docs/sdlc/config.json", human);
+    cycle.push_ticket("on a branch", |work| {
+        write(work, "docs/sdlc/config.json", human)
+    });
+    fetch();
+    assert_eq!(merging(&cycle), chosen);
+    let events = events_of(&cycle, "merging-changed");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["instance"], "demo");
+    assert_eq!(events[0]["message"], "demo merging: proven");
+
+    let broken = cycle.home().join("instances/demo/merging.json");
+    fs::write(&broken, "{\"to\": \"always\"}").unwrap();
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("cannot be read"));
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    assert_eq!(merging(&cycle)["why"], Value::Null);
+    assert_eq!(choose(&cycle, "file").0, 0);
+    assert!(!broken.exists());
+    assert_eq!(merging(&cycle)["by"], "file");
+    assert_eq!(events_of(&cycle, "merging-changed").len(), 3);
+}
+
+#[test]
+fn merging_is_chosen_by_a_person_only() {
+    let cycle = Cycle::new("merging-who", json!({"commands": {"test": "true"}}));
+    let repo = cycle.repo().display().to_string();
+    cycle.ok(None, &["add", "Greet", "--repo", &repo]);
+    let before = cycle.records();
+    let body = json!({"project": "demo", "to": "proven"});
+    let (code, said) = cycle.act(Some("control-lead@demo"), "merging", &body);
+    assert_eq!(code, 1, "{said}");
+    use std::io::Write as _;
+    for args in [vec!["--run", "q-0001-r1"], vec![]] {
+        let mut command = cycle.command(None, &[&args[..], &["api", "--do", "merging"]].concat());
+        if args.is_empty() {
+            command.env("FACTORY_RUN", "q-0001-r1");
+        }
+        let mut child = command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(body.to_string().as_bytes());
+        assert!(!child.wait().unwrap().success());
+    }
+    for body in [
+        json!({"project": "demo", "to": "auto"}),
+        json!({"project": "demo"}),
+        json!({"project": "nope", "to": "ask"}),
+    ] {
+        assert_eq!(cycle.act(None, "merging", &body).0, 1, "{body}");
+    }
+    assert_eq!(cycle.records(), before);
+}
+
+#[test]
+fn merging_always_asks_for_the_factorys_own_repository() {
+    let cycle = Cycle::new("merging-own", json!({"commands": {"test": "true"}}));
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    push_main(&cycle, "Cargo.toml", "[package]\nname = \"sdlc-factory\"\n");
+    git(&cycle.repo(), &["fetch", "--quiet", "origin"]);
+    // Chosen before it became the factory's.
+    let now = merging(&cycle);
+    assert_eq!(now["now"], "ask", "{now}");
+    assert!(now["why"].as_str().unwrap().contains("own repository"));
+    assert_eq!(choose(&cycle, "file").0, 0);
+    let before = cycle.records();
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 1);
+    assert!(
+        said["error"].as_str().unwrap().contains("own repository"),
+        "{said}"
+    );
+    assert_eq!(cycle.records(), before);
+    // The file says `auto`.
+    let now = merging(&cycle);
+    assert_eq!((&now["now"], &now["by"]), (&json!("ask"), &json!("file")));
+    assert!(now["why"].as_str().unwrap().contains("own repository"));
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    // What cannot be told asks too, and is not chosen.
+    git(&cycle.repo(), &["remote", "set-url", "origin", "/nowhere"]);
+    let (code, said) = choose(&cycle, "proven");
+    assert_eq!(code, 1, "{said}");
+}
+
+const SHIP: &str = "delivery-ship@demo";
+
+/// A proven ticket at ship whose define recorded a low risk, and ship's claim
+/// with `running` pushed: the item and the run.
+fn at_ship(cycle: &Cycle, change: impl FnOnce(&Path)) -> (String, String) {
+    triaged(cycle, "Merge me");
+    let seat = "delivery-define@demo";
+    cycle.seat_run(seat, |work| {
+        status(
+            work,
+            json!({"ticket": "t-1", "phase": "define", "status": "pass", "next": "plan", "risk": "low"}),
+        )
+    });
+    cycle.tick();
+    pass(cycle, "delivery-plan@demo", "plan", "build");
+    cycle.tick();
+    build(cycle, change);
+    cycle.tick();
+    pass(cycle, "assurance-verify@demo", "verify", "review");
+    cycle.tick();
+    pass(cycle, "assurance-review@demo", "review", "ship");
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let held = claim(cycle, SHIP);
+    push_status(cycle, shipping());
+    held
+}
+
+fn feature(work: &Path) {
+    write(work, "src/feature.rs", "pub fn feature() {}\n");
+}
+
+/// The ticket branch's head on the remote.
+fn pushed(cycle: &Cycle) -> String {
+    let listed = git(&cycle.work(), &["ls-remote", "origin", "refs/heads/t-1"]);
+    listed.split_whitespace().next().unwrap().to_string()
+}
+
+/// `factory merge T-1 -- sh <file>` as ship's run, in the work clone. The
+/// file holds the script: a push written out in the command is refused.
+/// `$1` is the pushed commit.
+fn merge_step(cycle: &Cycle, run: &str, script: &str) -> Command {
+    let work = cycle.work().display().to_string();
+    // Its own file each time: an earlier command may still read its own.
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("step-{number}.sh");
+    write(&cycle.root, &name, &format!("cd '{work}' && {script}\n"));
+    let file = cycle.root.join(name).display().to_string();
+    let args = ["--run", run, "--json", "merge", "T-1", "--", "sh"];
+    let mut command = cycle.command(Some(SHIP), &args);
+    command.args([file, pushed(cycle)]);
+    command
+}
+
+/// Exit code and answer.
+fn stepped(command: &mut Command) -> (i32, Value) {
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let answer = serde_json::from_str(&said)
+        .unwrap_or_else(|_| panic!("{said}{}", String::from_utf8_lossy(&output.stderr)));
+    (output.status.code().unwrap(), answer)
+}
+
+const FETCH: &str = "git fetch -q origin && git checkout -q -B main origin/main";
+const PUSH: &str = "git push -q origin main";
+
+fn by_merge() -> String {
+    format!("{FETCH} && git merge -q --no-ff -m merged $1 && {PUSH}")
+}
+
+/// Ship's end after a merge: the final status, and the ticket is closed.
+fn closes(cycle: &Cycle, (id, run): &(String, String), merged: &str) {
+    push_status(cycle, shipped(merged));
+    cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
+    let report = cycle.tick();
+    assert_eq!(state_of(cycle, "T-1"), "done", "{report}");
+}
+
+/// Ship says it merged, and a person is asked instead of closing the ticket.
+fn stays_open(cycle: &Cycle, (id, run): &(String, String), merged: &str) {
+    push_status(cycle, shipped(merged));
+    cycle.ok(Some(SHIP), &["queue", "complete", id, "--run", run]);
+    let report = cycle.tick();
+    assert_ne!(state_of(cycle, "T-1"), "done", "{report}");
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+}
+
+fn main_head(cycle: &Cycle) -> String {
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["rev-parse", "origin/main"])
+}
+
+fn on_record(cycle: &Cycle, name: &str) -> Option<Value> {
+    let path = format!("instances/demo/merges/t-1/{name}.json");
+    let text = fs::read_to_string(cycle.home().join(path)).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+#[test]
+fn merging_step_merges_in_every_way_a_forge_does() {
+    let ways = [
+        ("merge", by_merge()),
+        ("forward", format!("{FETCH} && git push -q origin $1:main")),
+        (
+            "squash",
+            format!("{FETCH} && git merge -q --squash $1 && git commit -qm squashed && {PUSH}"),
+        ),
+        (
+            "rebase",
+            format!("{FETCH} && git cherry-pick --allow-empty main..$1 >&2 && {PUSH}"),
+        ),
+        // What it says about itself does not count.
+        ("fails", format!("{} && exit 7", by_merge())),
+    ];
+    std::thread::scope(|scope| {
+        for (way, script) in &ways {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, feature);
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, script));
+                assert_eq!(code, 0, "{way}: {said}");
+                assert_eq!(said["result"], "merged", "{way}");
+                // A rebase puts the notes on the base after the code.
+                if *way != "rebase" {
+                    assert_eq!(said["merged_sha"], main_head(&cycle), "{way}");
+                }
+                assert!(on_record(&cycle, "step").is_none(), "{way}");
+                assert_eq!(
+                    on_record(&cycle, "merged").unwrap()["merged"],
+                    said["merged_sha"]
+                );
+                // Asked again, it merges nothing.
+                let (code, again) = stepped(&mut merge_step(&cycle, &held.1, "touch ran-again"));
+                assert_eq!((code, &again), (0, &said), "{way}");
+                assert!(!cycle.work().join("ran-again").exists(), "{way}");
+                closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+            });
+        }
+    });
+}
+
+/// A rebase replays every commit, so files the branch added and removed again
+/// are on the base for a while. The end of the replay counts.
+#[test]
+fn merging_step_takes_a_rebase_that_cleaned_up_after_itself() {
+    // The temporary file comes with the change, before it, or after it.
+    let together: &[&[&str]] = &[&["src/feature.rs", "tests/temporary.rs"]];
+    let before: &[&[&str]] = &[&["tests/temporary.rs"], &["src/feature.rs"]];
+    let after: &[&[&str]] = &[&["src/feature.rs"], &["tests/temporary.rs"]];
+    let replay = format!("{FETCH} && git cherry-pick -x --allow-empty main..$1 >&2");
+    // The same, with one commit altered on the way.
+    let altering = |which: &str, how: &str| {
+        format!(
+            "{FETCH} && for c in $(git rev-list --reverse main..$1); do \
+             git cherry-pick --allow-empty $c >&2 || exit 1; \
+             if git show --format= --name-status $c | grep -q '^{which}'; then \
+             {how} && git commit -q --amend --allow-empty --no-edit || exit 1; fi; done && {PUSH}"
+        )
+    };
+    let ways = [
+        ("passes", together, format!("{replay} && {PUSH}"), true),
+        (
+            "fails",
+            together,
+            format!("{replay} && {PUSH} && exit 7"),
+            true,
+        ),
+        ("first", before, format!("{replay} && {PUSH}"), true),
+        ("last", after, format!("{replay} && {PUSH}"), true),
+        // What the merge itself adds or leaves behind is still seen.
+        (
+            "adds",
+            together,
+            altering("A.*feature.rs", "echo x >extra && git add extra"),
+            false,
+        ),
+        (
+            "leaves",
+            before,
+            altering(
+                "D.*temporary.rs",
+                "git checkout -q HEAD~1 -- tests/temporary.rs",
+            ),
+            false,
+        ),
+        // Its first commit already matches the checked code.
+        (
+            "leaves-last",
+            after,
+            altering(
+                "D.*temporary.rs",
+                "git checkout -q HEAD~1 -- tests/temporary.rs",
+            ),
+            false,
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (way, commits, script, whole) in &ways {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-temporary-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, |work| {
+                    for paths in *commits {
+                        for path in *paths {
+                            write(work, path, "pub fn feature() {}\n");
+                        }
+                        git(work, &["add", "-A"]);
+                        git(work, &["commit", "--quiet", "-m", "part"]);
+                    }
+                    fs::remove_file(work.join("tests/temporary.rs")).unwrap();
+                });
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, script));
+                let again = || stepped(&mut merge_step(&cycle, &held.1, "touch ran-again"));
+                if *whole {
+                    assert_eq!(code, 0, "{way}: {said}");
+                    let mark = on_record(&cycle, "merged").unwrap();
+                    assert_eq!(mark["merged"], said["merged_sha"], "{way}");
+                    assert_eq!(again(), (0, said.clone()), "{way}");
+                } else {
+                    assert_eq!(code, 1, "{way}: {said}");
+                    let error = said["error"].as_str().unwrap();
+                    assert!(error.contains("not as it was checked"), "{way}: {said}");
+                    assert!(on_record(&cycle, "merged").is_none(), "{way}");
+                    assert_eq!(again().0, 1, "{way}");
+                }
+                assert!(on_record(&cycle, "step").is_none(), "{way}");
+                assert!(!cycle.work().join("ran-again").exists(), "{way}");
+                let work = cycle.work();
+                let first = || {
+                    main_head(&cycle);
+                    let listed = ["log", "--format=%H", "origin/main", "--", "src/feature.rs"];
+                    git(&work, &listed).lines().last().unwrap().to_string()
+                };
+                if !*whole {
+                    // Closure does not take the commit that matched on the way.
+                    stays_open(&cycle, &held, &first());
+                    return;
+                }
+                let merged = said["merged_sha"].as_str().unwrap();
+                if *way == "last" {
+                    assert_ne!(merged, first(), "{way}");
+                    // Somebody's later change to a path of the ticket does not
+                    // undo what the step saw.
+                    push_main(&cycle, "tests/temporary.rs", "later\n");
+                    assert_eq!(again(), (0, said.clone()), "{way}");
+                }
+                closes(&cycle, &held, merged);
+            });
+        }
+    });
+}
+
+/// A rebase the step did not make is judged at its end too.
+#[test]
+fn merging_outside_the_step_closes_only_on_the_end_of_the_replay() {
+    std::thread::scope(|scope| {
+        for (way, end) in [("end", true), ("middle", false)] {
+            scope.spawn(move || {
+                let cycle = Cycle::new(
+                    &format!("merging-outside-{way}"),
+                    json!({"commands": {"test": "true"}}),
+                );
+                let held = at_ship(&cycle, |work| {
+                    for path in ["src/feature.rs", "tests/temporary.rs"] {
+                        write(work, path, "pub fn feature() {}\n");
+                        git(work, &["add", "-A"]);
+                        git(work, &["commit", "--quiet", "-m", "part"]);
+                    }
+                    fs::remove_file(work.join("tests/temporary.rs")).unwrap();
+                });
+                cycle.ok(Some(SHIP), &["--run", &held.1, "ship-check", "T-1"]);
+                let commit = pushed(&cycle);
+                main_head(&cycle);
+                let work = cycle.work();
+                git(&work, &["checkout", "-q", "-B", "main", "origin/main"]);
+                let series = format!("main..{commit}");
+                git(&work, &["cherry-pick", "--allow-empty", &series]);
+                git(&work, &["push", "--quiet", "origin", "main"]);
+                let path = if end {
+                    "tests/temporary.rs"
+                } else {
+                    "src/feature.rs"
+                };
+                let merged = git(&work, &["log", "-1", "--format=%H", "main", "--", path]);
+                if end {
+                    closes(&cycle, &held, &merged);
+                } else {
+                    stays_open(&cycle, &held, &merged);
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn merging_step_reports_what_was_not_merged() {
+    let cycle = Cycle::new("merging-not", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let quick = |script: &str| {
+        let mut command = merge_step(&cycle, &held.1, script);
+        command.env("FACTORY_MERGE_SECONDS", "2");
+        stepped(&mut command)
+    };
+    let (code, said) = quick("exit 1");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("failed"), "{said}");
+    let (code, said) = quick("true");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("does not have"));
+    // No input, and no end: it is stopped with what it started.
+    let (code, said) = quick("read line; (sleep 3; touch late) & sleep 600");
+    assert_eq!(code, 1, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("too long"));
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!cycle.work().join("late").exists());
+    assert_eq!(main_head(&cycle), before);
+    assert!(on_record(&cycle, "step").is_none());
+    assert!(on_record(&cycle, "merged").is_none());
+    // The way stays open.
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn merging_step_asks_first_when_that_is_in_effect() {
+    let policy = json!({"commands": {"test": "true"}, "gates": {"merge": "human"}});
+    let cycle = Cycle::new("merging-asks", policy);
+    let (_, run) = at_ship(&cycle, feature);
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ran"));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(said["cases"][0]["kind"], "every-merge", "{said}");
+    let check = cycle.json(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert_eq!(check["person"], true, "{check}");
+    let words = cycle.ok(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert!(words.contains("a person is needed"), "{words}");
+    // A person's own choice counts at once.
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    let check = cycle.json(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    assert_eq!(check["person"], false, "{check}");
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    assert_eq!(stepped(&mut merge_step(&cycle, &run, "touch ran")).0, 3);
+    assert!(!cycle.work().join("ran").exists());
+}
+
+#[test]
+fn merging_step_keeps_to_custody_answers_and_questions() {
+    let cycle = Cycle::new("merging-refuses", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let refused = |why: &str| {
+        let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ran"));
+        assert_eq!(code, 1, "{why}: {said}");
+        assert!(
+            said["error"].as_str().unwrap().contains(why),
+            "{why}: {said}"
+        );
+        assert!(!cycle.work().join("ran").exists(), "{why}");
+    };
+    for (seat, run) in [
+        (Some("delivery-build@demo"), run.as_str()),
+        (Some(SHIP), "q-0001-r1"),
+        (None, "q-0001-r1"),
+    ] {
+        let args = ["--run", run, "merge", "T-1", "--", "touch", "ran"];
+        assert!(!cycle.run(seat, &args).status.success(), "{seat:?} {run}");
+    }
+    assert!(!cycle
+        .run(Some(SHIP), &["merge", "T-1", "--", "true"])
+        .status
+        .success());
+    // A question of another kind.
+    let question = [
+        "queue",
+        "create",
+        "--destination",
+        "human@demo",
+        "--summary",
+        "T-1: question",
+        "--ticket",
+        "t-1",
+    ];
+    let asked = cycle.json(None, &question);
+    refused("question");
+    let id = asked["id"].as_str().unwrap();
+    cycle.ok(None, &["queue", "complete", id, "--outcome", "over"]);
+    // An answer this run did not get, whatever status.json says.
+    cycle.ok(None, &["answer", "T-1", "Wait for the release"]);
+    refused("did not read");
+    for count in [1, 5] {
+        let mut read = shipping();
+        read["answers_consumed"] = json!(count);
+        push_status(&cycle, read);
+        refused(if count == 1 {
+            "did not read"
+        } else {
+            "more answers"
+        });
+    }
+}
+
+/// Start a merge step whose command waits for the file `go`, and wait until
+/// that command runs.
+fn waiting_step(cycle: &Cycle, run: &str, then: &str) -> std::process::Child {
+    let script = format!("touch ../started; while ! test -f ../go; do sleep 0.05; done; {then}");
+    let child = merge_step(cycle, run, &script)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = cycle.root.join("started");
+    eventually("the merge command starts", || started.exists());
+    child
+}
+
+#[test]
+fn merging_step_that_died_is_settled_from_the_base() {
+    let cycle = Cycle::new("merging-died", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    step.kill().unwrap();
+    step.wait().unwrap();
+    assert!(on_record(&cycle, "step").is_some());
+    // Nobody can say yet whether it merged: nothing moves.
+    let origin = git(&cycle.repo(), &["remote", "get-url", "origin"]);
+    git(&cycle.repo(), &["remote", "set-url", "origin", "/nowhere"]);
+    write(&cycle.root, "go", "");
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ran"));
+    assert_eq!(code, 1, "{said}");
+    assert!(on_record(&cycle, "step").is_some());
+    git(&cycle.repo(), &["remote", "set-url", "origin", &origin]);
+    // The command went on without its step, and the dispatcher finds out.
+    cycle.tick();
+    assert!(on_record(&cycle, "step").is_none());
+    let merged = main_head(&cycle);
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(
+        (&mark["merged"], &mark["mark"]),
+        (&json!(merged), &json!("alone"))
+    );
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ran"));
+    assert_eq!((code, &said["merged_sha"]), (0, &json!(merged)), "{said}");
+    assert!(!cycle.work().join("ran").exists());
+    closes(&cycle, &held, &merged);
+}
+
+#[test]
+fn merging_choice_waits_for_a_merge_under_way() {
+    let cycle = Cycle::new("merging-during", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    std::thread::scope(|scope| {
+        let choice = scope.spawn(|| choose(&cycle, "ask"));
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert!(!choice.is_finished());
+        assert_eq!(merging(&cycle)["now"], "proven");
+        write(&cycle.root, "go", "");
+        let (code, said) = choice.join().unwrap();
+        assert_eq!(code, 0, "{said}");
+        assert_eq!(said["waited_for"], json!(["T-1"]), "{said}");
+    });
+    assert!(step.wait().unwrap().success());
+    assert_eq!(merging(&cycle)["now"], "ask");
+    assert_eq!(
+        on_record(&cycle, "merged").unwrap()["merged"],
+        main_head(&cycle)
+    );
+}
+
+#[test]
+fn merging_choice_stops_a_command_nobody_waits_for() {
+    let cycle = Cycle::new("merging-orphan", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let mut step = waiting_step(&cycle, &held.1, &by_merge());
+    step.kill().unwrap();
+    step.wait().unwrap();
+    let (code, said) = choose(&cycle, "ask");
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said["waited_for"], json!(["T-1"]));
+    write(&cycle.root, "go", "");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(main_head(&cycle), before);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(main_head(&cycle), before);
+}
+
+#[test]
+fn merging_never_forgets_a_risk_a_later_phase_lowers() {
+    let policy = json!({"commands": {"test": "true"}, "limits": {"max_attempts": 9}});
+    let cycle = Cycle::new("merging-risk", policy);
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        // Build's own status is written after this; its notes are not a risk.
+        write(work, "docs/sdlc/t-1/build.md", "risk: high\n");
+    });
+    let known = on_record(&cycle, "risk").unwrap();
+    assert_eq!(known.as_array().unwrap().len(), 1, "{known}");
+    assert_eq!(known[0]["value"], "low");
+    assert_eq!(known[0]["phase"], "define");
+    assert!(known[0]["run"].as_str().is_some() && known[0]["commit"].as_str().is_some());
+    // Ship sends it back; the failed phase judged it higher, the next lower.
+    let back = |phase: &str, state: &str, next: &str, risk: &str| json!({"ticket": "t-1", "phase": phase, "status": state, "next": next, "risk": risk});
+    push_status(&cycle, back("ship", "fail", "verify", "low"));
+    cycle.ok(
+        Some(SHIP),
+        &["queue", "complete", &held.0, "--run", &held.1],
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, back("verify", "fail", "build", "high"))
+    });
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    build(&cycle, |work| {
+        write(work, "src/more.rs", "pub fn more() {}\n")
+    });
+    cycle.tick();
+    cycle.seat_run("assurance-verify@demo", |work| {
+        status(work, back("verify", "pass", "review", "low"))
+    });
+    cycle.tick();
+    pass(&cycle, "assurance-review@demo", "review", "ship");
+    cycle.tick();
+    let (_, run) = claim(&cycle, SHIP);
+    push_status(&cycle, shipping());
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(
+        said["cases"],
+        json!([{"kind": "human-risk", "about": ["high"]}])
+    );
+    assert!(!cycle.root.join("ran").exists());
+    // Told in events by its kind only.
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    assert!(!events.contains("\"high\""), "{events}");
+}
+
+/// Ship stops because the merge needs a person, as its skill says, and the
+/// dispatcher asks: the open question.
+fn waits(cycle: &Cycle, (id, run): &(String, String), read: u32) -> Value {
+    let (code, said) = stepped(&mut merge_step(cycle, run, "touch ../ran"));
+    assert_eq!(code, 3, "{said}");
+    let mut blocked =
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human"});
+    blocked["answers_consumed"] = json!(read);
+    stops(cycle, (id, run), blocked);
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert!(!cycle.root.join("ran").exists());
+    cycle.open_item("human@demo")
+}
+
+fn stops(cycle: &Cycle, (id, run): (&String, &String), status: Value) {
+    push_status(cycle, status);
+    let block = ["queue", "block", id, "--reason", "waits", "--run", run];
+    cycle.ok(Some(SHIP), &block);
+}
+
+fn card(cycle: &Cycle) -> Value {
+    let output = cycle.run(None, &["api", "/api/ticket?instance=demo&ticket=T-1"]);
+    let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+    got["merge"].clone()
+}
+
+fn kinds(card: &Value) -> Vec<&str> {
+    let cases = card["cases"].as_array().unwrap();
+    cases
+        .iter()
+        .map(|case| case["kind"].as_str().unwrap())
+        .collect()
+}
+
+#[track_caller]
+fn unchanged(cycle: &Cycle, before: &std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+    let now = cycle.records();
+    let paths: std::collections::BTreeSet<_> = now.keys().chain(before.keys()).collect();
+    let text = |all: &std::collections::BTreeMap<PathBuf, Vec<u8>>, path: &PathBuf| {
+        let text = String::from_utf8_lossy(all.get(path).map_or(&[][..], Vec::as_slice));
+        // Any look of the router touches a ticket's time.
+        let kept = text.lines().filter(|line| !line.contains("\"updated_at\""));
+        kept.collect::<Vec<_>>().join("\n")
+    };
+    for path in paths {
+        assert_eq!(text(&now, path), text(before, path), "{path:?}");
+    }
+}
+
+/// A project whose file says that a person approves every merge.
+fn asks_first(tag: &str) -> Cycle {
+    let policy = json!({"commands": {"test": "true"}, "gates": {"merge": "human"}});
+    Cycle::new(tag, policy)
+}
+
+fn questions(cycle: &Cycle) -> usize {
+    let items = cycle.json(None, &["queue", "list"]);
+    let items = items.as_array().unwrap();
+    let open = |item: &&Value| {
+        item["destination"] == "human@demo" && matches!(item["status"].as_str(), Some("queued"))
+    };
+    items.iter().filter(open).count()
+}
+
+#[test]
+fn merging_a_proven_low_risk_ticket_asks_nobody() {
+    let cycle = asks_first("merging-alone");
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        write(work, "tests/feature.rs", "a test\n");
+    });
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    let listed = |cycle: &Cycle| {
+        let output = cycle.run(None, &["api", "/api/merged"]);
+        let got: Value = serde_json::from_slice(&output.stdout).unwrap();
+        got["merged"].clone()
+    };
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "alone");
+    closes(&cycle, &held, said["merged_sha"].as_str().unwrap());
+    assert!(events_of(&cycle, "needs-you").is_empty());
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["commit"], said["commit"], "{mark}");
+    assert_eq!(mark["merged"], said["merged_sha"]);
+    assert_eq!(mark["judged"]["now"]["by"], "person");
+    assert_eq!(mark["proof"]["checks"], json!(["test"]));
+    assert_eq!(mark["proof"]["risks"][0]["value"], "low");
+    for judge in ["verify", "review"] {
+        assert!(mark["proof"][judge]["harness"].as_str().is_some(), "{mark}");
+    }
+    let list = listed(&cycle);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["ticket"], "T-1");
+    assert_eq!(list[0]["title"], "Merge me");
+    let told = events_of(&cycle, "merged");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["message"], "T-1 merged: without a person");
+    // What changes later leaves it as it was.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        r#"{"commands": {"test": "false"}}"#,
+    );
+    cycle.tick();
+    assert_eq!(on_record(&cycle, "merged").unwrap(), mark);
+}
+
+#[test]
+fn merging_waits_for_a_persons_approval_and_takes_no_other() {
+    let cycle = asks_first("merging-approved");
+    let held = at_ship(&cycle, |work| {
+        feature(work);
+        write(work, "docs/sdlc/t-1/MARKER.md", "MARKER\n");
+    });
+    let asked = waits(&cycle, &held, 0);
+    let id = asked["id"].as_str().unwrap();
+    let seen = card(&cycle);
+    assert_eq!(seen["question"], id, "{seen}");
+    assert_eq!(kinds(&seen), ["every-merge"]);
+    assert_eq!(seen["changed"], false);
+    assert_eq!(seen["proof"]["checks"], json!(["test"]), "{seen}");
+    for judge in ["verify", "review"] {
+        assert!(seen["proof"][judge]["harness"].as_str().is_some(), "{seen}");
+    }
+    let commit = seen["commit"].as_str().unwrap();
+    // Asked once, however often the dispatcher looks.
+    cycle.tick();
+    assert_eq!(questions(&cycle), 1);
+
+    let body = |question: &str, commit: &str| json!({"project": "demo", "ticket": "T-1", "question": question, "commit": commit});
+    let before = cycle.records();
+    let lead = "control-lead@demo";
+    for (seat, body) in [
+        (Some(lead), body(id, commit)),
+        (Some(SHIP), body(id, commit)),
+        (None, body("q-0001", commit)),
+        (None, body(id, &main_head(&cycle))),
+        (
+            None,
+            json!({"project": "demo", "ticket": "T-1", "question": id}),
+        ),
+    ] {
+        let (code, said) = cycle.act(seat, "approve-merge", &body);
+        assert_eq!(code, 1, "{seat:?} {body}: {said}");
+    }
+    for args in [
+        vec!["answer", "T-1", "Merge it", "--factory", "--question", id],
+        vec!["answer", "T-1", "Merge it", "--factory"],
+    ] {
+        for seat in [Some(lead), None] {
+            assert!(
+                !cycle.run(seat, &args).status.success(),
+                "{seat:?} {args:?}"
+            );
+        }
+    }
+    unchanged(&cycle, &before);
+
+    let (code, said) = cycle.act(None, "approve-merge", &body(id, commit));
+    assert_eq!(code, 0, "{said}");
+    let given = on_record(&cycle, "approvals").unwrap();
+    assert_eq!(given[0]["commit"], commit);
+    assert_eq!(given[0]["question"], id);
+    let person = given[0]["by"].as_str().unwrap();
+    assert!(!person.is_empty() && given[0]["at"].as_str().is_some());
+    let answer = cycle
+        .home()
+        .join("instances/demo/tickets/t-1.answers/001.md");
+    let answer = fs::read_to_string(answer).unwrap();
+    assert!(answer.contains("Answer 1: operator at"), "{answer}");
+    // Again, for a question that is over.
+    let before = cycle.records();
+    assert_eq!(cycle.act(None, "approve-merge", &body(id, commit)).0, 1);
+    unchanged(&cycle, &before);
+
+    let held = claim(&cycle, SHIP);
+    let mut read = shipping();
+    read["answers_consumed"] = json!(1);
+    push_status(&cycle, read);
+    // "Ask me first" was in effect all along; the approval stays good.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    let mut done = shipped(said["merged_sha"].as_str().unwrap());
+    done["answers_consumed"] = json!(1);
+    push_status(&cycle, done);
+    cycle.ok(
+        Some(SHIP),
+        &["queue", "complete", &held.0, "--run", &held.1],
+    );
+    cycle.tick();
+    assert_eq!(state_of(&cycle, "T-1"), "done");
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "approved");
+    assert_eq!(mark["judged"]["approval"], given[0]);
+    let output = cycle.run(None, &["api", "/api/merged"]);
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["merged"], json!([]));
+    // What agents wrote, and who approved, is in no event and no summary.
+    let events = fs::read_to_string(cycle.home().join("events.jsonl")).unwrap();
+    let items = cycle.json(None, &["queue", "list"]).to_string();
+    for text in ["MARKER", "Merge me", person] {
+        let told = |line: &str| {
+            let event: Value = serde_json::from_str(line).unwrap();
+            event["message"].as_str().unwrap_or_default().contains(text)
+        };
+        assert!(!events.lines().any(told), "{text}");
+        assert!(text == person || !items.contains(text), "{text}: {items}");
+    }
+}
+
+#[test]
+fn merging_takes_an_answer_in_words_for_no_approval() {
+    let cycle = asks_first("merging-words");
+    let held = at_ship(&cycle, feature);
+    let first = waits(&cycle, &held, 0);
+    let commit = card(&cycle)["commit"].clone();
+    let body = json!({"project": "demo", "ticket": "T-1", "question": first["id"], "text": "Merge it, go!"});
+    assert_eq!(cycle.act(None, "answer", &body).0, 0);
+    assert!(on_record(&cycle, "approvals").is_none());
+    let held = claim(&cycle, SHIP);
+    let mut read = shipping();
+    read["answers_consumed"] = json!(1);
+    push_status(&cycle, read);
+    let again = waits(&cycle, &held, 1);
+    assert_ne!(again["id"], first["id"]);
+    let code = |oid: &Value| {
+        git(
+            &cycle.work(),
+            &["rev-parse", &format!("{}:src", oid.as_str().unwrap())],
+        )
+    };
+    assert_eq!(code(&card(&cycle)["commit"]), code(&commit));
+}
+
+#[test]
+fn merging_step_counts_an_answer_a_crash_left_uncounted() {
+    let cycle = Cycle::new("merging-uncounted", json!({"commands": {"test": "true"}}));
+    let (id, run) = at_ship(&cycle, feature);
+    let refused = |why: &str| {
+        let (code, said) = stepped(&mut merge_step(&cycle, &run, "touch ran"));
+        assert_eq!(code, 1, "{why}: {said}");
+        assert!(said["error"].as_str().unwrap().contains(why), "{said}");
+        assert!(!cycle.work().join("ran").exists(), "{why}");
+    };
+    // Answers that cannot be looked for may be there.
+    let inbox = cycle.home().join("instances/demo/tickets/t-1.answers");
+    fs::write(&inbox, "").unwrap();
+    refused("saved answers");
+    fs::remove_file(&inbox).unwrap();
+    // The file is complete, the ticket was not saved.
+    write(
+        &inbox,
+        "001.md",
+        "## Answer 1: operator at 2026-12-31T00:00:00Z\n\n<!-- factory:human-answer -->\n\nWait\n",
+    );
+    refused("did not read");
+    // The next run gets it, and may merge.
+    let blocked = json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human"});
+    stops(&cycle, (&id, &run), blocked);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let (_, run) = claim(&cycle, SHIP);
+    let mut read = shipping();
+    read["answers_consumed"] = json!(1);
+    push_status(&cycle, read);
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn merging_step_sees_a_question_opened_during_the_proof() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cycle = Cycle::new("merging-asked", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    // The step's first look at the proof opens a question, once.
+    let bin = cycle.root.join("bin");
+    let path = std::env::var("PATH").unwrap();
+    let asked = cycle.root.join("asked.json");
+    let script = format!(
+        "#!/bin/sh\nPATH='{path}'\ncase \"$*\" in *merge-base*--is-ancestor*)\n  \
+         if mkdir '{root}/once' 2>/dev/null; then\n    \
+         '{factory}' --json queue create --destination human@demo --summary 'T-1: question' \
+         --ticket t-1 >'{asked}' || exit 1\n  fi;;\nesac\nexec git \"$@\"\n",
+        root = cycle.root.display(),
+        factory = env!("CARGO_BIN_EXE_factory"),
+        asked = asked.display(),
+    );
+    write(&bin, "git", &script);
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let mut step = merge_step(&cycle, &run, "touch ran");
+    step.env("PATH", format!("{}:{path}", bin.display()));
+    let (code, said) = stepped(&mut step);
+    let asked: Value = serde_json::from_str(&fs::read_to_string(&asked).unwrap()).unwrap();
+    assert_eq!(code, 1, "{said}");
+    assert!(
+        said["error"].as_str().unwrap().contains("question"),
+        "{said}"
+    );
+    assert!(!cycle.work().join("ran").exists());
+    assert!(on_record(&cycle, "step").is_none());
+    let id = asked["id"].as_str().unwrap();
+    cycle.ok(None, &["queue", "complete", id, "--outcome", "over"]);
+    let (code, said) = stepped(&mut merge_step(&cycle, &run, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn merging_approval_ends_when_the_ticket_is_cancelled() {
+    let cycle = asks_first("merging-cancelled");
+    let held = at_ship(&cycle, feature);
+    let approve = |asked: &Value| {
+        let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+        let (code, said) = cycle.act(None, "approve-merge", &body);
+        assert_eq!(code, 0, "{said}");
+    };
+    let read = |count: u32| {
+        let mut read = shipping();
+        read["answers_consumed"] = json!(count);
+        push_status(&cycle, read);
+    };
+    let first = waits(&cycle, &held, 0);
+    approve(&first);
+    for state in ["wontfix", "needs-triage", "ready-for-agent"] {
+        cycle.ok(None, &["ticket", "state", "T-1", state]);
+    }
+    cycle.tick();
+    let held = claim(&cycle, SHIP);
+    read(1);
+    // The same code, and the person is asked anew.
+    let again = waits(&cycle, &held, 1);
+    assert_ne!(again["id"], first["id"]);
+    assert_eq!(card(&cycle)["changed"], false, "the code did not change");
+    approve(&again);
+    assert_eq!(
+        on_record(&cycle, "approvals")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let held = claim(&cycle, SHIP);
+    read(2);
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "approved");
+}
+
+/// A push that names an older commit by mistake, and every other command that
+/// does not name the checked one.
+#[test]
+fn merging_step_starts_only_a_command_for_the_checked_commit() {
+    let cycle = Cycle::new("merging-stale", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let before = main_head(&cycle);
+    let commit = pushed(&cycle);
+    // It would go through: a fast-forward of the base.
+    let older = git(&cycle.work(), &["rev-parse", &format!("{commit}~1")]);
+    let work = cycle.work().display().to_string();
+    let step = |command: &[&str]| {
+        let args = ["--run", &run, "--json", "merge", "T-1", "--"];
+        stepped(&mut cycle.command(Some(SHIP), &[&args[..], command].concat()))
+    };
+    let stale = format!("{older}:refs/heads/main");
+    for source in [stale.as_str(), "t-1:refs/heads/main", "HEAD:main"] {
+        let (code, said) = step(&["git", "-C", &work, "push", "-q", "origin", source]);
+        assert_eq!(code, 1, "{source}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains(&commit), "{source}: {said}");
+        assert_eq!(main_head(&cycle), before, "{source}");
+        assert!(on_record(&cycle, "step").is_none(), "{source}");
+    }
+    let hidden = format!("cd '{work}' && touch ran && git push -q origin {stale}");
+    assert_eq!(step(&["sh", "-c", &hidden]).0, 1);
+    assert!(!cycle.work().join("ran").exists());
+    assert_eq!(main_head(&cycle), before);
+    let right = format!("{commit}:refs/heads/main");
+    let (code, said) = step(&["git", "-C", &work, "push", "-q", "origin", &right]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(main_head(&cycle), commit);
+}
+
+/// A forced push would drop what others put on the base since the proof. The
+/// command is a recorder named `git`, so that a push that merely failed is
+/// not taken for one that was refused.
+#[test]
+fn merging_step_never_starts_a_push_that_could_force() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cycle = Cycle::new("merging-force", json!({"commands": {"test": "true"}}));
+    let (_, run) = at_ship(&cycle, feature);
+    let commit = pushed(&cycle);
+    let bin = cycle.root.join("recorder");
+    let started = cycle.root.join("started");
+    let script = format!("#!/bin/sh\necho \"$@\" >>'{}'\nexit 1\n", started.display());
+    write(&bin, "git", &script);
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let recorder = bin.join("git").display().to_string();
+    let step = |words: &str| {
+        let words = words.replace("OID", &commit);
+        let mut command = cycle.command(
+            Some(SHIP),
+            &["--run", &run, "--json", "merge", "T-1", "--", &recorder],
+        );
+        command.env("FACTORY_MERGE_SECONDS", "1");
+        stepped(command.args(words.split(' ')))
+    };
+    for words in [
+        "push --force origin OID:refs/heads/main",
+        "push -f origin OID:refs/heads/main",
+        "push -qf origin OID:refs/heads/main",
+        "push origin OID:refs/heads/main --force",
+        "push --force-with-lease origin OID:refs/heads/main",
+        "push --force-with-lease=main origin OID:refs/heads/main",
+        "push --mirror origin OID:refs/heads/main",
+        "push origin +OID:refs/heads/main",
+    ] {
+        let (code, said) = step(words);
+        assert_eq!(code, 1, "{words}: {said}");
+        assert!(!started.exists(), "{words}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains("was not run"), "{words}: {said}");
+    }
+    // Written out in another command, no push starts, whatever its options
+    // and line breaks.
+    for script in [
+        "GIT push --force origin \"$1:refs/heads/main\"",
+        "GIT push \\\n  --force origin \"$1:refs/heads/main\"",
+        "GIT push \\\n  --quiet origin \"$1:refs/heads/main\"",
+        "GIT pu\\\nsh --force origin \"$1:refs/heads/main\"",
+        "GIT push --quiet origin \"$1:refs/heads/main\"",
+    ] {
+        let script = script.replace("GIT", &format!("'{recorder}'"));
+        let args = ["--run", &run, "--json", "merge", "T-1", "--", "sh", "-c"];
+        let mut command = cycle.command(Some(SHIP), &args);
+        command.env("FACTORY_MERGE_SECONDS", "1");
+        let (code, said) = stepped(command.args([&script, "merge", &commit]));
+        assert_eq!(code, 1, "{script}: {said}");
+        assert!(!started.exists(), "{script}: {said}");
+        let error = said["error"].as_str().unwrap();
+        assert!(error.contains("was not run"), "{script}: {said}");
+    }
+    // The recorder does start for the push that is allowed.
+    let (code, said) = step("push --quiet origin OID:refs/heads/main");
+    assert_eq!(code, 1, "{said}");
+    assert!(started.exists(), "{said}");
+}
+
+/// The repository tells git to hide what happens to its submodule.
+#[test]
+fn merging_never_reaches_a_hidden_change_of_a_protected_submodule() {
+    let policy = json!({"commands": {"test": "true"}, "protected_paths": ["vendor"]});
+    let cycle = Cycle::new("merging-submodule", policy);
+    let work = cycle.work();
+    let link = |dir: &Path, digit: &str| {
+        let entry = format!("160000,{},vendor", digit.repeat(40));
+        fs::create_dir_all(dir.join("vendor")).unwrap();
+        git(dir, &["update-index", "--add", "--cacheinfo", &entry]);
+    };
+    write(
+        &work,
+        ".gitmodules",
+        "[submodule \"vendor\"]\n\tpath = vendor\n\turl = ../vendor\n\tignore = all\n",
+    );
+    git(&work, &["add", ".gitmodules"]);
+    link(&work, "1");
+    git(&work, &["commit", "--quiet", "-m", "a submodule"]);
+    git(&work, &["push", "--quiet", "origin", "HEAD:main"]);
+    // Git reads the setting from the checkout it is asked in.
+    git(&cycle.repo(), &["pull", "--quiet", "--ff-only"]);
+    to_build(&cycle, "Update it");
+    build(&cycle, |work| {
+        feature(work);
+        link(work, "2");
+        // Its own commit: `add` does not see it either.
+        git(work, &["commit", "--quiet", "-m", "vendor"]);
+    });
+    let report = cycle.tick();
+    assert_eq!(queued_phase(&report), ["human:answer"], "{report}");
+    let asked = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("vendor"), "{brief}");
+}
+
+/// Ship asks something of its own after a merge was approved.
+#[test]
+fn merging_approval_leaves_a_later_question_of_ship_open() {
+    std::thread::scope(|scope| {
+        for order in ["before", "after", "synced", "unapproved"] {
+            scope.spawn(move || {
+                let cycle = asks_first(&format!("merging-own-{order}"));
+                let mut held = at_ship(&cycle, feature);
+                let mut blocked = json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "Which release?", "recommendation": "the next"}]});
+                if order != "unapproved" {
+                    let asked = waits(&cycle, &held, 0);
+                    let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+                    let (code, said) = cycle.act(None, "approve-merge", &body);
+                    assert_eq!(code, 0, "{said}");
+                    held = claim(&cycle, SHIP);
+                    let mut read = shipping();
+                    read["answers_consumed"] = json!(1);
+                    push_status(&cycle, read);
+                    blocked["answers_consumed"] = json!(1);
+                }
+                if order == "synced" {
+                    push_main(&cycle, "other.txt", "other\n");
+                    cycle.push_ticket("take in the base", |work| {
+                        git(work, &["merge", "--quiet", "--no-edit", "origin/main"]);
+                    });
+                }
+                if matches!(order, "after" | "unapproved") {
+                    let check = ["--run", held.1.as_str(), "ship-check", "T-1"];
+                    cycle.ok(Some(SHIP), &check);
+                }
+                stops(&cycle, (&held.0, &held.1), blocked);
+                for _ in 0..2 {
+                    cycle.tick();
+                    assert_eq!(cycle.item_status(&held.0), "blocked", "{order}");
+                    assert_eq!(questions(&cycle), 1, "{order}");
+                    let asked = cycle.open_item("human@demo");
+                    assert_eq!(asked["merge"], Value::Null, "{order}: {asked}");
+                    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+                    assert!(brief.contains("Which release?"), "{order}: {brief}");
+                }
+                if order == "unapproved" {
+                    return;
+                }
+                // Its answer goes to ship, and the approval is still good.
+                cycle.ok(None, &["answer", "T-1", "The next"]);
+                cycle.tick();
+                let held = claim(&cycle, SHIP);
+                let mut read = shipping();
+                read["answers_consumed"] = json!(2);
+                push_status(&cycle, read);
+                let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+                assert_eq!(code, 0, "{order}: {said}");
+            });
+        }
+    });
+}
+
+/// Only the tries asked for the approval, and it set them back.
+#[test]
+fn merging_asks_again_when_the_code_changed_after_an_approval() {
+    let cycle = Cycle::new("merging-rework", json!({"commands": {"test": "true"}}));
+    let (verify, review) = ("assurance-verify@demo", "assurance-review@demo");
+    triaged(&cycle, "Merge me");
+    let result = |phase: &str, state: &str, next: &str, read: u32| json!({"ticket": "t-1", "phase": phase, "status": state, "next": next, "risk": "low", "answers_consumed": read});
+    cycle.seat_run("delivery-define@demo", |work| {
+        status(work, result("define", "pass", "plan", 0))
+    });
+    cycle.tick();
+    pass(&cycle, "delivery-plan@demo", "plan", "build");
+    cycle.tick();
+    let built = |text: &str, read: u32| {
+        cycle.seat_run("delivery-build@demo", |work| {
+            write(work, "src/feature.rs", text);
+            status(work, result("build", "pass", "verify", read));
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:verify"]);
+    };
+    let judged = |read: u32| {
+        cycle.seat_run(verify, |work| {
+            status(work, result("verify", "pass", "review", read))
+        });
+        cycle.tick();
+        cycle.seat_run(review, |work| {
+            status(work, result("review", "pass", "ship", read))
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+        let held = claim(&cycle, SHIP);
+        push_status(&cycle, result("ship", "running", "", read));
+        held
+    };
+    for number in 0..2 {
+        built(&format!("// {number}\n"), 0);
+        cycle.seat_run(verify, |work| {
+            status(work, result("verify", "fail", "build", 0))
+        });
+        assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    }
+    built("pub fn thing() {}\n", 0);
+    let held = judged(0);
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(kinds(&card(&cycle)), ["tries"]);
+    let approve = |asked: &Value| {
+        let body = json!({"project": "demo", "ticket": "T-1", "question": asked["id"], "commit": asked["merge"]});
+        let (code, said) = cycle.act(None, "approve-merge", &body);
+        assert_eq!(code, 0, "{said}");
+    };
+    approve(&asked);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, result("ship", "running", "", 1));
+    // Ship sends it back, and other code comes.
+    push_status(&cycle, result("ship", "fail", "build", 1));
+    let complete = ["queue", "complete", &held.0, "--run", &held.1];
+    cycle.ok(Some(SHIP), &complete);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:build"]);
+    built("pub fn different() {}\n", 1);
+    let held = judged(1);
+    let before = main_head(&cycle);
+    let again = waits(&cycle, &held, 1);
+    assert_eq!(main_head(&cycle), before);
+    assert_ne!(again["id"], asked["id"]);
+    let seen = card(&cycle);
+    assert_eq!(kinds(&seen), ["changed"], "{seen}");
+    assert_eq!(seen["changed"], true, "{seen}");
+    approve(&again);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, result("ship", "running", "", 2));
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, &by_merge()));
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(on_record(&cycle, "merged").unwrap()["mark"], "approved");
+}
+
+#[test]
+fn merging_choice_counts_for_tickets_that_wait() {
+    let cycle = asks_first("merging-waiting");
+    let held = at_ship(&cycle, feature);
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    assert_eq!(questions(&cycle), 0);
+    assert_eq!(cycle.item_status(asked["id"].as_str().unwrap()), "done");
+    let item = cycle.open_item(SHIP);
+    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(packet.contains("Factory route: ship is due"), "{packet}");
+    // Back again: the queued run is not due, and the person is asked.
+    assert_eq!(choose(&cycle, "ask").0, 0);
+    let id = item["id"].as_str().unwrap();
+    let claim_it = ["queue", "claim", id, "--by", SHIP];
+    assert!(!cycle.run(Some(SHIP), &claim_it).status.success());
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    assert_eq!(questions(&cycle), 1);
+    // By the file, for a person who chose nothing.
+    assert_eq!(choose(&cycle, "file").0, 0);
+    push_main(
+        &cycle,
+        "docs/sdlc/config.json",
+        r#"{"commands": {"test": "true"}, "gates": {"merge": "auto"}}"#,
+    );
+    cycle.tick();
+    cycle.tick();
+    assert_eq!(questions(&cycle), 0);
+    cycle.open_item(SHIP);
+}
+
+#[test]
+fn merging_choice_leaves_other_reasons_to_wait_alone() {
+    let cycle = asks_first("merging-others");
+    let held = at_ship(&cycle, |work| write(work, "Makefile", "x:\n"));
+    let risk = cycle.home().join("instances/demo/merges/t-1/risk.json");
+    let low = fs::read_to_string(&risk).unwrap();
+    fs::write(&risk, low.replace("\"low\"", "\"high\"")).unwrap();
+    let asked = waits(&cycle, &held, 0);
+    assert_eq!(kinds(&card(&cycle)), ["every-merge", "human-risk"]);
+    // Another case holds: the same question, with what holds now.
+    assert_eq!(choose(&cycle, "proven").0, 0);
+    cycle.tick();
+    assert_eq!(cycle.open_item("human@demo")["id"], asked["id"]);
+    assert_eq!(kinds(&card(&cycle)), ["human-risk"]);
+    let brief = fs::read_to_string(asked["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("a risk kept for people: high") && !brief.contains("every merge"));
+    // A question ship asks itself is not about the merge alone.
+    fs::write(&risk, &low).unwrap();
+    push_status(
+        &cycle,
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "Which release?", "recommendation": "the next"}]}),
+    );
+    cycle.tick();
+    assert_eq!(questions(&cycle), 1);
+    assert_eq!(card(&cycle), Value::Null);
+    let brief = cycle.open_item("human@demo");
+    let brief = fs::read_to_string(brief["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.contains("Which release?"), "{brief}");
+}
+
+#[test]
+fn merging_survives_a_crash_after_the_approval_was_written() {
+    let cycle = asks_first("merging-crash");
+    let held = at_ship(&cycle, feature);
+    let asked = waits(&cycle, &held, 0);
+    let given = json!([{"by": "someone", "at": "2026-01-01T00:00:00Z", "commit": asked["merge"], "question": asked["id"]}]);
+    let path = cycle
+        .home()
+        .join("instances/demo/merges/t-1/approvals.json");
+    fs::write(path, given.to_string()).unwrap();
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    let ticket = cycle.json(None, &["ticket", "show", "T-1"]);
+    assert_eq!(ticket["ticket"]["answers_recorded"], 1, "{ticket}");
+    assert_eq!(questions(&cycle), 0);
+}
+
+#[test]
+fn merging_asks_about_a_ship_the_earlier_version_blocked() {
+    let cycle = asks_first("merging-earlier");
+    let (id, run) = at_ship(&cycle, feature);
+    cycle.ok(Some(SHIP), &["--run", &run, "ship-check", "T-1"]);
+    let cleared = cycle
+        .home()
+        .join("instances/demo/verdicts/t-1/cleared.json");
+    let mut old: Value = serde_json::from_str(&fs::read_to_string(&cleared).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("person").unwrap();
+    fs::write(&cleared, old.to_string()).unwrap();
+    stops(
+        &cycle,
+        (&id, &run),
+        json!({"ticket": "t-1", "phase": "ship", "status": "blocked", "next": "human", "questions": [{"id": "Q1", "question": "May I merge?", "recommendation": "yes"}]}),
+    );
+    assert_eq!(queued_phase(&cycle.tick()), ["human:answer"]);
+    let asked = cycle.open_item("human@demo");
+    assert_eq!(asked["merge"], old["oid"], "{asked}");
+    assert_eq!(kinds(&card(&cycle)), ["every-merge"]);
+}
+
+/// Merged by hand while the question waited.
+#[test]
+fn merging_by_hand_is_marked_as_outside() {
+    let cycle = asks_first("merging-outside");
+    let held = at_ship(&cycle, feature);
+    waits(&cycle, &held, 0);
+    let work = cycle.work();
+    git(&work, &["fetch", "--quiet", "origin"]);
+    git(&work, &["checkout", "--quiet", "-B", "main", "origin/main"]);
+    git(&work, &["merge", "--quiet", "--squash", "origin/t-1"]);
+    git(&work, &["commit", "--quiet", "-m", "by hand"]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+    let merged = main_head(&cycle);
+    // Ship finishes what is left, without a merge.
+    assert_eq!(queued_phase(&cycle.tick()), ["queued:ship"]);
+    assert_eq!(questions(&cycle), 0);
+    let held = claim(&cycle, SHIP);
+    push_status(&cycle, shipping());
+    let (code, said) = stepped(&mut merge_step(&cycle, &held.1, "touch ../ran"));
+    assert_eq!((code, &said["merged_sha"]), (0, &json!(merged)), "{said}");
+    assert!(!cycle.root.join("ran").exists());
+    closes(&cycle, &held, &merged);
+    let mark = on_record(&cycle, "merged").unwrap();
+    assert_eq!(mark["mark"], "outside", "{mark}");
+    assert_eq!(mark["merged"], merged);
+    let told = events_of(&cycle, "merged");
+    assert_eq!(told.len(), 1, "{told:?}");
+    let output = cycle.run(None, &["api", "/api/merged"]);
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["merged"][0]["mark"], "outside");
+}
+
+/// A ticket the earlier version cleared and merged has no mark.
+#[test]
+fn merging_leaves_tickets_of_the_earlier_version_unmarked() {
+    let cycle = Cycle::new("merging-unmarked", json!({"commands": {"test": "true"}}));
+    let held = at_ship(&cycle, feature);
+    cycle.ok(Some(SHIP), &["--run", &held.1, "ship-check", "T-1"]);
+    let cleared = cycle
+        .home()
+        .join("instances/demo/verdicts/t-1/cleared.json");
+    let mut old: Value = serde_json::from_str(&fs::read_to_string(&cleared).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("person").unwrap();
+    fs::write(&cleared, old.to_string()).unwrap();
+    let merged = merge_ticket(&cycle.work(), &[]);
+    closes(&cycle, &held, &merged);
+    assert!(on_record(&cycle, "merged").is_none());
+    assert!(events_of(&cycle, "merged").is_empty());
 }
 
 // ---- usage limits
@@ -9002,6 +10478,41 @@ fn card_shows_the_note_of_the_lead() {
     let output = cycle.run(LEAD, &["queue", "leave", id, "--note", "late"]);
     let error = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(error.contains("open for T-1: none"), "{error}");
+}
+
+/// The question whether to merge is a card like any other, with its cases.
+#[test]
+fn card_of_a_merge_has_a_reason_the_cases_and_the_note() {
+    let cycle = asks_first("card-merge");
+    let held = at_ship(&cycle, feature);
+    let item = waits(&cycle, &held, 0);
+    let id = item["id"].as_str().unwrap();
+    let shown = the_card(&cycle);
+    says(
+        &shown,
+        "The ticket is ready to merge, and the merge needs you.",
+        None,
+    );
+    assert_eq!(shown["merge"], card(&cycle));
+    assert_eq!(shown["merge"]["question"], id);
+    assert_eq!(kinds(&shown["merge"]), ["every-merge"]);
+    assert_eq!(shown["looking"], false);
+    let brief = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+    assert!(brief.starts_with("# Ready to merge: T-1"), "{brief}");
+    // The lead's word is on the card, and stays while the question does.
+    advise(&cycle, id, "Look at the change first.");
+    cycle.tick();
+    assert_eq!(cycle.open_item("human@demo")["id"], id);
+    let note = the_card(&cycle)["note"].clone();
+    assert_eq!(note["text"], "Look at the change first.");
+    // Nobody who looks waits for a remote, also without a pinned base.
+    let record = cycle.home().join("instances/demo/tickets/t-1.json");
+    let mut ticket: Value = serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
+    ticket.as_object_mut().unwrap().remove("base_branch");
+    fs::write(&record, ticket.to_string()).unwrap();
+    let gone = cycle.root.join("gone").display().to_string();
+    git(&cycle.repo(), &["remote", "set-url", "origin", &gone]);
+    assert_eq!(kinds(&the_card(&cycle)["merge"]), ["every-merge"]);
 }
 
 #[test]

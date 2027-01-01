@@ -1,0 +1,38 @@
+python3 docs/sdlc/t-22/evidence/verify-link.py
+tracked: 120000 79778e5082bd93515d01a4b05a0326e3673d0f4c 0	checks
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+checks -> ci
+sh ci/tests.sh on ticket: changed-check
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "d7e8e82227ff6f231518ce7d4aac24e23c5ac6a1",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+tracked: 120000 79778e5082bd93515d01a4b05a0326e3673d0f4c 0	checks
+100644 6257b54d768f3b41ee93b7d8bfa4cd29cc0c441e 0	ci/tests.sh
+checks -> ci
+sh checks/tests.sh on ticket: changed-check
+expected exit 3; actual 3 {
+  "cases": [
+    {
+      "about": [
+        "ci/tests.sh"
+      ],
+      "kind": "check-file"
+    }
+  ],
+  "commit": "51996500b18a06968890f6a4b25f5c998a625b0b",
+  "result": "person-needed"
+}
+
+main ci/tests.sh: echo base-check
+exit=0
