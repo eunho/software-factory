@@ -14,11 +14,11 @@
     "review": 2
   },
   "run": {
-    "id": "q-0394-r1",
+    "id": "q-0395-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2027-01-01T12:31:23Z",
-    "heartbeat_at": "2027-01-01T12:31:23Z"
+    "started_at": "2027-01-01T16:15:05Z",
+    "heartbeat_at": "2027-01-01T16:15:05Z"
   },
   "findings": [
     {

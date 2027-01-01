@@ -28,3 +28,4 @@ date	phase	decision	why	authority
 2027-01-01	review	Fail to Build at medium risk, then verify again	r1 leaves documented queue work without a question on both harnesses. r2 through r5 are minor.	AC1, AC6, AC9, AC15 and phase contract
 2027-01-01	build	The phase of an issue elsewhere is counted by its item once an error ended one of its runs, and as before without one	No answer can be recorded for it, and work without an error end is to stay the same	review r1; spec S1, S2
 2027-01-01	verify	Pass to review at medium risk	All seven findings stayed closed and the unchanged full rerun passed after two transient test failures	AC1 through AC16 and phase contract
+2027-01-01	review	Takeover of q-0394-r1 by q-0395-r1 at review attempt 2	Usage limits interrupted earlier reviews. Redo the review from 6dc3977.	T-35 review packet and phase contract
