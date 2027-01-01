@@ -3,8 +3,8 @@ date	phase	decision	why	authority
 2027-01-01	define	The new outcome is session-error, with kind and code on the run record	The ticket wants an outcome of its own, and the page and the reason need both	ticket
 2027-01-01	define	Service overloaded or not reachable is a kind of its own	It is handled differently, so the page should say why work waits	ticket names the case
 2027-01-01	define	An error counts once its record is 20 seconds old and the session has not gone on	Lets a program go on by itself and still fits a minute with a 15-second poll	findings; offline runs of Claude Code 2.1.358
-2027-01-01	define	Passing errors wait 1 minute, doubled up to 30, on the same harness; a person after the 12th error end of the same work	The programs have tried for a while already, and most outages are over in a few hours	ticket; numbers are a factory default
-2027-01-01	define	Signed out, model not available, and account errors put the harness out for the same work	They do not go away by themselves, and two harnesses must not hand the work back and forth	ticket
+2027-01-01	define	Passing errors wait 1 minute, doubled up to 30, on the same harness; a person after the 12th error end of the same work	The programs have tried for a while already, and a longer outage needs a person's look	ticket; numbers are a factory default
+2027-01-01	define	Signed out, model not available, and access errors (billing, 403, organization) put the harness out for the same work	The ticket did not cause them, they do not go away by themselves, and two harnesses must not hand the work back and forth	ticket
 2027-01-01	define	A person is asked when the other harness is only paused	Signing in is something only a person can do, and it may be quick	ticket
 2027-01-01	define	A refusal uses no try; a person is asked after the second in the same work	It has its own, tighter limit, and lost tries were the complaint	ticket
 2027-01-01	define	The second run after a refusal is unchanged and may use the fallback where allowed	Each provider decides for itself; the task stays the same	brief
@@ -12,4 +12,4 @@ date	phase	decision	why	authority
 2027-01-01	define	No hold on other work while a harness is signed out	The model differs by role, a wrong hold would stop every project, and each step finds out in one short run	factory default; brief asks
 2027-01-01	define	The provider's page is a fixed address in the factory	Nothing of a program's message is copied	ticket; both pages read on 2027-01-01
 2027-01-01	define	On-demand seats and seats that keep one session are left out	The ticket speaks of runs, and a person may be using that session	brief asks
-2027-01-01	define	Risk is medium	It changes when every run ends and starts again, but no access, data, or merge rule	factory default
+2027-01-01	define	Risk is medium	It changes when runs end and start again, which every ticket relies on, but no sign-in, secret, stored data, or right	contract's scale
