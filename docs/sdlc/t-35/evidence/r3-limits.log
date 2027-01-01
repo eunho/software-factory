@@ -1,0 +1,11 @@
+$ cargo test --locked --test cycle -- --test-threads=1 limits_codex_pause_until_the_later_full_window_resets limits_codex_time_comes_from_another_run_when_its_own_file_has_none
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/cycle.rs (target/debug/build/sdlc-factory/44bb4b4d3aa88502/out/cycle-44bb4b4d3aa88502)
+
+running 2 tests
+test limits_codex_pause_until_the_later_full_window_resets ... ok
+test limits_codex_time_comes_from_another_run_when_its_own_file_has_none ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 270 filtered out; finished in 48.25s
+
+exit 0

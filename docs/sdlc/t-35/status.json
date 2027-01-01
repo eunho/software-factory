@@ -1,10 +1,10 @@
 {
   "ticket": "t-35",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "The five review findings are fixed, each with a check that runs in the test suite. 508 tests pass.",
-  "artifact": "docs/sdlc/t-35/build.md",
+  "status": "pass",
+  "next": "review",
+  "summary": "All 16 criteria passed. Five review fixes confirmed. Two initial usage-limit failures passed serially and on the complete 508-test rerun.",
+  "artifact": "docs/sdlc/t-35/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T12:11:29Z",
-    "heartbeat_at": "2027-01-01T12:11:29Z"
+    "heartbeat_at": "2027-01-01T12:30:13Z"
   },
   "findings": [
     {

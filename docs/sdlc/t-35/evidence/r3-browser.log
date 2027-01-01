@@ -1,0 +1,20 @@
+$ python3 docs/sdlc/t-35/evidence/page.py target/debug/factory "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" docs/sdlc/t-35/evidence/r3-browser
+ok   home
+ok   ticket-overloaded
+ok   ticket-other
+ok   runs-overloaded
+ok   runs-signed-out
+ok   runs-other
+ok   question-signed-out
+ok   question-refused
+ok   question-elsewhere
+$ sed "s/1200,760/1200,1800/" docs/sdlc/t-35/evidence/page.py | python3 - target/debug/factory "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" docs/sdlc/t-35/evidence/r3-browser
+ok   home
+ok   ticket-overloaded
+ok   ticket-other
+ok   runs-overloaded
+ok   runs-signed-out
+ok   runs-other
+ok   question-signed-out
+ok   question-refused
+ok   question-elsewhere

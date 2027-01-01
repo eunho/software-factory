@@ -1,0 +1,26 @@
+$ bash docs/sdlc/t-35/evidence/verify-probe.sh verify_
+
+running 5 tests
+test verify_cannot_pass_over_an_open_finding ... ok
+test blocked_verify_work_is_queued_afresh_after_a_detour_through_build ... ok
+codex poll 1 15.079002083s outcome=null error=null session=true item=claimed
+codex poll 2 30.285312833s outcome="session-error" error={"code":"server_overloaded","kind":"overloaded"} session=false item=queued
+history=[{"actor":"factory","at":"2027-01-01T12:12:36Z","from":"new","to":"queued"},{"actor":"factory","at":"2027-01-01T12:12:36Z","from":"queued","note":"reserved for run q-0001-r1","to":"claimed"},{"actor":"factory","at":"2027-01-01T12:12:47Z","from":"claimed","note":"run q-0001-r1 ended with an error","to":"queued"},{"actor":"factory","at":"2027-01-01T12:12:47Z","from":"queued","note":"reserved for run q-0001-r2","to":"claimed"},{"actor":"factory","at":"2027-01-01T12:12:58Z","from":"claimed","note":"run q-0001-r2 ended with an error","to":"queued"},{"actor":"factory","at":"2027-01-01T12:12:58Z","from":"queued","note":"Codex stopped the work once because it is signed out (unauthorized). Claude Code stopped it once because its model is not available (model_not_found). Sign in to Codex on this computer. Check the model of Claude Code in the agent settings, then answer.","to":"queued"},{"actor":"factory","at":"2027-01-01T12:12:58Z","from":"queued","to":"queued"},{"actor":"factory","at":"2027-01-01T12:12:58Z","from":"queued","note":"reserved for run q-0001-r3","to":"claimed"}] started="2027-01-01T12:12:58Z"
+after overload started=0 status=queued
+test verify_handback ... ok
+test verify_clock has been running for over 60 seconds
+claude-code poll 1 15.059688584s outcome=null error=null session=true item=claimed
+claude-code poll 2 30.32490875s outcome="session-error" error={"code":"server_error","kind":"overloaded","status":529} session=false item=queued
+test verify_clock ... ok
+codex before handoff: Codex stopped the work 3 times with another error (other). The tries are used up.
+codex handback retries=null
+codex after one new error retries=1 destination="delivery-build@demo" reason=null
+test verify_reset has been running for over 60 seconds
+claude-code before handoff: Claude Code stopped the work 3 times with another error (invalid_request). The tries are used up.
+claude-code handback retries=null
+claude-code after one new error retries=1 destination="delivery-build@demo" reason=null
+test verify_reset ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 270 filtered out; finished in 187.72s
+
+exit 0
