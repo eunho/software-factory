@@ -1,24 +1,24 @@
 {
   "ticket": "t-35",
-  "phase": "verify",
-  "status": "pass",
+  "phase": "review",
+  "status": "running",
   "next": "review",
-  "summary": "All 16 criteria passed. Five review fixes confirmed. Two initial usage-limit failures passed serially and on the complete 508-test rerun.",
-  "artifact": "docs/sdlc/t-35/verify.md",
+  "summary": "Independent review of the verified branch and prior findings.",
+  "artifact": "docs/sdlc/t-35/review.md",
   "attempts": {
     "triage": 1,
     "define": 1,
     "plan": 1,
     "build": 3,
     "verify": 3,
-    "review": 1
+    "review": 2
   },
   "run": {
-    "id": "q-0393-r1",
+    "id": "q-0394-r1",
     "agent": "codex",
     "model": "gpt-6",
-    "started_at": "2027-01-01T12:11:29Z",
-    "heartbeat_at": "2027-01-01T12:30:13Z"
+    "started_at": "2027-01-01T12:31:23Z",
+    "heartbeat_at": "2027-01-01T12:31:23Z"
   },
   "findings": [
     {
