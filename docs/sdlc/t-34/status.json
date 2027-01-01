@@ -1,9 +1,9 @@
 {
   "ticket": "t-34",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review in progress.",
+  "status": "fail",
+  "next": "build",
+  "summary": "Review found one major approval failure on receipt recovery (r1). Build must fix it before Verify runs again.",
   "artifact": "docs/sdlc/t-34/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T08:27:06Z",
-    "heartbeat_at": "2027-01-01T08:27:06Z"
+    "heartbeat_at": "2027-01-01T08:31:16Z"
   },
   "findings": [
     {
@@ -27,6 +27,13 @@
       "title": "JSON route returns criterion IDs and proof reasons in the embedded status",
       "evidence": "docs/sdlc/t-34/evidence/verify-flow.log",
       "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "A temporary Verify receipt read error loses the Review downgrade and allows an unapproved merge",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": true
     }
   ],
   "questions": [],
