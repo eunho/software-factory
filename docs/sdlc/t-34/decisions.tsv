@@ -10,3 +10,8 @@ date	phase	decision	why	authority
 2027-01-01	define	One ticket, not split	The record, the rule, and the case are of no use alone	factory default
 2027-01-01	define	Risk high	It changes when a merge needs a person, and verify will read data that can be private	factory-sdlc-contract
 2027-01-01	define	No question for a person	The ticket settles the case, what counts when verify does not say, and the limits; open details take the reading that asks more often	ticket
+2027-01-01	plan	The record is kept inside the verify and review verdicts, the list in a file of its own under merges/	A pass and its record cannot come apart; the list belongs to define and has no verdict	spec AC2, AC10
+2027-01-01	plan	A review verdict names the verify verdict it followed, and counts only for that one	Times on record have whole seconds, and an old review verdict stays because it still covers the code	spec AC10
+2027-01-01	plan	The body file of the merge question names the case in fixed words only; criteria and reasons are on the page	It is part of a queue item	spec AC16
+2027-01-01	plan	Reasons are put on one line and cut at 300 characters	An agent wrote them, and they are printed in terminals and on the page	factory default
+2027-01-01	plan	The case is called stand-in, in words: outside dependencies not proven for real	The words must also be true when the list is not said	spec AC11, AC16
