@@ -818,8 +818,9 @@ often, or blocked for good. An item that comes back to a person starts a new
 record, so an old note never shows on a later question.
 
 - **Reason.** Callers name facts (`Why`: which step, how many tries, how many
-  minutes, which seat), and the sentence is made when it is read. It holds only
-  fixed words, names of steps and seats, and counts. The router's exact reason
+  minutes, which seat, which errors), and the sentence is made when it is read. It holds only
+  fixed words, names of steps, seats, and harnesses, the codes of errors, counts,
+  and the fixed addresses of the providers' pages. The router's exact reason
   may quote a status, so it is kept apart as the *finding* and shown as text
   below the reason, only for a changed lane, a judgment that does not count, a
   result that cannot be followed, a replaced history, checks that cannot run, an
@@ -926,12 +927,15 @@ so the record is right also when the settings change meanwhile. For each run:
    failed do not count). When that is its main, it runs on the fallback; when
    that is the fallback, on the main, however often it fails.
 2. **Otherwise the main**, until it cannot run the work: its last run of the
-   same work was taken back, or its last two failed to start. Then the
+   same work was taken back or ended with another error (see Error ends), or its
+   last two failed to start. Then the
    fallback, until the same is true of it; then the main again.
 
 The same work is an unbroken row of runs of a ticket's phase that did not
-start, were taken back, or stopped at a usage limit, on the same answers, whatever queue item they had
-(for work without a ticket phase: the item's runs). A run that ended in any
+start, were taken back, stopped at a usage limit, or ended with an error, on the
+same answers, whatever queue item they had
+(for work without a ticket phase: the item's runs; after errors, those since a
+person last handed it on). A run that ended in any
 other way, an answer, or a cancelled ticket starts anew on the main, so rework
 starts on the main.
 
@@ -1144,6 +1148,48 @@ How an error end counts. Access errors are in the column "No try used":
 | Six failed starts in a row | ends the row, like a limit stop | the same |
 | Who built, what a step changed, which answers were seen | counted, like a run that was taken back | the same |
 | A pause without a known time, which grows until a run ended in another way | changes nothing | the same |
+
+What comes next is decided by `runs::next_step` from the run records, each time
+the dispatcher looks at the item, and the reservation and the page ask the same.
+Nothing is scheduled or kept beside the records, so a restart changes nothing.
+All counts are for the same work (see Fallback).
+
+| Kind | Uses a try | Next run | A person is asked |
+| --- | --- | --- | --- |
+| `overloaded` | no | the same harness, after the wait | at the upper limit |
+| `signed-out`, `model`, `access` | no | the other harness at once, if it may take over | at once, if it may not |
+| `refused` | no | once more, unchanged: the other harness at once if it may take over, else the same one after the wait | after the second refusal |
+| `other` | yes | as after a run that was taken back; a harness that had the error only after the wait | when the tries are used up |
+
+- A harness *may take over* when the seat has it beside the one in question, it
+  is not the builder's for a judge, not paused, and not out, and, for a build,
+  every judge has a harness besides it.
+- After `signed-out`, `model`, or `access` a harness is *out*: it is not started
+  again for the same work, so two harnesses do not hand the work back and forth.
+  When the other one is only paused, a person is asked right after such an error,
+  since signing in may be quicker; a pause that comes later is waited for.
+- The wait is 1 minute after the first error end of the same work, twice as long
+  after each further one, and at most 30 minutes. It counts from the end of the
+  latest run, and only holds on a harness whose latest run of the work was an
+  error end. After the 12th error end, of any kind, a person is asked.
+- A pause at a usage limit holds as always, but never leads to a harness that is
+  out.
+
+The dispatcher asks (`Why::SessionErrors`), also while the seat is full. A ticket
+is held, after the router has looked at what the run pushed; work without a
+ticket goes to the person itself (`queue::ask_instead`), and starts anew when the
+person hands it back to the seat. When the tries are used up in another way, a
+row with an error end has the same reason. It names the step, each harness with
+its kinds, codes, and counts, and what helps. For a refusal that is the page on
+which the provider says how to request access; both addresses are fixed in
+`errors.rs`.
+
+The page shows an error end in the run list, with its kind, code, HTTP status,
+and whether it used a try. Home and the ticket's page say after which error a
+queued ticket waits, and when its next run starts (`Work.waits_after`).
+
+On-demand seats and seats that keep one session are left out: a person may be
+using that session and sees the error there.
 
 A `session-error` whose record does not say which error it was counts as another
 error. The packet never says why earlier runs are no attempts: nothing the
@@ -1891,7 +1937,7 @@ except `POST /api/do/<action>`, see Actions):
 | `/api/queue?instance=&status=` | queue items (optionally one instance/status) |
 | `/api/events?limit=` | last N events (max 500) |
 | `/api/artifact?instance=&ticket=&name=` | ticket artifact text, max 2 MB, from the pushed ticket branch; without a branch, only a regular file (no symlink) whose real path is under the ticket's artifact directory inside the repo |
-| `/api/work` | every ticket's title, place in the cycle, activity, current run, and the pauses it waits for (`waits_for`) |
+| `/api/work` | every ticket's title, place in the cycle, activity, current run, the pauses it waits for (`waits_for`), and the error it waits after (`waits_after`: `harness`, `kind`, `code`, `status`, `until`) |
 | `/api/ticket?instance=&ticket=` | one ticket: text, history, runs (with harness, model, effort, and the reason of a fallback), pushed status, branch files, gate records, verdicts, open questions as in `/api/questions`, the card of a merge that waits (`merge`), and how it was merged (`merged`) |
 | `/api/questions` | every open question to a person, each with all its card shows; one about a merge has its card in `merge` |
 | `/api/merged` | tickets merged without a person's approval, newest first: project, ticket, title, mark, time |
@@ -2159,8 +2205,9 @@ HTTP call and works from the records on disk, with or without a running hub.
 4. `runner::dispatch`: stop, once, the session of each per-run run that
    ended (`session_closed`; what counts as stopped is under `down`); for each
    per-run seat, start sessions for its
-   queued items. An item whose harnesses are paused is passed over without an
-   error. Each launch first passes admission (see Queue; an unreadable
+   queued items. An item whose harnesses are paused, or that waits after an
+   error, is passed over without an error, and one that needs a person because of
+   errors is asked about, also when the seat is full (see Error ends). Each launch first passes admission (see Queue; an unreadable
    repository is asked once per tick), updates the checkout for a triage item
    (see Checkout update), then reserves the item (`reserve_for_run`:
    atomic, bounded by `capacity`; nothing starts when another dispatcher got
@@ -2414,8 +2461,12 @@ with `check` has no round to start: a running hub covers it in its next one.
 - No merge command of the factory starts without a proven commit and either
   `proven` in effect with no case, or a person's approval that covers the commit.
   No agent's action, answer, or branch can approve or change the choice.
-- A usage limit never uses up a try and never sends work to a person. Every
-  pause has an end.
+- A usage limit never uses up a try and never sends work to a person by itself.
+  Every pause has an end.
+- An error that the ticket did not cause uses up no try, and there is still an
+  upper limit. The factory never rewords a task to get around a provider's
+  safety check, and never says to the next agent that there was a refusal. Of an
+  error, only fixed words, the code, and the HTTP status are kept or shown.
 - Custody is fenced: only the claimant closes a work item, and a run that was
   taken back cannot.
 - The hub is read-only, binds loopback by default, requires a token beyond
@@ -2532,7 +2583,11 @@ with `check` has no round to start: a running hub covers it in its next one.
   kinds on both harnesses, another project, quoted records, unreadable files,
   wrap-up, unknown times, tries, what a stopped run pushed, the fallback and the
   judges, both harnesses paused, the lead, also after a change of its harness,
-  and a person who ends the pause; and (`late_stop_…`), with a stand-in for tmux
+  and a person who ends the pause; and (`errors_…`), with the same stand-ins and
+  for each harness, sessions that end with an error: too new, gone on, or done,
+  a crash in between, tries, the wait, the other harness, each case in which a
+  person is asked, and what the page gets (the tables of kinds and of the next
+  run are unit tests in `errors.rs` and `runs.rs`); and (`late_stop_…`), with a stand-in for tmux
   that forces the order, a session that goes away while cancel, the dispatcher,
   the watchdog, `down`, or Stop on the page stops it, an agent that ignores the
   hangup, and a kill that fails with the session still there or without an answer.
@@ -2630,6 +2685,17 @@ Usage limits:
   stops are not noticed.
 - Seats of custom teams that keep one session for all items (`execution: seat`)
   are not covered.
+
+Error ends:
+
+- A Codex session that cannot connect at all tries again without end and records
+  nothing. It is taken back when it is silent, and counted.
+- A lost stream of Codex is another error, so it uses a try.
+- A session that would have gone on later than 20 seconds after the error, for
+  example when a background command ends, is ended. A new run takes over.
+- The limits listed for usage limits hold here too: session files that are
+  hidden or in an unknown folder, a new version that changes the records, and a
+  project that a person paused.
 
 Checkout update:
 

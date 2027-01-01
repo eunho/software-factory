@@ -1327,7 +1327,10 @@ mod tests {
         }
         // A usage limit that is no stop is another error.
         let one_model = refused(AT, "seven_day_opus", None);
-        assert_eq!(kind(&[one_model.clone()]), Some(errors::Kind::Other));
+        assert_eq!(
+            kind(std::slice::from_ref(&one_model)),
+            Some(errors::Kind::Other)
+        );
         assert_eq!(stands(&[one_model]), None);
     }
 

@@ -37,6 +37,30 @@ impl<'de> Deserialize<'de> for Kind {
     }
 }
 
+impl Kind {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Refused => "refused by the provider's safety check",
+            Self::SignedOut => "signed out",
+            Self::Model => "model not available",
+            Self::Overloaded => "service overloaded or not reachable",
+            Self::Access | Self::Other => "another error",
+        }
+    }
+}
+
+/// Where the provider of a harness says how to request access for work that its
+/// safety check refuses. Fixed here: no address is taken from a message.
+pub fn access_page(harness: &str) -> Option<&'static str> {
+    match harness {
+        "codex" => Some("https://help.openai.com/en/articles/20001326"),
+        "claude-code" => Some(
+            "https://support.claude.com/en/articles/14604842-real-time-cyber-safeguards-on-claude",
+        ),
+        _ => None,
+    }
+}
+
 /// An error that ended a turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionError {
@@ -61,6 +85,14 @@ impl SessionError {
             kind,
             code: code.and_then(checked_code).map(str::to_string),
             status,
+        }
+    }
+
+    /// `signed out (no_credential)`
+    pub fn words(&self) -> String {
+        match &self.code {
+            Some(code) => format!("{} ({code})", self.kind.words()),
+            None => self.kind.words().to_string(),
         }
     }
 

@@ -14,7 +14,7 @@ use crate::agent;
 use crate::limits;
 use crate::questions::{step, Why};
 use crate::queue::{self, QueueStatus};
-use crate::runs;
+use crate::runs::{self, Next};
 use crate::state::{FactoryPaths, InstanceState};
 use crate::supervise;
 use crate::util::{sanitize_id, FileLock};
@@ -223,10 +223,6 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             .iter()
             .filter(|item| item.status == QueueStatus::Queued && item.destination == seat.address)
         {
-            // `reserve_for_run` decides; this only spares the git reads.
-            if busy >= template.capacity {
-                break;
-            }
             let earlier = item_runs(paths, instance, &item.id);
             // Its last run ended, but that is not on record yet: recovery
             // writes it first, so the start counts.
@@ -238,8 +234,17 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
             if !spent && launch_backoff(&earlier) {
                 continue;
             }
-            // Not an error: it starts by itself once the pause is over.
-            if !spent && !runs::waits_for(paths, instance, item, seat).is_empty() {
+            // An error here comes up again at the launch, which deals with it.
+            let next = runs::next_step(paths, instance, item, seat).ok();
+            let ask = match next.filter(|_| !spent) {
+                // Not an error: it starts by itself once the wait is over.
+                Some(Next::Paused(_) | Next::After(_)) => continue,
+                Some(Next::Ask(why)) => Some(why),
+                Some(Next::Start(_)) | None => None,
+            };
+            // `reserve_for_run` decides; this only spares the git reads. A
+            // question needs no free place.
+            if ask.is_none() && busy >= template.capacity {
                 continue;
             }
             // The ticket lock is held from the decision to the reservation.
@@ -251,6 +256,13 @@ pub fn dispatch(paths: &FactoryPaths, state: &InstanceState) -> Launches {
                     continue;
                 }
             };
+            if let Some(why) = ask {
+                drop(_ticket);
+                report
+                    .errors
+                    .extend(ask_about_errors(paths, instance, item, why));
+                continue;
+            }
             if spent {
                 drop(_ticket);
                 report
@@ -354,6 +366,26 @@ pub(crate) fn hold_if_unstartable(
     )
     .err()
     .map(|error| format!("{ticket}: {error}"))
+}
+
+/// Ask a person because of errors that ended the item's sessions. A ticket is
+/// held, so that the router does not queue the step again beside the question;
+/// other work goes to the person itself.
+fn ask_about_errors(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &queue::QueueItem,
+    why: Why,
+) -> Option<String> {
+    let asked = match item.ticket.as_deref() {
+        Some(ticket) => {
+            let reason = why.sentence(Some(ticket));
+            crate::sdlc::escalate_ticket(paths, instance, ticket, why, &reason).map(|_| ())
+        }
+        None => queue::ask_instead(paths, instance, &item.id, why).map(|_| ()),
+    };
+    let about = item.ticket.as_deref().unwrap_or(&item.id);
+    asked.err().map(|error| format!("{about}: {error}"))
 }
 
 /// Ask a person when no harness of the seat may judge the code. The router asks

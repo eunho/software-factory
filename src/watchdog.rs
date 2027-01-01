@@ -29,7 +29,7 @@ use crate::tickets;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 
-fn limits_for(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Limits {
+pub(crate) fn limits_for(paths: &FactoryPaths, instance: &str, item: &QueueItem) -> Limits {
     item.ticket
         .as_deref()
         .and_then(|ticket| tickets::load_ticket(paths, instance, ticket).ok())

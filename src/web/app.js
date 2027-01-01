@@ -77,8 +77,10 @@ function took(run) {
   const s = Math.max(0, Math.round((Date.parse(run.ended_at || new Date()) - Date.parse(run.started_at)) / 1000));
   return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
 }
-const TONE = {done: 'green', pass: 'green', working: 'green', queued: 'blue', checking: 'purple', waiting: 'dim', fail: 'red', failed: 'red', stalled: 'orange', 'usage-limit': 'orange', 'launch-failed': 'red', blocked: 'yellow', proposed: 'purple', wontfix: 'dim', human: 'yellow', blocker: 'red', major: 'orange', minor: 'yellow'};
-const outcomeWords = outcome => outcome === 'usage-limit' ? 'usage limit' : outcome;
+const TONE = {done: 'green', pass: 'green', working: 'green', queued: 'blue', checking: 'purple', waiting: 'dim', fail: 'red', failed: 'red', stalled: 'orange', 'usage-limit': 'orange', 'session-error': 'orange', 'launch-failed': 'red', blocked: 'yellow', proposed: 'purple', wontfix: 'dim', human: 'yellow', blocker: 'red', major: 'orange', minor: 'yellow'};
+const outcomeWords = outcome => ({'usage-limit': 'usage limit', 'session-error': 'error'})[outcome] || outcome;
+// The factory's own sentence. Its addresses are fixed ones.
+const linked = text => String(text).split(/(https:\/\/\S+)/).map((part, i) => i % 2 ? h('a.blue', {href: part, target: '_blank', rel: 'noreferrer noopener'}, part) : part);
 const pill = (text, tone) => h('span.pill.' + (tone || TONE[text] || 'dim'), null, text);
 const ACTIVITY = {working: 'working', queued: 'queued', checking: 'running checks', waiting: 'waiting'};
 const seatName = address => String(address || '').split('@')[0];
@@ -91,6 +93,13 @@ const clock = at => new Date(at).toLocaleString(undefined, {weekday: 'short', da
 const pauseEnd = p => p.known ? 'until ' + clock(p.until) : 'the reset time is not known, next try ' + clock(p.until);
 const waitsFor = w => w.waits_for || [];
 const waitWords = w => waitsFor(w).length ? 'Waits for ' + waitsFor(w).map(p => p.harness + ' (' + LIMITS[p.kind] + '), paused since ' + clock(p.since) + ', ' + pauseEnd(p)).join('; or for ') + '.' : '';
+// Errors that ended an agent's session, and the tickets that wait after one.
+const ERRORS = {refused: "refused by the provider's safety check", 'signed-out': 'signed out', model: 'model not available', overloaded: 'service overloaded or not reachable'};
+const errorWords = e => (ERRORS[e.kind] || 'another error') + (e.code || e.status ? ' (' + [e.code, e.status && 'HTTP ' + e.status].filter(Boolean).join(', ') + ')' : '');
+// Only an error that the work may have caused uses up a try.
+const usesTry = e => !ERRORS[e.kind] && e.kind !== 'access';
+const afterWords = w => w.waits_after ? 'Waits after an error of ' + w.waits_after.harness + ': ' + errorWords(w.waits_after) + '. The next run starts ' + clock(w.waits_after.until) + '.' : '';
+const waiting = w => waitWords(w) || afterWords(w);
 // What a run or a seat works with; a value left to the harness is not there.
 const uses = on => [on.runtime, on.model, on.effort].filter(Boolean).join(' · ');
 // A working seat shows its open run. Records from before say nothing of the harness.
@@ -258,7 +267,7 @@ function nearest([r, g, b]) {
 
 // ---- pages
 const heading = (title, sub, ...rest) => h('div.title', null, h('div.grow', null, h('h1', null, title), h('p.sub', null, sub)), rest);
-const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text' + (waitsFor(w).length ? '.wrap' : ''), null, w.title, waitsFor(w).length ? h('span.why', null, waitWords(w)) : null), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
+const workRow = w => h('a.row', {href: ticketLink(w)}, h('span.ref', null, w.ticket), h('span.text' + (waiting(w) ? '.wrap' : ''), null, w.title, waiting(w) ? h('span.why', null, waiting(w)) : null), pill(w.column === 'human' ? 'needs you' : w.state === 'wontfix' ? 'declined' : w.column, TONE[w.column] || 'blue'), when(w.since));
 
 // ---- merges
 const CASES = {'every-merge': 'You are asked before every merge', 'human-risk': 'Its risk is kept for people', 'no-risk': 'It has no usable risk on record', 'protected-path': 'It changes a protected path', 'policy-file': 'It changes the settings the factory works by', tries: 'A step used up its tries', changed: 'The code is not what you approved', 'cannot-tell': 'Something cannot be told'};
@@ -277,7 +286,7 @@ function mergeCard(q) {
   const {instance, ticket: ref, merge: m} = q, place = 'answer-' + instance + '-' + q.id;
   return h('div.card.ask.merge', null,
     h('div.row', null, pill('ready to merge', 'yellow'), h('a.ref', {href: '#/work/' + encodeURIComponent(instance) + '/' + ref}, ref), h('span.text', null, titleOf(instance, ref) || ''), when(q.created_at)),
-    h('p.why', null, q.reason),
+    h('p.why', null, linked(q.reason)),
     m.changed && h('p.orange', null, 'The code changed since you approved this ticket.'),
     h('h3', null, 'Why you are asked'), h('ul.cases', null, m.cases.map(c => h('li', null, CASES[c.kind] || c.kind, c.about && c.about.length ? ': ' + c.about.join(', ') : ''))),
     q.questions.map(a => h('div', null, h('h3', null, a.question), said('Recommended by the ship step', advised(a), 'green'))),
@@ -330,7 +339,7 @@ function questionCard(q) {
   const none = !lead && h('p.sub', null, q.looking ? 'No recommended answer yet.' : 'No recommended answer was given.');
   return h('div.card.ask', null,
     h('div.row', null, pill('question', 'yellow'), ref && h('a.ref', {href: '#/work/' + encodeURIComponent(q.instance) + '/' + ref}, ref), h('span.text', null, titleOf(q.instance, ref) || q.summary), when(q.created_at)),
-    h('p.why', null, q.reason),
+    h('p.why', null, linked(q.reason)),
     said('What the factory found', q.finding),
     q.findings.map(f => h('div.row', null, pill(f.severity || 'note'), h('span.text.wrap', null, f.title || f.id))),
     said('Latest word', q.status_summary),
@@ -446,7 +455,7 @@ const PAGES = {
       if (key === 'done') tiles = tiles.sort((a, b) => b.since.localeCompare(a.since)).slice(0, 12);
       return h('section.lane' + (key === 'human' && total ? '.hot' : ''), null, h('h2', null, name, h('span.dim', null, total || '')),
         tiles.map(w => h('a.tile', {href: ticketLink(w)}, h('span.ref', null, w.ticket), several && h('span.dim.proj', null, w.instance), h('p', null, w.title),
-          h('div.foot', null, key === 'done' ? pill(w.state === 'wontfix' ? 'declined' : 'done', w.state === 'wontfix' ? 'dim' : 'green') : [h('span.dot.' + (w.activity === 'working' ? 'working' : w.activity === 'waiting' ? 'idle' : 'ready')), h('span', null, w.column === 'human' ? 'answer' : w.column === 'proposed' ? 'approve?' : waitsFor(w).length ? 'usage limit' : ACTIVITY[w.activity])], h('span', null, ago(w.since)), w.attempts > 1 && key !== 'done' && h('span.orange', null, 'try ' + w.attempts)))));
+          h('div.foot', null, key === 'done' ? pill(w.state === 'wontfix' ? 'declined' : 'done', w.state === 'wontfix' ? 'dim' : 'green') : [h('span.dot.' + (w.activity === 'working' ? 'working' : w.activity === 'waiting' ? 'idle' : 'ready')), h('span', null, w.column === 'human' ? 'answer' : w.column === 'proposed' ? 'approve?' : waitsFor(w).length ? 'usage limit' : w.waits_after ? 'after an error' : ACTIVITY[w.activity])], h('span', null, ago(w.since)), w.attempts > 1 && key !== 'done' && h('span.orange', null, 'try ' + w.attempts)))));
     });
     const p = project && data.board.instances.find(i => i.name === project);
     if (project && !p) return [heading('Project not found', project)];
@@ -512,7 +521,7 @@ const PAGES = {
       const at = PHASES.indexOf(w.column === 'human' ? (d.status || {}).phase : w.column), again = last && at >= 0 && PHASES.indexOf(phase) > at;
       const passed = last && last.outcome === 'done' && !now && !again;
       return h('div.step' + (asks ? '.ask' : now ? '.now' : passed ? '.done' : again ? '.again' : ''), null, h('b', null, phase[0].toUpperCase() + phase.slice(1)),
-        asks ? 'needs you' : now ? waitsFor(w).length ? 'waits for a limit' : ACTIVITY[w.activity] : again ? 'to repeat' : last ? (last.outcome === 'done' ? 'done' : outcomeWords(last.outcome) || 'running') : 'not yet', runs.length > 1 ? ' · ' + runs.length + ' runs' : '');
+        asks ? 'needs you' : now ? waitsFor(w).length ? 'waits for a limit' : w.waits_after ? 'waits after an error' : ACTIVITY[w.activity] : again ? 'to repeat' : last ? (last.outcome === 'done' ? 'done' : outcomeWords(last.outcome) || 'running') : 'not yet', runs.length > 1 ? ' · ' + runs.length + ' runs' : '');
     }));
     const link = (key, words) => h('a', {href: base + '/' + key, 'aria-current': tab === key ? 'page' : null}, words);
     const files = d.files.filter(f => f !== 'status.json');
@@ -523,7 +532,7 @@ const PAGES = {
         h('div.card', null, !file ? h('p.empty', null, 'Choose a file.') : text == null ? h('p.empty', null, 'Loading…') : file.endsWith('.md') ? markdown(text) : h('pre', {tabindex: 0}, text)))
         : h('p.empty', null, 'The branch has no files yet.')];
     } else if (tab === 'runs') {
-      body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text.wrap', null, (r.phase || 'work') + ' · ' + seatName(r.seat), h('span.dim', null, ' ' + uses(r)), r.fallback ? h('span.why', null, 'On the fallback: ' + r.fallback) : r.paused && h('span.why', null, 'On the main harness: ' + r.paused + ' was paused at a usage limit'), r.outcome === 'usage-limit' && h('span.why', null, 'Stopped by a usage limit. This is no try.')), r.fallback && pill('fallback', 'orange'), pill(outcomeWords(r.outcome) || 'working', TONE[r.outcome]), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
+      body = h('div.card', null, d.runs.length ? [...d.runs].reverse().map(r => h('div.row', null, h('span.ref', null, r.id), h('span.text.wrap', null, (r.phase || 'work') + ' · ' + seatName(r.seat), h('span.dim', null, ' ' + uses(r)), r.fallback ? h('span.why', null, 'On the fallback: ' + r.fallback) : r.paused && h('span.why', null, 'On the main harness: ' + r.paused + ' was paused at a usage limit'), r.outcome === 'usage-limit' && h('span.why', null, 'Stopped by a usage limit. This is no try.'), r.outcome === 'session-error' && h('span.why', null, 'The session ended with an error: ' + errorWords(r.error || {}) + '. ' + (usesTry(r.error || {}) ? 'This used up a try.' : 'This is no try.'))), r.fallback && pill('fallback', 'orange'), pill(outcomeWords(r.outcome) || 'working', TONE[r.outcome]), h('span.when', null, took(r)), when(r.started_at))) : h('p.empty', null, 'No agent has worked on it yet.'));
     } else {
       const s = d.status || {}, findings = s.findings || [], gate = d.gates.slice().sort((a, b) => b.at.localeCompare(a.at))[0], v = d.verdicts;
       const proof = (words, ok, text, at) => h('div.row', null, h('span.' + (ok ? 'green' : ok === false ? 'red' : 'dim'), null, ok ? '✓' : ok === false ? '✗' : '–'), h('span.text', null, words, h('span.dim', null, ' ' + text)), at && when(at));
@@ -544,7 +553,7 @@ const PAGES = {
         h('div.card', null, h('h2', null, 'History'), [...d.history].reverse().map(e => h('div.row', null, h('span.text.wrap', null, h('b', null, e.state), h('span.dim', null, e.note ? ' ' + e.note : '')), h('span.when', null, seatName(e.actor)), when(e.at))))];
     }
     return [h('p.crumb', null, h('a', {href: '#/work'}, 'Work'), ' › ' + ref), heading(w.title, [ref, w.category, w.parent && 'part of ' + w.parent, w.repo.split('/').pop()].filter(Boolean).join(' · ') + inst(instance), w.issue && h('a.act', {href: w.issue.url, target: '_blank', rel: 'noopener noreferrer'}, 'Issue #' + w.issue.number), pill(w.column === 'human' ? 'needs you' : w.state)), steps,
-      waitsFor(w).length ? h('div.card.paused', {role: 'status'}, waitWords(w), ' It then goes on by itself, and no try is used up.') : null,
+      waitsFor(w).length ? h('div.card.paused', {role: 'status'}, waitWords(w), ' It then goes on by itself, and no try is used up.') : w.waits_after ? h('div.card.paused', {role: 'status'}, afterWords(w), usesTry(w.waits_after) ? '' : ' No try is used up.') : null,
       ticketActions(w),
       h('div.tabs', null, link('overview', 'Overview'), link('files', 'Files ' + (files.length || '')), link('runs', 'Runs ' + (d.runs.length || ''))), body];
   },

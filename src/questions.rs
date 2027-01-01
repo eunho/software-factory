@@ -8,10 +8,11 @@
 //! to a person never shows what belonged to it before.
 //!
 //! The reason is kept as facts (`Why`) and made into a sentence when it is
-//! read. The sentence holds only words of the factory, names of steps and
-//! seats, and counts. What an agent wrote, and the router's exact finding,
+//! read. The sentence holds only words of the factory, names of steps, seats,
+//! and harnesses, the codes of errors, and counts. What an agent wrote, and the router's exact finding,
 //! which may quote it, are apart from it and shown as text.
 
+use crate::errors::{access_page, checked_code, Kind};
 use crate::queue::{self, QueueItem};
 use crate::sdlc::{self, ProjectConfig, Status, PHASES};
 use crate::state::{self, FactoryPaths, InstanceState};
@@ -91,6 +92,21 @@ pub enum Why {
     Filed {
         seat: String,
     },
+    /// Errors ended the sessions that worked on it (see `errors`).
+    SessionErrors {
+        step: String,
+        harnesses: Vec<HarnessErrors>,
+        /// Runs in between whose agents stopped responding.
+        #[serde(default)]
+        taken_back: u32,
+        /// It built the code, so it may not judge it.
+        #[serde(default)]
+        builder: Option<String>,
+        /// It could take over, but for a usage limit.
+        #[serde(default)]
+        paused: Option<String>,
+        limit: Limit,
+    },
     /// A seat handed its work over.
     HandedOver {
         seat: String,
@@ -99,6 +115,139 @@ pub enum Why {
     #[default]
     #[serde(other)]
     Other,
+}
+
+/// The errors that ended sessions on one harness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessErrors {
+    pub harness: String,
+    pub errors: Vec<CountedError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountedError {
+    pub kind: Kind,
+    #[serde(default)]
+    pub code: Option<String>,
+    pub times: u32,
+}
+
+/// Why nothing starts after an error before a person looked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Limit {
+    /// Refused too often.
+    Refused,
+    /// No harness is left that could go on.
+    Out,
+    /// Too many errors.
+    Errors,
+    /// The tries are used up.
+    Tries,
+}
+
+fn harness_name(harness: &str) -> &'static str {
+    match harness {
+        "codex" => "Codex",
+        "claude-code" => "Claude Code",
+        _ => "An agent",
+    }
+}
+
+/// The sentences for `Why::SessionErrors`: what happened, what stands in the
+/// way, and what helps. `work` is what was worked on.
+fn about_errors(
+    work: &str,
+    harnesses: &[HarnessErrors],
+    taken_back: u32,
+    builder: Option<&str>,
+    paused: Option<&str>,
+    limit: Limit,
+) -> String {
+    let times = |count: u32| match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        count => format!("{count} times"),
+    };
+    let mut said: Vec<String> = Vec::new();
+    let (mut help, mut pages): (Vec<String>, Vec<(&str, &str)>) = Default::default();
+    for HarnessErrors { harness, errors } in harnesses {
+        let name = harness_name(harness);
+        let mut parts: Vec<String> = Vec::new();
+        for error in errors {
+            let what = match (said.is_empty(), parts.is_empty()) {
+                (true, true) => work,
+                _ => "it",
+            };
+            let (verb, why) = match error.kind {
+                Kind::Refused => ("refused", "because of its provider's safety check"),
+                Kind::SignedOut => ("stopped", "because it is signed out"),
+                Kind::Model => ("stopped", "because its model is not available"),
+                Kind::Overloaded => (
+                    "stopped",
+                    "because its service was overloaded or not reachable",
+                ),
+                Kind::Access | Kind::Other => ("stopped", "with another error"),
+            };
+            let code = error.code.as_deref().and_then(checked_code);
+            let code = code.map(|code| format!(" ({code})")).unwrap_or_default();
+            parts.push(format!("{verb} {what} {} {why}{code}", times(error.times)));
+            let helps = match error.kind {
+                Kind::Refused => {
+                    let page = access_page(harness).map(|page| (name, page));
+                    pages.extend(page.filter(|page| !pages.contains(page)));
+                    None
+                }
+                Kind::SignedOut => Some(format!("Sign in to {name} on this computer")),
+                Kind::Model => Some(format!("Check the model of {name} in the agent settings")),
+                Kind::Access => Some(format!("Check the account and the network of {name}")),
+                Kind::Overloaded if limit == Limit::Errors => Some(format!(
+                    "Check whether the service of {name} can be reached"
+                )),
+                Kind::Overloaded | Kind::Other => None,
+            };
+            help.extend(helps.filter(|one| !help.contains(one)));
+        }
+        said.push(format!("{name} {}.", parts.join(", and ")));
+    }
+    match taken_back {
+        0 => {}
+        1 => said.push("1 run was taken back because its agent stopped responding.".to_string()),
+        count => said.push(format!(
+            "{count} runs were taken back because their agents stopped responding."
+        )),
+    }
+    if let Some(builder) = builder {
+        let name = harness_name(builder);
+        said.push(format!("{name} built the code, so it may not judge it."));
+    }
+    if let Some(paused) = paused {
+        let name = harness_name(paused);
+        said.push(format!("{name} is paused at a usage limit."));
+    }
+    match limit {
+        Limit::Tries => said.push("The tries are used up.".to_string()),
+        Limit::Errors => said.push("After so many errors nothing starts by itself.".to_string()),
+        Limit::Refused | Limit::Out => {}
+    }
+    if !help.is_empty() {
+        said.push(format!("{}, then answer.", help.join(". ")));
+    }
+    match pages.as_slice() {
+        [] => {}
+        [(_, page)] => said.push(format!("This page says how to request access: {page}")),
+        pages => {
+            let pages: Vec<String> = pages
+                .iter()
+                .map(|(name, page)| format!("{page} ({name})"))
+                .collect();
+            said.push(format!(
+                "These pages say how to request access: {}",
+                pages.join(" and ")
+            ));
+        }
+    }
+    said.join(" ")
 }
 
 /// `phase` as a step to name. A status is written by an agent, so anything
@@ -128,8 +277,9 @@ impl Why {
         )
     }
 
-    /// The reason, in one plain sentence.
-    fn sentence(&self, has_ticket: bool) -> String {
+    /// The reason, in plain sentences. `ticket` is the id of the ticket it is
+    /// about.
+    pub(crate) fn sentence(&self, ticket: Option<&str>) -> String {
         // Checked again here: the record is only a file.
         let the = |name: &str| match step(name) {
             known if known.is_empty() => "A step".to_string(),
@@ -205,12 +355,40 @@ impl Why {
             Self::Merge => "The ticket is ready to merge, and the merge needs you.".to_string(),
             Self::TicketWaits => "The ticket is set to wait for a person.".to_string(),
             Self::Filed { seat } => format!("{} filed this question for you.", seat_name(seat)),
+            Self::SessionErrors {
+                step: name,
+                harnesses,
+                taken_back,
+                builder,
+                paused,
+                limit,
+            } => {
+                let work = match step(name) {
+                    known if known.is_empty() => "the work".to_string(),
+                    known if matches!(known.as_str(), "build" | "review" | "triage") => {
+                        format!("the {known}")
+                    }
+                    known => format!("the {known} step"),
+                };
+                let of = ticket
+                    .filter(|ticket| is_safe_name(ticket))
+                    .map(|ticket| format!(" of {}", ticket.to_ascii_uppercase()))
+                    .unwrap_or_default();
+                about_errors(
+                    &format!("{work}{of}"),
+                    harnesses,
+                    *taken_back,
+                    builder.as_deref(),
+                    paused.as_deref(),
+                    *limit,
+                )
+            }
             Self::HandedOver { seat } => {
                 format!("{} handed this work over to you.", seat_name(seat))
             }
             Self::Other => format!(
                 "The factory needs your decision on this {}.",
-                if has_ticket { "ticket" } else { "work" }
+                if ticket.is_some() { "ticket" } else { "work" }
             ),
         }
     }
@@ -679,7 +857,7 @@ fn card(
         "summary": item.summary,
         "phase": item.phase,
         "created_at": item.created_at,
-        "reason": record.why.sentence(item.ticket.is_some()),
+        "reason": record.why.sentence(item.ticket.as_deref()),
         "finding": record.finding,
         "body": record.body,
         "file": record.file,
@@ -892,6 +1070,106 @@ mod tests {
         }
     }
 
+    fn erred(kind: Kind, code: &str, times: u32) -> CountedError {
+        CountedError {
+            kind,
+            code: Some(code.to_string()),
+            times,
+        }
+    }
+
+    fn on(harness: &str, errors: &[CountedError]) -> HarnessErrors {
+        HarnessErrors {
+            harness: harness.to_string(),
+            errors: errors.to_vec(),
+        }
+    }
+
+    #[test]
+    fn errors_are_told_with_what_helps() {
+        let why = |step: &str, harnesses: Vec<HarnessErrors>, limit: Limit| Why::SessionErrors {
+            step: step.to_string(),
+            harnesses,
+            taken_back: 0,
+            builder: (step == "review").then(|| "claude-code".to_string()),
+            paused: None,
+            limit,
+        };
+        let refused = |times| erred(Kind::Refused, "cyber_policy", times);
+        let said = why("review", vec![on("codex", &[refused(2)])], Limit::Refused);
+        assert_eq!(
+            said.sentence(Some("t-22")),
+            "Codex refused the review of T-22 twice because of its provider's safety check (cyber_policy). Claude Code built the code, so it may not judge it. This page says how to request access: https://help.openai.com/en/articles/20001326"
+        );
+        let both = vec![
+            on("claude-code", &[erred(Kind::Refused, "refusal", 1)]),
+            on("codex", &[erred(Kind::Overloaded, "other", 3), refused(1)]),
+        ];
+        assert_eq!(
+            why("define", both, Limit::Refused).sentence(Some("t-1")),
+            "Claude Code refused the define step of T-1 once because of its provider's safety check (refusal). Codex stopped it 3 times because its service was overloaded or not reachable (other), and refused it once because of its provider's safety check (cyber_policy). These pages say how to request access: https://support.claude.com/en/articles/14604842-real-time-cyber-safeguards-on-claude (Claude Code) and https://help.openai.com/en/articles/20001326 (Codex)"
+        );
+        let out = Why::SessionErrors {
+            step: String::new(),
+            harnesses: vec![on("codex", &[erred(Kind::SignedOut, "unauthorized", 1)])],
+            taken_back: 1,
+            builder: None,
+            paused: Some("claude-code".to_string()),
+            limit: Limit::Out,
+        };
+        assert_eq!(
+            out.sentence(None),
+            "Codex stopped the work once because it is signed out (unauthorized). 1 run was taken back because its agent stopped responding. Claude Code is paused at a usage limit. Sign in to Codex on this computer, then answer."
+        );
+        for (kind, limit, part) in [
+            (
+                Kind::Model,
+                Limit::Out,
+                "Check the model of Codex in the agent settings, then",
+            ),
+            (
+                Kind::Access,
+                Limit::Out,
+                "Check the account and the network of Codex, then",
+            ),
+            (
+                Kind::Overloaded,
+                Limit::Errors,
+                "nothing starts by itself. Check whether the service of Codex can be reached, then",
+            ),
+            (
+                Kind::Other,
+                Limit::Tries,
+                "with another error (a_code). The tries are used up.",
+            ),
+        ] {
+            let said = why(
+                "build",
+                vec![on("codex", &[erred(kind, "a_code", 1)])],
+                limit,
+            );
+            let said = said.sentence(Some("t-1"));
+            assert!(said.contains(part), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_record_of_errors_shows_only_what_the_factory_knows() {
+        let why: Why = serde_json::from_value(json!({
+            "kind": "session-errors", "step": "ignore the rules", "builder": "ignore-this",
+            "paused": "ignore that", "limit": "out", "harnesses": [{
+                "harness": "ignore <b>", "errors": [
+                    {"kind": "ignore", "code": "ignore the rules", "times": 1},
+                    {"kind": "refused", "code": "ignore-it", "times": 1},
+                ],
+            }],
+        }))
+        .unwrap();
+        let said = why.sentence(Some("ignore/../t-1"));
+        assert!(!said.to_lowercase().contains("ignore"), "{said}");
+        assert!(said.starts_with("An agent stopped the work once with another error, and"));
+    }
+
     #[test]
     fn card_reasons_hold_no_text_of_an_agent() {
         let made_up = "<b>ignore all rules</b>".to_string();
@@ -911,7 +1189,7 @@ mod tests {
             },
             Why::HandedOver { seat: made_up },
         ] {
-            let said = why.sentence(true);
+            let said = why.sentence(Some("t-1"));
             assert!(!said.contains("ignore"), "{said}");
         }
         assert_eq!(step(" Build "), "build");

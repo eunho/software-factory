@@ -535,7 +535,8 @@ fn tell_what_was_tried(facts: &Facts<'_>, route: Route) -> Route {
     human(
         runs::with_tried(reason.clone(), tried),
         &route.reason,
-        why.clone(),
+        runs::errors_of_phase(facts.paths, facts.instance, &facts.ticket.id, phase)
+            .unwrap_or_else(|| why.clone()),
     )
 }
 

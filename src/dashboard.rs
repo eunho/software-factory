@@ -33,6 +33,8 @@ pub struct Work {
     pub activity: &'static str,
     /// The paused harnesses that a queued ticket waits for.
     pub waits_for: Vec<crate::limits::Held>,
+    /// The error after which a queued ticket still waits, and for how long.
+    pub waits_after: Option<runs::Wait>,
     /// The seat at work or next.
     pub seat: Option<String>,
     pub run: Option<Run>,
@@ -98,15 +100,23 @@ fn place(
     } else {
         "waiting"
     };
-    let waits_for = open
-        .filter(|_| activity == "queued" && !crate::limits::held(paths).is_empty())
+    // Asked only when there is something to wait for.
+    let paused = !crate::limits::held(paths).is_empty();
+    let erred = runs_of(runs, &ticket.id).any(Run::is_error_end);
+    let queued = open
+        .filter(|_| activity == "queued" && (paused || erred))
         .and_then(|item| {
             let state = state::load_instance(paths, instance).ok()?;
-            let mut seats = state.seats.iter();
-            let seat = seats.find(|seat| seat.address == item.destination)?;
-            Some(runs::waits_for(paths, instance, item, seat))
-        })
+            let mut seats = state.seats.into_iter();
+            Some((item, seats.find(|seat| seat.address == item.destination)?))
+        });
+    let waits_for = queued
+        .as_ref()
+        .map(|(item, seat)| runs::waits_for(paths, instance, item, seat))
         .unwrap_or_default();
+    let waits_after = queued
+        .filter(|_| erred)
+        .and_then(|(item, seat)| runs::waits_after(paths, instance, item, &seat));
     let since = run
         .as_ref()
         .map(|run| run.started_at.clone())
@@ -130,6 +140,7 @@ fn place(
         column,
         activity,
         waits_for,
+        waits_after,
         seat: run
             .as_ref()
             .map(|run| run.seat.clone())

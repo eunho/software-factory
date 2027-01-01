@@ -1444,7 +1444,13 @@ pub fn take_back(
         _ => item.retries,
     };
     let to_human = attempts >= max_retries.max(1);
-    let note = if to_human {
+    let errors = to_human
+        .then(|| crate::runs::errors_before(paths, instance, item, run))
+        .flatten();
+    let note = if let Some(why) = &errors {
+        // Not every one of them was taken back.
+        why.sentence(item.ticket.as_deref())
+    } else if to_human {
         crate::runs::with_tried(
             format!("stalled: taken back {} times ({why})", item.retries),
             crate::runs::tried_for(paths, instance, item, Some(run)),
@@ -1458,10 +1464,10 @@ pub fn take_back(
             instance,
             id,
             Asked {
-                why: Why::TakenBack {
+                why: errors.unwrap_or_else(|| Why::TakenBack {
                     step: step(item.phase.as_deref().unwrap_or_default()),
                     times: item.retries,
-                },
+                }),
                 ..Asked::default()
             },
         )?;
@@ -1563,6 +1569,58 @@ pub fn unblock(
         },
     )?;
     Ok(Some(result))
+}
+
+/// Send a queued item to a person instead of its seat, after errors that no
+/// ticket can hold. Only while nobody holds it.
+pub(crate) fn ask_instead(
+    paths: &state::FactoryPaths,
+    instance: &str,
+    id: &str,
+    why: Why,
+) -> Result<bool> {
+    let lock = acquire_lock(paths, instance)?;
+    let mut queue = load_queue_unlocked(paths, instance)?;
+    let Some(item) = queue.items.iter_mut().find(|item| {
+        item.id == id
+            && item.status == QueueStatus::Queued
+            && !item.destination.starts_with("human@")
+    }) else {
+        return Ok(false);
+    };
+    let note = why.sentence(item.ticket.as_deref());
+    let asked = Asked {
+        why,
+        ..Asked::default()
+    };
+    crate::questions::begin(paths, instance, id, asked)?;
+    let now = now_iso();
+    item.destination = format!("human@{instance}");
+    item.blocked_reason = Some(note.clone());
+    item.updated_at = now.clone();
+    item.history.push(QueueEvent {
+        at: now,
+        actor: "factory".to_string(),
+        from: "queued".to_string(),
+        to: "queued".to_string(),
+        note: Some(note),
+    });
+    let result = item.clone();
+    save_queue_unlocked(paths, instance, &queue)?;
+    drop(lock);
+    emit_event(
+        paths,
+        NewEvent {
+            event: "needs-you",
+            instance: Some(instance),
+            seat: Some(&result.destination),
+            ticket: result.ticket.as_deref(),
+            queue_item: Some(&result.id),
+            detail: Some("session-error"),
+            message: &format!("{} needs a person after errors", result.id),
+        },
+    )?;
+    Ok(true)
 }
 
 /// End open runs that hold no claim: the factory died between saving the

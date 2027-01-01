@@ -9580,6 +9580,14 @@ on_both! {
     errors_survive_a_stop_between_the_queue_and_the_record: errors_survive_a_stop_between_the_queue_and_the_record_claude, errors_survive_a_stop_between_the_queue_and_the_record_codex;
     errors_tries_are_kept_when_the_work_caused_nothing: errors_tries_are_kept_when_the_work_caused_nothing_claude, errors_tries_are_kept_when_the_work_caused_nothing_codex;
     errors_tries_are_used_up_by_another_error: errors_tries_are_used_up_by_another_error_claude, errors_tries_are_used_up_by_another_error_codex;
+    errors_overloaded_waits_on_the_same_harness: errors_overloaded_waits_on_the_same_harness_claude, errors_overloaded_waits_on_the_same_harness_codex;
+    errors_asks_when_both_harnesses_are_out: errors_asks_when_both_harnesses_are_out_claude, errors_asks_when_both_harnesses_are_out_codex;
+    errors_asks_for_a_ticket_and_an_answer_starts_it_again: errors_asks_for_a_ticket_and_an_answer_starts_it_again_claude, errors_asks_for_a_ticket_and_an_answer_starts_it_again_codex;
+    errors_asks_after_a_judge_was_refused_twice: errors_asks_after_a_judge_was_refused_twice_claude, errors_asks_after_a_judge_was_refused_twice_codex;
+    errors_asks_when_another_error_used_up_the_tries: errors_asks_when_another_error_used_up_the_tries_claude, errors_asks_when_another_error_used_up_the_tries_codex;
+    errors_asks_after_the_twelfth_also_when_the_seat_is_full: errors_asks_after_the_twelfth_also_when_the_seat_is_full_claude, errors_asks_after_the_twelfth_also_when_the_seat_is_full_codex;
+    errors_asks_when_a_lost_run_used_up_the_tries: errors_asks_when_a_lost_run_used_up_the_tries_claude, errors_asks_when_a_lost_run_used_up_the_tries_codex;
+    errors_page_says_what_work_waits_after: errors_page_says_what_work_waits_after_claude, errors_page_says_what_work_waits_after_codex;
 }
 
 fn seconds_ago(seconds: i64) -> String {
@@ -9764,7 +9772,10 @@ fn errors_survive_a_stop_between_the_queue_and_the_record(harness: &str) {
         record.as_object_mut().unwrap().remove(key);
     }
     fs::write(cycle.run_file(&run), record.to_string()).unwrap();
-    cycle.tick();
+    let report = cycle.tick();
+    // It waits as it would have, and is counted once.
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(cycle.item_status(&id), "queued");
     let record = cycle.run_record(&run);
     assert_eq!(record["outcome"], "session-error", "{record}");
     assert_eq!(record["error"]["kind"], "refused", "{record}");
@@ -9820,6 +9831,278 @@ fn errors_tries_are_used_up_by_another_error(harness: &str) {
     cycle.errs(&run, "other");
     cycle.tick();
     assert_eq!(open_items(&cycle), ["human@demo"]);
+}
+
+/// `errors_cycle` whose build seat has the other harness as its fallback.
+fn errors_pair(tag: &str, harness: &str) -> Option<(Cycle, String, &'static str)> {
+    let other = if harness == "codex" {
+        "claude-code"
+    } else {
+        "codex"
+    };
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return None;
+    }
+    let tag = format!("err-{tag}-{}", &harness[..2]);
+    let cycle = Cycle::new(&tag, json!({"commands": {"test": "true"}})).with_per_run_seat(BUILD);
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["runtime"] = json!(harness)
+    });
+    let cycle = cycle.with_fallback(BUILD, other);
+    let id = cycle.plain_work("demo", BUILD);
+    cycle.tick();
+    Some((cycle, id, other))
+}
+
+/// The one question that is open, the same after two more rounds.
+fn asked_once(cycle: &Cycle) -> String {
+    let reason = || {
+        let cards = cards(cycle);
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        cards[0]["reason"].as_str().unwrap().to_string()
+    };
+    let asked = reason();
+    for _ in 0..2 {
+        let report = cycle.tick();
+        assert_eq!(cycle.started(&report), 0, "{report}");
+        assert_eq!(report["errors"], json!([]), "{report}");
+    }
+    assert_eq!(reason(), asked);
+    let items = cycle.json(None, &["queue", "list"]);
+    let open = |item: &&Value| !matches!(item["status"].as_str(), Some("done" | "failed"));
+    let open: Vec<&Value> = items.as_array().unwrap().iter().filter(open).collect();
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0]["destination"], "human@demo", "{open:?}");
+    cycle.keeps_no_message();
+    asked
+}
+
+fn errors_overloaded_waits_on_the_same_harness(harness: &str) {
+    let Some((cycle, id, _)) = errors_pair("wait", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let report = cycle.errs(&run, "overloaded");
+    for report in [report, cycle.tick()] {
+        assert_eq!(cycle.started(&report), 0, "{report}");
+        assert_eq!(report["errors"], json!([]), "{report}");
+        assert_eq!(cycle.item_status(&id), "queued");
+    }
+    cycle.skip_backoff(&run);
+    assert_eq!(cycle.started(&cycle.tick()), 1);
+    let record = cycle.run_record(&format!("{id}-r2"));
+    assert_eq!(record["runtime"], harness, "{record}");
+    assert!(record.get("fallback").is_none(), "{record}");
+}
+
+fn errors_asks_when_both_harnesses_are_out(harness: &str) {
+    let Some((cycle, id, other)) = errors_pair("asks-out", harness) else {
+        return;
+    };
+    let run = format!("{id}-r1");
+    let report = cycle.errs(&run, "signed-out");
+    assert_eq!(cycle.started(&report), 1, "{report}");
+    let record = cycle.run_record(&format!("{id}-r2"));
+    assert_eq!(record["runtime"], other, "{record}");
+    let why = format!("run {run} on {harness} ended with an error");
+    assert_eq!(record["fallback"], why, "{record}");
+
+    let report = cycle.errs(&format!("{id}-r2"), "model");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    let said = asked_once(&cycle);
+    for part in [
+        "stopped the work once because it is signed out (",
+        "stopped it once because its model is not available (model_not_found).",
+        "Sign in to ",
+        "Check the model of ",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+    // A person who hands the work back has dealt with it.
+    cycle.ok(None, &["queue", "handoff", &id, "--to", BUILD]);
+    assert_eq!(cycle.started(&cycle.tick()), 1);
+    let record = cycle.run_record(&format!("{id}-r3"));
+    assert_eq!(record["runtime"], harness, "{record}");
+}
+
+fn errors_asks_for_a_ticket_and_an_answer_starts_it_again(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("asks-ticket", harness) else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    let report = cycle.errs(&run, "signed-out");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    // The router looks at what the run pushed first.
+    cycle.tick();
+    let said = asked_once(&cycle);
+    assert!(
+        said.contains(" stopped the build of T-1 once because it is signed out ("),
+        "{said}"
+    );
+    assert!(said.ends_with(" on this computer, then answer."), "{said}");
+    cycle.ok(None, &["answer", "T-1", "signed in"]);
+    for _ in 0..2 {
+        cycle.tick();
+    }
+    let item = cycle.open_item(BUILD);
+    assert_eq!(item["status"], "claimed", "{item}");
+    let record = cycle.run_record(item["run"].as_str().unwrap());
+    assert_eq!(record["runtime"], harness, "{record}");
+}
+
+fn errors_asks_after_a_judge_was_refused_twice(harness: &str) {
+    if !tmux_present() {
+        eprintln!("skipped: tmux is not installed");
+        return;
+    }
+    let (other, judge, builder) = if harness == "codex" {
+        ("claude-code", "Codex", "Claude Code")
+    } else {
+        ("codex", "Claude Code", "Codex")
+    };
+    let tag = format!("err-asks-judge-{}", &harness[..2]);
+    let cycle = Cycle::new(&tag, json!({"commands": {"test": "true"}})).with_per_run_seat(VERIFY);
+    cycle.edit_seat(VERIFY, |seat| {
+        seat["run_template"]["runtime"] = json!(harness)
+    });
+    let cycle = cycle.with_fallback(VERIFY, other);
+    cycle.edit_seat(BUILD, |seat| seat["runtime"] = json!(other));
+    to_build(&cycle, "Refused");
+    build(&cycle, |work| write(work, "src/a.rs", "pub fn a() {}\n"));
+    cycle.tick();
+    for round in 1..=2 {
+        if cycle.open_item(VERIFY)["status"] == "queued" {
+            cycle.tick();
+        }
+        let item = cycle.open_item(VERIFY);
+        let run = item["run"].as_str().unwrap();
+        let record = cycle.run_record(run);
+        assert_eq!(record["runtime"], harness, "{record}");
+        let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
+        for word in ["refus", "safety", "error"] {
+            assert!(!packet.to_lowercase().contains(word), "{word}: {packet}");
+        }
+        let report = cycle.errs(run, "refused");
+        assert_eq!(cycle.started(&report), 0, "{report}");
+        if round == 1 {
+            assert_eq!(human_items(&cycle), 0);
+            cycle.skip_backoff(run);
+        }
+    }
+    let said = asked_once(&cycle);
+    let refused = format!(
+        "{judge} refused the verify step of T-1 twice because of its provider's safety check ("
+    );
+    assert!(said.starts_with(&refused), "{said}");
+    let barred = format!(" {builder} built the code, so it may not judge it. This page says how to request access: https://");
+    assert!(said.contains(&barred), "{said}");
+}
+
+fn errors_asks_when_another_error_used_up_the_tries(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("asks-tries", harness) else {
+        return;
+    };
+    for round in 1..=3 {
+        let run = format!("{id}-r{round}");
+        let report = cycle.errs(&run, "other");
+        assert_eq!(cycle.started(&report), 0, "{report}");
+        if round < 3 {
+            assert_eq!(cycle.open_item(BUILD)["retries"], round);
+            cycle.skip_backoff(&run);
+            cycle.tick();
+        }
+    }
+    let said = asked_once(&cycle);
+    assert!(
+        said.contains(" stopped the work 3 times with another error ("),
+        "{said}"
+    );
+    assert!(said.ends_with("The tries are used up."), "{said}");
+}
+
+fn errors_asks_after_the_twelfth_also_when_the_seat_is_full(harness: &str) {
+    let Some((cycle, id)) = errors_cycle("asks-many", harness) else {
+        return;
+    };
+    let first = format!("{id}-r1");
+    cycle.errs(&first, "overloaded");
+    // Ten more like it, from before.
+    for number in 1..=10 {
+        let mut record = cycle.run_record(&first);
+        record["id"] = json!(format!("old-r{number}"));
+        for key in ["started_at", "ended_at"] {
+            record[key] = json!(format!("2026-01-01T00:00:{number:02}Z"));
+        }
+        fs::write(
+            cycle.run_file(&format!("old-r{number}")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+    cycle.skip_backoff(&first);
+    // Other work takes a place, and then there is no other.
+    let busy = cycle.plain_work("demo", BUILD);
+    cycle.edit_seat(BUILD, |seat| seat["run_template"]["capacity"] = json!(2));
+    assert_eq!(cycle.started(&cycle.tick()), 2);
+    cycle.edit_seat(BUILD, |seat| seat["run_template"]["capacity"] = json!(1));
+    cycle.errs(&format!("{id}-r2"), "overloaded");
+    assert_eq!(cycle.item_status(&busy), "claimed");
+    let cards = cards(&cycle);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let said = cards[0]["reason"].as_str().unwrap();
+    assert!(
+        said.contains(" stopped the work 12 times because its service"),
+        "{said}"
+    );
+}
+
+/// A run that was lost after an error counts too, and the reason says both.
+fn errors_asks_when_a_lost_run_used_up_the_tries(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("asks-lost", harness) else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    errs_and_goes_on(&cycle, &run, "other");
+    let run = claims_build(&cycle, 2);
+    cycle.dies(&run);
+    let said = asked_once(&cycle);
+    for part in [
+        " stopped the build of T-1 once with another error (",
+        "1 run was taken back because its agent stopped responding. The tries are used up.",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+}
+
+fn errors_page_says_what_work_waits_after(harness: &str) {
+    let Some(cycle) = errors_tries_cycle("page", harness) else {
+        return;
+    };
+    let run = claims_build(&cycle, 1);
+    cycle.errs(&run, "overloaded");
+    let read = |target: &str| -> Value {
+        serde_json::from_str(&cycle.ok(None, &["api", target])).expect("JSON")
+    };
+    let ticket = read("/api/ticket?instance=demo&ticket=t-1");
+    let wait = &ticket["work"]["waits_after"];
+    assert_eq!(wait["harness"], harness, "{ticket}");
+    assert_eq!(wait["kind"], "overloaded", "{ticket}");
+    assert!(wait["code"].is_string(), "{ticket}");
+    let time = |value: &Value| -> chrono::DateTime<chrono::Utc> {
+        value.as_str().unwrap().parse().unwrap()
+    };
+    let ended = cycle.run_record(&run)["ended_at"].clone();
+    assert_eq!((time(&wait["until"]) - time(&ended)).num_seconds(), 60);
+    assert_eq!(ticket["work"]["waits_for"], json!([]));
+    assert_eq!(ticket["work"]["attempts"], 0, "{ticket}");
+    let runs = ticket["runs"].as_array().unwrap();
+    assert!(runs.iter().any(|run| run["error"]["kind"] == "overloaded"));
+    let work = read("/api/work");
+    assert!(work.to_string().contains("\"waits_after\":{"), "{work}");
+    for text in [&ticket, &work] {
+        assert!(!text.to_string().contains("SECRET-TEXT"));
+    }
 }
 
 /// What the run that erred had pushed is checked with the next one's work.
