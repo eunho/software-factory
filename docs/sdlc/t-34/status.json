@@ -1,0 +1,164 @@
+{
+  "ticket": "t-34",
+  "phase": "ship",
+  "status": "running",
+  "next": "ship",
+  "summary": "Answer 1 received. Checking PR #38 for factory clearance.",
+  "artifact": "docs/sdlc/t-34/ship.md",
+  "attempts": {
+    "triage": 1,
+    "define": 1,
+    "plan": 1,
+    "build": 3,
+    "verify": 3,
+    "review": 2,
+    "ship": 1
+  },
+  "run": {
+    "id": "q-0397-r1",
+    "agent": "codex",
+    "model": "gpt-6",
+    "started_at": "2027-01-01T17:09:11Z",
+    "heartbeat_at": "2027-01-01T17:09:11Z"
+  },
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "JSON route returns criterion IDs and proof reasons in the embedded status",
+      "evidence": "docs/sdlc/t-34/evidence/verify-flow.log",
+      "open": false
+    },
+    {
+      "id": "r1",
+      "severity": "major",
+      "title": "A temporary Verify receipt read error loses the Review downgrade and allows an unapproved merge",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": false
+    },
+    {
+      "id": "r2",
+      "severity": "minor",
+      "title": "An unreadable dependency list hides a known stand-in reason",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": true
+    },
+    {
+      "id": "r3",
+      "severity": "minor",
+      "title": "The documented post-merge ship-check output is unavailable after a squash",
+      "evidence": "docs/sdlc/t-34/review.md",
+      "open": true
+    }
+  ],
+  "questions": [],
+  "answers_consumed": 1,
+  "risk": "high",
+  "outside": {
+    "AC1": [],
+    "AC2": [
+      "status files as agents write them"
+    ],
+    "AC3": [],
+    "AC4": [],
+    "AC5": [],
+    "AC6": [],
+    "AC7": [
+      "status files as agents write them"
+    ],
+    "AC8": [],
+    "AC9": [],
+    "AC10": [],
+    "AC11": [],
+    "AC12": [],
+    "AC13": [
+      "web browser"
+    ],
+    "AC14": [
+      "web browser"
+    ],
+    "AC15": [],
+    "AC16": [],
+    "AC17": [],
+    "AC18": [],
+    "AC19": [],
+    "S1": [],
+    "S2": [],
+    "S3": [
+      "status files as agents write them"
+    ],
+    "S4": []
+  },
+  "proofs": {
+    "AC1": {
+      "how": "real"
+    },
+    "AC2": {
+      "how": "real-data"
+    },
+    "AC3": {
+      "how": "real"
+    },
+    "AC4": {
+      "how": "real"
+    },
+    "AC5": {
+      "how": "real"
+    },
+    "AC6": {
+      "how": "real"
+    },
+    "AC7": {
+      "how": "real-data"
+    },
+    "AC8": {
+      "how": "real"
+    },
+    "AC9": {
+      "how": "real"
+    },
+    "AC10": {
+      "how": "real"
+    },
+    "AC11": {
+      "how": "real"
+    },
+    "AC12": {
+      "how": "real"
+    },
+    "AC13": {
+      "how": "real"
+    },
+    "AC14": {
+      "how": "real"
+    },
+    "AC15": {
+      "how": "real"
+    },
+    "AC16": {
+      "how": "real"
+    },
+    "AC17": {
+      "how": "real"
+    },
+    "AC18": {
+      "how": "real"
+    },
+    "AC19": {
+      "how": "real"
+    },
+    "S1": {
+      "how": "real"
+    },
+    "S2": {
+      "how": "real"
+    },
+    "S3": {
+      "how": "real-data"
+    },
+    "S4": {
+      "how": "real"
+    }
+  },
+  "pull_request": "https://github.com/eunho/software-factory/pull/38"
+}

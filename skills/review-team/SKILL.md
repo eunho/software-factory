@@ -37,6 +37,11 @@ evidence is a question, not a finding.
 ## Rules
 
 - "Inconclusive" is not a pass.
+- "With a stand-in only" and a reason that holds is a pass: verify records it in
+  `proofs`, review checks it, and a person decides about the merge.
+- Anything outside the repository is tried for real, or on data it already wrote,
+  within the limits of `factory-verify`: only read, no costs, no use of a limit, no
+  message, no change, and nothing private in evidence.
 - Missing evidence is a blocker.
 - Do not approve work you did not read or run.
 - Do not reject on style absent a repository rule.

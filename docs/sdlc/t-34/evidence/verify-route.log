@@ -1,0 +1,8 @@
+$ python3 docs/sdlc/t-34/evidence/verify-route.py $D/base/target/debug/factory target/debug/factory
+real record entries 23 stand_ins 0
+record orders checked 2
+route criterion occurrences 0 reason occurrences 0
+reason criterion occurrences 0 reason occurrences 0
+status criterion occurrences 2 reason occurrences 1
+full JSON criterion occurrences 2 reason occurrences 1
+status.proofs matches input 1

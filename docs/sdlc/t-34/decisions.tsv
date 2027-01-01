@@ -1,0 +1,25 @@
+date	phase	decision	why	authority
+2027-01-01	define	The list (`outside`) and the record (`proofs`) are fields in status.json, and the factory keeps what each pass wrote	The factory cannot read prose, and later steps carry a field on: the risk of T-22 is in all 87 statuses from its define on	triage assumption; docs/DESIGN.md
+2027-01-01	define	The list names every criterion, not only those that rest on something outside	Otherwise nobody notices a criterion that verify left out	ticket
+2027-01-01	define	A list that is not said asks a person, also for tickets past define when this is installed	Silence does not prove that there is nothing outside	triage assumption; T-22 (no-risk)
+2027-01-01	define	A stand-in that verify or review names counts also when the list says that nothing is outside	Define can overlook something	ticket
+2027-01-01	define	The weakest proof counts, among several outside things and between verify and review	It asks rather than misses, and a wrong entry needs no extra round	T-22 (rule for risks)
+2027-01-01	define	Verify sends no request that is billed or counts against the usage limit of a plan; a free read is fine	The same limit keeps the agents working	ticket; T-24
+2027-01-01	define	Real data is looked at through commands that print counts, versions, and names only	What an agent reads also goes to its model provider	factory default
+2027-01-01	define	An approval covers the new case like the others, also when verify runs again on the same code	One rule for what an approval covers	T-22, A11
+2027-01-01	define	One ticket, not split	The record, the rule, and the case are of no use alone	factory default
+2027-01-01	define	Risk high	It changes when a merge needs a person, and verify will read data that can be private	factory-sdlc-contract
+2027-01-01	define	No question for a person	The ticket settles the case, what counts when verify does not say, and the limits; open details take the reading that asks more often	ticket
+2027-01-01	plan	The record is kept inside the verify and review verdicts, the list in a file of its own under merges/	A pass and its record cannot come apart; the list belongs to define and has no verdict	spec AC2, AC10
+2027-01-01	plan	A review verdict names the verify verdict it followed, and counts only for that one	Times on record have whole seconds, and an old review verdict stays because it still covers the code	spec AC10
+2027-01-01	plan	The body file of the merge question names the case in fixed words only; criteria and reasons are on the page	It is part of a queue item	spec AC16
+2027-01-01	plan	Reasons are put on one line and cut at 300 characters	An agent wrote them, and they are printed in terminals and on the page	factory default
+2027-01-01	plan	The case is called stand-in, in words: outside dependencies not proven for real	The words must also be true when the list is not said	spec AC11, AC16
+2027-01-01	build	Review counts only for a verify pass that is on record and covers the commit	Without one, a review without `after` matched nothing with nothing	spec AC10
+2027-01-01	build	ship-check judges a commit merged by hand as it is now, when no merged.json is there	The pull request and ship.md still need the lines	spec AC15
+2027-01-01	verify	Apply AC16 to the complete JSON route output	Consumers receive the status together with the route and the normal carry-forward includes proof reasons	spec AC16 and AC19, DESIGN section 9, evidence/verify-flow.log
+2027-01-01	build	The JSON route leaves out both fields; the pushed status and the ticket API keep them	AC16 allows ids and reasons only on the page, in factory api, ship-check, and merge	spec AC16; finding v1
+2027-01-01	build	A review pass is recorded only when the verify pass it followed can be read; until then the earlier review receipt and the clearance are removed	Without that link its downgrade is lost, and an earlier review could cover the code in its place	spec AC10; finding r1
+2027-01-01	verify	Confirm r1 closed and retain high risk	Both receipt outages preserved the downgrade on recovery and the merge still required a person	AC10 and AC11, evidence/verify-r1.log and verify-r1-check.log
+2027-01-01	review	Pass to Ship at high risk with r2 and r3 open as minors	Recovery preserved approval requirements. The remaining display gaps require a damaged local list or a check after an already successful squash.	AGENTS.md severity rules, AC11 and AC13 to AC15, review.md
+2027-01-01	ship	Hold PR 38 for factory approval	Every merge, high risk and Build and Verify attempt limits	factory merge exit 3 on eacec13

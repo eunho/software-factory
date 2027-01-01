@@ -263,10 +263,16 @@ Under Projects, each project has a setting **When a ticket is ready to merge**:
   base branch, `"human"` or `"auto"`.
 
 You are asked in any case when a ticket has a risk you keep for yourself
-(`autonomy.human_risks`, by default `high`) or none on record, when it changes a
+(`autonomy.human_risks`, by default `high`) or none on record, when a
+criterion was proven only with a stand-in for something outside the repository (or it
+is not on record what the ticket rests on outside, or how it was proven), when it changes a
 protected path or the settings file, when a step used up its tries, and when the
 factory cannot tell one of these. A changed test or check script does not ask you
 unless its path is in `protected_paths`. The factory's own repository always asks.
+
+Verify tries outside programs, services, and data for real where that costs and changes
+nothing. What it could not try is listed with the reason in the question, on the
+ticket's page, and in the pull request.
 
 Your approval covers the commit you saw and clean merges of the base into it.
 Words in the answer field reach the agent and approve nothing. Every ticket says

@@ -1,0 +1,33 @@
+$ cargo build --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s
+$ git --version
+git version 2.54.0 (Apple Git-157)
+$ node --version
+v26.14.0
+$ "$CHROME" --version
+Google Chrome 159.0.8154.112
+$ python3 docs/sdlc/t-34/evidence/verify-flow.py
+ok    the binary serves the files of src/web
+exit 3 cases [ 'stand-in' ] lines 4
+ok    AC12 AC14 nothing outside: nobody is asked and nothing is shown
+route label and reason human: the merge needs a person: outside dependencies not proven for real merge
+label criterion count 0 reason count 0
+reason criterion count 0 reason count 0
+status criterion count 0 reason count 0
+full criterion count 0 reason count 0
+queue criterion count 0 reason count 0
+board criterion count 0 reason count 0
+text criterion count 0 reason count 0
+ok    AC13 AC14 page after verify, card, and page after the merge show the same lines, as text
+all passed
+$ python3 docs/sdlc/t-34/evidence/verify-route.py "$D/base/target/debug/factory" target/debug/factory
+real record entries 23 stand_ins 0
+record orders checked 2
+route criterion occurrences 0 reason occurrences 0
+reason criterion occurrences 0 reason occurrences 0
+status criterion occurrences 0 reason occurrences 0
+full JSON criterion occurrences 0 reason occurrences 0
+status.proofs matches input 0
+$ python3 docs/sdlc/t-34/evidence/verify-projection.py "$D/base/target/debug/factory" target/debug/factory
+unchanged branch status, exact API and route comparisons passed 1
+plain file pairs, exact API and route comparisons passed 49

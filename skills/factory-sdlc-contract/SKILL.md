@@ -117,7 +117,16 @@ The pushed `status.json` is the lock.
     }
   ],
   "questions": [],
-  "answers_consumed": 2
+  "answers_consumed": 2,
+  "outside": { "AC1": ["Codex session files"], "AC2": ["Codex"], "AC3": [] },
+  "proofs": {
+    "AC1": { "how": "real-data" },
+    "AC2": {
+      "how": "stand-in",
+      "why": "Codex was replaced: a real stop would use up the plan's limit"
+    },
+    "AC3": { "how": "real" }
+  }
 }
 ```
 
@@ -142,6 +151,28 @@ The pushed `status.json` is the lock.
   merged only after a person approved it. Rate `high` what touches sign-in,
   payments, secrets, stored data, deletion, or who may do what; `medium` what
   changes behavior many rely on or is hard to undo; `low` the rest.
+- `outside` (define): every criterion that verify has to prove, each with the names
+  of what it rests on outside the repository: a program, service, file format, or
+  data source. `[]` when it rests on nothing outside. The operating system, the
+  toolchain, and pinned libraries do not count: every check runs them anyway. `{}`,
+  or only empty lists, says that nothing is outside. A missing list, or one in
+  another form, says nothing, and a person is asked before the merge.
+- `proofs` (verify): how each criterion was proven. `how` is one of:
+  - `real`: the outside thing itself ran or answered. For a criterion with nothing
+    outside: nothing in the proof was replaced;
+  - `real-data`: our program worked on what the outside thing really wrote or sent
+    earlier, unchanged;
+  - `stand-in`: something made for the proof took its place, such as a fake program
+    or a made-up file. `why` then says in one sentence what was replaced and why it
+    could not be tried, for a person who has not read the spec.
+
+  A criterion that rests on several outside things gets the weakest. `stand-in`
+  with a reason that holds is a pass and no finding, but a person decides about the
+  merge. When `outside` names anything, a criterion with no entry, or with another
+  word for `how`, counts as `stand-in` too.
+- Only define writes `outside`. Only verify writes `proofs`, and review may set an entry
+  to `stand-in`. Every other phase carries both on unchanged; the factory keeps
+  what those three pushed and reads nothing else.
 - `pull_request` (ship): its `https://` address, shown beside the question
   whether to merge.
 - `merged_sha` (ship, on `done`): the commit on the base branch that
@@ -215,7 +246,9 @@ project on the page, under **When a ticket is ready to merge**; that choice wins
 over the file. No agent can change it.
 
 A person approves a merge in any case when the ticket has a risk in
-`autonomy.human_risks` or no usable risk, when it changes a `protected_paths`
+`autonomy.human_risks` or no usable risk, when a criterion was proven with a
+stand-in only or it is not on record what it rests on outside or how it was proven,
+when it changes a `protected_paths`
 entry or `docs/sdlc/config.json`, when a phase used up its tries, or when one of
 these cannot be told. A changed test or check script asks only when its path is
 protected. The factory asks by itself. Only a person approves, only with **Merge it** on the page (or

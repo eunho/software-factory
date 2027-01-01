@@ -2000,6 +2000,7 @@ fn advance_ticket_locked(
         }
         if checked.finished {
             crate::merging::record_risk(&facts)?;
+            crate::outside::record_list(&facts)?;
         }
         checked
     };
@@ -2912,7 +2913,7 @@ fn merge_brief(
         asked.commit
     );
     for case in &asked.cases {
-        brief.push_str(&format!("- {}\n", case.line()));
+        brief.push_str(&format!("- {}\n", case.brief()));
     }
     brief.push_str(&format!(
         "\nRepository: {}\nArtifact directory: {}/{}\n\n## Answer\n\n\
@@ -3225,6 +3226,9 @@ pub struct ShipCheck {
     pub merged: bool,
     /// Why the merge needs a person; empty when it needs none.
     pub cases: Vec<crate::merging::Case>,
+    /// What was proven with a stand-in only, for the pull request: also once
+    /// a person has approved.
+    pub stand_ins: Vec<String>,
 }
 
 /// `factory ship-check`: gate the pushed head as the factory does and say
@@ -3241,6 +3245,7 @@ pub fn ship_check(paths: &FactoryPaths, instance: &str, reference: &str) -> Resu
         let (mut clearance, merged) = crate::proof::prove(facts)?;
         if merged {
             return Ok(ShipCheck {
+                stand_ins: crate::merging::stand_ins_landed(facts, &clearance.oid),
                 clearance,
                 merged,
                 cases: Vec::new(),
@@ -3256,6 +3261,7 @@ pub fn ship_check(paths: &FactoryPaths, instance: &str, reference: &str) -> Resu
             clearance,
             merged,
             cases: judged.open_cases(),
+            stand_ins: crate::merging::stand_ins(&judged.cases),
         })
     })
 }
