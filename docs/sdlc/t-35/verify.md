@@ -1,63 +1,51 @@
 # T-35 independent verification
 
-**Fail → Build** on 693e968ccfdf1da6522abb7ee95ce89cbc9cbf83, run q-0380-r1.
-Medium risk because retry timing and escalation affect every per-run seat. The
-change reads error metadata and does not change sign-in or permission policy.
+**Pass → Review.** All 16 criteria passed. No open findings.
 
-## Findings
+Run q-0385-r1 checked eb96b33b0b0fedcfe9af6d930ba88487709eec08.
+Risk is medium because the timing, retry and escalation changes apply across
+per-run seats. Sign-in and permission policy stay unchanged.
 
-**v1 · major · open — Ticketless work keeps spent tries after a human handoff.**
-[Both harnesses](evidence/verify-probe.log), verify_reset. Let three other errors
-exhaust the allowance, hand the item back to Build, wait two seconds, and run
-again. The returned item already has three retries. One new other error makes
-four and sends the item straight to a person. The question itself says it
-stopped once. This breaks ordinary recovery even with distinct timestamps.
-The observer test exits successfully when it can print the results. The values
-it prints fail AC15. See src/queue.rs handoff_item (1355–1377),
-src/runs.rs:240 and :624. Reset or scope the retry count at this handback
-boundary so the new work gets three tries and starts with ordinary settings.
-Keep ticket phase accounting intact.
+## Retest of both major findings
 
-**v2 · major · open — The first run after handback can disappear from backoff.**
-[Same-second trace](evidence/verify-probe.log), verify_handback. After both
-harnesses went out, a person handed the item back and the dispatcher reserved
-r3 at 07:53:55Z, the same second. Its overload launched r4 immediately
-(started=1, claimed) instead of waiting one minute. This can happen on an
-ordinary handoff just before a poll. src/runs.rs:305 keeps only starts strictly
-later than the queue event, while src/util.rs:55 records whole seconds.
-Use reservation order relative to the handoff, including a regression test
-where the timestamps tie. Simply including all ties could retain older runs.
-This also affects the row used for other error decisions. Only the overload
-case was directly reproduced at the tie.
+- **v1 closed.** In [verify_reset](evidence/recheck-probe.log), both harnesses
+  exhausted three tries. After the handback the zero retry count was omitted,
+  then one charged error left the count at one, destination delivery-build and
+  no blocked reason. Both errors_asks_when_another_error tests also exercised
+  three fresh tries, ordinary then retry models, and one new question.
+- **v2 closed.** In [verify_handback](evidence/recheck-probe.log) the handback
+  and r3 reservation both occurred at 08:36:13Z. The overload left the item
+  queued with zero starts. Both errors_asks_when_both tests also forced all
+  three start times to tie with the handback. Neither older error carried over.
 
-## Proofs
+The [previous results](evidence/verify-probe.log) remain for comparison.
 
-[Suite](evidence/verify-tests.log) contains the format and locked test commands.
-Formatting passed and all 498 tests passed, including 29 errors_ cycle tests.
-[Clock and handoff probes](evidence/verify-probe.log) use the [script](evidence/verify-probe.sh)
-to compile temporary copies of the CLI fixture with extra tests. The first
-invocation preceded adding verify_reset and used the two filters directly.
-The temporary compiler path is abbreviated. Each poll ran a fresh dispatcher
-tick against the real binary and isolated tmux sessions. Records were synthetic.
-[Browser output](evidence/verify-browser.log) and [screenshots](evidence/verify-browser/)
-come from headless Chrome against an isolated local hub. No live provider
-responses or continuous daemon scheduling under load were tested.
+## Evidence
 
-| AC | Verdict | Observation and evidence |
+The [suite log](evidence/recheck-tests.log), [probe log](evidence/recheck-probe.log)
+and [browser log](evidence/recheck-browser.log) start with the exact commands.
+The [probe](evidence/verify-probe.sh) compiles a temporary copy of the cycle
+fixture and drives the candidate CLI with isolated tmux sessions. The
+[Chrome fixture](evidence/page.py) uses a local hub and invented records.
+All eight DOM checks passed. See the [screenshots](evidence/recheck-browser/).
+The checks used synthetic session records and individual dispatcher ticks.
+Live providers and continuous daemon scheduling under load were outside this run.
+
+| Criterion | Verdict | Observed evidence |
 |---|---|---|
-| 1 | Pass | Clock probe, Codex 30.64 s and Claude Code 30.27 s. Both still claimed at poll one, then session-error with code, no session and queued. |
-| 2 | Pass | Suite errors::tests::each_* checks the source tables and unknowns. |
-| 3 | Pass | Suite limits::tests checks the age boundary and continuation. Cycle errors_wait and errors_leave cover missing sessions and completed work. |
-| 4 | Pass | Suite limits and cycle fixtures distinguish quotes, nonterminal records, limit stops and model-only limits. |
-| 5 | Pass | Chrome Home, both waiting tickets and three Runs views show timing, codes and try treatment. |
-| 6 | Pass | Chrome shows sign-in and refusal reasons with access link. Suite questions::tests and errors_asks check counts and multi-harness advice. |
-| 7 | Pass | Suite code bounds and question rendering, CLI fixtures and clock probe check synthetic message exclusion. |
-| 8 | Fail | Suite errors_overloaded passes the ordinary path. v2 skips the wait after handback. |
-| 9 | Pass | Suite errors_asks_when_both and harness choice table exercise exclusion, immediate switch and escalation. |
-| 10 | Pass | Suite judge refusal, packet and choice checks cover unchanged retry, intervening errors and second refusal. Chrome shows the provider link. |
-| 11 | Pass | Suite choice table and errors_tries check charged errors and fallback within a work sequence. |
-| 12 | Fail | Suite tests growth, ceiling and twelfth escalation. v2 skips the first minute. |
-| 13 | Pass | Suite errors_asks_after_a_judge and choice table keep the builder barred. |
-| 14 | Pass | Suite errors_tries, retry settings, failed-start, pause and merge tests check accounting within a sequence including pushed running states. |
-| 15 | Fail | Restart and ticket answer tests pass. Both handback probes contradict the fresh start promised in DESIGN lines 934–940 and 1179–1181. |
-| 16 | Fail | Browser checks passed. DESIGN includes the tables and limits. Existing stand-ins stop at relaunch after handback and miss both AC15 failures. Add both regressions for both harnesses. |
+| AC1 | Pass | Probe verify_clock used 15-second polls. Both runs remained claimed at poll one. Codex at 30.48 s and Claude Code at 30.62 s recorded session-error with kind and code, lost their sessions and queued without a restart. |
+| AC2 | Pass | Suite errors::tests::each_* covered both classification tables including unknown codes. |
+| AC3 | Pass | Suite limits::tests and errors_wait / errors_leave checked the 20-second boundary, later activity, absent sessions and completion. |
+| AC4 | Pass | Suite limits and errors reader tests distinguished quoted, nonterminal and sidechain records, limit stops and model-only limits. |
+| AC5 | Pass | Chrome Home, two ticket views and three Runs views showed timing, codes and try treatment. Suite errors_page checked the API. |
+| AC6 | Pass | Chrome question views showed sign-in advice and the refusal link. Suite questions::tests and errors_asks checked counts, step, harnesses and advice. |
+| AC7 | Pass | Suite code bounds and record rendering tests, fixture message scans and probe checks excluded the message marker. |
+| AC8 | Pass | Suite errors_overloaded waited then resumed on the same harness. See v2 for the handback case. |
+| AC9 | Pass | Suite errors_asks_when_both and errors_choose checked switching, exclusion and escalation. |
+| AC10 | Pass | Suite judge refusal, packet and choice checks covered unchanged retry, intervening errors and escalation on refusal two. Chrome showed the provider link. |
+| AC11 | Pass | Suite errors_tries and errors_choose checked charged errors and fallback. Probe verify_reset confirmed a single charge. |
+| AC12 | Pass | Suite errors_wait_longer and errors_asks_after_the_twelfth checked growth, ceiling and escalation even at capacity. See v2. |
+| AC13 | Pass | Suite errors_asks_after_a_judge and errors_choose kept the builder barred. |
+| AC14 | Pass | Suite errors_tries, errors_use_a_try, merge, pause and launch tests checked the accounting table including repeated pushed running states. |
+| AC15 | Pass | Suite answer, completion, blocked handback and interrupted queue-write tests passed. Both earlier failures now pass as detailed above. |
+| AC16 | Pass | All 29 errors_ cycle tests passed, including both handback regressions on both harnesses. Chrome passed 8 views. DESIGN covers kinds, counts, next actions, outcomes, events, reasons and limits. Formatting and all 499 locked tests passed with none ignored. |

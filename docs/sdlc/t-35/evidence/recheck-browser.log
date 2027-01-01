@@ -1,0 +1,10 @@
+$ python3 docs/sdlc/t-35/evidence/page.py target/debug/factory "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" docs/sdlc/t-35/evidence/recheck-browser
+ok   home
+ok   ticket-overloaded
+ok   ticket-other
+ok   runs-overloaded
+ok   runs-signed-out
+ok   runs-other
+ok   question-signed-out
+ok   question-refused
+exit 0

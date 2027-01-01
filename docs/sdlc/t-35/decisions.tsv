@@ -23,3 +23,4 @@ date	phase	decision	why	authority
 2027-01-01	build	Addresses in a question's reason are links on the page	A person has to open the provider's page	factory default
 2027-01-01	verify	Fail for two major handback defects	Normal recovery can immediately re-escalate or launch without the required wait	AC8, AC12, AC15 and DESIGN Error ends
 2027-01-01	build	A handback gives tries back only to work without a ticket phase that had an error end	A ticket has its own count and answers, and silent runs are to count as before	verify v1; spec S1
+2027-01-01	verify	Pass to review with v1 and v2 closed	Both handback cases passed on the candidate and all criteria have evidence	AC1 through AC16
