@@ -1,10 +1,10 @@
 {
   "ticket": "t-34",
   "phase": "verify",
-  "status": "running",
-  "next": "verify",
-  "summary": "T-34 independent verification in progress",
-  "artifact": "docs/sdlc/t-34/build.md",
+  "status": "fail",
+  "next": "build",
+  "summary": "AC16 and AC19 fail. JSON route returns proof details when Ship carries the fields forward. One major finding.",
+  "artifact": "docs/sdlc/t-34/verify.md",
   "attempts": {
     "triage": 1,
     "define": 1,
@@ -17,9 +17,17 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T07:19:09Z",
-    "heartbeat_at": "2027-01-01T07:19:52Z"
+    "heartbeat_at": "2027-01-01T07:30:00Z"
   },
-  "findings": [],
+  "findings": [
+    {
+      "id": "v1",
+      "severity": "major",
+      "title": "JSON route returns criterion IDs and proof reasons in the embedded status",
+      "evidence": "docs/sdlc/t-34/evidence/verify-flow.log",
+      "open": true
+    }
+  ],
   "questions": [],
   "answers_consumed": 0,
   "risk": "high",

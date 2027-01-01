@@ -17,3 +17,4 @@ date	phase	decision	why	authority
 2027-01-01	plan	The case is called stand-in, in words: outside dependencies not proven for real	The words must also be true when the list is not said	spec AC11, AC16
 2027-01-01	build	Review counts only for a verify pass that is on record and covers the commit	Without one, a review without `after` matched nothing with nothing	spec AC10
 2027-01-01	build	ship-check judges a commit merged by hand as it is now, when no merged.json is there	The pull request and ship.md still need the lines	spec AC15
+2027-01-01	verify	Apply AC16 to the complete JSON route output	Consumers receive the status together with the route and the normal carry-forward includes proof reasons	spec AC16 and AC19, DESIGN section 9, evidence/verify-flow.log
