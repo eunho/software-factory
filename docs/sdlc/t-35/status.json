@@ -1,9 +1,9 @@
 {
   "ticket": "t-35",
   "phase": "review",
-  "status": "running",
-  "next": "review",
-  "summary": "Independent review of the verified branch and prior findings.",
+  "status": "fail",
+  "next": "build",
+  "summary": "An overload during intake handoff lets triage and Define work on one ticket concurrently. One major and two minor findings. Return to Build, then Verify again.",
   "artifact": "docs/sdlc/t-35/review.md",
   "attempts": {
     "triage": 1,
@@ -18,7 +18,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T16:15:05Z",
-    "heartbeat_at": "2027-01-01T16:15:05Z"
+    "heartbeat_at": "2027-01-01T16:25:26Z"
   },
   "findings": [
     {
@@ -69,6 +69,27 @@
       "title": "A lost release race still reports a failure",
       "evidence": "docs/sdlc/t-35/review.md",
       "open": false
+    },
+    {
+      "id": "r6",
+      "severity": "major",
+      "title": "Triage retries while Define owns the same ticket",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r7",
+      "severity": "minor",
+      "title": "The attempt-cap brief omits the error",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
+    },
+    {
+      "id": "r8",
+      "severity": "minor",
+      "title": "External work tells the person to answer",
+      "evidence": "docs/sdlc/t-35/review.md",
+      "open": true
     }
   ],
   "questions": [],

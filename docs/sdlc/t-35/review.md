@@ -1,175 +1,193 @@
 # T-35 independent review
 
-**Fail → Build, then Verify again.** One major and four minor findings remain
-open. Risk is **medium**. The dispatcher changes when per-run seats stop, retry
-and ask for help across every project. The change does not alter sign-in,
-launch permissions or merge authority.
+**Fail → Build → Verify again.** One major and two minor findings are open.
+Risk is **medium**. Recovery affects every per-run seat and can start two
+writers on one ticket. Sign-in, privileges and merge authority are unchanged.
 
-Run q-0387-r1 took over q-0386-r1 at attempt 1. I reviewed
-`5fc9d07...a009737` from the pushed branch, including the design, implementation,
-tests and ticket evidence. Build used Claude Code. This review used Codex.
-`git diff --exit-code eb96b33 a009737 -- . ':!docs/sdlc/t-35'` exited 0, so
-Verify's second pass covers this code. The earlier v1 and v2 remain closed.
-The handback tests and recheck log cover fresh tries and tied timestamps.
+Codex run q-0395-r1 took over q-0394-r1 at attempt 2. Build used Claude Code.
+I reviewed the cumulative change from `5fc9d07` to pushed head `6dc3977`.
+Verify q-0393-r1 passed at `91d8927` on the implementation gated at
+`64bf138`. The retained factory gate for that commit passed lint and tests
+under main `5fc9d07`. `git diff --exit-code 64bf138 HEAD -- . ':!docs/sdlc/t-35'`
+exited 0 at review claim `fdb03dc`.
 
 ## Findings
 
-### r1 · Major · External references never reach a person · open: true
+### r6 · Major · Triage retries while Define owns the same ticket · open: true
 
-AC1, AC6, AC9 and AC15. The documented queue workflow (README.md:322–323)
-accepts a ticket reference without a local ticket. In a new fixture with no
-local tickets, create work for a per-run seat with `--ticket GH-42` and no
-fallback. After Codex reported an unavailable model, two successive ticks
-reported `gh-42: ticket 'gh-42' not found in instance 'demo'`. The item was
-still queued for the seat, with zero questions. Claude Code signed out on
-`--ticket 42` produced the same repeated error for t-42. The work cannot
-restart or get the required human decision. A local triage ticket in a control
-run produced one question and resumed triage after an answer.
+AC8, AC12, AC15 and the one-writer invariant in DESIGN §13. In the ordinary
+intake handoff, triage pushes its brief, sets `ready-for-agent` and then
+completes its item. An overload between the last two operations left the
+original intake item queued. The next tick started Define. The following
+tick restarted triage with Define still running. Both had open run records,
+live tmux sessions and successful heartbeats on T-1. This took one error,
+with no manual queue changes, clock changes or competing dispatchers.
 
-`src/runner.rs:380–386` treats every reference as a local ticket.
-`src/sdlc.rs:1794` requires that record before creating a hold. The item itself
-never reaches `queue::ask_instead`. Use the item path for an external reference,
-distinguish a missing local record from a read failure, and exercise the
-question and handback on both harnesses. Keep local phase holds intact.
+| Triage fixture | Starts on release | Next tick | Following tick | Live claims |
+|---|---|---|---|---|
+| Claude Code overload | 0 | Define q-0002-r1 | Triage q-0001-r2 | 2 |
+| Codex overload | 0 | Define q-0002-r1 | Triage q-0001-r2 | 2 |
+| Claude Code lost session control | Triage q-0001-r2 | 0 | 0 | 1 |
 
-### r2 · Minor · A reused packet can prescribe the wrong attempt · open: true
+`src/queue.rs:1014–1039` requeues the item. The new wait at
+`src/runner.rs:238–243` lets the router move on while triage is unclaimed.
+The first item comes from intake (`src/tickets.rs:585–599`), so it survives
+phase withdrawal (`src/queue.rs:1694–1703`) and skips admission
+(`src/sdlc.rs:486–499`). Once Define starts, `src/runs.rs:352–359` stops
+the history at that different phase. The retry no longer sees the overload.
+Reservation checks seat capacity and item ownership at
+`src/queue.rs:802–846`, leaving both phases free to change the same
+worktree and ticket state. The probe checked custody without writing
+competing changes.
 
-AC14. With a two-try build, push running at attempt 1, end overloaded, then
-let the next run end with a charged error before it pushes. After each wait
-the same packet for q-0005 prescribed `set attempts.build to 1`. On r2 the
-item had `retries=1` and the retry model, so the new attempt was 2.
-The factory still enforced the cap on the second charged error. This wrong
-instruction required two different error ends.
+Withdraw a released intake item once the route supersedes triage. Recheck
+the route before restarting it and guard against a second active phase
+under the queue lock. Preserve fresh intake, reporter replies and a retry
+that is still due. Add both harness cases below and assert the stale item
+stays closed even after the wait expires.
 
-`src/sdlc.rs:2671–2684` reuses the queued item before the computation at
-2726–2735. The basis at 474–482 omits attempt changes. Refresh the instruction
-when the next reservation reuses a packet, including same-tick starts, without
-disclosing why an attempt was free.
+### r7 · Minor · The attempt-cap brief omits the error · open: true
 
-### r3 · Minor · The board counts spent tries after an answer · open: true
+AC6. On a two-try build with no fallback, push running at attempts 1 and 2
+and end each with `invalid_request`. The question card names Claude Code,
+the code and the count. The generated `packets/t-1-human.md` says only
+`Reason: build reached the attempt cap (2/2) while running`. The person
+reading the brief loses the diagnosis. `src/proof.rs:528–539` replaces the
+card facts but builds the brief's reason with `tried`, which returns none
+without a fallback (`src/runs.rs:1391–1395`). `src/sdlc.rs:2408–2409`
+prints that reason. Include the same fixed error sentence in the brief
+when the cap involves session errors. Keep the cap details and check both
+outputs.
 
-AC5, AC14 and AC15. After the cap in r2, answer the question and tick.
-The first new build (q-0007-r1) used the ordinary model, but
-`/api/ticket?instance=demo&ticket=t-1` returned `work.attempts=3`.
-`src/dashboard.rs:136–139` filters by phase and outcome across the whole
-ticket. The board uses that number for the try label (`src/web/app.js:458`).
-Apply the same answer boundary as the factory's count in
-`src/runs.rs:1281–1295,1330–1335`. Keep the full run history visible.
-This affects the displayed count only.
+### r8 · Minor · External work tells the person to answer · open: true
 
-### r4 · Minor · Readdressing a queued item clears its wait · open: true
+AC6. In an isolated instance with no local ticket, queue work for GH-42
+and end it with `model_not_found`. The card says “Check the model of Claude
+Code in the agent settings, then answer.” The page offers only
+`queue show` ([retained example](evidence/r3-browser/page-question-elsewhere.png)).
+`factory answer GH-42 fixed` exited 1 with `ticket 'GH-42' not found in instance 'demo'`.
+Handing the item back to its seat succeeded and the next tick started one run.
+`src/questions.rs:233–235` always appends the answer instruction when
+there is advice, even where `src/web/app.js:352` correctly omits the form.
+For external and ticketless work, direct the person to hand the item back
+after the correction. Check the instruction alongside the missing form.
 
-AC8, AC12 and AC15. On ticketless work, after an overload, handing the queued
-item to its own seat before the next tick produced `started=1 status=claimed`
-inside the first minute. It had never been with a person.
-`src/runs.rs:301–307` treats every transition to queued from a non-claimed
-state as a human handback. A same-seat handoff also writes that transition.
-Record the actual human-to-seat boundary identified at `src/queue.rs:1360–1364`
-and apply the claim-number cutoff only there. This needs an unusual manual
-handoff during the wait.
+## Review axes and prior findings
 
-### r5 · Minor · A lost release race still reports a failure · open: true
+- **Correctness** fails on r6. I traced continuation, limit precedence,
+  error classification, release, orphan recovery, retries and escalation.
+  r7 and r8 affect guidance. The earlier findings remain closed.
+- **Scope** passes. Changes cover the runtime, page, tests, design and
+  ticket artifacts. The diff for skills, specs and project policy is empty.
+- **Security** passes for the reviewed flows. Only selected fields feed
+  the error record. Codes are bounded and filtered on read, provider links
+  are constants, and retry packets omit the refusal. Judge selection still
+  excludes the builder. I used invented records and isolated stand-ins.
+- **Tests** cover both parsers and 37 session-error cycle cases. Existing
+  assertions remain in place. The suite misses r6's transition from intake
+  to Define and the wording gaps in r7 and r8. I checked Verify's probe
+  logs, browser script and retained pictures. Its timed polls saw both
+  overloads at about 30 seconds. Live providers and sustained load remain
+  untested. Verify's two initial Codex limit failures passed serially and
+  in the unchanged rerun. Their original cause remains unresolved.
+- **Simplicity** passes. The shared selection function keeps the dispatcher,
+  reservation and page consistent. Keep the fix for r6 at the routing and
+  custody boundary, without duplicating the error policy.
 
-AC3. Static concurrency finding. If the agent completes after the watchdog's
-open check but before the queue lock, `src/queue.rs:973–975,1008–1010`
-correctly returns `Ok(false)`. `src/watchdog.rs:159–168` maps that to
-`Ok(())` and appends the completed item to the tick's failed list. The run
-stays done. Preserve the boolean and report only a successful release.
-Test a completion between the read and release. I did not force that race.
+| Closed IDs | Evidence checked on this candidate |
+|---|---|
+| v1, v2 | `settled_claims`, reset of retries, both handback cycle tests and [Verify's probe](evidence/r3-probe.log) cover fresh tries and a same-second reservation. |
+| r1 | Both external-reference cycle cases ask once and resume on handback. r8 concerns the instructions only. |
+| r2, r3 | Both `errors_packet_and_page_count_the_same_tries` cases cover reused packets and counts after an answer. |
+| r4 | Both `errors_wait_also_when_the_item_is_addressed_again` cases preserve the wait on a seat-to-seat handoff. |
+| r5 | `a_run_that_finished_meanwhile_is_not_reported` checks the release result and completed run. |
 
-## Axes and checks
+## Fresh checks
 
-- **Correctness** fails on r1. The remaining findings concern accounting,
-  an unusual handoff and a reporting race. I traced limit precedence, the
-  continuation window, queue recovery, harness choice and escalation.
-- **Scope** passes. Changes are confined to the runtime and page, cycle
-  tests, design and this ticket's artifacts. No policy or bundled skill edits.
-- **Security** passes for the reviewed data flow. Session messages stay out
-  of the error fields. Codes are bounded and checked again on read. Access
-  links come from constants. The packet omits refusal details and the judge
-  check still excludes the builder.
-- **Tests** cover both parsers and the normal dispatcher paths. No existing
-  checks were weakened. Add the external-reference case before passing.
-  Verify's logs show 499 passes including 29 error cycle cases and eight
-  browser checks. I inspected the retained screenshots and probe results.
-- **Simplicity** passes. Selection is shared by reservation, dispatch and
-  display. Keep the handback decision in one place to avoid the mismatch in r4.
-
-## Fresh review checks
-
-`cargo test` exited 0 with 499 passed, 0 failed and 0 ignored (205 library,
-12 CLI, 264 cycle including all 29 errors_ cases, 18 machines).
 `cargo fmt --check`, `node --check src/web/app.js` and
-`git diff --check origin/main...a009737 -- src tests docs/DESIGN.md` exited 0.
-The additional checks below ran separately.
+`git diff --check origin/main...6dc3977 -- src tests docs/DESIGN.md` exited 0.
+A fresh `cargo test` exited 0 with 508 passes and no failures or ignored
+tests (206 library, 12 CLI, 272 cycle and 18 machines).
 
-## Reproducing r1 through r4
+## Reproduction
 
-I used temporary copies of the cycle fixture and its support files, with
-private tmux sockets, stand-ins and synthetic errors. The following focused
-checks express the expected behavior. Each assertion at the end of a case
-is intended to fail on this candidate. From the repository root after
-`cargo test`, run the shell block below. It reuses the compile and cleanup
-steps of Verify's probe and writes no source in the checkout.
+Run from the repository root after `cargo test`. This uses the compile and
+cleanup steps of Verify's script with temporary copies of the cycle fixture.
+I ran the block below on the unchanged candidate. It exited 101 with one
+passing control and four failed checks, reproducing r6 on both harnesses,
+r7 in the cap brief and r8 on the external card.
 
 ```sh
 {
   sed '/^cat >>/,$d' docs/sdlc/t-35/evidence/verify-probe.sh
   cat <<'PROBE'
 cat >>"$tmp/probe.rs" <<'RS'
-#[test]
-fn review35_external() {
-    let c = Cycle::new("review35ext", json!({"commands":{"test":"true"}}))
-        .with_per_run_seat(VERIFY);
-    let item = c.json(None, &["queue","create","--destination",VERIFY,
-                              "--summary","work","--ticket","GH-42"]);
-    let id = item["id"].as_str().unwrap();
+fn review_handoff(h: &str, silent: bool) {
+    let triage="intake-triage@demo";
+    let define="delivery-define@demo";
+    let c=Cycle::new("reviewhandoff",json!({"commands":{"test":"true"}}))
+        .with_per_run_seat(triage).with_per_run_seat(define);
+    c.edit_seat(triage,|s|s["run_template"]["runtime"]=json!(h));
+    c.ok(None,&["add","work","--repo",c.repo().to_str().unwrap()]);
     c.tick();
-    let first = c.errs(&format!("{id}-r1"), "model");
-    let next = c.tick();
-    println!("{} {} {}", first["errors"], next["errors"], c.item_status(id));
-    assert_eq!(cards(&c).len(), 1);
+    let item=c.open_item(triage);
+    let r=item["run"].as_str().unwrap();
+    c.push_ticket("triage",|w|write(w,"docs/sdlc/t-1/ticket.md","ready"));
+    c.ok(Some(triage), &["--run",r,"ticket","state","T-1","ready-for-agent"]);
+    let first=if silent { c.dies(r) } else { c.errs(r,"overloaded") };
+    let next=c.tick();
+    let again=c.tick();
+    let items=c.json(None,&["queue","list"]);
+    let mut live=Vec::new();
+    for i in items.as_array().unwrap() {
+        if i["ticket"]!="t-1" || i["status"]!="claimed" { continue }
+        let run=i["run"].as_str().unwrap();
+        let seat=i["destination"].as_str().unwrap();
+        assert!(c.has_session(run));
+        assert!(c.run_record(run)["ended_at"].is_null());
+        c.ok(Some(seat),&["--run",run,"heartbeat"]);
+        live.push((seat,run));
+    }
+    println!("{h} silent={silent} starts {} {} {} live={live:?}",first["runs_started"],next["runs_started"],again["runs_started"]);
+    assert_eq!(live.len(),1);
+}
+#[test] fn race395_claude(){review_handoff("claude-code",false);}
+#[test] fn race395_codex(){review_handoff("codex",false);}
+#[test] fn race395_control(){review_handoff("claude-code",true);}
+#[test]
+fn review395_cap() {
+ let c=errors_tries_cycle("395cap","claude-code").unwrap();
+ let run=claims_build(&c,1);
+ errs_and_goes_on(&c,&run,"other");
+ let run=claims_build(&c,2);
+ c.errs(&run,"other");
+ c.tick();
+ let why=asked_once(&c);
+ let brief=fs::read_to_string(c.home().join("instances/demo/packets/t-1-human.md")).unwrap();
+ println!("card={why}, brief={:?}",brief.lines().nth(2));
+ assert!(why.contains("invalid_request"));
+ assert!(brief.contains("invalid_request"));
 }
 #[test]
-fn review35_packet_and_page() {
-    let c = errors_tries_cycle("review35counts","claude-code").unwrap();
-    let r = claims_build(&c, 1);
-    errs_and_goes_on(&c, &r, "overloaded");
-    let current = || c.open_item(BUILD)["run"].as_str().unwrap().to_string();
-    errs_and_goes_on(&c, &current(), "other");
-    let item = c.open_item(BUILD);
-    let packet = fs::read_to_string(item["body_file"].as_str().unwrap()).unwrap();
-    println!("{} {}", item["retries"], c.run_record(&current())["model"]);
-    c.errs(&current(), "other");
+fn advice395_external() {
+    let c=Cycle::new("395external",json!({"commands":{"test":"true"}}))
+        .with_per_run_seat(BUILD);
+    let q=c.json(None,&["queue","create","--destination",BUILD,
+        "--summary","work","--ticket","GH-42"]);
+    let id=q["id"].as_str().unwrap();
     c.tick();
-    asked_once(&c);
-    c.ok(None, &["answer","T-1","continue"]);
-    c.tick();
-    let t: Value = serde_json::from_str(&c.ok(None,
-        &["api","/api/ticket?instance=demo&ticket=t-1"])).unwrap();
-    assert_eq!((packet.contains("set `attempts.build` to 2"), &t["work"]["attempts"]),
-               (true, &json!(1)));
-}
-#[test]
-fn review35_wait() {
-    let (c,id) = errors_cycle("review35wait","claude-code").unwrap();
-    c.errs(&format!("{id}-r1"), "overloaded");
-    c.ok(None, &["queue","handoff",&id,"--to",BUILD]);
-    assert_eq!(c.started(&c.tick()), 0);
+    c.errs(&format!("{id}-r1"),"model");
+    let card=cards(&c).pop().unwrap();
+    let why=card["reason"].as_str().unwrap();
+    assert_eq!(card["external"],true);
+    let answer=c.run(None,&["answer","GH-42","fixed"]);
+    println!("reason={why} answer={:?} {}",answer.status.code(),String::from_utf8_lossy(&answer.stderr));
+    c.ok(None,&["queue","handoff",id,"--to",BUILD]);
+    assert_eq!(c.started(&c.tick()),1);
+    assert!(!why.contains("then answer"));
 }
 RS
 PROBE
   sed -n '/^export CARGO_MANIFEST_DIR/,$p' docs/sdlc/t-35/evidence/verify-probe.sh
-} | bash -s -- review35_
+} | bash -s -- race395_ review395_cap advice395_
 ```
-
-I ran that block on the review worktree. It exited 101 with three failed
-assertions and 264 filtered out.
-
-| Check | Observed | Expected |
-| --- | --- | --- |
-| review35_external | 0 questions, item queued | 1 question |
-| review35_packet_and_page | (false, 3) | (true, 1) |
-| review35_wait | 1 start | 0 starts |
-
-The probes do not cover live providers or continuous scheduling under load.
