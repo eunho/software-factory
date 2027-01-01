@@ -1,19 +1,20 @@
 {
   "ticket": "t-34",
-  "phase": "triage",
-  "status": "pass",
+  "phase": "define",
+  "status": "running",
   "next": "define",
-  "summary": "Ready for an agent: verify has no rule or record for outside dependencies; the T-24 account is confirmed and T-22 is merged",
+  "summary": "Define run started",
   "artifact": "docs/sdlc/t-34/ticket.md",
   "attempts": {
-    "triage": 1
+    "triage": 1,
+    "define": 1
   },
   "run": {
-    "id": "q-0370-r1",
+    "id": "q-0372-r1",
     "agent": "claude-code",
     "model": "claude-opus-5-6",
-    "started_at": "2027-01-01T06:16:49Z",
-    "heartbeat_at": "2027-01-01T06:16:54Z"
+    "started_at": "2027-01-01T06:18:05Z",
+    "heartbeat_at": "2027-01-01T06:18:05Z"
   },
   "findings": [],
   "questions": [],
