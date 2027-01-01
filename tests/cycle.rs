@@ -9924,6 +9924,25 @@ fn errors_asks_when_both_harnesses_are_out(harness: &str) {
     assert_eq!(cycle.started(&cycle.tick()), 1);
     let record = cycle.run_record(&format!("{id}-r3"));
     assert_eq!(record["runtime"], harness, "{record}");
+
+    // Its first run counts for the wait, and the older ones do not, also when
+    // all started in the second of the handback.
+    let item = cycle.json(None, &["queue", "show", &id]);
+    let history = item["history"].as_array().unwrap();
+    let handed = history
+        .iter()
+        .rfind(|event| event["from"] == "queued" && event["to"] == "queued")
+        .unwrap();
+    for number in 1..=3 {
+        let run = format!("{id}-r{number}");
+        let mut record = cycle.run_record(&run);
+        record["started_at"] = handed["at"].clone();
+        fs::write(cycle.run_file(&run), record.to_string()).unwrap();
+    }
+    let report = cycle.errs(&format!("{id}-r3"), "overloaded");
+    assert_eq!(cycle.started(&report), 0, "{report}");
+    assert_eq!(cycle.item_status(&id), "queued");
+    assert_eq!(cards(&cycle).len(), 0);
 }
 
 fn errors_asks_for_a_ticket_and_an_answer_starts_it_again(harness: &str) {
@@ -10019,6 +10038,25 @@ fn errors_asks_when_another_error_used_up_the_tries(harness: &str) {
         "{said}"
     );
     assert!(said.ends_with("The tries are used up."), "{said}");
+
+    // Handed back, the work has all its tries again, on the ordinary model.
+    cycle.edit_seat(BUILD, |seat| {
+        seat["run_template"]["retry_model"] = json!("stronger")
+    });
+    cycle.ok(None, &["queue", "handoff", &id, "--to", BUILD]);
+    assert!(cycle.open_item(BUILD).get("retries").is_none());
+    for round in 1..=3 {
+        assert_eq!(cycle.started(&cycle.tick()), 1);
+        let run = format!("{id}-r{}", round + 3);
+        let retried = cycle.run_record(&run)["model"] == "stronger";
+        assert_eq!(retried, round > 1, "{run}");
+        cycle.errs(&run, "other");
+        if round < 3 {
+            assert_eq!(cycle.open_item(BUILD)["retries"], round);
+            cycle.skip_backoff(&run);
+        }
+    }
+    assert_eq!(asked_once(&cycle), said);
 }
 
 fn errors_asks_after_the_twelfth_also_when_the_seat_is_full(harness: &str) {

@@ -9,7 +9,7 @@
 
 use crate::errors::{Kind, SessionError};
 use crate::questions::{CountedError, HarnessErrors, Limit, Why};
-use crate::queue::QueueItem;
+use crate::queue::{QueueEvent, QueueItem};
 use crate::state::{FactoryPaths, SeatState};
 use crate::tickets;
 use crate::util::{is_safe_name, now_iso, read_json, write_json};
@@ -160,12 +160,12 @@ fn run_path(paths: &FactoryPaths, instance: &str, id: &str) -> Result<PathBuf> {
 /// The id a claim of `item` gets: the item id and the claim count, so every
 /// claim (including a resume after a block) is its own run.
 pub fn next_run_id(item: &QueueItem) -> String {
-    let claims = item
-        .history
-        .iter()
-        .filter(|event| event.to == "claimed")
-        .count();
-    format!("{}-r{}", item.id, claims + 1)
+    format!("{}-r{}", item.id, claims(&item.history) + 1)
+}
+
+fn claims(history: &[QueueEvent]) -> u32 {
+    let claimed = history.iter().filter(|event| event.to == "claimed");
+    claimed.count() as u32
 }
 
 pub fn load(paths: &FactoryPaths, instance: &str, id: &str) -> Result<Run> {
@@ -296,15 +296,30 @@ fn row_of(
         .take_while(goes_on)
         .collect();
     // No answer is recorded for such work. After errors, a person who hands it
-    // back to the seat has dealt with them.
+    // back to the seat has dealt with them. The claims before that tell the
+    // older runs apart: times are in whole seconds, so they may be equal.
     let handed_on = item
         .history
         .iter()
-        .rfind(|event| event.from == "queued" && event.to == "queued");
-    if let Some(event) = handed_on.filter(|_| row.iter().any(Run::is_error_end)) {
-        row.retain(|run| run.started_at > event.at);
+        .rposition(|event| event.from != "claimed" && event.to == "queued");
+    if let Some(at) = handed_on.filter(|_| row.iter().any(Run::is_error_end)) {
+        let older = claims(&item.history[..at]);
+        row.retain(|run| claim_number(run) > older);
     }
     row
+}
+
+/// Whether an error ended a run of `item`, which is no ticket's phase. Its
+/// tries start anew when a person hands it back to a seat.
+pub(crate) fn erred_without_a_ticket(
+    paths: &FactoryPaths,
+    instance: &str,
+    item: &QueueItem,
+) -> bool {
+    (item.ticket.is_none() || item.phase.is_none())
+        && list(paths, instance)
+            .iter()
+            .any(|run| run.item == item.id && run.is_error_end())
 }
 
 /// The unbroken row of runs of a ticket's phase that saw so many answers, from
@@ -2508,6 +2523,53 @@ mod tests {
         record.outcome = Some("done".to_string());
         save(&paths, "demo", &record).unwrap();
         assert!(matches!(next(&answered), Next::Start(_)));
+    }
+
+    #[test]
+    fn errors_are_forgotten_when_a_person_hands_work_without_a_ticket_back() {
+        let paths = with_fallback("errors-handed");
+        let hand = |item: &QueueItem, to: &str| {
+            queue::handoff_item(&paths, "demo", &item.id, to, None, Some("operator")).unwrap()
+        };
+        let plain = |kind: Option<Kind>| {
+            let new = NewQueueItem {
+                destination: "delivery-build".to_string(),
+                summary: "work".to_string(),
+                ..NewQueueItem::default()
+            };
+            let item = queue::create_item(&paths, "demo", new).unwrap();
+            let run = reserve(&paths, &item.id);
+            match kind {
+                Some(kind) => {
+                    queue::release_failed(&paths, "demo", &item.id, &run.id, &error(kind)).unwrap();
+                }
+                None => {
+                    queue::take_back(&paths, "demo", &item.id, &run.id, "silent", 3, None).unwrap();
+                }
+            }
+            item
+        };
+        // Also when the person blocked it in between.
+        for between in ["", "blocked"] {
+            let item = plain(Some(Kind::Other));
+            assert_eq!(hand(&item, "human").retries, 1);
+            if between == "blocked" {
+                queue::block_item(&paths, "demo", &item.id, None, None, Some("operator")).unwrap();
+            }
+            let back = hand(&item, "delivery-build");
+            assert_eq!(back.retries, 0, "{between}");
+            assert!(same_work(&paths, "demo", &back).is_empty(), "{between}");
+            assert!(!is_retry(&paths, "demo", &back), "{between}");
+        }
+        // Only silent runs, or a ticket's phase: as before.
+        let silent = plain(None);
+        hand(&silent, "human");
+        assert_eq!(hand(&silent, "delivery-build").retries, 1);
+        let build = item(&paths, "delivery-build", "build");
+        let run = reserve(&paths, &build.id);
+        queue::release_failed(&paths, "demo", &build.id, &run.id, &error(Kind::Other)).unwrap();
+        hand(&build, "human");
+        assert_eq!(hand(&build, "delivery-build").retries, 1);
     }
 
     #[test]

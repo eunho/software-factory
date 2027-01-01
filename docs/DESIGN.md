@@ -778,7 +778,8 @@ Rules:
   a person.
 - `handoff` changes destination, sets status `queued`, clears claimant and
   block fields, ends the run (`handoff`), and appends history. Handoff can
-  target another seat or `human`.
+  target another seat or `human`. Work without a ticket phase that a person
+  hands back to a seat after an error end has `retries` 0 again.
 - `take_back` (the watchdog) returns a claimed item to `queued` for the same
   destination only while the named run still holds it and, for a stale
   lease, only if no heartbeat landed since the sweep looked (re-checked under
@@ -1177,8 +1178,10 @@ All counts are for the same work (see Fallback).
 
 The dispatcher asks (`Why::SessionErrors`), also while the seat is full. A ticket
 is held, after the router has looked at what the run pushed; work without a
-ticket goes to the person itself (`queue::ask_instead`), and starts anew when the
-person hands it back to the seat. When the tries are used up in another way, a
+ticket goes to the person itself (`queue::ask_instead`), and starts anew, with
+all its tries, when the person hands it back to the seat. Which runs came before
+that follows from their claim numbers, not from times, which are in whole
+seconds. When the tries are used up in another way, a
 row with an error end has the same reason. It names the step, each harness with
 its kinds, codes, and counts, and what helps. For a refusal that is the page on
 which the provider says how to request access; both addresses are fixed in

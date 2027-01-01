@@ -1357,6 +1357,11 @@ pub fn handoff_item(
             },
         )?;
     }
+    // A person who hands work back after errors has dealt with them.
+    let handed_back = item.destination.starts_with("human@") && !destination.starts_with("human@");
+    if handed_back && crate::runs::erred_without_a_ticket(paths, instance, item) {
+        item.retries = 0;
+    }
     let ended_run = item.run.take();
     let from = item.status.to_string();
     let now = now_iso();
