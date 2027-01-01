@@ -1,9 +1,24 @@
 # Build: T-34
 
-All five slices of `plan.md` are built, on base `5fc9d07`. The second build fixed v1.
+All five slices of `plan.md` are built, on base `5fc9d07`. The second build fixed v1,
+the third r1.
 
 ## Findings fixed
 
+- **r1** (major, AC10, AC11, AC13 to AC15, AC19): when the verify receipt could not be read while a review pass
+  was taken in, the review was recorded without `after`, and what it weakened was lost for good.
+  `proof::record_verdict` now records a review pass only when it can name the verify pass it followed.
+  - Otherwise it records nothing, and removes the earlier review receipt and the clearance, as a fail does.
+    An earlier review could still cover the code and would hide the new one.
+  - The next `advance` that can read the receipt takes the review in with its `after`, as long as its status is
+    still the head. If the branch has moved on, no review pass is on record and the ticket is judged again.
+    An old review is never tied to a later verify.
+  - Receipts written before this field existed still load as they did; the reading side is unchanged.
+  - Test: `merging_stand_in_outlasts_a_verify_receipt_that_could_not_be_read` runs review's sequence, once with
+    an unreadable and once with a missing receipt, after an earlier round that proved all for real. It checks
+    the line on the page and in `ship-check`, exit code 3, the unchanged base, and that a later verify
+    replaces the downgrade. It failed before the fix.
+  - `docs/DESIGN.md` says so beside the verdicts.
 - **v1** (major, AC16 and AC19): `factory --json route` printed the whole pushed status, so the ids
   of criteria and the reasons in it. Later steps carry both fields on, so they were there while the merge
   question was open. The command now leaves `outside` and `proofs` out of the status it prints
@@ -78,6 +93,14 @@ Second build (v1), on the final code:
   files in every form (`evidence/build-statuses.log`, which replaces the log of the first build). It took five
   minutes on a busy computer.
 - `node docs/sdlc/t-22/evidence/page.mjs src/web`: all passed.
+
+Third build (r1), on the final code:
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`,
+  `cargo run --locked -- specs preview sdlc-factory`: exit 0.
+- All tests of `cargo test --locked`, the test programs side by side: library 198, `cli_flow` 12, `cycle`
+  240, `machines` 18; none failed or ignored.
+- `statuses.py` and the page scripts were not run again: how a status is read, and the page, did not change.
 
 ## For verify
 
