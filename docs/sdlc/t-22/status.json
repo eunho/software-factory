@@ -1,9 +1,9 @@
 {
   "ticket": "t-22",
   "phase": "ship",
-  "status": "running",
-  "next": "ship",
-  "summary": "Answer 13 approves PR #37 subject to fresh clearance. r6 and r9 remain minor.",
+  "status": "pass",
+  "next": "done",
+  "summary": "PR #37 merged after fresh clearance under answer 13. r6 and r9 remain minor.",
   "artifact": "docs/sdlc/t-22/ship.md",
   "attempts": {
     "triage": 1,
@@ -19,7 +19,7 @@
     "agent": "codex",
     "model": "GPT-6",
     "started_at": "2027-01-01T06:14:31Z",
-    "heartbeat_at": "2027-01-01T06:14:31Z"
+    "heartbeat_at": "2027-01-01T06:15:11Z"
   },
   "findings": [
     {
@@ -137,5 +137,6 @@
   ],
   "questions": [],
   "answers_consumed": 13,
-  "risk": "high"
+  "risk": "high",
+  "merged_sha": "5fc9d071f79f1d9766503e1bcb31a9d6aba190f3"
 }

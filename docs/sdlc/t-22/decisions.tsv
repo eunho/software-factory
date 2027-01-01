@@ -56,3 +56,4 @@ date	phase	decision	why	authority
 2026-12-31	review	Reopen r9 as major, keep r8 closed and block for one repair	An outside rebase retaining the original feature commit closed with unchecked code. The authorized repair was used.	Answers 10 and 11, A18, A19, A21 and factory-decide
 2026-12-31	review	Reset Review to attempt 1, keep r9 open as minor and pass to Ship	The remaining case requires an outside manual rebase, a dropped commit and a push to main. The closing check already exists on main. Retain earlier verdicts. Ship lists r9 and requests human merge approval.	Human answer 12 to q-0365, review q-0364-r1
 2026-12-31	ship	Hold PR #37 for operator approval	r6 and r9 stay minor. Fresh clearance required after the hold.	Human answer 12 and main docs/sdlc/config.json gates.merge
+2027-01-01	ship	Merge PR #37 with a normal merge commit	Fresh clearance for 6f97d47 and identical merged tree. Keep r6 and r9 open as minor.	Human answer 13 to q-0368

@@ -1,6 +1,8 @@
 # T-22 · Project merge approval
 
-[PR #37](https://github.com/eunho/software-factory/pull/37) · **Approved under answer 13.** The operator authorized a normal merge commit after fresh clearance with r6 and r9 open as minor findings.
+[PR #37](https://github.com/eunho/software-factory/pull/37) · **Merged on main** at `5fc9d071f79f1d9766503e1bcb31a9d6aba190f3`. Answer 13 authorized a normal merge with r6 and r9 open as minor findings. No further operator action is required for delivery.
+
+Fresh `factory ship-check T-22` cleared `6f97d47e80f2333a7b7005d68ce4508f82158036`. GitHub merged that exact head. Fetch confirmed parents `b706f98` and `6f97d47` and identical trees for the cleared head and merge. Ship relied on the retained gate for unchanged code.
 
 Projects can ask on every merge or allow proven changes to merge automatically. The merge step checks the commit, policy, risk, attempts and approval before starting. The dashboard explains holds and shows merge records. The factory's own repository always asks.
 
