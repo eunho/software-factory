@@ -1911,6 +1911,7 @@ fn advance_ticket_locked(
         }
         if checked.finished {
             crate::merging::record_risk(&facts)?;
+            crate::outside::record_list(&facts)?;
         }
         checked
     };
@@ -2830,7 +2831,7 @@ fn merge_brief(
         asked.commit
     );
     for case in &asked.cases {
-        brief.push_str(&format!("- {}\n", case.line()));
+        brief.push_str(&format!("- {}\n", case.brief()));
     }
     brief.push_str(&format!(
         "\nRepository: {}\nArtifact directory: {}/{}\n\n## Answer\n\n\

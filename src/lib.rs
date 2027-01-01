@@ -17,6 +17,7 @@ pub mod issues;
 pub mod limits;
 pub mod machines;
 pub mod merging;
+pub mod outside;
 pub mod private;
 pub mod projects;
 pub mod proof;

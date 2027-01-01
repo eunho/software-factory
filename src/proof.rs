@@ -78,13 +78,24 @@ pub struct Verdict {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
     pub at: String,
+    /// How each criterion was proven, as the judge pushed it (`outside`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proofs: Option<serde_json::Value>,
+    /// Review: the commit of the verify pass it followed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 pub(crate) fn verdict_path(facts: &Facts<'_>, phase: &str) -> PathBuf {
     receipt_path(facts.paths, facts.instance, &facts.ticket.id, phase)
 }
 
-fn receipt_path(paths: &FactoryPaths, instance: &str, ticket: &str, name: &str) -> PathBuf {
+pub(crate) fn receipt_path(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    name: &str,
+) -> PathBuf {
     paths
         .instance_dir(instance)
         .join("verdicts")
@@ -414,6 +425,10 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
     if read_json::<Verdict>(&path).is_ok_and(|verdict| verdict.oid == head) {
         return Ok(());
     }
+    let after = (phase == "review")
+        .then(|| read_json::<Verdict>(&verdict_path(facts, "verify")).ok())
+        .flatten()
+        .map(|verify| verify.oid);
     write_json(
         &path,
         &Verdict {
@@ -422,6 +437,8 @@ pub fn record_verdict(facts: &Facts<'_>, phase: &str, passed: bool) -> anyhow::R
             oid: head.to_string(),
             run: author.map(|run| run.id),
             at: now_iso(),
+            proofs: crate::outside::record_in(facts.status),
+            after,
         },
     )
 }

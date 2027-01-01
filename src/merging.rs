@@ -8,7 +8,7 @@ use crate::proof::{self, Clearance, Facts, Landing};
 use crate::state::{self, emit_event, FactoryPaths, InstanceState, NewEvent};
 use crate::tickets::Ticket;
 use crate::util::{now_iso, read_json, write_json, FileLock};
-use crate::{branch, gate, queue, sdlc, supervise, tickets, update};
+use crate::{branch, gate, outside, queue, sdlc, supervise, tickets, update};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -242,7 +242,12 @@ fn lock_path(paths: &FactoryPaths, instance: &str) -> PathBuf {
     paths.instance_dir(instance).join("merge.lock")
 }
 
-fn record_path(paths: &FactoryPaths, instance: &str, ticket: &str, name: &str) -> PathBuf {
+pub(crate) fn record_path(
+    paths: &FactoryPaths,
+    instance: &str,
+    ticket: &str,
+    name: &str,
+) -> PathBuf {
     paths
         .instance_dir(instance)
         .join("merges")
@@ -251,7 +256,7 @@ fn record_path(paths: &FactoryPaths, instance: &str, ticket: &str, name: &str) -
 }
 
 /// A record that may be missing, but not unreadable.
-fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+pub(crate) fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     if !path.try_exists()? {
         return Ok(None);
     }
@@ -262,7 +267,7 @@ fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>>
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Case {
     pub kind: Kind,
-    /// Paths, risks, phases, or why it cannot be told. For the page only:
+    /// Paths, risks, phases, criteria, or why it cannot be told. For the page only:
     /// parts of it were written by agents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub about: Vec<String>,
@@ -276,6 +281,15 @@ impl Case {
             about => format!("{}: {}", self.kind.words(), about.join(", ")),
         }
     }
+
+    /// The same for a queue item's file, which holds no criterion and no
+    /// reason.
+    pub fn brief(&self) -> String {
+        match self.kind {
+            Kind::StandIn => format!("{}: listed on the ticket's page", self.kind.words()),
+            _ => self.line(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +298,8 @@ pub enum Kind {
     EveryMerge,
     HumanRisk,
     NoRisk,
+    /// Something was proven with a stand-in only, or nobody said how.
+    StandIn,
     ProtectedPath,
     PolicyFile,
     Tries,
@@ -298,6 +314,7 @@ impl Kind {
             Kind::EveryMerge => "every merge",
             Kind::HumanRisk => "a risk kept for people",
             Kind::NoRisk => "no usable risk recorded",
+            Kind::StandIn => "outside dependencies not proven for real",
             Kind::ProtectedPath => "a protected path",
             Kind::PolicyFile => "the policy file",
             Kind::Tries => "tries used up",
@@ -610,6 +627,11 @@ fn cases(facts: &Facts<'_>, now: &InEffect, commit: &str) -> Vec<Case> {
             }
         }
         Err(_) => unknown.push("the recorded risks cannot be read".to_string()),
+    }
+    match outside::at_commit(facts, commit) {
+        Ok(lines) if lines.is_empty() => {}
+        Ok(lines) => add(Kind::StandIn, lines),
+        Err(why) => unknown.push(why),
     }
     match change(facts, commit) {
         Ok(changed) => {
@@ -1336,7 +1358,28 @@ mod tests {
             desk.write("deploy/old.sh", "one\ntwo\nthree\n");
             desk.commit("base");
             git(&desk.repo, &["checkout", "--quiet", "-b", "t-1"]);
+            desk.list(json!({}));
             desk
+        }
+
+        /// The list define wrote, as the factory keeps it.
+        fn list(&self, list: Value) {
+            let path = record_path(&self.paths, "demo", "t-1", "outside");
+            let kept = json!({"list": list, "commit": "c", "at": now_iso()});
+            write_json(&path, &kept).unwrap();
+        }
+
+        /// A judge's pass on the head, with its record; `after`: the verify
+        /// pass a review followed.
+        fn verdict(&self, phase: &str, proofs: Value, after: Option<&str>) -> String {
+            let head = git(&self.repo, &["rev-parse", "HEAD"]);
+            let path = proof::receipt_path(&self.paths, "demo", "t-1", phase);
+            let verdict = json!({
+                "ticket": "t-1", "phase": phase, "oid": head, "at": now_iso(),
+                "proofs": proofs, "after": after,
+            });
+            write_json(&path, &verdict).unwrap();
+            head
         }
 
         fn write(&self, path: &str, text: &str) {
@@ -1498,6 +1541,105 @@ mod tests {
         desk.risk("verify", json!("low"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "[{");
         desk.only(Kind::CannotTell);
+    }
+
+    #[test]
+    fn merging_asks_when_something_outside_was_not_proven_for_real() {
+        let desk = ordinary("stand-in", policy());
+        let stand_in = |why: &str| json!({"AC1": {"how": "stand-in", "why": why}});
+        desk.verdict("verify", json!({"AC1": {"how": "?"}}), None);
+        desk.none();
+        desk.verdict("verify", stand_in("no account"), None);
+        assert_eq!(desk.only(Kind::StandIn), ["AC1: no account"]);
+
+        desk.list(json!({"AC1": ["a service"]}));
+        let verify = desk.verdict("verify", json!({"AC1": {"how": "real"}}), None);
+        desk.none();
+        desk.verdict("review", stand_in("not shown"), Some(&verify));
+        assert_eq!(desk.only(Kind::StandIn), ["AC1: not shown"]);
+        // A review of an earlier verify pass, or of none that is known.
+        for after in [Some("other"), None] {
+            desk.verdict("review", stand_in("not shown"), after);
+            desk.none();
+        }
+        // The ticket's own notes change nothing, other code does.
+        desk.write("docs/sdlc/t-1/ship.md", "notes\n");
+        desk.commit("notes");
+        desk.none();
+        desk.write("src/new.rs", "other\n");
+        desk.commit("more");
+        let unsaid = ["AC1: verify did not say how it was proven"];
+        assert_eq!(desk.only(Kind::StandIn), unsaid);
+        let verify = proof::receipt_path(&desk.paths, "demo", "t-1", "verify");
+        fs::remove_file(&verify).unwrap();
+        assert_eq!(desk.only(Kind::StandIn), unsaid);
+
+        let list = record_path(&desk.paths, "demo", "t-1", "outside");
+        desk.list(Value::Null);
+        assert_eq!(desk.only(Kind::StandIn).len(), 1);
+        fs::remove_file(&list).unwrap();
+        assert_eq!(desk.only(Kind::StandIn).len(), 1);
+        fs::write(&list, "{").unwrap();
+        desk.only(Kind::CannotTell);
+        desk.list(json!({}));
+        desk.none();
+        for phase in ["verify", "review"] {
+            let path = proof::receipt_path(&desk.paths, "demo", "t-1", phase);
+            fs::write(&path, "{").unwrap();
+            desk.only(Kind::CannotTell);
+            fs::remove_file(&path).unwrap();
+        }
+    }
+
+    /// Only an accepted define pass says what a ticket rests on.
+    #[test]
+    fn merging_keeps_the_list_of_the_last_define_pass() {
+        let desk = ordinary("list", policy());
+        let config = ProjectConfig::default();
+        let pushed = |phase: &str, state: &str, list: Option<Value>| {
+            let mut status = json!({"phase": phase, "status": state});
+            if let Some(list) = list {
+                status["outside"] = list;
+            }
+            let status = serde_json::from_value(status).unwrap();
+            let facts = Facts {
+                paths: &desk.paths,
+                instance: "demo",
+                ticket: &desk.ticket,
+                repo: &desk.repo,
+                config: &config,
+                status: Some(&status),
+                head: None,
+            };
+            outside::record_list(&facts).unwrap();
+        };
+        pushed("define", "pass", Some(json!({"AC1": ["a service"]})));
+        desk.only(Kind::StandIn);
+        for (phase, state) in [("plan", "pass"), ("ship", "pass"), ("define", "fail")] {
+            pushed(phase, state, Some(json!({})));
+            desk.only(Kind::StandIn);
+        }
+        pushed(" Define", "PASS", Some(json!({})));
+        desk.none();
+        pushed("define", "pass", None);
+        assert_eq!(desk.only(Kind::StandIn).len(), 1);
+    }
+
+    /// Records of an earlier version have none of the new fields.
+    #[test]
+    fn merging_still_reads_earlier_records() {
+        let verdict = json!({"ticket": "t-1", "phase": "verify", "oid": "c", "at": "x"});
+        let read: proof::Verdict = serde_json::from_value(verdict.clone()).unwrap();
+        assert!(read.proofs.is_none() && read.after.is_none());
+        assert_eq!(serde_json::to_value(read).unwrap(), verdict);
+        let merged = json!({
+            "ticket": "t-1", "mark": "alone", "step": true, "commit": "c", "merged": "m", "at": "x",
+            "judged": {"now": {"merge": "proven", "by": "file"}, "cases": [{"kind": "no-risk"}], "approval": null},
+            "proof": {"commit": "c", "base": "b", "checks": [], "checked_at": null, "verify": null,
+                "review": null, "risks": [], "minor": []},
+        });
+        let read: Merged = serde_json::from_value(merged.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), merged);
     }
 
     #[test]
