@@ -17,7 +17,7 @@
     "agent": "codex",
     "model": "gpt-6",
     "started_at": "2027-01-01T07:19:09Z",
-    "heartbeat_at": "2027-01-01T07:19:09Z"
+    "heartbeat_at": "2027-01-01T07:19:52Z"
   },
   "findings": [],
   "questions": [],
@@ -57,5 +57,76 @@
       "status files as agents write them"
     ],
     "S4": []
+  },
+  "proofs": {
+    "AC1": {
+      "how": "real"
+    },
+    "AC2": {
+      "how": "real-data"
+    },
+    "AC3": {
+      "how": "real"
+    },
+    "AC4": {
+      "how": "real"
+    },
+    "AC5": {
+      "how": "real"
+    },
+    "AC6": {
+      "how": "real"
+    },
+    "AC7": {
+      "how": "real-data"
+    },
+    "AC8": {
+      "how": "real"
+    },
+    "AC9": {
+      "how": "real"
+    },
+    "AC10": {
+      "how": "real"
+    },
+    "AC11": {
+      "how": "real"
+    },
+    "AC12": {
+      "how": "real"
+    },
+    "AC13": {
+      "how": "real"
+    },
+    "AC14": {
+      "how": "real"
+    },
+    "AC15": {
+      "how": "real"
+    },
+    "AC16": {
+      "how": "real"
+    },
+    "AC17": {
+      "how": "real"
+    },
+    "AC18": {
+      "how": "real"
+    },
+    "AC19": {
+      "how": "real"
+    },
+    "S1": {
+      "how": "real"
+    },
+    "S2": {
+      "how": "real"
+    },
+    "S3": {
+      "how": "real-data"
+    },
+    "S4": {
+      "how": "real"
+    }
   }
 }
