@@ -1,9 +1,9 @@
 {
   "ticket": "t-35",
   "phase": "build",
-  "status": "running",
-  "next": "build",
-  "summary": "Fixing v1 and v2",
+  "status": "pass",
+  "next": "verify",
+  "summary": "v1 and v2 fixed: work handed back after errors has all its tries, and its first run counts for the wait",
   "artifact": "docs/sdlc/t-35/build.md",
   "attempts": {
     "triage": 1,
@@ -17,7 +17,7 @@
     "agent": "claude-code",
     "model": "claude-opus-5-6",
     "started_at": "2027-01-01T08:05:50Z",
-    "heartbeat_at": "2027-01-01T08:05:50Z"
+    "heartbeat_at": "2027-01-01T08:23:16Z"
   },
   "findings": [
     {
@@ -25,14 +25,14 @@
       "severity": "major",
       "title": "Ticketless work keeps spent tries after human handback",
       "evidence": "docs/sdlc/t-35/evidence/verify-probe.log",
-      "open": true
+      "open": false
     },
     {
       "id": "v2",
       "severity": "major",
       "title": "Same-second reservation after handback drops the first run from backoff",
       "evidence": "docs/sdlc/t-35/evidence/verify-probe.log",
-      "open": true
+      "open": false
     }
   ],
   "questions": [],

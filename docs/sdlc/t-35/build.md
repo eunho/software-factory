@@ -1,6 +1,40 @@
 # T-35 Build
 
-Run q-0377-r1, on Claude Code. All six slices of the plan are done.
+Run q-0377-r1, on Claude Code, built all six slices of the plan. Run q-0381-r1,
+also on Claude Code, fixed the findings of the first verification.
+
+## Findings fixed (c67bc11)
+
+Both are about work without a ticket that a person hands back after errors. Each
+new check failed before the fix, for both harnesses.
+
+- **v1, spent tries stayed.** Only the row of runs started anew, while
+  `item.retries` kept its number. `queue::handoff_item` now sets it to 0 when
+  work without a ticket phase goes from the person to a seat and an error ended
+  one of its runs. So the work has all its tries, and starts on the ordinary
+  model and effort. A ticket's phase, and work that was only silent, keep their
+  count as before. Check: `errors_asks_when_another_error_used_up_the_tries`
+  goes through three more tries after the handback, the first without
+  `retry_model`, and then a person is asked with the same words.
+- **v2, the first run was missing from the wait.** Times are in whole seconds,
+  and a start in the second of the handback counted as older. `runs::row_of` now
+  compares claim numbers, which the item's history gives exactly. Check:
+  `errors_asks_when_both_harnesses_are_out` gives the two older runs and the new
+  one the very second of the handback. The new one waits, and the older ones do
+  not count.
+- **Found beside them.** An item that the person had blocked before handing it
+  back did not start anew, since its history then says `blocked` and not
+  `queued`. It does now. Check:
+  `errors_are_forgotten_when_a_person_hands_work_without_a_ticket_back`, which
+  also covers what keeps its count.
+
+`docs/DESIGN.md` says both, under "Error ends" and at `handoff`.
+
+At c67bc11, after which only files of this ticket's folder changed:
+`cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`
+exited 0. The test binaries of `cargo test --locked`, run side by side, exited 0
+with 499 passed (205 library, 12 CLI, 264 cycle, 18 machine), 0 failed, 0 ignored.
+The sections below are from the first build.
 
 ## Commits
 
